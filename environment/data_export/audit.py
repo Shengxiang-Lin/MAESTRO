@@ -15,6 +15,7 @@ from statistics import median
 from tqdm.auto import tqdm
 
 from .source_io import digest, read_jsonl
+from .pairing import VIEW_FILES, verify_paired_views
 
 SCHEMA = "maestro.base_quality.v1"
 
@@ -231,18 +232,25 @@ def audit_output(output_dir: Path, *, verify_manifest: bool = False,
         for name, path in files.items():
             _check(digest(path) == manifest["base_file_sha256"].get(name),
                    "base_source_checksum_changed:" + name)
+    manifest = None
     if verify_manifest:
         manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
         if "private_context" in manifest:
             from .private_context import verify_private_context
             verify_private_context(root, require_complete=False)
-    return audit_dataset(
-        read_jsonl(files["cases.jsonl"], progress=progress, desc="Read base Cases"),
-        read_jsonl(files["decisions.jsonl"], progress=progress, desc="Read base decisions"),
-        read_jsonl(files["private/decision_labels.jsonl"],
-                   progress=progress, desc="Read base labels"),
-        progress=progress,
-    )
+    cases = read_jsonl(files["cases.jsonl"], progress=progress,
+                       desc="Read base Cases")
+    decisions = read_jsonl(files["decisions.jsonl"], progress=progress,
+                           desc="Read base decisions")
+    labels = read_jsonl(files["private/decision_labels.jsonl"],
+                        progress=progress, desc="Read base labels")
+    quality = audit_dataset(cases, decisions, labels, progress=progress)
+    present = [(root / name).is_file() for name in VIEW_FILES]
+    if any(present) or (manifest and "derived_file_sha256" in manifest):
+        _check(all(present), "incomplete_paired_views")
+        verify_paired_views(root, cases, decisions, manifest=manifest,
+                            verify_hashes=verify_manifest)
+    return quality
 
 
 def main(argv=None):
