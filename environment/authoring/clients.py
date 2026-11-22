@@ -8,9 +8,6 @@ from __future__ import annotations
 
 import os
 
-from environment.generate_question.authoring.backend import OpenAICompatibleBackend
-
-
 def review_clients(*, api_base: str, author_model: str,
                    critic_model: str | None = None,
                    api_key_env: str | None = None,
@@ -19,7 +16,11 @@ def review_clients(*, api_base: str, author_model: str,
                    temperature: float = 0.1,
                    author_max_tokens: int = 2800,
                    critic_max_tokens: int = 1200,
-                   timeout: int = 180) -> tuple:
+                   timeout: int = 180,
+                   critic_temperature: float = 0.0,
+                   author_top_p: float | None = None,
+                   critic_top_p: float | None = None) -> tuple:
+    from environment.generate_question.authoring.backend import OpenAICompatibleBackend
     if not api_base or not author_model:
         raise ValueError("review_clients_missing_api_base_or_model")
     key = os.getenv(api_key_env) if api_key_env else None
@@ -29,13 +30,13 @@ def review_clients(*, api_base: str, author_model: str,
     )
     author = OpenAICompatibleBackend(
         base_url=api_base, model=author_model, api_key=key,
-        temperature=temperature,
+        temperature=temperature, top_p=author_top_p,
         max_tokens=author_max_tokens, timeout=timeout,
     )
     critic = OpenAICompatibleBackend(
         base_url=critic_api_base or api_base,
         model=critic_model or author_model, api_key=critic_key,
-        temperature=0.0,
+        temperature=critic_temperature, top_p=critic_top_p,
         max_tokens=critic_max_tokens, timeout=timeout,
     )
     return author, critic
