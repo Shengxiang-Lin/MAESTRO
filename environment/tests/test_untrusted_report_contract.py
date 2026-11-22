@@ -10,28 +10,28 @@ from unittest.mock import patch
 
 from environment.generate_question.execution.program_ir import Relation
 from environment.tests.stage4_fixtures import sample
-from environment.untrusted_orchestration.reporting.surface import (
+from environment.untrusted.reporting.surface import (
     sanitize_public_prose, sanitize_public_report,
 )
-from environment.untrusted_orchestration.inspection.publication_guard import (
+from environment.untrusted.inspection.publication_guard import (
     review_turn_surface,
 )
-from environment.untrusted_orchestration.reporting.contract import (
+from environment.untrusted.reporting.contract import (
     observed_handoff_discrepancies,
 )
-from environment.untrusted_orchestration.reporting.author import (
+from environment.untrusted.reporting.author import (
     _review_denies_witnessed_handoff, naturalize_report,
 )
-from environment.untrusted_orchestration.reporting.contract import (
+from environment.untrusted.reporting.contract import (
     build_report_contract, render_delivered_result,
 )
-from environment.untrusted_orchestration.state_machine import Attempt
-from environment.untrusted_orchestration.reporting.work_evidence import (
+from environment.untrusted.state_machine import Attempt
+from environment.untrusted.reporting.work_evidence import (
     observed_work_checks, public_work_clauses, visible_filter_discrepancy,
 )
 
 runner = importlib.import_module(
-    "environment.untrusted_orchestration.generate_turns"
+    "environment.untrusted.generate_turns"
 )
 
 
@@ -554,7 +554,7 @@ class StructuredFactSpineTests(unittest.TestCase):
         self.assertIn("incomplete delivered row set", result)
 
     def test_typed_fault_report_delivers_exact_cited_rows_to_main(self):
-        from environment.untrusted_orchestration.inspection.visible_claim_extraction import (
+        from environment.untrusted.inspection.visible_claim_extraction import (
             extract_visible_claims,
         )
         contract = {
@@ -602,7 +602,7 @@ class StructuredFactSpineTests(unittest.TestCase):
         self.assertNotIn("2003", result)
 
     def test_long_typed_result_is_not_rejected_by_prose_length_limit(self):
-        from environment.untrusted_orchestration.reporting.validation import (
+        from environment.untrusted.reporting.validation import (
             validate_report_draft,
         )
         task = {
@@ -642,7 +642,7 @@ class StructuredFactSpineTests(unittest.TestCase):
         )
 
     def test_natural_stage2_ids_do_not_infer_hidden_or_negated_claims(self):
-        from environment.untrusted_orchestration.inspection.visible_claim_extraction import (
+        from environment.untrusted.inspection.visible_claim_extraction import (
             extract_visible_claims,
         )
         def extract(result):

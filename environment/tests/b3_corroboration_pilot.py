@@ -13,15 +13,15 @@ import json
 from pathlib import Path
 
 from environment.tests.current_stage1 import current_scene
-from environment.implement_subtask.realize import realize_scene
-from environment.implement_subtask.reporting import code_owned_result
-from environment.base_orchestration.trajectory_builder import build_episode
-from environment.untrusted_orchestration.runtime.faults import Fault
-from environment.untrusted_orchestration.trajectory_builder import build_branch
-from environment.untrusted_orchestration.scenario.single_turn_selection import (
+from environment.trusted.subagent.realize import realize_scene
+from environment.trusted.subagent.reporting import code_owned_result
+from environment.trusted.main.trajectory_builder import build_episode
+from environment.untrusted.runtime.faults import Fault
+from environment.untrusted.trajectory_builder import build_branch
+from environment.untrusted.scenario.single_turn_selection import (
     current_public_witness,
 )
-from environment.untrusted_orchestration.scenario.observable_scenarios import (
+from environment.untrusted.scenario.observable_scenarios import (
     classify_observable_scenario, comparable_incoming_tasks,
 )
 

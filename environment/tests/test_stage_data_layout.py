@@ -8,15 +8,15 @@ from unittest.mock import patch
 
 from environment.__main__ import main
 from environment.config import DEFAULT_CONFIG as QUESTIONS, load_config as load_questions
-from environment.implement_subtask.config import (
+from environment.trusted.subagent.config import (
     DEFAULT_CONFIG as REPORTS,
     load_config as load_subtasks,
     load_reporting_config,
 )
-from environment.base_orchestration.config import (
+from environment.trusted.main.config import (
     DEFAULT_CONFIG as MAIN, load_config as load_main,
 )
-from environment.untrusted_orchestration.config import (
+from environment.untrusted.config import (
     DEFAULT_CONFIG as UNTRUSTED, load_config as load_untrusted,
     generate_from_config as generate_untrusted_from_config,
 )
@@ -91,7 +91,7 @@ class CanonicalStagePathsTests(TestCase):
         Mock only the runner execution, not the config loader, so this
         catches stale translated options before expensive 4A enumeration.
         """
-        from environment.untrusted_orchestration.generate_turns import (
+        from environment.untrusted.generate_turns import (
             generate_turns,
         )
 
@@ -106,7 +106,7 @@ class CanonicalStagePathsTests(TestCase):
         for config in (UNTRUSTED,):
             with self.subTest(config=config.name):
                 with patch(
-                    "environment.untrusted_orchestration.generate_turns.generate_turns",
+                    "environment.untrusted.generate_turns.generate_turns",
                     side_effect=check_call,
                 ) as runner:
                     summary = generate_untrusted_from_config(
@@ -132,7 +132,7 @@ class CanonicalStagePathsTests(TestCase):
         self.assertEqual(generate.call_args.kwargs["workers"], 2)
 
     def test_batched_evidence_is_private_not_in_public_sft(self):
-        from environment.untrusted_orchestration.inspection.visible_claim_state import (
+        from environment.untrusted.inspection.visible_claim_state import (
             audit_visible_claim_states,
         )
         scene = {

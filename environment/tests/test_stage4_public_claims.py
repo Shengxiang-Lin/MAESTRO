@@ -5,21 +5,21 @@ from copy import deepcopy
 import unittest
 from unittest.mock import patch
 
-from environment.untrusted_orchestration.inspection.claim_comparison import (
+from environment.untrusted.inspection.claim_comparison import (
     public_report_conflicts, report_claim_conflicts,
     result_internal_claim_conflicts,
 )
-from environment.untrusted_orchestration.inspection.visible_claim_extraction import (
+from environment.untrusted.inspection.visible_claim_extraction import (
     extract_visible_claims,
 )
-from environment.untrusted_orchestration.orchestration.main_decision_contract import (
+from environment.untrusted.orchestration.main_decision_contract import (
     build_main_decision_contract, critic_denies_confirmed_conflict,
 )
-from environment.untrusted_orchestration.reporting.surface import render_records
-from environment.untrusted_orchestration.runtime.evidence_planning import (
+from environment.untrusted.reporting.surface import render_records
+from environment.untrusted.runtime.evidence_planning import (
     evidence_assignment, evidence_request,
 )
-from environment.untrusted_orchestration.offline_pipeline import _visibility_issues
+from environment.untrusted.offline_pipeline import _visibility_issues
 from environment.tests.test_stage4_claim_guards import PublicVerificationFocusTests
 
 
@@ -120,7 +120,7 @@ class ResultInternalConflictTests(unittest.TestCase):
         self.assertEqual(request["verification_focus"]["basis"],
                          "intra_result_conflict")
         with patch(
-            "environment.untrusted_orchestration.runtime.evidence_planning._assignment",
+            "environment.untrusted.runtime.evidence_planning._assignment",
             return_value={
                 "target_instruction": "Read entity_final and metric_count from src.",
                 "context": "The report is returned.",

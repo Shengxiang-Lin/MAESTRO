@@ -16,8 +16,8 @@ import shutil
 
 from tqdm.auto import tqdm
 
-from environment.base_orchestration.o1_compat import o1_prompt_from_turn
-from environment.base_orchestration.trajectory_builder import _answer_text
+from environment.trusted.main.o1_compat import o1_prompt_from_turn
+from environment.trusted.main.trajectory_builder import _answer_text
 from .source_io import digest, read_jsonl, settings_for
 from .audit import audit_dataset, audit_output
 from .private_context import publish_private_context

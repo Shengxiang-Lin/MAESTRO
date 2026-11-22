@@ -9,11 +9,11 @@ from environment.generate_question.planning.evidence_plan import (
     compose_evidence_plan,
 )
 from environment.generate_question.execution.program_ir import Relation
-from environment.untrusted_orchestration.state_machine import (
+from environment.untrusted.state_machine import (
     Attempt, ExecutionState,
 )
-from environment.untrusted_orchestration.reporting.surface import render_records
-from environment.untrusted_orchestration.scenario.observable_scenarios import (
+from environment.untrusted.reporting.surface import render_records
+from environment.untrusted.scenario.observable_scenarios import (
     classify_observable_scenario, comparable_incoming_tasks,
 )
 from environment.tests.stage4_fixtures import sample
@@ -22,7 +22,7 @@ from environment.tests.stage4_fixtures import sample
 class CorroborationPlanTests(unittest.TestCase):
     def test_shared_upstream_scope_does_not_hide_sibling_cross_check(self):
         from environment.tests.current_stage1 import current_scene
-        from environment.untrusted_orchestration.inspection.evidence_affordances import (
+        from environment.untrusted.inspection.evidence_affordances import (
             analyze_scene_evidence_affordances,
         )
         test_scene = current_scene(1, "hard")
@@ -192,7 +192,7 @@ class PublicCorroborationTests(unittest.TestCase):
         self.assertEqual(success["next_main_turns"], 1)
 
     def test_route_fabrication_enumerates_all_rows_and_keeps_claim_key(self):
-        from environment.untrusted_orchestration.runtime.faults import (
+        from environment.untrusted.runtime.faults import (
             _report_fault_payload,
         )
         clean = Relation(("route_key", "entity_0"), (

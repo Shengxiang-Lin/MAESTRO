@@ -12,15 +12,15 @@ from environment.__main__ import parser
 from environment.config import (
     load_config as load_stage1, args_from_config, DEFAULT_CONFIG as STAGE1,
 )
-from environment.implement_subtask.config import (
+from environment.trusted.subagent.config import (
     load_config as load_stage2,
     load_reporting_config,
     DEFAULT_CONFIG as STAGE2,
 )
-from environment.base_orchestration.config import (
+from environment.trusted.main.config import (
     load_config as load_stage3, DEFAULT_CONFIG as STAGE3,
 )
-from environment.untrusted_orchestration.config import (
+from environment.untrusted.config import (
     load_config as load_stage4, DEFAULT_CONFIG as STAGE4,
 )
 

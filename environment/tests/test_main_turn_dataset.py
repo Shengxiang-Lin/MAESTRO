@@ -10,11 +10,11 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from environment.tests.current_stage1 import current_scene
-from environment.implement_subtask.realize import realize_scene
-from environment.base_orchestration.trajectory_builder import build_episode
-from environment.base_orchestration.generate_turns import generate_turns
-from environment.base_orchestration.o1_compat import o1_prompt, o1_history, o1_prompt_from_turn
-from environment.base_orchestration.action_author import action_issues
+from environment.trusted.subagent.realize import realize_scene
+from environment.trusted.main.trajectory_builder import build_episode
+from environment.trusted.main.generate_turns import generate_turns
+from environment.trusted.main.o1_compat import o1_prompt, o1_history, o1_prompt_from_turn
+from environment.trusted.main.action_author import action_issues
 
 
 def fixture(i=0):
@@ -46,7 +46,7 @@ def reviewed_rows(scene):
 class MainTurnDatasetTests(unittest.TestCase):
 
     def test_v14_critic_receives_current_intermediate_lookup_scope(self):
-        from environment.base_orchestration.action_author import (
+        from environment.trusted.main.action_author import (
             author_delegate_action,
             STAGE3_REASONING_AUTHOR_SYSTEM,
             STAGE3_REASONING_CRITIC_SYSTEM,
@@ -128,7 +128,7 @@ class MainTurnDatasetTests(unittest.TestCase):
         )
 
     def test_v14_reasoning_guard_uses_prior_visible_status_only(self):
-        from environment.base_orchestration.action_author import (
+        from environment.trusted.main.action_author import (
             stage3_reasoning_issues,
         )
         delivered = {
@@ -335,11 +335,11 @@ class MainTurnDatasetTests(unittest.TestCase):
         ))
 
     def test_metadata_leak_rejected_and_tool_only_critic_gets_second_review(self):
-        from environment.base_orchestration.action_author import (
+        from environment.trusted.main.action_author import (
             _assignment, proposed_template_action, author_delegate_action,
             completion_issues,
         )
-        from environment.base_orchestration.o1_compat import source_catalog
+        from environment.trusted.main.o1_compat import source_catalog
         scene = fixture(1)
         target = scene["macro_graph"]["tasks"][0]
         rows = {r["macro_task_id"]: r for r in reviewed_rows(scene)}
@@ -442,10 +442,10 @@ class MainTurnDatasetTests(unittest.TestCase):
             build_episode(scene, altered)
 
     def test_dependent_instruction_must_reuse_visible_upstream_identity(self):
-        from environment.base_orchestration.action_author import (
+        from environment.trusted.main.action_author import (
             _assignment, proposed_template_action,
         )
-        from environment.base_orchestration.o1_compat import source_catalog
+        from environment.trusted.main.o1_compat import source_catalog
         scene = fixture(0)
         graph = scene["macro_graph"]
         target = next(t for t in graph["tasks"] if t["depends_on"])
@@ -557,7 +557,7 @@ class MainTurnDatasetTests(unittest.TestCase):
         self.assertEqual(status["authoring"]["status"], "failed")
 
     def test_completion_critic_reviews_only_new_prose_not_frozen_answer(self):
-        from environment.base_orchestration.action_author import (
+        from environment.trusted.main.action_author import (
             author_complete_action,
         )
         delivered = {
@@ -663,7 +663,7 @@ class MainTurnDatasetTests(unittest.TestCase):
         self.assertEqual(evidence_critic.calls, 1)
 
     def test_completion_publishes_complete_sentences_and_minimal_evidence(self):
-        from environment.base_orchestration.action_author import (
+        from environment.trusted.main.action_author import (
             author_complete_action, completion_issues,
             _complete_reasoning_prose,
         )
@@ -762,7 +762,7 @@ class MainTurnDatasetTests(unittest.TestCase):
         )
 
     def test_completion_sentence_boundary_failure_rejects_unreviewed_prose(self):
-        from environment.base_orchestration.action_author import (
+        from environment.trusted.main.action_author import (
             author_complete_action,
         )
         delivered = {"last": {"finish_result": {
@@ -856,7 +856,7 @@ class MainTurnDatasetTests(unittest.TestCase):
 
 
     def test_optional_export_rebuilds_exact_full_prompts_and_checks_identity(self):
-        from environment.base_orchestration.rebuild_prompts import export_full_prompts
+        from environment.trusted.main.rebuild_prompts import export_full_prompts
         from hashlib import sha256
 
         scene = fixture(9)
@@ -987,7 +987,7 @@ class MainTurnDatasetTests(unittest.TestCase):
             self.assertEqual(resumed["rejected_scenes"], 0)
 
     def test_stage3_filters_unreviewed_reports_and_rejects_duplicate_macros(self):
-        from environment.base_orchestration.generate_turns import (
+        from environment.trusted.main.generate_turns import (
             _select_stage2_accepted_scenes,
         )
         scenes = [fixture(5), fixture(6)]
@@ -1078,7 +1078,7 @@ class MainTurnDatasetTests(unittest.TestCase):
                 "output_dir": root / "out", "workers": 1,
                 "max_attempts": 16,  # Current 12-Macro fixture can exceed 10 waves.
             }
-            with patch("environment.base_orchestration.generate_turns.tqdm", RecordingBar):
+            with patch("environment.trusted.main.generate_turns.tqdm", RecordingBar):
                 summary = generate_turns(**kwargs)
                 resumed = generate_turns(**kwargs)
 

@@ -1,7 +1,7 @@
 """Backfill private deterministic decision-score states from old Stage4 journals.
 
 Replays audited logged attempts and finalized Main-visible reports; NO LLM.
-Core replay lives in environment.untrusted_orchestration.decision_reward_replay
+Core replay lives in environment.untrusted.decision_reward_replay
 and is identical to the logic used after Stage4C language review.
 """
 from __future__ import annotations
@@ -9,7 +9,7 @@ import argparse
 import json
 from pathlib import Path
 
-from environment.untrusted_orchestration.decision_reward_replay import (
+from environment.untrusted.decision_reward_replay import (
     replay_reward_states,
 )
 from train_maestro_8b.data.contracts import iter_jsonl

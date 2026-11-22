@@ -1,8 +1,8 @@
 """Semantic handoff, repair and strict rejection regressions independent of live LLMs."""
 import json
 import unittest
-from environment.base_orchestration.task_contract import compile_task_contract, contract_prose_issues
-from environment.base_orchestration.action_author import (
+from environment.trusted.main.task_contract import compile_task_contract, contract_prose_issues
+from environment.trusted.main.action_author import (
     author_delegate_action, _stage3_compile_task_prose, proposed_template_action,
     _critic_dispatch_rewrite_request,
 )
@@ -102,7 +102,7 @@ class TaskContractTests(unittest.TestCase):
     def test_no_fallback_rejects_scene_and_publishes_no_partial_turns(self):
         from environment.tests.current_stage1 import current_scene
         from environment.tests.test_main_turn_dataset import reviewed_rows
-        from environment.base_orchestration.trajectory_builder import build_episode
+        from environment.trusted.main.trajectory_builder import build_episode
 
         class InvalidAuthor:
             def complete_json(self, system, payload):
@@ -129,7 +129,7 @@ class TaskContractTests(unittest.TestCase):
         from environment.tests.test_stage3_natural_task_prose import (
             TaskProseAuthor, PassingCritic,
         )
-        from environment.base_orchestration.trajectory_builder import build_episode
+        from environment.trusted.main.trajectory_builder import build_episode
 
         class InvalidCompletionAuthor(TaskProseAuthor):
             def complete_json(self, system, payload):
@@ -161,7 +161,7 @@ class TaskContractTests(unittest.TestCase):
         ))
 
     def test_public_overlap_uses_only_complete_returned_lists(self):
-        from environment.base_orchestration.task_contract import public_identifier_join
+        from environment.trusted.main.task_contract import public_identifier_join
         target = {'depends_on': ['left','right'], 'external_inputs': ['a','b'],
                   'operator_chain': [{'op': 'join', 'inputs': ['a','b'], 'left_on': 'case_id', 'right_on': 'case_id'}]}
         reports = {'left': {'finish_result': {'result': 'Dossier-A1, Dossier-A2, Dossier-X3'}},
@@ -172,7 +172,7 @@ class TaskContractTests(unittest.TestCase):
         self.assertIsNone(public_identifier_join(target, reports))
 
     def test_review_backend_receives_required_issue_schema(self):
-        from environment.base_orchestration.task_contract import complete_prose_review
+        from environment.trusted.main.task_contract import complete_prose_review
         class SchemaBackend:
             def complete_json(self, system, payload, response_schema=None):
                 self.schema = response_schema
@@ -183,7 +183,7 @@ class TaskContractTests(unittest.TestCase):
         self.assertIn('quote', backend.schema['properties']['issues']['items']['required'])
 
     def test_legacy_feedback_keeps_exact_claim_and_trusted_overlap(self):
-        from environment.base_orchestration.task_contract import critic_repair_guidance
+        from environment.trusted.main.task_contract import critic_repair_guidance
         a = assignment(); a['semantic_contract']['observed_identifier_join'] = {'shared_identifiers': ['Dossier-X3']}
         candidate = {'reasoning': 'We have six unique dossier identifiers.', 'params': {'tasks': []}}
         hints = critic_repair_guidance({'reason': "The claim 'We have six unique dossier identifiers' is incorrect."}, candidate, [a])
@@ -191,7 +191,7 @@ class TaskContractTests(unittest.TestCase):
         self.assertTrue(any('Dossier-X3' in h for h in hints))
 
     def test_reasoning_cannot_invent_or_abbreviate_identifiers(self):
-        from environment.base_orchestration.action_author import _stage3_task_prose_issues
+        from environment.trusted.main.action_author import _stage3_task_prose_issues
         a = assignment()
         draft = {'reasoning': 'The project PRJ-ABC is ready for the next investigation.',
                  'tasks': [{'task_instruction': a['target_instruction'],
@@ -200,14 +200,14 @@ class TaskContractTests(unittest.TestCase):
         self.assertIn('stage3_reasoning_invented_visible_identifier', issues)
 
     def test_handoff_shortening_never_creates_partial_identifiers(self):
-        from environment.base_orchestration.action_author import _short, _STAGE3_IDENTIFIER
+        from environment.trusted.main.action_author import _short, _STAGE3_IDENTIFIER
         text = 'Already returned identifier PRJ-ABCDEFGHIJKLMNO and supporting observations.'
         clipped = _short(text, 38)
         self.assertTrue(set(_STAGE3_IDENTIFIER.findall(clipped)) <= set(_STAGE3_IDENTIFIER.findall(text)))
         self.assertLessEqual(len(clipped), 38)
 
     def test_shortened_context_cannot_authorize_an_unseen_identifier(self):
-        from environment.base_orchestration.action_author import _stage3_task_prose_issues
+        from environment.trusted.main.action_author import _stage3_task_prose_issues
         a = assignment(); a['context'] = 'Previously returned result: PRJ-ABC...'
         draft = {'reasoning': 'Use project PRJ-ABC to request the eligible event records.',
                  'tasks': [{'task_instruction': a['target_instruction'],

@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from environment.__main__ import main, parser
 from environment.tests.current_stage1 import current_scene
-from environment.implement_subtask.combined import generate_subagent_reports
+from environment.trusted.subagent.combined import generate_subagent_reports
 
 
 def _scene(i):
@@ -128,7 +128,7 @@ class CombinedStage2Tests(unittest.TestCase):
                 self.assertEqual(before["trace_summary"]["steps"],
                                  after["trace_summary"]["steps"])
                 self.assertEqual(after["finish_result"]["status"], "done")
-                from environment.implement_subtask.reporting import (
+                from environment.trusted.subagent.reporting import (
                     code_owned_result, _o1_answer_issues,
                     _o1_answer_requirements,
                 )
@@ -159,7 +159,7 @@ class CombinedStage2Tests(unittest.TestCase):
                 )
 
     def test_oracle_rebuilt_after_report_interruption(self):
-        from environment.implement_subtask.pipeline import materialize_subtasks
+        from environment.trusted.subagent.pipeline import materialize_subtasks
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             source = self._inputs(root, count=1)
@@ -169,7 +169,7 @@ class CombinedStage2Tests(unittest.TestCase):
                 "clients": (Author(), Critic()), "no_progress": True,
             }
             with patch(
-                "environment.implement_subtask.combined.naturalize_subtasks",
+                "environment.trusted.subagent.combined.naturalize_subtasks",
                 side_effect=RuntimeError("report interrupted"),
             ):
                 with self.assertRaisesRegex(RuntimeError, "report interrupted"):
@@ -177,7 +177,7 @@ class CombinedStage2Tests(unittest.TestCase):
             self.assertFalse((root / "reports/oracle/manifest.json").exists())
             # Re-entry must recompile Oracle, not trust a previous manifest.
             with patch(
-                "environment.implement_subtask.combined.materialize_subtasks",
+                "environment.trusted.subagent.combined.materialize_subtasks",
                 wraps=materialize_subtasks,
             ) as materialize:
                 resumed = generate_subagent_reports(**kwargs)
@@ -197,7 +197,7 @@ class CombinedStage2Tests(unittest.TestCase):
             }
             # Avoid creating a completed LLM report bank; test Oracle only.
             with patch(
-                "environment.implement_subtask.combined.naturalize_subtasks",
+                "environment.trusted.subagent.combined.naturalize_subtasks",
                 return_value={"status": "done"},
             ):
                 first = generate_subagent_reports(**kwargs)
@@ -263,7 +263,7 @@ class CombinedStage2Tests(unittest.TestCase):
             )
         # A config-only command now takes implementation.scenes and
         # performs both Oracle and Sub-Agent report generation.
-        from environment.implement_subtask.config import DEFAULT_CONFIG, load_config
+        from environment.trusted.subagent.config import DEFAULT_CONFIG, load_config
         with patch("environment.__main__.generate_subagent_reports",
                    return_value={"status": "done"}) as from_config:
             self.assertEqual(main([

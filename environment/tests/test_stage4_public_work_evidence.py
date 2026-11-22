@@ -5,18 +5,18 @@ from copy import deepcopy
 import unittest
 
 from environment.generate_question.execution.program_ir import Relation
-from environment.untrusted_orchestration.reporting.work_evidence import (
+from environment.untrusted.reporting.work_evidence import (
     observed_work_checks, public_work_clauses, visible_work_discrepancy,
 )
-from environment.untrusted_orchestration.reporting.author import (
+from environment.untrusted.reporting.author import (
     naturalize_report,
 )
-from environment.untrusted_orchestration.runtime.faults import Fault, FaultUnsupported
-from environment.untrusted_orchestration.runtime.atomic_faults import (
+from environment.untrusted.runtime.faults import Fault, FaultUnsupported
+from environment.untrusted.runtime.atomic_faults import (
     AtomicFault, probe_atoms,
 )
-from environment.untrusted_orchestration.trajectory_builder import build_branch
-from environment.untrusted_orchestration.state_machine import (
+from environment.untrusted.trajectory_builder import build_branch
+from environment.untrusted.state_machine import (
     ExecutionState, deterministic_report,
 )
 from environment.tests.stage4_fixtures import source_pair_scene

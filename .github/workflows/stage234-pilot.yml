@@ -5,9 +5,9 @@ on:
     paths:
       - "environment/tests/stage234_pilot.py"
       - ".github/workflows/stage234-pilot.yml"
-      - "environment/implement_subtask/**"
-      - "environment/base_orchestration/**"
-      - "environment/untrusted_orchestration/**"
+      - "environment/trusted/subagent/**"
+      - "environment/trusted/main/**"
+      - "environment/untrusted/**"
   workflow_dispatch:
 
 permissions:

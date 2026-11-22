@@ -5,15 +5,15 @@ from copy import deepcopy
 import json
 import unittest
 
-from environment.base_orchestration.action_author import (
+from environment.trusted.main.action_author import (
     author_delegate_action, STAGE3_REASONING_AUTHOR_SYSTEM,
     STAGE3_REASONING_CRITIC_SYSTEM,
 )
-from environment.base_orchestration.reasoning_fidelity import (
+from environment.trusted.main.reasoning_fidelity import (
     build_round_evidence_contract, check_reasoning_fidelity,
     visible_identifier_set_witness,
 )
-from environment.implement_subtask.public_surface import (
+from environment.trusted.subagent.public_surface import (
     clean_public_prose, reviewed_public_view,
 )
 

@@ -4,17 +4,17 @@ from __future__ import annotations
 import json
 import unittest
 
-from environment.untrusted_orchestration.reporting.surface import delivered_records
+from environment.untrusted.reporting.surface import delivered_records
 
 from environment.generate_question.execution.program_ir import Relation
 from environment.tests.stage4_fixtures import sample
-from environment.untrusted_orchestration.runtime.atomic_faults import AtomicFault
-from environment.untrusted_orchestration.runtime.faults import run_attempt, relation_rows
-from environment.untrusted_orchestration.reporting.author import naturalize_report
-from environment.untrusted_orchestration.inspection.visible_claim_extraction import (
+from environment.untrusted.runtime.atomic_faults import AtomicFault
+from environment.untrusted.runtime.faults import run_attempt, relation_rows
+from environment.untrusted.reporting.author import naturalize_report
+from environment.untrusted.inspection.visible_claim_extraction import (
     extract_visible_claims,
 )
-from environment.untrusted_orchestration.state_machine import (
+from environment.untrusted.state_machine import (
     Attempt, ExecutionState,
 )
 
@@ -277,7 +277,7 @@ class IntraReportFaultTests(unittest.TestCase):
         self.assertEqual(attempt.product.rows[0]["values"]["metric"], 12)
 
     def test_4c_done_null_uses_flattened_o1_history(self):
-        from environment.untrusted_orchestration.offline_pipeline import (
+        from environment.untrusted.offline_pipeline import (
             _public_done_null_fields, _visibility_issues,
         )
         entries = [{
@@ -311,7 +311,7 @@ class IntraReportFaultTests(unittest.TestCase):
         ), ["R02-Ework_M8-F01:missing_status"])
 
     def test_dossier_identifier_visible_result_summary_conflict(self):
-        from environment.untrusted_orchestration.orchestration.main_decision_contract import (
+        from environment.untrusted.orchestration.main_decision_contract import (
             build_main_decision_contract,
         )
         entries = [{"attempt": 1, "subtask_results": [{
@@ -337,10 +337,10 @@ class IntraReportFaultTests(unittest.TestCase):
 
     def test_latest_report_conflicts_with_prior_report_without_extra_task(self):
         from copy import deepcopy
-        from environment.untrusted_orchestration.state_machine import (
+        from environment.untrusted.state_machine import (
             deterministic_report,
         )
-        from environment.untrusted_orchestration.inspection.history_reports import (
+        from environment.untrusted.inspection.history_reports import (
             latest_history_disagreements,
         )
         scene = deepcopy(self.scene)
@@ -416,7 +416,7 @@ class IntraReportFaultTests(unittest.TestCase):
 
 
     def test_date_wording_is_guarded_against_exact_observed_iso_dates(self):
-        from environment.untrusted_orchestration.reporting.validation import (
+        from environment.untrusted.reporting.validation import (
             claim_tokens, grounded_calendar_text,
         )
         actual = json.dumps({
@@ -448,7 +448,7 @@ class IntraReportFaultTests(unittest.TestCase):
                       - claim_tokens(actual))
 
     def test_report_guard_accepts_only_exact_delivered_factref_count(self):
-        from environment.untrusted_orchestration.reporting.validation import (
+        from environment.untrusted.reporting.validation import (
             claim_tokens, grounded_reference_count_text,
         )
         rows = [{
@@ -489,7 +489,7 @@ class IntraReportFaultTests(unittest.TestCase):
 
 
     def test_cited_prose_preserves_nested_and_null_values(self):
-        from environment.untrusted_orchestration.reporting.surface import (
+        from environment.untrusted.reporting.surface import (
             render_records, parse_records,
         )
         rows = [{
@@ -506,10 +506,10 @@ class IntraReportFaultTests(unittest.TestCase):
         self.assertEqual(parse_records(render_records([])), [])
 
     def test_cross_field_values_do_not_prove_same_claim_disagreement(self):
-        from environment.untrusted_orchestration.orchestration.main_decision_contract import (
+        from environment.untrusted.orchestration.main_decision_contract import (
             build_main_decision_contract,
         )
-        from environment.untrusted_orchestration.trajectory_builder import (
+        from environment.untrusted.trajectory_builder import (
             _MAIN_REASONING_CRITIC_SYSTEM,
         )
         entries = [{"attempt": 1, "subtask_results": [{
@@ -544,7 +544,7 @@ class IntraReportFaultTests(unittest.TestCase):
         self.assertIn("pending computation", _MAIN_REASONING_CRITIC_SYSTEM)
 
     def test_published_result_format_drift_is_audited_by_phase(self):
-        from environment.untrusted_orchestration.publication import (
+        from environment.untrusted.publication import (
             _published_result_formats,
         )
         episode = {"branch_round": 2, "trajectory": [

@@ -11,25 +11,25 @@ import yaml
 from environment.tests.stage4_fixtures import sample
 from environment.tests.current_stage1 import current_scene
 from environment.tests.test_current_stage_pipeline import accepted_reports
-from environment.base_orchestration.trajectory_builder import build_episode
-from environment.untrusted_orchestration.generate_turns import (
+from environment.trusted.main.trajectory_builder import build_episode
+from environment.untrusted.generate_turns import (
     generate_turns, _plan_branches,
 )
-from environment.untrusted_orchestration.config import (
+from environment.untrusted.config import (
     DEFAULT_CONFIG, load_config,
 )
-from environment.untrusted_orchestration.trusted_prefix import (
+from environment.untrusted.trusted_prefix import (
     compile_trusted_prefixes,
 )
-from environment.untrusted_orchestration.reporting.surface import render_records
-from environment.untrusted_orchestration.scenario.candidate_exploration import (
+from environment.untrusted.reporting.surface import render_records
+from environment.untrusted.scenario.candidate_exploration import (
     enumerate_round_candidates,
 )
-from environment.untrusted_orchestration.scenario.observable_scenarios import (
+from environment.untrusted.scenario.observable_scenarios import (
     TARGETS, classify_observable_scenario, comparable_incoming_tasks,
     feasible_fault_targets,
 )
-from environment.untrusted_orchestration.scenario.single_turn_selection import (
+from environment.untrusted.scenario.single_turn_selection import (
     select_single_turn_candidates,
 )
 
