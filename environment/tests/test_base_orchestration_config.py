@@ -1,6 +1,7 @@
 """Configuration-only Main trajectory workflow and isolated config validation."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -8,6 +9,7 @@ from unittest.mock import patch
 import yaml
 
 from environment.__main__ import main, parser
+from environment.base_orchestration.generate_turns import _rebuild_publication
 from environment.base_orchestration.config import (
     DEFAULT_CONFIG, generate_from_config, load_config,
 )
@@ -175,10 +177,6 @@ class TrajectoryConfigurationTests(TestCase):
 
 
 # Accepted-Scene publication is part of the Stage-3 runner contract.
-import json
-from environment.base_orchestration.generate_turns import _rebuild_publication
-
-
 class AcceptedScenePublicationTests(TestCase):
     def test_rebuild_outputs_only_complete_accepted_scenes(self):
         scenes = [{"task_id": "one", "world": {"name": "original"}},

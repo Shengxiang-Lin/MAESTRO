@@ -6,9 +6,15 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import json
 import unittest
+import yaml
 
 from environment.tests.stage4_fixtures import sample
+from environment.tests.current_stage1 import current_scene
+from environment.tests.test_current_stage_pipeline import accepted_reports
+from environment.base_orchestration.trajectory_builder import build_episode
 from environment.untrusted_orchestration.generate_turns import generate_turns, _plan_branches
+from environment.untrusted_orchestration.config import DEFAULT_CONFIG, load_config
+from environment.untrusted_orchestration.trusted_prefix import compile_trusted_prefixes
 from environment.untrusted_orchestration.reporting.surface import render_records
 from environment.untrusted_orchestration.scenario.candidate_exploration import enumerate_round_candidates
 from environment.untrusted_orchestration.scenario.observable_scenarios import (
@@ -234,16 +240,6 @@ class ScenarioSelectionTests(unittest.TestCase):
 
 
 # Stage-3 Clean References are mandatory for every Stage-4 scenario.
-import yaml
-from environment.untrusted_orchestration.config import (
-    DEFAULT_CONFIG, load_config,
-)
-from environment.untrusted_orchestration.trusted_prefix import compile_trusted_prefixes
-from environment.base_orchestration.trajectory_builder import build_episode
-from environment.tests.current_stage1 import current_scene
-from environment.tests.test_current_stage_pipeline import accepted_reports
-
-
 class Stage3MandatoryTests(unittest.TestCase):
     def test_yaml_omits_or_nulls_clean_reference(self):
         source = yaml.safe_load(DEFAULT_CONFIG.read_text(encoding="utf-8"))

@@ -8,10 +8,16 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from environment.data_export.source_io import digest, read_jsonl
 from environment.base_orchestration.trajectory_builder import build_episode
-from environment.data_export.export import export_dataset
+from environment.data_export.export import (
+    export_dataset, _stage4_scene_input_path, main,
+)
+from environment.data_export.pairing import (
+    PAIR_SCHEMA, VIEW_FILES, annotate_and_pair, verify_paired_views,
+)
 from environment.data_export.splits import (
     load_splits, make_splits, verify_splits,
 )
@@ -87,13 +93,6 @@ class SingleTurnCaseSemanticsTests(unittest.TestCase):
 
 
 # Same-round Stage-3/4 view and counterfactual alignment contracts.
-from unittest.mock import patch
-from environment.data_export.export import _stage4_scene_input_path, main
-from environment.data_export.pairing import (
-    PAIR_SCHEMA, VIEW_FILES, annotate_and_pair, verify_paired_views,
-)
-
-
 def _fixtures():
     clean = {
         "case_id": "clean:scene-1", "scene_id": "scene-1",
