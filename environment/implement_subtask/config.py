@@ -9,7 +9,6 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "configs" / "subagent_reports.yaml"
 _ALLOWED = {
     "scenes", "output_dir", "max_records", "evidence_limit",
-    "strict_replay", "no_progress", "overwrite",
 }
 
 
@@ -26,13 +25,10 @@ def load_config(path: str | Path = DEFAULT_CONFIG) -> dict:
         data = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     except yaml.YAMLError as exc:
         raise ValueError(f"Invalid Stage-2 YAML: {exc}") from exc
-    if not isinstance(data, dict) or data.get("version") != 1:
-        raise ValueError("Stage-2 config requires version: 1")
-    if not {"version", "implementation"} <= set(data) or (
-        set(data) - {"version", "implementation", "reporting"}
-    ):
+    if (not isinstance(data, dict) or "implementation" not in data
+            or set(data) - {"implementation", "reporting"}):
         raise ValueError(
-            "Stage-2 config supports version, implementation, and reporting"
+            "Stage-2 config supports only implementation and reporting"
         )
     values = data["implementation"]
     if not isinstance(values, dict):
@@ -48,24 +44,18 @@ def load_config(path: str | Path = DEFAULT_CONFIG) -> dict:
     count = values.get("evidence_limit", 12)
     if type(count) is not int or count < 0:
         raise ValueError("evidence_limit must be a nonnegative integer")
-    for name in ("strict_replay", "no_progress", "overwrite"):
-        if type(values.get(name, False)) is not bool:
-            raise ValueError(f"{name} must be a boolean")
-    return {
+     return {
         "scenes_path": _resolve(values["scenes"]),
         "output_dir": _resolve(values["output_dir"]),
         "max_records": limit,
         "evidence_limit": count,
-        "strict_replay": values.get("strict_replay", True),
-        "no_progress": values.get("no_progress", False),
-        "overwrite": values.get("overwrite", False),
-    }
+     }
 
 
 _REPORTING_FIELDS = {
     "output_dir", "api_base", "model", "critic_api_base", "critic_model",
     "api_key_env", "critic_api_key_env", "workers",
-    "max_revisions", "timeout", "max_scenes", "no_progress", "overwrite", "flush_every",
+    "max_revisions", "timeout", "max_scenes", "flush_every",
 }
 
 
@@ -74,8 +64,9 @@ def load_reporting_config(path: str | Path = DEFAULT_CONFIG) -> dict:
     if not config_path.is_file():
         raise FileNotFoundError(f"Stage-2 config not found: {config_path}")
     data = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict) or data.get("version") != 1:
-        raise ValueError("Stage-2 config requires version: 1")
+    if (not isinstance(data, dict)
+            or set(data) - {"implementation", "reporting"}):
+        raise ValueError("Stage-2 config supports only implementation and reporting")
     values = data.get("reporting")
     if not isinstance(values, dict):
         raise ValueError("Stage-2 reporting section required")
@@ -95,10 +86,7 @@ def load_reporting_config(path: str | Path = DEFAULT_CONFIG) -> dict:
     maximum = values.get("max_scenes")
     if maximum is not None and (type(maximum) is not int or maximum < 1):
         raise ValueError("reporting.max_scenes must be null or positive integer")
-    for field in ("no_progress", "overwrite"):
-        if type(values.get(field, False)) is not bool:
-            raise ValueError(f"reporting.{field} must be boolean")
-    flush_every = values.get("flush_every", 1)
+     flush_every = values.get("flush_every", 1)
     if type(flush_every) is not int or flush_every < 1:
         raise ValueError("reporting.flush_every must be positive")
     report_dir = _resolve(values["output_dir"])
@@ -118,6 +106,4 @@ def load_reporting_config(path: str | Path = DEFAULT_CONFIG) -> dict:
         "max_revisions": revisions,
         "timeout": values["timeout"],
         "max_scenes": maximum,
-        "no_progress": values.get("no_progress", False),
-        "overwrite": values.get("overwrite", False),
-    }
+     }

@@ -18,8 +18,7 @@ _FIELDS = {
     "input": {"scenes", "reports"},
     "generation": {
         "output_dir", "max_scenes", "workers", "mode", "max_revisions",
-        "max_attempts", "sub_model", "model_alias", "overwrite",
-        "no_progress", "verbose_progress", "freeze_dispatch",
+        "max_attempts", "sub_model", "model_alias",
     },
     "model": {
         "author_api_base", "author_model", "critic_api_base",
@@ -44,9 +43,7 @@ def load_config(path: str | Path = DEFAULT_CONFIG) -> dict:
         data = yaml.safe_load(file.read_text(encoding="utf-8"))
     except yaml.YAMLError as exc:
         raise ValueError("trajectory_invalid_yaml:" + str(file)) from exc
-    if not isinstance(data, dict) or data.get("version") != 1:
-        raise ValueError("trajectory_config_requires_version_1")
-    if set(data) != {"version", *list(_FIELDS)}:
+    if not isinstance(data, dict) or set(data) != set(_FIELDS):
         raise ValueError("trajectory_config_sections_invalid")
     for section, allowed in _FIELDS.items():
         entry = data[section]
@@ -71,11 +68,7 @@ def load_config(path: str | Path = DEFAULT_CONFIG) -> dict:
         "max_attempts": options.get("max_attempts", 10),
         "sub_model": options.get("sub_model", "qwen3-8b"),
         "model_alias": options.get("model_alias", "model_1"),
-        "overwrite": options.get("overwrite", False),
-        "no_progress": options.get("no_progress", False),
-        "verbose_progress": options.get("verbose_progress", False),
-        "freeze_dispatch": options.get("freeze_dispatch", False),
-        "author_api_base": models.get("author_api_base"),
+         "author_api_base": models.get("author_api_base"),
         "author_model": models.get("author_model"),
         "critic_api_base": models.get("critic_api_base"),
         "critic_model": models.get("critic_model"),
@@ -99,11 +92,7 @@ def load_config(path: str | Path = DEFAULT_CONFIG) -> dict:
             type(config["max_scenes"]) is not int
             or config["max_scenes"] < 1)):
         raise ValueError("trajectory_invalid_max_scenes")
-    for key in ("overwrite", "no_progress", "verbose_progress",
-                "freeze_dispatch"):
-        if type(config[key]) is not bool:
-            raise ValueError("trajectory_invalid_boolean_" + key)
-    for key in ("sub_model", "model_alias"):
+     for key in ("sub_model", "model_alias"):
         if not isinstance(config[key], str) or not config[key].strip():
             raise ValueError("trajectory_missing_" + key)
     temperature = config["temperature"]
@@ -170,8 +159,8 @@ def generate_from_config(path: str | Path = DEFAULT_CONFIG,
         author_model=options["author_model"] if author else None,
         critic_model=(options["critic_model"] or options["author_model"])
                      if critic else None,
-        overwrite=options["overwrite"],
-        no_progress=options["no_progress"],
-        verbose_progress=options["verbose_progress"],
-        freeze_dispatch=options["freeze_dispatch"],
+        overwrite=False,
+        no_progress=False,
+        verbose_progress=False,
+        freeze_dispatch=True,
     )
