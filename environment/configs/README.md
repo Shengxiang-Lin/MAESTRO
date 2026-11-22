@@ -1,76 +1,64 @@
-# MAESTRO Stage 1–4 canonical configuration
+# Canonical three-stage generation (500 candidate Scenes)
 
-The four default YAML files are production configurations for **one 500-candidate
-batch**, not the retired 10-scene pilot. Their paths all share the prefix
-`environment/data/batches/candidate_500/`.
+Three maintained YAML files share the batch root
+`environment/data/batches/candidate_500/`:
 
-| Stage | Default YAML | Scene cap | Purpose |
-| --- | --- | --- | --- |
-| 1 | `questions.yaml` | target **500** (up to 2000 seeds) | freeze ProblemSpecs, World and executable Macro DAG; review natural questions |
-| 2 | `subagent_reports.yaml` | **500** published Stage-1 Scenes | rebuild deterministic Oracle; independently review Sub-Agent feedback |
-| 3 | `main_orchestration.yaml` | **500** reviewed Stage-2 Scenes | frozen legal dispatch; independently review Main instructions and completion |
-| 4 | `untrusted_orchestration.yaml` | **500** accepted Stage-3 Scenes | Main-observable A/B1/B2/B3; one reviewed next-decision per fault |
-
-## Run
-
-Requires a local `local-qwen3.5-9b` OpenAI-compatible endpoint at
-`127.0.0.1:8807/v1`, available YAGO corpus at
-`data/world-source/YAGO-4.6`, and sufficient disk space for private
-Stage-4A candidate journals. Run outputs are never overwritten by a YAML
-switch; use a new output directory for incompatible runs. The fixed
-`strict_replay=True` / `freeze_dispatch=True` safety contract is not
-configurable.
+| Stage | YAML | Purpose |
+| --- | --- | --- |
+| Question | `questions.yaml` | 500 frozen candidate ProblemSpecs; reviewed questions |
+| Trusted | `trusted.yaml` | Sub-Agent Oracle + reviewed reports + clean Main history |
+| Untrusted | `untrusted.yaml` | A/B1/B2/B3 scenario-first single next decision |
 
 ```bash
-python -m environment generate-questions --config environment/configs/questions.yaml
-python -m environment quality --config environment/configs/questions.yaml
-python -m environment naturalize-subtasks --config environment/configs/subagent_reports.yaml
-python -m environment generate-main-turns --config environment/configs/main_orchestration.yaml
-python -m environment generate-untrusted-turns --config environment/configs/untrusted_orchestration.yaml
+python -m environment generate-questions
+python -m environment quality
+python -m environment generate-trusted
+python -m environment generate-untrusted-turns
 ```
 
-**Do not run all four commands blindly without checking each `summary.json`.**
-In particular, LLM Question Author/Critic acceptance and Stage-3 trajectory
-acceptance may be below 500. Stage 3 now creates
-`stage3/accepted_scenes.jsonl` from its accepted journal rows. Stage 4 reads
-that file, `stage3/episodes.jsonl`, and `stage2/subtasks.jsonl`, and rejects
-any mismatch between reviewed Clean Reference and trusted evidence.
-
-To inspect intermediate yields:
+After trusted generation, inspect its aggregated summary and internal
+diagnostics before starting the untrusted stage:
 
 ```bash
 ROOT=environment/data/batches/candidate_500
-jq '{status, target, generated, rejected, final_scenes}' "$ROOT/stage1/summary.json"
-jq '{status, oracle_accepted_scenes, oracle_failed_scenes}' "$ROOT/stage2/summary.json"
-jq '{status, accepted_scenes, rejected_scenes, fully_llm_reviewed_scenes}' "$ROOT/stage3/summary.json"
-jq '{status, trusted_prefixes_rejected, available_scenarios, published_scenario_types, main_training_turns}' "$ROOT/stage4/summary.json"
+jq '{status,generated,rejected,final_scenes}' "$ROOT/stage1/summary.json"
+jq '{status,subagent_status,subagent_accepted_scenes,main_status,main_accepted_scenes}' "$ROOT/trusted/summary.json"
+jq '{status,accepted_scenes,rejected_scenes,fully_llm_reviewed_scenes}' "$ROOT/trusted/main/summary.json"
+jq '{status,available_scenarios,published_scenario_types,main_training_turns}' "$ROOT/untrusted/summary.json"
 ```
 
-### Stage-4 bounds
+## Trusted pipeline
 
-The 500-batch defaults use `max_candidates_per_round: 24`,
-`max_distractors_per_fault: 8`, `max_selected_per_round: 2`,
-`target_main_turns: 2000` and 4 LLM workers. They are **bounded candidate
-exploration** and a positive-label budget, not 2000 guaranteed training turns
-or 500 successful untrusted trajectories. B3 is prioritized among *feasible*
-candidates, but every published B3 still needs real, independent,
-Main-visible same-claim evidence. Increase budgets only after auditing the
-30-Scene pilot and use a new output directory when changing caps.
+One `trusted.yaml` config owns the **single** input Scene bank,
+`generation.output_dir`, global Scene cap, exact evidence limit, frozen
+Main dispatch settings, model service, and context-local LLM token/review
+budgets. No repeated input/report/oracle paths or separate Main YAML.
 
-### Stability and quality controls
+- `trusted/subagent/oracle/` is deterministically **rebuilt** from Stage-1
+  Scenes. Typed evidence and source citations remain code-owned.
+- `trusted/subagent/` publishes only fully reviewed Sub-Agent reports.
+  Partial review failures exclude entire Scenes.
+- `trusted/main/` chooses only accepted whole-Scene reports, freezes legal
+  Main assignments, reviews reasoning and task prose, and publishes
+  `accepted_scenes.jsonl`, `episodes.jsonl`, `main_turns.jsonl`.
+- `trusted/summary.json` records both substages and final status.
 
-- Stage 2 Oracle is regenerated from the input Scenes each run. Its
-  `source_subtasks` and `source_scene_index` are derived from
-  `reporting.output_dir/oracle`; neither is a user-configurable duplicate.
-- Stage 3 keeps `freeze_dispatch: true`; routing, tools, DAG and output fields
-  are never changed by a prose Author. No Delegate fallback is published.
-- Stage 4 retains frozen prior dispatches and published reports, uses one
-  atomic fault per candidate and does **not** execute future recovery actions.
-  Template mode is for diagnostics only, never reviewed LLM supervision.
-- `status: partial` may be legitimate after independent review rejects some
-  Scenes. Never silently count rejected reports or fallback turns as accepted.
-- For evaluation, split by original Scene or stronger shared-source template
-  identity; do not place two perturbations of the same Scene into train/test.
+The Stage-2/Stage-3 historic journal names and exported dataset schema
+identifiers persist for training compatibility, but there is only **one**
+trusted generation command.
 
-Prior local pilot YAMLs were intentionally removed from `configs/`; recreate
-small experiments by copying the canonical YAML to an isolated run directory.
+## Untrusted pipeline
+
+`untrusted.yaml` requires `trusted/main/accepted_scenes.jsonl`,
+`trusted/subagent/subtasks.jsonl` and `trusted/main/episodes.jsonl`.
+A clean reference is mandatory. The 500-batch defaults use 24 candidates
+per round, 8 distractors per fault, 2 selected per round and a **2,000**
+positive-decision budget. These are upper bounds, not guaranteed yields.
+B3 must have a real, independent, publicly visible cross-report witness;
+one fault cannot silently create a B3 label without that evidence.
+
+Fixed safety choices (strict replay, frozen DAG dispatch and no overwrite)
+live in code and are **not configurable YAML switches**. Review failures
+and fallback language never count as accepted LLM-positive examples.
+Use fresh output directories when code, inputs or substantive parameters
+change; do not mix incompatible checkpoint signatures.

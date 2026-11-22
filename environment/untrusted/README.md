@@ -1,12 +1,12 @@
-# Stage 4 — Main-observable unreliable feedback (single-turn)
+# Untrusted Stage — Main-observable unreliable feedback (single-turn)
 
 ```bash
 python -m environment generate-untrusted-turns \
-  --config environment/configs/untrusted_orchestration.yaml
+  --config environment/configs/untrusted.yaml
 ```
 
-Stage 4 **requires** `stage3/accepted_scenes.jsonl` and the corresponding
-reviewed `stage3/episodes.jsonl`. The retired `Stage 1 → Stage 2 → Stage 4`
+The untrusted stage **requires** `trusted/main/accepted_scenes.jsonl` and the corresponding
+reviewed `trusted/main/episodes.jsonl`. The retired `Stage 1 → Stage 2 → Stage 4`
 template-bootstrap path is unsupported and raises on missing Stage-3 input.
 The code still independently recompiles Stage-1/2 execution to **validate**
 the supplied Stage-3 dispatch waves and returned evidence; this is not a
@@ -47,7 +47,7 @@ conflict. Stage 4A independently reconstructs the public witness.
 - `publication.py`: separate positive turns, failed trials and private
   audit/supervision labels
 - `generate_turns.py`: bounded candidate orchestration and resumable
-  Stage 4A/4B/4C journals
+  untrusted 4A/4B/4C journals
 
 The only execution unit is `single_turn`, not multi-round recovery. The
 internal `scenario_mode` label also uses `single_turn`. A positive sample
