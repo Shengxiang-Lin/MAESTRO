@@ -21,6 +21,7 @@ from environment.base_orchestration.trajectory_builder import _answer_text
 from .source_io import digest, read_jsonl, settings_for
 from .audit import audit_dataset, audit_output
 from .private_context import publish_private_context
+from .pairing import annotate_and_pair, VIEW_FILES, PAIR_SCHEMA
 
 CASE_SCHEMA = "maestro.paired_case.v1"
 DECISION_SCHEMA = "maestro.main_decision.v1"
@@ -76,6 +77,29 @@ def _check_clean(clean: dict, scene_id: str, scene: dict):
     if not isinstance(ref, str) or not ref:
         raise ValueError("missing_stage3_clean_reference_id")
     return ref
+
+
+def _stage4_scene_input_path(
+    stage1_path: Path, stage3_turns_path: Path,
+    scenes: dict[str, dict], clean: dict[str, dict],
+) -> Path:
+    """Validate Stage-3 accepted Scene bank used by current Stage 4.
+
+    Stage 3 may reject entire trajectories. Stage 4 therefore consumes
+    accepted_scenes.jsonl, which can be a strict subset of Stage-1 input.
+    Older exports without the accepted-scene file remain supported only
+    when the Stage-4 manifest matches the original Stage-1 input.
+    """
+    accepted_path = Path(stage3_turns_path).parent / "accepted_scenes.jsonl"
+    if not accepted_path.is_file():
+        return Path(stage1_path)
+    accepted = _index(read_jsonl(accepted_path), "task_id",
+                      "stage3_accepted_scene")
+    if (set(accepted) != set(clean)
+            or any(sid not in scenes or accepted[sid] != scenes[sid]
+                   for sid in accepted)):
+        raise ValueError("stage3_accepted_scenes_differ_from_clean_bank")
+    return accepted_path
 
 
 def _case_for_clean(scene: dict, episode: dict):
@@ -352,8 +376,6 @@ def export_dataset(
         raise FileNotFoundError("missing_stage4_generation_manifest")
     source_settings = {
         "stage3": settings_for(paths[2], paths[0], "stage3"),
-        "stage4": settings_for(stage4_dir / "main_turns.jsonl",
-                               paths[0], "stage4"),
     }
     scenes = _index(read_jsonl(paths[0], progress=progress,
                                desc="Read Scenes"), "task_id", "scene")
@@ -366,6 +388,12 @@ def export_dataset(
         _check_clean(episode, scene_id, scenes[scene_id])
     if not clean:
         raise ValueError("empty_clean_episode_collection")
+    stage4_scenes_path = _stage4_scene_input_path(
+        paths[0], paths[2], scenes, clean,
+    )
+    source_settings["stage4"] = settings_for(
+        stage4_dir / "main_turns.jsonl", stage4_scenes_path, "stage4",
+    )
     cases = [
         _case_for_clean(scenes[scene_id], episode)
         for scene_id, episode in tqdm(sorted(clean.items()), desc="Clean Cases",
@@ -401,6 +429,8 @@ def export_dataset(
     ], scenes, accepted, states, progress=progress)
     if not decisions:
         raise ValueError("no_main_decisions")
+    # Metadata only: never modify policy prompts or expert reference actions.
+    pairs = annotate_and_pair(cases, decisions)
     quality = audit_dataset(cases, decisions, labels, progress=progress)
     if strict_conflicts and quality["conflicting_prompt_groups"]:
         raise ValueError("conflicting_labels_for_identical_prompt")
@@ -413,7 +443,14 @@ def export_dataset(
     _write_jsonl(output_dir / "decisions.jsonl", decisions, progress=progress)
     _write_jsonl(output_dir / "private" / "decision_labels.jsonl",
                  labels, progress=progress)
-    # Validate persisted base records; method adapters belong to baseline/*.
+    views = {
+        VIEW_FILES[0]: [d for d in decisions if d["source"] == "clean"],
+        VIEW_FILES[1]: [d for d in decisions if d["source"] == "untrusted"],
+        VIEW_FILES[2]: pairs,
+    }
+    for name, rows in views.items():
+        _write_jsonl(output_dir / name, rows, progress=progress)
+    # Validate persisted records and pair views; adapters belong to baseline/*.
     on_disk = audit_output(output_dir, progress=progress)
     if on_disk != quality:
         raise RuntimeError("base_data_quality_round_trip_mismatch")
@@ -423,6 +460,7 @@ def export_dataset(
         "schema": DATASET_SCHEMA,
         "source_sha256": {
             "scenes": digest(paths[0]),
+            "stage4_scenes": digest(stage4_scenes_path),
             "clean_episodes": digest(paths[1]),
             "clean_turns": digest(paths[2]),
             "stage4_manifest": digest(stage4_dir / "manifest.json"),
@@ -438,6 +476,16 @@ def export_dataset(
         },
         "scene_count": len(clean),
         "case_count": len(cases),
+        "derived_file_sha256": {
+            name: digest(output_dir / name) for name in VIEW_FILES
+        },
+        "pair_schema": PAIR_SCHEMA,
+        "paired_decisions": len(pairs),
+        "pairing_semantics": (
+            "Same Scene and decision round with identical Clean Reference; "
+            "clean and faulty histories are different contexts, NOT ranked "
+            "preference outcomes. preference_label is null."
+        ),
         "decision_count": len(decisions),
         "decision_sources": dict(sorted(counts.items())),
         "stage4_journal_outcomes": dict(sorted(status_counts.items())),
