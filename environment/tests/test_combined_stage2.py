@@ -241,44 +241,40 @@ class CombinedStage2Tests(unittest.TestCase):
             self.assertTrue(all("macro_task_id" in item for item in actual))
             self.assertTrue(all("stale" not in item for item in actual))
 
-    def test_cli_scenes_dispatches_combined_and_rejects_double_inputs(self):
+    def test_cli_dispatches_single_trusted_stage(self):
+        from environment.trusted.config import DEFAULT_CONFIG, load_config
         parsed = parser().parse_args([
-            "naturalize-subtasks", "--config",
-            "environment/configs/subagent_reports.yaml",
+            "generate-trusted", "--config", str(DEFAULT_CONFIG),
             "--scenes", "environment/data/example/questions/scenes.jsonl",
             "--output-dir", "environment/data/out",
         ])
         self.assertIsNotNone(parsed.scenes)
-        with patch("environment.__main__.generate_subagent_reports",
-                   return_value={"status": "done"}) as called:
+        with patch(
+            "environment.__main__.generate_trusted_from_config",
+            return_value={"status": "done"},
+        ) as called:
             self.assertEqual(main([
-                "naturalize-subtasks",
-                "--config", "environment/configs/subagent_reports.yaml",
+                "generate-trusted",
+                "--config", str(DEFAULT_CONFIG),
                 "--scenes", "environment/data/example/questions/scenes.jsonl",
                 "--output-dir", "environment/data/out",
             ]), 0)
             self.assertEqual(called.call_count, 1)
-            self.assertEqual(
-                called.call_args.kwargs["evidence_limit"], 12
-            )
-        # A config-only command now takes implementation.scenes and
-        # performs both Oracle and Sub-Agent report generation.
-        from environment.trusted.subagent.config import DEFAULT_CONFIG, load_config
-        with patch("environment.__main__.generate_subagent_reports",
-                   return_value={"status": "done"}) as from_config:
+            self.assertEqual(called.call_args.kwargs["output_dir"],
+                             Path("environment/data/out"))
+        with patch(
+            "environment.__main__.generate_trusted_from_config",
+            return_value={"status": "partial"},
+        ) as called:
             self.assertEqual(main([
-                "naturalize-subtasks", "--config", str(DEFAULT_CONFIG),
+                "generate-trusted", "--config", str(DEFAULT_CONFIG),
             ]), 0)
-            self.assertEqual(
-                from_config.call_args.kwargs["scenes_path"],
-                load_config(DEFAULT_CONFIG)["scenes_path"],
-            )
-        with self.assertRaises(SystemExit):
-            main([
-                "naturalize-subtasks",
-                "--scenes", "scenes.jsonl",
-                "--source-subtasks", "old.jsonl",
-            ])
+            called.assert_called_once()
+            self.assertTrue(load_config(DEFAULT_CONFIG)["scenes_path"].is_absolute())
+        for old in ("naturalize-subtasks", "generate-main-turns"):
+            with self.assertRaises(SystemExit):
+                parser().parse_args([old])
+
 
 
 if __name__ == "__main__":
