@@ -1,4 +1,4 @@
-"""Configuration-only Main trajectory workflow and isolated config validation."""
+"""Unified trusted-stage configuration, Main contract, and publication tests."""
 from __future__ import annotations
 
 import json
@@ -8,86 +8,71 @@ from unittest import TestCase
 from unittest.mock import patch
 import yaml
 
-from environment.__main__ import main, parser
-from environment.trusted.main.generate_turns import _rebuild_publication
-from environment.trusted.main.config import (
-    DEFAULT_CONFIG, generate_from_config, load_config,
+from environment.__main__ import parser
+from environment.trusted.config import (
+    DEFAULT_CONFIG, load_config,
 )
+from environment.trusted.generate import generate_from_config
+from environment.trusted.main.generate_turns import _rebuild_publication
 
 
 class TrajectoryConfigurationTests(TestCase):
-    def test_functional_package_and_yaml_names(self):
-        from environment.trusted import main as base_orchestration
-        from environment.trusted.main.config import DEFAULT_CONFIG
+    def test_functional_package_and_one_trusted_yaml(self):
+        from environment.trusted import main, subagent
         from environment.trusted.main.trajectory_builder import build_episode
         from environment.trusted.main.generate_turns import generate_turns
-        self.assertIsNotNone(base_orchestration)
+        self.assertIsNotNone(main)
+        self.assertIsNotNone(subagent)
         self.assertTrue(callable(build_episode))
         self.assertTrue(callable(generate_turns))
-        self.assertEqual(DEFAULT_CONFIG.name, "main_orchestration.yaml")
+        self.assertEqual(DEFAULT_CONFIG.name, "trusted.yaml")
         self.assertTrue(DEFAULT_CONFIG.is_file())
 
-    def test_configs_are_independent_and_root_relative(self):
+    def test_config_paths_and_three_stages(self):
         cfg = load_config()
-        self.assertEqual(DEFAULT_CONFIG.name, "main_orchestration.yaml")
         self.assertTrue(cfg["scenes_path"].is_absolute())
-        self.assertTrue(cfg["reports_path"].is_absolute())
         self.assertTrue(cfg["output_dir"].is_absolute())
         self.assertTrue(str(cfg["scenes_path"]).endswith(
             "/questions/scenes.jsonl"
         ))
-        self.assertTrue(str(cfg["reports_path"]).endswith(
-            "/subtasks.jsonl"
-        ))
-        self.assertEqual(cfg["mode"], "llm")
-        self.assertEqual(
-            cfg["workers"],
-            yaml.safe_load(DEFAULT_CONFIG.read_text())["generation"]["workers"],
-        )
+        self.assertTrue(str(cfg["output_dir"]).endswith("/trusted"))
+        self.assertEqual(cfg["subagent_workers"], 10)
+        self.assertEqual(cfg["main_workers"], 8)
         self.assertEqual(cfg["author_model"], "local-qwen3.5-9b")
-
         from environment.config import DEFAULT_CONFIG as QUESTIONS
-        from environment.trusted.subagent.config import DEFAULT_CONFIG as SUBAGENTS
+        from environment.untrusted.config import DEFAULT_CONFIG as UNTRUSTED
         self.assertEqual(QUESTIONS.name, "questions.yaml")
-        self.assertEqual(SUBAGENTS.name, "subagent_reports.yaml")
-        self.assertEqual({QUESTIONS.parent, SUBAGENTS.parent,
+        self.assertEqual(UNTRUSTED.name, "untrusted.yaml")
+        self.assertEqual({QUESTIONS.parent, UNTRUSTED.parent,
                           DEFAULT_CONFIG.parent}, {DEFAULT_CONFIG.parent})
         self.assertEqual(set(parser()._subparsers._group_actions[0].choices), {
-            "generate-questions", "quality", "naturalize-subtasks",
-            "generate-main-turns", "generate-untrusted-turns",
+            "generate-questions", "quality", "generate-trusted",
+            "generate-untrusted-turns",
         })
 
-    def test_runner_uses_yaml_values_without_hidden_defaults(self):
+    def test_runner_uses_single_yaml_values(self):
         with patch(
-            "environment.generate_question.authoring.backend.OpenAICompatibleBackend"
-        ) as backend, patch(
-            "environment.trusted.main.generate_turns.generate_turns",
+            "environment.trusted.generate.generate_trusted",
             return_value={"status": "done"},
         ) as runner:
             result = generate_from_config()
         self.assertEqual(result["status"], "done")
-        self.assertEqual(backend.call_count, 2)
-        self.assertEqual(backend.call_args_list[0].kwargs["max_tokens"], 2800)
-        self.assertEqual(backend.call_args_list[1].kwargs["max_tokens"], 1200)
         kwargs = runner.call_args.kwargs
-        self.assertEqual(
-            kwargs["workers"],
-            yaml.safe_load(DEFAULT_CONFIG.read_text())["generation"]["workers"],
-        )
-        self.assertEqual(kwargs["max_revisions"], 2)
-        self.assertEqual(
-            kwargs["max_attempts"],
-            yaml.safe_load(DEFAULT_CONFIG.read_text())["generation"]["max_attempts"],
-        )
+        self.assertEqual(kwargs["subagent_workers"], 10)
+        self.assertEqual(kwargs["main_workers"], 8)
+        self.assertEqual(kwargs["subagent_max_revisions"], 2)
+        self.assertEqual(kwargs["main_max_revisions"], 2)
+        self.assertEqual(kwargs["max_attempts"], 16)
         self.assertEqual(kwargs["author_model"], "local-qwen3.5-9b")
         self.assertEqual(kwargs["critic_model"], "local-qwen3.5-9b")
         self.assertTrue(kwargs["scenes_path"].is_absolute())
 
-    def test_removed_fallback_option_is_not_accepted(self):
-        with self.assertRaisesRegex(ValueError, "trajectory_unknown_override"):
+    def test_removed_fallback_and_old_cli_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "trusted_unknown_override"):
             generate_from_config(allow_delegate_fallback=True)
-        with self.assertRaises(SystemExit):
-            parser().parse_args(["generate-main-turns", "--allow-delegate-fallback"])
+        for cmd in ("generate-main-turns", "naturalize-subtasks"):
+            with self.assertRaises(SystemExit):
+                parser().parse_args([cmd])
 
     def test_local_model_cost_is_zero_without_pricing_warning(self):
         from base.engine.async_llm import (
@@ -132,48 +117,27 @@ class TrajectoryConfigurationTests(TestCase):
             self.assertEqual(ModelPricing.get_price(unknown, "output"), 0)
             warning.assert_called_once()
 
-    def test_template_mode_does_not_construct_llm_backends(self):
-        with patch(
-            "environment.generate_question.authoring.backend.OpenAICompatibleBackend"
-        ) as backend, patch(
-            "environment.trusted.main.generate_turns.generate_turns",
-            return_value={"status": "done"},
-        ) as runner:
-            generate_from_config(mode="template", max_scenes=4)
-        backend.assert_not_called()
-        self.assertIsNone(runner.call_args.kwargs["author"])
-        self.assertIsNone(runner.call_args.kwargs["critic"])
-        self.assertEqual(runner.call_args.kwargs["max_scenes"], 4)
+    def test_unreviewed_template_mode_is_not_canonical_trusted_cli(self):
+        with self.assertRaises(SystemExit):
+            parser().parse_args(["generate-trusted", "--mode", "template"])
 
     def test_invalid_unknown_or_mismatched_settings_fail(self):
-        template = yaml.safe_load(DEFAULT_CONFIG.read_text(encoding="utf-8"))
         with TemporaryDirectory() as folder:
             target = Path(folder) / "config.yaml"
-            invalid = yaml.safe_load(DEFAULT_CONFIG.read_text(encoding="utf-8"))
-            invalid["generation"]["unused_field"] = 5
-            target.write_text(yaml.safe_dump(invalid), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "unknown_generation"):
-                load_config(target)
-            invalid = yaml.safe_load(DEFAULT_CONFIG.read_text(encoding="utf-8"))
-            invalid["generation"]["allow_delegate_fallback"] = "false"
-            target.write_text(yaml.safe_dump(invalid), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "unknown_generation"):
-                load_config(target)
-            invalid = yaml.safe_load(DEFAULT_CONFIG.read_text(encoding="utf-8"))
-            invalid["generation"]["workers"] = 0
-            target.write_text(yaml.safe_dump(invalid), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "invalid_workers"):
-                load_config(target)
-            invalid = yaml.safe_load(DEFAULT_CONFIG.read_text(encoding="utf-8"))
-            invalid["model"]["author_max_tokens"] = -1
-            target.write_text(yaml.safe_dump(invalid), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "invalid_author_max_tokens"):
-                load_config(target)
-            invalid = yaml.safe_load(DEFAULT_CONFIG.read_text(encoding="utf-8"))
-            invalid["input"]["scenes"] = ""
-            target.write_text(yaml.safe_dump(invalid), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "path_must_be_nonempty"):
-                load_config(target)
+            source = yaml.safe_load(DEFAULT_CONFIG.read_text(encoding="utf-8"))
+            for section, key, value, error in (
+                ("generation", "unused_field", 5, "unknown_or_invalid_section"),
+                ("generation", "allow_delegate_fallback", False, "unknown_or_invalid_section"),
+                ("main", "workers", 0, "invalid_main_workers"),
+                ("main", "author_max_tokens", -1, "invalid_main_author_max_tokens"),
+                ("input", "scenes", "", "path_must_be_nonempty"),
+            ):
+                with self.subTest(section=section, key=key):
+                    invalid = json.loads(json.dumps(source))
+                    invalid[section][key] = value
+                    target.write_text(yaml.safe_dump(invalid), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, error):
+                        load_config(target)
 
 
 # Accepted-Scene publication is part of the Stage-3 runner contract.

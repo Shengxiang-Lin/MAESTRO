@@ -38,18 +38,18 @@ class Stage2ConfigTests(unittest.TestCase):
         self.assertEqual(cfg["evidence_limit"], 12)
         cmds = parser()._subparsers._group_actions[0].choices
         self.assertEqual(
-            set(cmds), {"generate-questions", "quality", "naturalize-subtasks", "generate-main-turns", "generate-untrusted-turns"}
+            set(cmds), {"generate-questions", "quality", "generate-trusted",
+                        "generate-untrusted-turns"}
         )
 
     def test_invalid_config_fails(self):
         with tempfile.TemporaryDirectory() as td:
             file = Path(td) / "bad.yaml"
-            file.write_text(
-                "implementation:\n  scenes: path.jsonl\n"
-                "  output_dir: output\n  evidence_limit: -1\n",
-                encoding="utf-8",
-            )
-            with self.assertRaisesRegex(ValueError, "nonnegative"):
+            import yaml
+            config = yaml.safe_load(DEFAULT_CONFIG.read_text(encoding="utf-8"))
+            config["generation"]["evidence_limit"] = -1
+            file.write_text(yaml.safe_dump(config), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "invalid_evidence_limit"):
                 load_config(file)
 
 

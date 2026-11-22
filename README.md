@@ -18,46 +18,31 @@ The reference platform is Linux x86_64, with PyTorch's CUDA 13.0 build (`2.13.0+
 
 ## MAESTRO dataset workflows
 
-Three trusted workflows and an independent round-local untrusted orchestration workflow share frozen Scene and evidence contracts.
-All paths, model endpoints, worker counts and output directories live in
-[environment/configs](environment/configs/README.md).
+The maintained dataset environment has three stages: **Question → Trusted →
+Untrusted**. Stage 2 runs both reviewed Sub-Agent reports and reviewed clean
+Main-Agent episodes from a single YAML and command.
 
 ```bash
-python -m environment generate-questions --config environment/configs/questions_task_plan.yaml
-python -m environment naturalize-subtasks --config environment/configs/subagent_reports.yaml
-python -m environment generate-main-turns --config environment/configs/main_orchestration.yaml
-python -m environment generate-untrusted-turns --config environment/configs/untrusted_orchestration.yaml
+python -m environment generate-questions
+python -m environment quality
+python -m environment generate-trusted
+python -m environment generate-untrusted-turns
+python -m environment.data_export --batch-dir environment/data/batches/candidate_500
 ```
 
-The first workflow constructs frozen Macro DAGs and publishes Question
-Author/Critic-reviewed questions from a fixed 100-candidate pool; the second materializes exact evidence traces and reviewed
-Sub-Agent responses; the third generates trusted, cumulative-history
-Main-Agent decision trajectories. The fourth workflow branches from an accepted
-Main decision round, injects a last-batch primitive evidence fault, and
-executes dynamic recovery and no-repair counterfactuals. Rejected cases are
-not silently accepted or replaced to hit a quota.
+The first stage builds a frozen executable Macro DAG and reviewed question.
+The trusted stage first realizes and reviews Sub-Agent reports, then builds
+dependency-safe reviewed Main histories. The untrusted stage branches at a
+Main-visible feedback round, injects one executed atomic fault, and publishes
+one valid next decision (not a completed recovery rollout). Rejected or
+fallback samples are not silently promoted to accepted labels.
 
-Implementation details: [environment/README.md](environment/README.md).
+Defaults and architecture: [environment/configs](environment/configs/README.md)
+and [environment/README.md](environment/README.md).
 
-## Migrating existing generated data
-
-Previously generated `envir/data/` outputs are ignored by Git and are **not**
-moved automatically by `git pull`. To reuse your accepted Scene/report/Base
-Episode files with the new default configurations, from the repository root
-run:
-
-```bash
-mkdir -p environment/data
-cp -a envir/data/. environment/data/
-```
-
-Then run the fourth workflow using
-`python -m environment generate-untrusted-turns --config environment/configs/untrusted_orchestration.yaml`.
-The old *tracked* `environment/` implementation is deleted by the rename;
-local ignored/untracked files should be backed up separately. Do not resume
-old `envir` checkpoints after code-path/signature changes.
-
-
+Do not resume checkpoints across substantive changes in code, prompts or
+input signatures. Previously generated data are not moved automatically by
+`git pull`; use a new batch directory for incompatible runs.
 
 ## Repository layout
 

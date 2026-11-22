@@ -23,67 +23,49 @@ from environment.untrusted.config import (
 
 
 class CanonicalStagePathsTests(TestCase):
-    def test_paths_are_functional_and_shared_by_every_stage(self):
+    def test_one_trusted_yaml_drives_clean_subagent_and_main(self):
         stage1 = load_questions(QUESTIONS)
         subtask = load_subtasks(REPORTS)
         reports = load_reporting_config(REPORTS)
         main = load_main(MAIN)
-        stage4 = load_untrusted(UNTRUSTED)
+        untrusted = load_untrusted(UNTRUSTED)
         root = Path(__file__).resolve().parents[1] / "data"
-        pilot = root / "batches" / "candidate_500"
+        batch = root / "batches" / "candidate_500"
         self.assertEqual(QUESTIONS.name, "questions.yaml")
-        self.assertEqual(REPORTS.name, "subagent_reports.yaml")
-        self.assertEqual(MAIN.name, "main_orchestration.yaml")
-        self.assertEqual(UNTRUSTED.name, "untrusted_orchestration.yaml")
+        self.assertEqual(REPORTS.name, "trusted.yaml")
+        self.assertEqual(MAIN, REPORTS)
+        self.assertEqual(UNTRUSTED.name, "untrusted.yaml")
         self.assertEqual(stage1["generation"]["target"], 500)
         self.assertGreaterEqual(stage1["input"]["max_records"], 500)
+        self.assertEqual(stage1["generation"]["output_dir"],
+                         "environment/data/batches/candidate_500/stage1")
+        trusted = batch / "trusted"
+        self.assertEqual(subtask["output_dir"], trusted / "subagent" / "oracle")
+        self.assertEqual(reports["output_dir"], trusted / "subagent")
         self.assertEqual(
-            stage1["generation"]["output_dir"],
-            "environment/data/batches/candidate_500/stage1",
+            reports["source_subtasks"], subtask["output_dir"] / "subtasks.jsonl"
         )
-        self.assertEqual(subtask["output_dir"], pilot / "stage2" / "oracle")
-        self.assertEqual(reports["output_dir"], pilot / "stage2")
-        self.assertEqual(
-            reports["source_subtasks"],
-            subtask["output_dir"] / "subtasks.jsonl",
-        )
-        scenes = pilot / "stage1" / "questions" / "scenes.jsonl"
+        scenes = batch / "stage1" / "questions" / "scenes.jsonl"
         self.assertEqual(subtask["scenes_path"], scenes)
         self.assertEqual(main["scenes_path"], scenes)
-        # Stage 4 consumes ONLY reviewed and published Stage-3 Scenes.
-        self.assertEqual(
-            stage4["scenes_path"], pilot / "stage3" / "accepted_scenes.jsonl",
-        )
-        self.assertEqual(
-            main["reports_path"], reports["output_dir"] / "subtasks.jsonl",
-        )
-        self.assertEqual(stage4["reports_path"], main["reports_path"])
-        self.assertEqual(main["output_dir"], pilot / "stage3")
-        self.assertEqual(stage4["output_dir"], pilot / "stage4")
-        for p in (subtask["output_dir"], reports["output_dir"],
-                  main["output_dir"], stage4["output_dir"]):
-            self.assertNotRegex(str(p), r"v\d+[_\.]\d+")
-        self.assertEqual(stage4["clean_episodes_path"],
-                         main["output_dir"] / "episodes.jsonl")
-        # The Stage-2 bank may be larger than the Stage-3/4 pilot.
-        # Check the handoff capacity, not a stale pilot-specific count.
-        self.assertEqual(reports["max_scenes"], subtask["max_records"])
-        self.assertGreaterEqual(reports["max_scenes"], main["max_scenes"])
-        # Stage 3 may build a larger reviewed bank than the Stage-4 pilot.
-        # Avoid coupling this handoff test to an outdated Stage-3 quota.
-        self.assertGreaterEqual(main["max_scenes"], stage4["max_scenes"])
-        self.assertEqual(stage4["max_scenes"], 500)
-        self.assertEqual(stage4["scenes_path"],
+        self.assertEqual(main["reports_path"], reports["output_dir"] / "subtasks.jsonl")
+        self.assertEqual(main["output_dir"], trusted / "main")
+        self.assertEqual(untrusted["scenes_path"],
                          main["output_dir"] / "accepted_scenes.jsonl")
-        self.assertEqual(stage4["target_main_turns"], 2000)
-        self.assertIsNone(stage4["branches_per_scene"])
-        self.assertEqual(stage4["round_sampling_strategy"], "chronological")
-        self.assertNotIn("decision_unit", stage4)
-        self.assertNotIn("max_post_fork_rounds", stage4)
+        self.assertEqual(untrusted["reports_path"], main["reports_path"])
+        self.assertEqual(untrusted["clean_episodes_path"],
+                         main["output_dir"] / "episodes.jsonl")
+        self.assertEqual(untrusted["output_dir"], batch / "untrusted")
+        self.assertEqual(reports["max_scenes"], subtask["max_records"])
+        self.assertGreaterEqual(main["max_scenes"], untrusted["max_scenes"])
+        self.assertEqual(untrusted["max_scenes"], 500)
+        self.assertEqual(untrusted["target_main_turns"], 2000)
+        self.assertIsNone(untrusted["branches_per_scene"])
+        self.assertEqual(untrusted["round_sampling_strategy"], "chronological")
+        self.assertNotIn("decision_unit", untrusted)
+        self.assertNotIn("max_post_fork_rounds", untrusted)
         self.assertNotIn("freeze_dispatch", main)
-        self.assertNotIn("max_fault_atoms", stage4)
-        self.assertNotIn("delayed_evidence_probability", stage4)
-        self.assertEqual(stage4["mode"], "llm")
+        self.assertEqual(untrusted["mode"], "llm")
 
     def test_stage4_yaml_adapter_matches_runner_signature(self):
         """Canonical Stage-4 YAML must match the maintained runner API.
@@ -115,21 +97,22 @@ class CanonicalStagePathsTests(TestCase):
                 self.assertEqual(summary, {"validated": True})
                 runner.assert_called_once()
 
-    def test_stage3_public_cli_routes_to_config_without_old_runner(self):
+    def test_trusted_public_cli_routes_to_unified_runner(self):
         with patch(
-            "environment.__main__.generate_main_from_config",
+            "environment.__main__.generate_trusted_from_config",
             return_value={"status": "done"},
         ) as generate:
             result = main([
-                "generate-main-turns",
+                "generate-trusted",
                 "--config", str(MAIN), "--max-scenes", "12",
-                "--output-dir", "environment/data/pilots/stage3",
-                "--mode", "template", "--workers", "2",
+                "--output-dir", "environment/data/pilots/trusted",
             ])
         self.assertEqual(result, 0)
         self.assertEqual(generate.call_args.kwargs["max_scenes"], 12)
-        self.assertEqual(generate.call_args.kwargs["mode"], "template")
-        self.assertEqual(generate.call_args.kwargs["workers"], 2)
+        self.assertEqual(
+            generate.call_args.kwargs["output_dir"],
+            Path("environment/data/pilots/trusted"),
+        )
 
     def test_batched_evidence_is_private_not_in_public_sft(self):
         from environment.untrusted.inspection.visible_claim_state import (

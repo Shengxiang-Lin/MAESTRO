@@ -1,95 +1,89 @@
-"""Canonical Stage 1-4 YAML and CLI expose no fixed operational flags."""
+"""Three canonical YAMLs expose no fixed operational toggles or legacy CLIs."""
 from __future__ import annotations
 
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-
 import yaml
 
 from environment.__main__ import parser
 from environment.config import (
-    load_config as load_stage1, args_from_config, DEFAULT_CONFIG as STAGE1,
+    load_config as load_questions, args_from_config,
+    DEFAULT_CONFIG as QUESTIONS,
 )
-from environment.trusted.subagent.config import (
-    load_config as load_stage2,
-    load_reporting_config,
-    DEFAULT_CONFIG as STAGE2,
-)
-from environment.trusted.main.config import (
-    load_config as load_stage3, DEFAULT_CONFIG as STAGE3,
+from environment.trusted.config import (
+    DEFAULT_CONFIG as TRUSTED, load_config as load_trusted,
 )
 from environment.untrusted.config import (
-    load_config as load_stage4, DEFAULT_CONFIG as STAGE4,
+    DEFAULT_CONFIG as UNTRUSTED, load_config as load_untrusted,
 )
 
 
 class FixedConfigurationSurfaceTests(unittest.TestCase):
-    def test_four_yaml_files_have_no_version_or_fixed_operational_flags(self):
+    def test_three_yaml_files_are_canonical(self):
         forbidden = {
             "version", "overwrite", "no_progress", "verbose_progress",
             "strict_replay", "freeze_dispatch",
         }
-        for path in (STAGE1, STAGE2, STAGE3, STAGE4):
-            with self.subTest(stage=path.name):
+        for path, loader in (
+            (QUESTIONS, load_questions), (TRUSTED, load_trusted),
+            (UNTRUSTED, load_untrusted),
+        ):
+            with self.subTest(config=path.name):
                 raw = yaml.safe_load(path.read_text(encoding="utf-8"))
                 self.assertNotIn("version", raw)
-                for section, values in raw.items():
-                    self.assertTrue(forbidden.isdisjoint(values), section)
-                with TemporaryDirectory() as temp:
-                    bad = deepcopy(raw)
-                    bad["version"] = 1
-                    config = Path(temp) / "invalid.yaml"
-                    config.write_text(yaml.safe_dump(bad), encoding="utf-8")
-                    loader = {
-                        STAGE1: load_stage1,
-                        STAGE2: load_stage2,
-                        STAGE3: load_stage3,
-                        STAGE4: load_stage4,
-                    }[path]
+                for group, values in raw.items():
+                    self.assertTrue(forbidden.isdisjoint(values), group)
+                with TemporaryDirectory() as temporary:
+                    invalid = deepcopy(raw)
+                    invalid["version"] = 1
+                    config = Path(temporary) / "invalid.yaml"
+                    config.write_text(yaml.safe_dump(invalid), encoding="utf-8")
                     with self.assertRaises(ValueError):
                         loader(config)
+        for removed in ("subagent_reports.yaml", "main_orchestration.yaml",
+                        "untrusted_orchestration.yaml"):
+            self.assertFalse((TRUSTED.parent / removed).exists(), removed)
 
-    def test_stage_flags_are_code_owned_not_configurable(self):
-        for path, loader, section, forbidden in (
-            (STAGE1, load_stage1, "generation", "overwrite"),
-            (STAGE1, load_stage1, "generation", "no_progress"),
-            (STAGE2, load_stage2, "implementation", "strict_replay"),
-            (STAGE2, load_stage2, "reporting", "overwrite"),
-            (STAGE3, load_stage3, "generation", "freeze_dispatch"),
-            (STAGE3, load_stage3, "generation", "verbose_progress"),
-            (STAGE4, load_stage4, "generation", "no_progress"),
+    def test_fixed_flags_cannot_be_added_to_yaml(self):
+        for path, loader, section, field in (
+            (QUESTIONS, load_questions, "generation", "overwrite"),
+            (QUESTIONS, load_questions, "generation", "no_progress"),
+            (TRUSTED, load_trusted, "generation", "strict_replay"),
+            (TRUSTED, load_trusted, "subagent", "overwrite"),
+            (TRUSTED, load_trusted, "main", "freeze_dispatch"),
+            (TRUSTED, load_trusted, "main", "verbose_progress"),
+            (UNTRUSTED, load_untrusted, "generation", "no_progress"),
         ):
-            with self.subTest(stage=path.name, key=forbidden):
-                with TemporaryDirectory() as temp:
-                    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-                    raw[section][forbidden] = False
-                    config = Path(temp) / "invalid.yaml"
-                    config.write_text(yaml.safe_dump(raw), encoding="utf-8")
+            with self.subTest(config=path.name, field=field):
+                with TemporaryDirectory() as temporary:
+                    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+                    data[section][field] = False
+                    target = Path(temporary) / "invalid.yaml"
+                    target.write_text(yaml.safe_dump(data), encoding="utf-8")
                     with self.assertRaises(ValueError):
-                        loader(config)
-                    if path == STAGE2 and section == "reporting":
-                        with self.assertRaises(ValueError):
-                            load_reporting_config(config)
+                        loader(target)
 
-    def test_argparse_rejects_removed_overrides_for_every_command(self):
-        removed = {
-            "generate-questions": ("--no-progress", "--verbose-progress"),
-            "quality": ("--no-progress",),
-            "naturalize-subtasks": ("--no-progress",),
-            "generate-main-turns": ("--no-progress",),
-            "generate-untrusted-turns": ("--no-progress", "--overwrite"),
-        }
+    def test_removed_cli_entrypoints_and_flags(self):
         cli = parser()
-        for cmd, options in removed.items():
-            for flag in options:
-                with self.subTest(command=cmd, option=flag):
+        for command in ("naturalize-subtasks", "generate-main-turns"):
+            with self.assertRaises(SystemExit):
+                cli.parse_args([command])
+        for command, flags in (
+            ("generate-questions", ("--no-progress", "--verbose-progress")),
+            ("quality", ("--no-progress",)),
+            ("generate-trusted", ("--no-progress", "--overwrite",
+                                  "--freeze-dispatch")),
+            ("generate-untrusted-turns", ("--no-progress", "--overwrite")),
+        ):
+            for flag in flags:
+                with self.subTest(command=command, flag=flag):
                     with self.assertRaises(SystemExit):
-                        cli.parse_args((cmd, flag))
+                        cli.parse_args([command, flag])
 
-    def test_automatic_stage1_flags_are_safe_constants(self):
-        args = args_from_config(load_stage1(STAGE1))
+    def test_question_flags_remain_internal_constants(self):
+        args = args_from_config(load_questions(QUESTIONS))
         self.assertIs(args.overwrite, False)
         self.assertIs(args.no_progress, False)
         self.assertIs(args.verbose_progress, False)

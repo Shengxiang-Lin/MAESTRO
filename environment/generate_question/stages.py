@@ -483,28 +483,21 @@ def construct_scenes(args) -> dict:
 
 
 def _scenario_clients(args):
-    from environment.generate_question.authoring.backend import OpenAICompatibleBackend
-    author_key = (os.environ.get(args.scenario_api_key_env)
-                  if args.scenario_api_key_env else None)
-    critic_key = (os.environ.get(args.scenario_critic_api_key_env)
-                  if args.scenario_critic_api_key_env else author_key)
-    return (
-        OpenAICompatibleBackend(
-            base_url=args.scenario_api_base, model=args.scenario_model,
-            api_key=author_key, temperature=0.55, max_tokens=1500,
-            timeout=args.scenario_timeout,
-        ),
-        OpenAICompatibleBackend(
-            base_url=args.scenario_critic_api_base or args.scenario_api_base,
-            model=args.scenario_critic_model or args.scenario_model,
-            api_key=critic_key, temperature=0.0, max_tokens=1000,
-            timeout=args.scenario_timeout,
-        ),
+    from environment.authoring.clients import review_clients
+    return review_clients(
+        api_base=args.scenario_api_base,
+        author_model=args.scenario_model,
+        critic_model=args.scenario_critic_model,
+        critic_api_base=args.scenario_critic_api_base,
+        api_key_env=args.scenario_api_key_env,
+        critic_api_key_env=args.scenario_critic_api_key_env,
+        temperature=0.55, author_max_tokens=1500,
+        critic_max_tokens=1000, timeout=args.scenario_timeout,
     )
 
 
 def _llm_clients(args):
-    from environment.generate_question.authoring.backend import OpenAICompatibleBackend
+    from environment.authoring.clients import review_clients
     if not args.question_api_base or not args.question_model:
         raise ValueError("both question endpoint and model are required")
     key = (os.environ.get(args.question_api_key_env)
@@ -524,27 +517,22 @@ def _llm_clients(args):
             + args.question_critic_api_key_env
         )
     author_temperature = getattr(args, "question_author_temperature", None)
-    author_top_p = getattr(args, "question_author_top_p", None)
     critic_temperature = getattr(args, "question_critic_temperature", None)
-    critic_top_p = getattr(args, "question_critic_top_p", None)
-    return (
-        OpenAICompatibleBackend(
-            base_url=args.question_api_base, model=args.question_model,
-            api_key=key,
-            temperature=(author_temperature if author_temperature is not None
-                         else 0.55),
-            top_p=author_top_p,
-            max_tokens=1800, timeout=args.question_timeout,
-        ),
-        OpenAICompatibleBackend(
-            base_url=args.question_critic_api_base or args.question_api_base,
-            model=args.question_critic_model or args.question_model,
-            api_key=critic_key,
-            temperature=(critic_temperature if critic_temperature is not None
-                         else 0.0),
-            top_p=critic_top_p,
-            max_tokens=1400, timeout=args.question_timeout,
-        ),
+    return review_clients(
+        api_base=args.question_api_base,
+        author_model=args.question_model,
+        critic_api_base=args.question_critic_api_base,
+        critic_model=args.question_critic_model,
+        api_key_env=args.question_api_key_env,
+        critic_api_key_env=args.question_critic_api_key_env,
+        temperature=(author_temperature if author_temperature is not None
+                     else 0.55),
+        critic_temperature=(critic_temperature
+                            if critic_temperature is not None else 0.0),
+        author_top_p=getattr(args, "question_author_top_p", None),
+        critic_top_p=getattr(args, "question_critic_top_p", None),
+        author_max_tokens=1800, critic_max_tokens=1400,
+        timeout=args.question_timeout,
     )
 
 

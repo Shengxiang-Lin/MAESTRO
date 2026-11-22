@@ -251,10 +251,10 @@ class BatchCLIContractTests(unittest.TestCase):
         self.assertEqual(kwargs["scenes_path"],
                          root / "stage1/questions/scenes.jsonl")
         self.assertEqual(kwargs["clean_episodes_path"],
-                         root / "stage3/episodes.jsonl")
+                         root / "trusted/main/episodes.jsonl")
         self.assertEqual(kwargs["clean_turns_path"],
-                         root / "stage3/main_turns.jsonl")
-        self.assertEqual(kwargs["stage4_dir"], root / "stage4")
+                         root / "trusted/main/main_turns.jsonl")
+        self.assertEqual(kwargs["stage4_dir"], root / "untrusted")
         self.assertEqual(kwargs["output_dir"], root / "unified")
         self.assertIs(kwargs["progress"], False)
 

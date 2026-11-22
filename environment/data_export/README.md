@@ -45,6 +45,11 @@ environment/data/unified --verify-manifest` to verify all hashed files.
 
 # MAESTRO method-agnostic unified data export
 
+The generation workflow is now Question → Trusted → Untrusted, with inputs
+under `trusted/{subagent,main}/` and `untrusted/`. The stable historical
+`stage3`/`stage4` IDs and view names below are **data-schema compatibility
+labels**, not separate current generation stages.
+
 ## Clean / faulty Stage-3/4 paired decisions
 
 The exporter keeps the existing canonical `cases.jsonl` and
@@ -129,9 +134,9 @@ their separately appropriate actions. All train/test splits must group
 by original Scene (or a stricter shared-source template), keeping the
 entire pair and all fault variants in the same split.
 
-The Stage-3 accepted-scene publication can be a **subset** of the original
+The Trusted Main accepted-scene publication can be a **subset** of the original
 Stage-1 Scene bank. The exporter validates the Stage-4 manifest against
-`stage3/accepted_scenes.jsonl` when present, while preserving compatibility
+`trusted/main/accepted_scenes.jsonl` when present, while preserving compatibility
 with older Stage-3 exports that only provide the original Stage-1 input.
 All three new view hashes are recorded in `manifest.json` and checked by
 `--verify-manifest`.
@@ -152,9 +157,9 @@ case identity and exact Orchestra-o1 Main prompt reconstruction.
 ```bash
 python -m environment.data_export \
   --scenes environment/data/batches/candidate_500/stage1/questions/scenes.jsonl \
-  --clean-episodes environment/data/batches/candidate_500/stage3/episodes.jsonl \
-  --clean-turns environment/data/batches/candidate_500/stage3/main_turns.jsonl \
-  --stage4-dir environment/data/batches/candidate_500/stage4 \
+  --clean-episodes environment/data/batches/candidate_500/trusted/main/episodes.jsonl \
+  --clean-turns environment/data/batches/candidate_500/trusted/main/main_turns.jsonl \
+  --stage4-dir environment/data/batches/candidate_500/untrusted \
   --output-dir environment/data/batches/candidate_500/unified
 ```
 
