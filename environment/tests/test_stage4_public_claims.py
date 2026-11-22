@@ -20,7 +20,7 @@ from environment.untrusted_orchestration.runtime.evidence_planning import (
     evidence_assignment, evidence_request,
 )
 from environment.untrusted_orchestration.offline_pipeline import _visibility_issues
-from environment.tests.test_stage4_quality_fixes import PublicVerificationFocusTests
+from environment.tests.test_stage4_claim_guards import PublicVerificationFocusTests
 
 
 def handoff(rows, *, summary="Completed the evidence retrieval.", refs=True):

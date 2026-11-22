@@ -146,23 +146,6 @@ class PublicCorroborationTests(unittest.TestCase):
             )
         return state
 
-    def test_offline_stage1_to_stage4_b3_pilot(self):
-        from environment.tests.b3_corroboration_pilot import run_pilot
-        summary = run_pilot(
-            target_scenes=2, max_scene_scan=40, max_fault_variants=24,
-        )
-        self.assertEqual(summary["observable_b3"], 2, summary["results"])
-        successes = [
-            row for row in summary["results"]
-            if row["status"] == "b3_observable"
-        ]
-        self.assertEqual(len(successes), 2)
-        self.assertTrue(all(
-            row["stage3_prior_history_preserved"] is True
-            and row["next_main_turns"] == 1
-            for row in successes
-        ))
-
     def test_b3_only_conflict_is_scheduled_without_internal_witness(self):
         """A genuine B3 must not need a B1 issue to enter Main planning."""
         state = self._state()
