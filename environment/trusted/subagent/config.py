@@ -1,118 +1,41 @@
-"""YAML settings for trusted Sub-Agent evidence and report generation."""
+"""Internal Sub-Agent configuration view of the unified trusted.yaml.
+
+This module does not define another YAML schema or command. Author/Critic
+transport is owned by environment.authoring; report Guard remains local.
+"""
 from __future__ import annotations
 
 from pathlib import Path
 
-import yaml
-
-ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_CONFIG = Path(__file__).resolve().parents[2] / "configs" / "subagent_reports.yaml"
-_ALLOWED = {
-    "scenes", "output_dir", "max_records", "evidence_limit",
-}
-
-
-def _resolve(value: str | Path) -> Path:
-    path = Path(value).expanduser()
-    return path if path.is_absolute() else ROOT / path
+from environment.trusted.config import DEFAULT_CONFIG, load_config as _load
 
 
 def load_config(path: str | Path = DEFAULT_CONFIG) -> dict:
-    config_path = Path(path).expanduser().resolve()
-    if not config_path.is_file():
-        raise FileNotFoundError(f"Stage-2 config not found: {config_path}")
-    try:
-        data = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-    except yaml.YAMLError as exc:
-        raise ValueError(f"Invalid Stage-2 YAML: {exc}") from exc
-    if (not isinstance(data, dict) or "implementation" not in data
-            or set(data) - {"implementation", "reporting"}):
-        raise ValueError(
-            "Stage-2 config supports only implementation and reporting"
-        )
-    if "reporting" in data:
-        reporting = data["reporting"]
-        if (not isinstance(reporting, dict)
-                or set(reporting) - _REPORTING_FIELDS):
-            raise ValueError("Unknown Stage-2 reporting config keys")
-    values = data["implementation"]
-    if not isinstance(values, dict):
-        raise ValueError("implementation must be a mapping")
-    unknown = set(values) - _ALLOWED
-    if unknown:
-        raise ValueError(f"Unknown Stage-2 config keys: {sorted(unknown)}")
-    if not values.get("scenes") or not values.get("output_dir"):
-        raise ValueError("implementation.scenes and output_dir required")
-    limit = values.get("max_records")
-    if limit is not None and (type(limit) is not int or limit < 1):
-        raise ValueError("max_records must be null or positive int")
-    count = values.get("evidence_limit", 12)
-    if type(count) is not int or count < 0:
-        raise ValueError("evidence_limit must be a nonnegative integer")
+    cfg = _load(path)
     return {
-        "scenes_path": _resolve(values["scenes"]),
-        "output_dir": _resolve(values["output_dir"]),
-        "max_records": limit,
-        "evidence_limit": count,
+        "scenes_path": cfg["scenes_path"],
+        "output_dir": cfg["output_dir"] / "subagent" / "oracle",
+        "max_records": cfg["max_scenes"],
+        "evidence_limit": cfg["evidence_limit"],
     }
 
 
-_REPORTING_FIELDS = {
-    "output_dir", "api_base", "model", "critic_api_base", "critic_model",
-    "api_key_env", "critic_api_key_env", "workers",
-    "max_revisions", "timeout", "max_scenes", "flush_every",
-}
-
-
 def load_reporting_config(path: str | Path = DEFAULT_CONFIG) -> dict:
-    config_path = Path(path).expanduser().resolve()
-    if not config_path.is_file():
-        raise FileNotFoundError(f"Stage-2 config not found: {config_path}")
-    data = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-    if (not isinstance(data, dict)
-            or set(data) - {"implementation", "reporting"}):
-        raise ValueError("Stage-2 config supports only implementation and reporting")
-    if "implementation" in data:
-        impl = data["implementation"]
-        if not isinstance(impl, dict) or set(impl) - _ALLOWED:
-            raise ValueError("Unknown Stage-2 implementation config keys")
-    values = data.get("reporting")
-    if not isinstance(values, dict):
-        raise ValueError("Stage-2 reporting section required")
-    unknown = set(values) - _REPORTING_FIELDS
-    if unknown:
-        raise ValueError(f"Unknown reporting keys: {sorted(unknown)}")
-    for name in ("output_dir", "api_base", "model"):
-        if not values.get(name):
-            raise ValueError(f"reporting.{name} required")
-    for name in ("workers", "timeout"):
-        value = values.get(name)
-        if type(value) is not int or value < 1:
-            raise ValueError(f"reporting.{name} must be positive")
-    revisions = values.get("max_revisions")
-    if type(revisions) is not int or revisions not in range(9):
-        raise ValueError("reporting.max_revisions must be between 0 and 8")
-    maximum = values.get("max_scenes")
-    if maximum is not None and (type(maximum) is not int or maximum < 1):
-        raise ValueError("reporting.max_scenes must be null or positive integer")
-    flush_every = values.get("flush_every", 1)
-    if type(flush_every) is not int or flush_every < 1:
-        raise ValueError("reporting.flush_every must be positive")
-    report_dir = _resolve(values["output_dir"])
-    oracle_dir = report_dir / "oracle"
+    cfg = _load(path)
+    directory = cfg["output_dir"] / "subagent"
     return {
-        "flush_every": flush_every,
-        "source_subtasks": oracle_dir / "subtasks.jsonl",
-        "source_scene_index": oracle_dir / "scene_index.jsonl",
-        "output_dir": report_dir,
-        "api_base": values["api_base"],
-        "model": values["model"],
-        "critic_api_base": values.get("critic_api_base"),
-        "critic_model": values.get("critic_model"),
-        "api_key_env": values.get("api_key_env"),
-        "critic_api_key_env": values.get("critic_api_key_env"),
-        "workers": values["workers"],
-        "max_revisions": revisions,
-        "timeout": values["timeout"],
-        "max_scenes": maximum,
-     }
+        "source_subtasks": directory / "oracle" / "subtasks.jsonl",
+        "source_scene_index": directory / "oracle" / "scene_index.jsonl",
+        "output_dir": directory,
+        "api_base": cfg["api_base"],
+        "model": cfg["author_model"],
+        "critic_api_base": None,
+        "critic_model": cfg["critic_model"],
+        "api_key_env": cfg["api_key_env"],
+        "critic_api_key_env": None,
+        "workers": cfg["subagent_workers"],
+        "max_revisions": cfg["subagent_max_revisions"],
+        "timeout": cfg["timeout"],
+        "max_scenes": cfg["max_scenes"],
+        "flush_every": cfg["flush_every"],
+    }
