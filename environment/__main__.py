@@ -38,9 +38,6 @@ def parser() -> argparse.ArgumentParser:
                           help="Override generation.output_dir from YAML")
     generate.add_argument("--target", type=int,
                           help="Override generation.target from YAML")
-    generate.add_argument("--no-progress", action="store_true")
-    generate.add_argument("--verbose-progress", action="store_true",
-                          help="Also show auxiliary validation and Replay audit progress")
     generate.add_argument("--flush-every", type=int,
                           help="Commit a durable checkpoint every N LLM reports")
     audit = sub.add_parser("quality",
@@ -50,7 +47,6 @@ def parser() -> argparse.ArgumentParser:
                        help="Default: <generation.output_dir>/questions/scenes.jsonl")
     audit.add_argument("--output", type=Path,
                        help="Default: <generation.output_dir>/quality_recheck.json")
-    audit.add_argument("--no-progress", action="store_true")
     naturalize = sub.add_parser(
         "naturalize-subtasks",
         help="Stage 2: frozen Oracle Macro -> realistic Sub-Agent finish via LLM Author/Critic",
@@ -64,7 +60,6 @@ def parser() -> argparse.ArgumentParser:
                             help="Override output for reviewed Sub-Agent responses")
     naturalize.add_argument("--max-scenes", type=int,
                             help="Process a small scene subset for testing")
-    naturalize.add_argument("--no-progress", action="store_true")
     naturalize.add_argument("--flush-every", type=int,
                             help="Commit a durable checkpoint every N Macro reports")
     trusted = sub.add_parser(
@@ -78,7 +73,6 @@ def parser() -> argparse.ArgumentParser:
     trusted.add_argument("--max-scenes", type=int)
     trusted.add_argument("--workers", type=int)
     trusted.add_argument("--mode", choices=("template", "llm"))
-    trusted.add_argument("--no-progress", action="store_true")
     untrusted = sub.add_parser(
         "generate-untrusted-turns",
         help="Branch trusted Main history at a returned Sub-Agent batch and simulate evidence failures",
@@ -95,8 +89,6 @@ def parser() -> argparse.ArgumentParser:
         help="Global budget of publishable Main decisions; 4A remains exhaustive",
     )
     untrusted.add_argument("--mode", choices=("template", "llm"))
-    untrusted.add_argument("--overwrite", action="store_true")
-    untrusted.add_argument("--no-progress", action="store_true")
     return root
 
 
@@ -118,8 +110,6 @@ def main(argv: list[str] | None = None) -> int:
             value = getattr(cli, override)
             if value is not None:
                 options[override] = value
-        if cli.no_progress:
-            options["no_progress"] = True
         if cli.flush_every is not None:
             options["flush_every"] = cli.flush_every
         impl = load_stage2_config(cli.config)
@@ -128,9 +118,9 @@ def main(argv: list[str] | None = None) -> int:
             output_dir=options["output_dir"],
             reporting_options=options,
             evidence_limit=impl["evidence_limit"],
-            strict_replay=impl["strict_replay"],
+            strict_replay=True,
             max_scenes=options.get("max_scenes"),
-            no_progress=options["no_progress"],
+            no_progress=False,
         )
         print(f"subagent reports: {result['status']} | details: "
               f"{options['output_dir']}/summary.json")
@@ -141,8 +131,6 @@ def main(argv: list[str] | None = None) -> int:
             ("output_dir", "output_dir"), ("max_scenes", "max_scenes"),
             ("workers", "workers"), ("mode", "mode"),
         ))
-        if cli.no_progress:
-            overrides["no_progress"] = True
         summary = generate_main_from_config(cli.config, **overrides)
         out = overrides.get("output_dir") or load_main_config(
             cli.config
@@ -158,10 +146,6 @@ def main(argv: list[str] | None = None) -> int:
             ("workers", "workers"), ("mode", "mode"),
             ("target_main_turns", "target_main_turns"),
         ))
-        if cli.overwrite:
-            overrides["overwrite"] = True
-        if cli.no_progress:
-            overrides["no_progress"] = True
         summary = generate_untrusted_from_config(cli.config, **overrides)
         out = overrides.get("output_dir") or load_untrusted_config(
             cli.config
@@ -173,11 +157,10 @@ def main(argv: list[str] | None = None) -> int:
     if cli.command == "generate-questions":
         options = args_from_config(
             config, output_dir=cli.output_dir,
-            target=cli.target, no_progress=cli.no_progress,
+            target=cli.target,
         )
         if cli.flush_every is not None:
             options.flush_every = cli.flush_every
-        options.verbose_progress = cli.verbose_progress
         result = generate_questions(options)
         report_location = options.output_dir / "summary.json"
     else:
@@ -203,7 +186,7 @@ def main(argv: list[str] | None = None) -> int:
         output = cli.output or directory / "quality_recheck.json"
         result = audit_questions(argparse.Namespace(
             scenes=scenes, max_records=None, output=output,
-            no_progress=cli.no_progress,
+            no_progress=False,
         ))
         report_location = output
     print(f"{cli.command}: {result['status']} | details: {report_location}")

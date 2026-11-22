@@ -1,6 +1,9 @@
 # MAESTRO environment
 
 The maintained environment has **four stages and four canonical YAML files**.
+Fixed operational choices (strict replay, frozen Stage-3 dispatch,
+no overwrite and standard progress) live in code, not in the YAML or CLI.
+No top-level YAML version key is required.
 This branch configures one coherent batch of **500 Stage-1 candidate
 ProblemSpecs** under `environment/data/batches/candidate_500/`.
 Older 2/10-scene experimental configuration files are not production entries.

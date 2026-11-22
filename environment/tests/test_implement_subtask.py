@@ -34,7 +34,7 @@ class Stage2ConfigTests(unittest.TestCase):
     def test_stage2_config_and_cli_are_separate_from_generation(self):
         cfg = load_config(DEFAULT_CONFIG)
         self.assertTrue(str(cfg["scenes_path"]).endswith("questions/scenes.jsonl"))
-        self.assertTrue(cfg["strict_replay"])
+        self.assertNotIn("strict_replay", cfg)
         self.assertEqual(cfg["evidence_limit"], 12)
         cmds = parser()._subparsers._group_actions[0].choices
         self.assertEqual(
@@ -45,7 +45,7 @@ class Stage2ConfigTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             file = Path(td) / "bad.yaml"
             file.write_text(
-                "version: 1\nimplementation:\n  scenes: path.jsonl\n"
+                "implementation:\n  scenes: path.jsonl\n"
                 "  output_dir: output\n  evidence_limit: -1\n",
                 encoding="utf-8",
             )

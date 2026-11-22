@@ -225,8 +225,8 @@ class Stage1GeneratorTests(unittest.TestCase):
             opts = args_from_config(
                 load_config(DEFAULT_CONFIG),
                 output_dir=root / "generated", target=3,
-                no_progress=True,
             )
+            opts.no_progress = True
             opts.knowledge_yago = rdf
             opts.max_records = 20
             opts.question_model = None

@@ -15,7 +15,7 @@ _REQUIRED = {
         "round_sampling_strategy", "seed",
         "max_rounds", "max_cost", "max_retries", "max_parallel_tasks",
         "workers", "mode", "report_max_revisions", "main_max_revisions",
-        "sub_model", "model_alias", "overwrite", "no_progress",
+        "sub_model", "model_alias",
         "atomic_fault_kinds", "max_candidates_per_round",
         "max_distractors_per_fault", "max_selected_per_round",
         "target_main_turns",
@@ -45,9 +45,7 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> dict:
     if not config_file.is_file():
         raise FileNotFoundError("untrusted_config_not_found:" + str(config_file))
     data = yaml.safe_load(config_file.read_text(encoding="utf-8"))
-    if not isinstance(data, dict) or data.get("version") != 1:
-        raise ValueError("untrusted_config_requires_version_1")
-    if set(data) != {"version", *set(_REQUIRED)}:
+    if not isinstance(data, dict) or set(data) != set(_REQUIRED):
         raise ValueError("untrusted_config_invalid_sections")
     for section, allowed in _REQUIRED.items():
         actual = data[section]
@@ -94,8 +92,6 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> dict:
         "main_max_revisions": run.get("main_max_revisions", 2),
         "sub_model": run.get("sub_model", "qwen3-8b"),
         "model_alias": run.get("model_alias", "model_1"),
-        "overwrite": run.get("overwrite", False),
-        "no_progress": run.get("no_progress", False),
         "author_api_base": model.get("author_api_base"),
         "author_model": model.get("author_model"),
         "critic_api_base": model.get("critic_api_base"),
@@ -140,9 +136,6 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> dict:
         type(config["max_scenes"]) is not int or config["max_scenes"] < 1
     ):
         raise ValueError("untrusted_invalid_max_scenes")
-    for key in ("overwrite", "no_progress"):
-        if type(config[key]) is not bool:
-            raise ValueError("untrusted_invalid_" + key)
     if config["mode"] not in {"llm", "template"}:
         raise ValueError("untrusted_mode_requires_template_or_llm")
     # The maintained CLI accepts only the current single-turn, scenario-first
@@ -255,7 +248,8 @@ def generate_from_config(
     ):
         cfg.pop(key)
     return generate_turns(
-        **cfg, author=author, critic=critic,
+        **cfg, overwrite=False, no_progress=False,
+        author=author, critic=critic,
         report_author=report_author, report_critic=report_critic,
         main_mode=main_mode, report_mode=report_mode,
     )

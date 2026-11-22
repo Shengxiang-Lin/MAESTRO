@@ -12,8 +12,8 @@ DEFAULT_CONFIG = Path(__file__).with_name("configs") / "questions.yaml"
 SECTIONS = {
     "input": {"max_records"},
     "generation": {
-        "output_dir", "target", "seed", "difficulty_mix", "overwrite",
-        "no_progress", "flush_every", "knowledge_yago",
+        "output_dir", "target", "seed", "difficulty_mix",
+        "flush_every", "knowledge_yago",
         "knowledge_max_triples", "knowledge_max_edges",
         "knowledge_min_hops", "knowledge_max_hops",
     },
@@ -38,10 +38,8 @@ def load_config(path: str | Path = DEFAULT_CONFIG) -> dict:
         payload = yaml.safe_load(location.read_text(encoding="utf-8"))
     except yaml.YAMLError as exc:
         raise ValueError(f"Invalid YAML in {location}: {exc}") from exc
-    if not isinstance(payload, dict) or payload.get("version") != 1:
-        raise ValueError("Stage 1 configuration requires version: 1")
-    if set(payload) != {"version", *SECTIONS}:
-        raise ValueError("Config must contain version, input, generation, "
+    if not isinstance(payload, dict) or set(payload) != set(SECTIONS):
+        raise ValueError("Config must contain exactly input, generation, "
                          "scenario and question")
     for section, allowed in SECTIONS.items():
         values = payload[section]
@@ -114,8 +112,8 @@ def _client_settings(name: str, data: dict, *, required: bool):
         raise ValueError(name + ".max_revisions_out_of_range")
 
 
-def args_from_config(config: dict, *, output_dir=None, target=None,
-                     no_progress=False) -> argparse.Namespace:
+def args_from_config(config: dict, *, output_dir=None,
+                     target=None) -> argparse.Namespace:
     generation = config["generation"]
     scenario = config["scenario"]
     question, author_model_config, critic_model_config = (
@@ -158,13 +156,13 @@ def args_from_config(config: dict, *, output_dir=None, target=None,
         scenes=None, output_dir=_path(directory), target=chosen_target,
         max_records=max_records, seed=generation["seed"],
         difficulty_mix=",".join(map(str, difficulty)),
-        overwrite=bool(generation.get("overwrite", False)),
+        overwrite=False,
         flush_every=flush,
         knowledge_yago=_path(knowledge),
         knowledge_max_triples=generation.get("knowledge_max_triples", 1000000),
         knowledge_max_edges=generation.get("knowledge_max_edges", 250000),
         knowledge_min_hops=lo, knowledge_max_hops=hi,
-        no_progress=no_progress or bool(generation.get("no_progress", False)),
+        no_progress=False, verbose_progress=False,
         scenario_api_base=scenario.get("api_base"),
         scenario_model=scenario.get("model"),
         scenario_critic_api_base=scenario.get("critic_api_base"),
