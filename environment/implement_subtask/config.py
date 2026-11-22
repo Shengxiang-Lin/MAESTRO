@@ -30,6 +30,11 @@ def load_config(path: str | Path = DEFAULT_CONFIG) -> dict:
         raise ValueError(
             "Stage-2 config supports only implementation and reporting"
         )
+    if "reporting" in data:
+        reporting = data["reporting"]
+        if (not isinstance(reporting, dict)
+                or set(reporting) - _REPORTING_FIELDS):
+            raise ValueError("Unknown Stage-2 reporting config keys")
     values = data["implementation"]
     if not isinstance(values, dict):
         raise ValueError("implementation must be a mapping")
@@ -67,6 +72,10 @@ def load_reporting_config(path: str | Path = DEFAULT_CONFIG) -> dict:
     if (not isinstance(data, dict)
             or set(data) - {"implementation", "reporting"}):
         raise ValueError("Stage-2 config supports only implementation and reporting")
+    if "implementation" in data:
+        impl = data["implementation"]
+        if not isinstance(impl, dict) or set(impl) - _ALLOWED:
+            raise ValueError("Unknown Stage-2 implementation config keys")
     values = data.get("reporting")
     if not isinstance(values, dict):
         raise ValueError("Stage-2 reporting section required")
