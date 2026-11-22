@@ -47,27 +47,14 @@ class CurrentStagePipelineTests(unittest.TestCase):
         self.assertEqual(s1["question"]["api_base"], endpoint)
         self.assertIsNone(s1["question"]["api_key_env"])
 
-        s2 = yaml.safe_load(
-            (configs / "subagent_reports.yaml").read_text()
-        )["reporting"]
-        self.assertEqual(s2["model"], model)
-        self.assertEqual(s2["critic_model"], model)
-        self.assertEqual(s2["api_base"], endpoint)
-        self.assertIsNone(s2["api_key_env"])
-        self.assertIsNone(s2["critic_api_key_env"])
+        trusted = yaml.safe_load((configs / "trusted.yaml").read_text())
+        self.assertEqual(trusted["model"]["author"], model)
+        self.assertEqual(trusted["model"]["critic"], model)
+        self.assertEqual(trusted["model"]["api_base"], endpoint)
+        self.assertIsNone(trusted["model"]["api_key_env"])
+        self.assertEqual(trusted["generation"]["sub_model"], model)
 
-        s3 = yaml.safe_load(
-            (configs / "main_orchestration.yaml").read_text()
-        )
-        self.assertEqual(s3["generation"]["sub_model"], model)
-        self.assertEqual(s3["model"]["author_model"], model)
-        self.assertEqual(s3["model"]["critic_model"], model)
-        self.assertEqual(s3["model"]["author_api_base"], endpoint)
-        self.assertIsNone(s3["model"]["api_key_env"])
-
-        s4 = yaml.safe_load(
-            (configs / "untrusted_orchestration.yaml").read_text()
-        )
+        s4 = yaml.safe_load((configs / "untrusted.yaml").read_text())
         self.assertEqual(s4["generation"]["sub_model"], model)
         for section in ("model", "subagent_model"):
             cfg = s4[section]

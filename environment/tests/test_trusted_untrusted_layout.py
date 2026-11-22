@@ -20,5 +20,5 @@ class TrustedPackageLayoutTests(TestCase):
                             dirname)
         for path in (SUBAGENT_CONFIG, MAIN_CONFIG, UNTRUSTED_CONFIG):
             self.assertTrue(path.is_file(), path)
-        self.assertEqual(MAIN_CONFIG.name, "main_orchestration.yaml")
-        self.assertEqual(UNTRUSTED_CONFIG.name, "untrusted_orchestration.yaml")
+        self.assertEqual(MAIN_CONFIG.name, "trusted.yaml")
+        self.assertEqual(UNTRUSTED_CONFIG.name, "untrusted.yaml")
