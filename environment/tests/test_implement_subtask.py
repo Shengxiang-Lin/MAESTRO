@@ -49,7 +49,7 @@ class Stage2ConfigTests(unittest.TestCase):
             config = yaml.safe_load(DEFAULT_CONFIG.read_text(encoding="utf-8"))
             config["generation"]["evidence_limit"] = -1
             file.write_text(yaml.safe_dump(config), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "nonnegative"):
+            with self.assertRaisesRegex(ValueError, "invalid_evidence_limit"):
                 load_config(file)
 
 

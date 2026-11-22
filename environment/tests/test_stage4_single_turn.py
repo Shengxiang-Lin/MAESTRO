@@ -193,7 +193,7 @@ class SingleTurnBranchTests(unittest.TestCase):
             clean.write_text(json.dumps(self.clean) + "\n", encoding="utf-8")
 
             canonical = (Path(__file__).resolve().parents[1] / "configs"
-                         / "untrusted_orchestration.yaml")
+                         / "untrusted.yaml")
             cfg = yaml.safe_load(canonical.read_text(encoding="utf-8"))
             cfg["input"].update({
                 "scenes": str(scenes),
