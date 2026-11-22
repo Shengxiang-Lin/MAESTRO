@@ -4,7 +4,7 @@ The maintained environment has **four stages and four canonical YAML files**.
 Fixed operational choices (strict replay, frozen Stage-3 dispatch,
 no overwrite and standard progress) live in code, not in the YAML or CLI.
 No top-level YAML version key is required.
-This branch configures one coherent batch of **500 Stage-1 candidate
+The canonical configs define one coherent batch of **500 Stage-1 candidate
 ProblemSpecs** under `environment/data/batches/candidate_500/`.
 Older 2/10-scene experimental configuration files are not production entries.
 
@@ -59,7 +59,7 @@ promote template or fallback reports to positive LLM reviewed training data.
 Inspect each stage's `summary.json` before starting the next command:
 
 - Stage 1: `generated`, `rejected`, `final_scenes`
-- Stage 2: `oracle_accepted_scenes`, accepted reviewed reports, failures
+- Stage 2: `oracle_accepted_scenes`, accepted reviewed reports and failures
 - Stage 3: `accepted_scenes`, `rejected_scenes`, `fully_llm_reviewed_scenes`
 - Stage 4: `trusted_prefixes_rejected`, `available_scenarios`,
   `published_scenario_types`, `main_training_turns`

@@ -1,4 +1,4 @@
-"""Offline Stage-1 -> Stage-4 independent-source B3 pilot.
+"""Offline Stage-1/2/3 -> Stage-4 independent-source B3 regression pilot.
 
 No LLM services, dataset surgery, historical feedback edits or oracle-based
 visibility labels. This intentionally samples *new* Stage-1 scenes and only

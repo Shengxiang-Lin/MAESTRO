@@ -86,5 +86,198 @@ class SingleTurnCaseSemanticsTests(unittest.TestCase):
         self.assertTrue(case["recovery"]["decision_accepted"])
 
 
+# Same-round Stage-3/4 view and counterfactual alignment contracts.
+from unittest.mock import patch
+from environment.data_export.export import _stage4_scene_input_path, main
+from environment.data_export.pairing import (
+    PAIR_SCHEMA, VIEW_FILES, annotate_and_pair, verify_paired_views,
+)
+
+
+def _fixtures():
+    clean = {
+        "case_id": "clean:scene-1", "scene_id": "scene-1",
+        "kind": "clean", "clean_reference_id": "clean-ref-1",
+    }
+    faulty = {
+        "case_id": "scene-1-fork-round-02-candidate-001",
+        "scene_id": "scene-1", "kind": "fault_injected",
+        "clean_reference_id": "clean-ref-1",
+        "untrusted": {"fork_round": 2},
+        "recovery": {"decision_accepted": True},
+    }
+    stage3 = {
+        "decision_id": "stage3:scene-1-round-02",
+        "scene_id": "scene-1", "case_id": "clean:scene-1",
+        "source": "clean", "decision_round": 2,
+        "prompt": [{"role": "user", "content": "clean input"}],
+        "reference_action": {"action": "complete", "reasoning": "Done.",
+                             "params": {"answer": "2025"}},
+    }
+    stage4 = {
+        "decision_id": "stage4:scene-1-fork-round-02-candidate-001:round:02",
+        "scene_id": "scene-1", "case_id": faulty["case_id"],
+        "source": "untrusted", "decision_round": 2,
+        "prompt": [{"role": "user", "content": "faulty input"}],
+        "reference_action": {"action": "delegate_task", "reasoning": "Verify.",
+                             "params": {"tasks": [{"task_instruction": "Verify."}]}},
+    }
+    return [clean, faulty], [stage3, stage4]
+
+
+def _write(path, rows):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows),
+        encoding="utf-8",
+    )
+
+
+class PairingTests(unittest.TestCase):
+    def test_explicit_trust_tag_and_same_scene_round_alignment(self):
+        cases, rows = _fixtures()
+        before_prompt = deepcopy(rows[1]["prompt"])
+        before_action = deepcopy(rows[1]["reference_action"])
+        pairs = annotate_and_pair(cases, rows)
+        self.assertEqual(len(pairs), 1)
+        pair = pairs[0]
+        self.assertEqual(pair["schema"], PAIR_SCHEMA)
+        self.assertEqual(pair["stage3_decision_id"], rows[0]["decision_id"])
+        self.assertEqual(pair["stage4_decision_id"], rows[1]["decision_id"])
+        self.assertEqual(pair["clean_reference_id"], "clean-ref-1")
+        self.assertEqual(pair["decision_round"], 2)
+        self.assertTrue(pair["prompt_changed"])
+        self.assertTrue(pair["reference_action_changed"])
+        self.assertIsNone(pair["preference_label"])
+        self.assertEqual(rows[0]["stage"], "stage3")
+        self.assertEqual(rows[1]["stage"], "stage4")
+        self.assertEqual(rows[0]["trust_label"], "trusted")
+        self.assertEqual(rows[1]["trust_label"], "untrusted")
+        self.assertEqual(rows[1]["paired_clean_decision_id"],
+                         rows[0]["decision_id"])
+        self.assertEqual(rows[1]["paired_clean_case_id"], cases[0]["case_id"])
+        self.assertEqual(rows[0]["pair_group_id"], rows[1]["pair_group_id"])
+        self.assertEqual(rows[1]["prompt"], before_prompt)
+        self.assertEqual(rows[1]["reference_action"], before_action)
+        # Idempotent: validate previously attached fields on re-export.
+        self.assertEqual(annotate_and_pair(cases, rows), pairs)
+
+    def test_reject_missing_wrong_round_and_bad_reference(self):
+        cases, rows = _fixtures()
+        with self.assertRaisesRegex(ValueError, "missing_same_round_clean_decision"):
+            annotate_and_pair(cases, [rows[1]])
+        broken = deepcopy(rows)
+        broken[1]["decision_round"] = 3
+        # A prior call annotated this row; clear the old group label to
+        # isolate the missing same-round pairing validation.
+        broken[1].pop("pair_group_id", None)
+        with self.assertRaisesRegex(ValueError, "missing_same_round_clean_decision"):
+            annotate_and_pair(cases, broken)
+        broken = deepcopy(cases)
+        broken[1]["clean_reference_id"] = "other-ref"
+        with self.assertRaisesRegex(ValueError, "clean_reference_mismatch"):
+            annotate_and_pair(broken, deepcopy(rows))
+        broken = deepcopy(cases)
+        broken[1]["untrusted"]["fork_round"] = 4
+        with self.assertRaisesRegex(ValueError, "fork_decision_round_mismatch"):
+            annotate_and_pair(broken, deepcopy(rows))
+        broken = deepcopy(cases)
+        broken[1]["scene_id"] = "scene-2"
+        with self.assertRaisesRegex(ValueError, "cross_scene_pair"):
+            annotate_and_pair(broken, deepcopy(rows))
+        broken = deepcopy(cases)
+        broken[1]["recovery"]["decision_accepted"] = False
+        with self.assertRaisesRegex(ValueError, "nonpublished_fault_decision"):
+            annotate_and_pair(broken, deepcopy(rows))
+
+    def test_verified_paired_views_and_manifest_hashes(self):
+        cases, rows = _fixtures()
+        pairs = annotate_and_pair(cases, rows)
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            views = {
+                VIEW_FILES[0]: [rows[0]],
+                VIEW_FILES[1]: [rows[1]],
+                VIEW_FILES[2]: pairs,
+            }
+            for filename, items in views.items():
+                _write(root / filename, items)
+            manifest = {
+                "derived_file_sha256": {
+                    filename: digest(root / filename) for filename in VIEW_FILES
+                },
+                "paired_decisions": 1,
+            }
+            verify_paired_views(
+                root, cases, rows, manifest=manifest, verify_hashes=True,
+            )
+            modified = deepcopy(rows[1])
+            modified["paired_clean_decision_id"] = "fake"
+            _write(root / VIEW_FILES[1], [modified])
+            with self.assertRaisesRegex(ValueError, "view_mismatch"):
+                verify_paired_views(root, cases, rows, manifest=manifest)
+            _write(root / VIEW_FILES[1], [rows[1]])
+            manifest["derived_file_sha256"][VIEW_FILES[2]] = "bad-hash"
+            with self.assertRaisesRegex(ValueError, "view_hash_changed"):
+                verify_paired_views(
+                    root, cases, rows, manifest=manifest, verify_hashes=True,
+                )
+
+    def test_stage4_manifest_uses_published_stage3_scene_subset(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            full = root / "stage1" / "questions" / "scenes.jsonl"
+            turns = root / "stage3" / "main_turns.jsonl"
+            accepted = turns.parent / "accepted_scenes.jsonl"
+            scene1 = {"task_id": "scene-1", "question": "One"}
+            scene2 = {"task_id": "scene-2", "question": "Two"}
+            scenes = {"scene-1": scene1, "scene-2": scene2}
+            clean = {"scene-1": {"task_id": "scene-1"}}
+            _write(full, [scene1, scene2])
+            _write(accepted, [scene1])
+            self.assertEqual(
+                _stage4_scene_input_path(full, turns, scenes, clean),
+                accepted,
+            )
+            _write(accepted, [scene2])
+            with self.assertRaisesRegex(
+                ValueError, "stage3_accepted_scenes_differ_from_clean_bank",
+            ):
+                _stage4_scene_input_path(full, turns, scenes, clean)
+            accepted.unlink()
+            self.assertEqual(
+                _stage4_scene_input_path(full, turns, scenes, clean), full,
+            )
+
+
+class BatchCLIContractTests(unittest.TestCase):
+    def test_batch_directory_resolves_all_inputs_without_manual_paths(self):
+        with patch(
+            "environment.data_export.export.export_dataset",
+            return_value={"paired_decisions": 2},
+        ) as exported:
+            self.assertEqual(main([
+                "--batch-dir", "environment/data/batches/candidate_500",
+                "--no-progress",
+            ]), 0)
+        root = Path("environment/data/batches/candidate_500")
+        kwargs = exported.call_args.kwargs
+        self.assertEqual(kwargs["scenes_path"],
+                         root / "stage1/questions/scenes.jsonl")
+        self.assertEqual(kwargs["clean_episodes_path"],
+                         root / "stage3/episodes.jsonl")
+        self.assertEqual(kwargs["clean_turns_path"],
+                         root / "stage3/main_turns.jsonl")
+        self.assertEqual(kwargs["stage4_dir"], root / "stage4")
+        self.assertEqual(kwargs["output_dir"], root / "unified")
+        self.assertIs(kwargs["progress"], False)
+
+    def test_batch_directory_rejects_ambiguous_input_override(self):
+        with self.assertRaises(SystemExit):
+            main([
+                "--batch-dir", "batch", "--scenes", "other.jsonl",
+            ])
+
+
 if __name__ == "__main__":
     unittest.main()
