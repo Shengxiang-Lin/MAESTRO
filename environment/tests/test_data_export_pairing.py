@@ -6,8 +6,9 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
-from environment.data_export.export import _stage4_scene_input_path
+from environment.data_export.export import _stage4_scene_input_path, main
 from environment.data_export.pairing import (
     PAIR_SCHEMA, VIEW_FILES, annotate_and_pair, verify_paired_views,
 )
@@ -165,6 +166,35 @@ class PairingTests(unittest.TestCase):
             self.assertEqual(
                 _stage4_scene_input_path(full, turns, scenes, clean), full,
             )
+
+
+class BatchCLIContractTests(unittest.TestCase):
+    def test_batch_directory_resolves_all_inputs_without_manual_paths(self):
+        with patch(
+            "environment.data_export.export.export_dataset",
+            return_value={"paired_decisions": 2},
+        ) as exported:
+            self.assertEqual(main([
+                "--batch-dir", "environment/data/batches/candidate_500",
+                "--no-progress",
+            ]), 0)
+        root = Path("environment/data/batches/candidate_500")
+        kwargs = exported.call_args.kwargs
+        self.assertEqual(kwargs["scenes_path"],
+                         root / "stage1/questions/scenes.jsonl")
+        self.assertEqual(kwargs["clean_episodes_path"],
+                         root / "stage3/episodes.jsonl")
+        self.assertEqual(kwargs["clean_turns_path"],
+                         root / "stage3/main_turns.jsonl")
+        self.assertEqual(kwargs["stage4_dir"], root / "stage4")
+        self.assertEqual(kwargs["output_dir"], root / "unified")
+        self.assertIs(kwargs["progress"], False)
+
+    def test_batch_directory_rejects_ambiguous_input_override(self):
+        with self.assertRaises(SystemExit):
+            main([
+                "--batch-dir", "batch", "--scenes", "other.jsonl",
+            ])
 
 
 if __name__ == "__main__":
