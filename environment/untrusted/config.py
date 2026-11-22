@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-import os
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -191,48 +190,33 @@ def generate_from_config(
     for key in ("scenes_path", "reports_path", "clean_episodes_path", "output_dir"):
         cfg[key] = _path(cfg[key])
 
-    from environment.generate_question.authoring.backend import OpenAICompatibleBackend
+    from environment.authoring.clients import review_clients
     from .generate_turns import generate_turns
 
     main_mode = report_mode = cfg["mode"]
     author = critic = report_author = report_critic = None
 
     if main_mode == "llm":
-        api_key = os.getenv(cfg["api_key_env"]) if cfg["api_key_env"] else None
-        author = OpenAICompatibleBackend(
-            base_url=cfg["author_api_base"],
-            model=cfg["author_model"],
-            api_key=api_key, temperature=cfg["temperature"],
-            max_tokens=cfg["author_max_tokens"],
+        author, critic = review_clients(
+            api_base=cfg["author_api_base"],
+            author_model=cfg["author_model"],
+            critic_api_base=cfg["critic_api_base"],
+            critic_model=cfg["critic_model"],
+            api_key_env=cfg["api_key_env"],
+            temperature=cfg["temperature"],
+            author_max_tokens=cfg["author_max_tokens"],
+            critic_max_tokens=cfg["critic_max_tokens"],
         )
-        critic = OpenAICompatibleBackend(
-            base_url=cfg["critic_api_base"] or cfg["author_api_base"],
-            model=cfg["critic_model"] or cfg["author_model"],
-            api_key=api_key, temperature=0.0,
-            max_tokens=cfg["critic_max_tokens"],
-        )
-
     if report_mode == "llm":
-        api_key = (os.getenv(cfg["report_api_key_env"])
-                   if cfg["report_api_key_env"] else None)
-        report_author = OpenAICompatibleBackend(
-            base_url=cfg["report_author_api_base"],
-            model=cfg["report_author_model"],
-            api_key=api_key,
+        report_author, report_critic = review_clients(
+            api_base=cfg["report_author_api_base"],
+            author_model=cfg["report_author_model"],
+            critic_api_base=cfg["report_critic_api_base"],
+            critic_model=cfg["report_critic_model"],
+            api_key_env=cfg["report_api_key_env"],
             temperature=cfg["report_temperature"],
-            max_tokens=cfg["report_author_max_tokens"],
-        )
-        report_critic = OpenAICompatibleBackend(
-            base_url=(
-                cfg["report_critic_api_base"]
-                or cfg["report_author_api_base"]
-            ),
-            model=(
-                cfg["report_critic_model"]
-                or cfg["report_author_model"]
-            ),
-            api_key=api_key, temperature=0.0,
-            max_tokens=cfg["report_critic_max_tokens"],
+            author_max_tokens=cfg["report_author_max_tokens"],
+            critic_max_tokens=cfg["report_critic_max_tokens"],
         )
 
     # Pass only executable generation parameters to the runner. Model
