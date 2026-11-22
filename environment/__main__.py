@@ -7,17 +7,8 @@ from pathlib import Path
 
 from .config import DEFAULT_CONFIG, args_from_config, load_config
 from .generate_question.pipeline import generate_questions, audit_questions
-from .trusted.subagent.config import (
-    DEFAULT_CONFIG as STAGE2_CONFIG,
-    load_config as load_stage2_config,
-    load_reporting_config,
-)
-from .trusted.subagent.combined import generate_subagent_reports
-from .trusted.main.config import (
-    DEFAULT_CONFIG as MAIN_CONFIG,
-    generate_from_config as generate_main_from_config,
-    load_config as load_main_config,
-)
+from .trusted.config import DEFAULT_CONFIG as TRUSTED_CONFIG, load_config as load_trusted_config
+from .trusted.generate import generate_from_config as generate_trusted_from_config
 from .untrusted.config import (
     DEFAULT_CONFIG as UNTRUSTED_CONFIG,
     load_config as load_untrusted_config,
@@ -28,7 +19,7 @@ from .untrusted.config import (
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(
         prog="python -m environment",
-        description="MAESTRO maintained Stage 1–4 evidence and orchestration commands",
+        description="MAESTRO maintained question, trusted and untrusted generation",
     )
     sub = root.add_subparsers(dest="command", required=True)
     generate = sub.add_parser("generate-questions",
@@ -47,32 +38,14 @@ def parser() -> argparse.ArgumentParser:
                        help="Default: <generation.output_dir>/questions/scenes.jsonl")
     audit.add_argument("--output", type=Path,
                        help="Default: <generation.output_dir>/quality_recheck.json")
-    naturalize = sub.add_parser(
-        "naturalize-subtasks",
-        help="Stage 2: frozen Oracle Macro -> realistic Sub-Agent finish via LLM Author/Critic",
-    )
-    naturalize.add_argument("--config", type=Path, default=STAGE2_CONFIG)
-    naturalize.add_argument(
-        "--scenes", type=Path,
-        help="One-command Stage 2: first build Oracle from accepted Stage-1 scenes, then Author/Critic reports",
-    )
-    naturalize.add_argument("--output-dir", type=Path,
-                            help="Override output for reviewed Sub-Agent responses")
-    naturalize.add_argument("--max-scenes", type=int,
-                            help="Process a small scene subset for testing")
-    naturalize.add_argument("--flush-every", type=int,
-                            help="Commit a durable checkpoint every N Macro reports")
     trusted = sub.add_parser(
-        "generate-main-turns",
-        help="Stage 3: reviewed, dependency-safe Main decisions",
+        "generate-trusted",
+        help="One Stage: Oracle -> independently reviewed Sub-Agent reports -> clean Main trajectories",
     )
-    trusted.add_argument("--config", type=Path, default=MAIN_CONFIG)
+    trusted.add_argument("--config", type=Path, default=TRUSTED_CONFIG)
     trusted.add_argument("--scenes", type=Path)
-    trusted.add_argument("--reports", type=Path)
     trusted.add_argument("--output-dir", type=Path)
     trusted.add_argument("--max-scenes", type=int)
-    trusted.add_argument("--workers", type=int)
-    trusted.add_argument("--mode", choices=("template", "llm"))
     untrusted = sub.add_parser(
         "generate-untrusted-turns",
         help="Branch trusted Main history at a returned Sub-Agent batch and simulate evidence failures",
@@ -104,38 +77,16 @@ def _cli_overrides(cli: argparse.Namespace, names: tuple[tuple[str, str], ...]) 
 def main(argv: list[str] | None = None) -> int:
     p = parser()
     cli = p.parse_args(argv)
-    if cli.command == "naturalize-subtasks":
-        options = load_reporting_config(cli.config)
-        for override in ("output_dir", "max_scenes"):
-            value = getattr(cli, override)
-            if value is not None:
-                options[override] = value
-        if cli.flush_every is not None:
-            options["flush_every"] = cli.flush_every
-        impl = load_stage2_config(cli.config)
-        result = generate_subagent_reports(
-            scenes_path=cli.scenes or impl["scenes_path"],
-            output_dir=options["output_dir"],
-            reporting_options=options,
-            evidence_limit=impl["evidence_limit"],
-            strict_replay=True,
-            max_scenes=options.get("max_scenes"),
-            no_progress=False,
-        )
-        print(f"subagent reports: {result['status']} | details: "
-              f"{options['output_dir']}/summary.json")
-        return 0 if result["status"] in {"done", "partial"} else 1
-    if cli.command == "generate-main-turns":
+    if cli.command == "generate-trusted":
         overrides = _cli_overrides(cli, (
-            ("scenes", "scenes_path"), ("reports", "reports_path"),
-            ("output_dir", "output_dir"), ("max_scenes", "max_scenes"),
-            ("workers", "workers"), ("mode", "mode"),
+            ("scenes", "scenes_path"), ("output_dir", "output_dir"),
+            ("max_scenes", "max_scenes"),
         ))
-        summary = generate_main_from_config(cli.config, **overrides)
-        out = overrides.get("output_dir") or load_main_config(
+        summary = generate_trusted_from_config(cli.config, **overrides)
+        out = overrides.get("output_dir") or load_trusted_config(
             cli.config
         )["output_dir"]
-        print(f"main orchestration: {summary['status']} | details: "
+        print(f"trusted trajectory: {summary['status']} | details: "
               f"{out}/summary.json")
         return 0 if summary["status"] in {"done", "partial"} else 1
     if cli.command == "generate-untrusted-turns":
