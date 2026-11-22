@@ -188,7 +188,8 @@ class DeterministicRewardTests(unittest.TestCase):
             scene, reports, base, branch_round=2,
             faults=[Fault(target, "missing")],
         )
-        self.assertEqual(audit["outcome"], "recovered")
+        self.assertEqual(audit["outcome"], "single_turn_planned")
+        self.assertEqual(audit["decision_unit"], "single_turn")
         self.assertTrue(turns)
         reconstructed = replay_reward_states(scene, episode, audit)
         expected = audit["decision_reward_states"]
