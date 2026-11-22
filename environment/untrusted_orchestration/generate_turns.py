@@ -217,7 +217,8 @@ def _plan_branches(
 
 
 def generate_turns(
-    *, scenes_path: Path, reports_path: Path, output_dir: Path,
+    *, scenes_path: Path, reports_path: Path, clean_episodes_path: Path,
+    output_dir: Path,
     max_scenes: int | None = 30, branches_per_scene: int | None = None,
     round_sampling_strategy: str = "chronological",
     seed: int = 17,
@@ -238,16 +239,17 @@ def generate_turns(
     author_model: str | None = None, critic_model: str | None = None,
     report_author_model: str | None = None,
     report_critic_model: str | None = None,
-    clean_episodes_path: Path | None = None,
     main_mode: str | None = None,
     report_mode: str | None = None,
 ) -> dict:
-    paths = tuple(map(Path, (scenes_path, reports_path)))
-    if clean_episodes_path is not None:
-        paths += (Path(clean_episodes_path),)
+    if clean_episodes_path is None:
+        raise ValueError("stage4_requires_reviewed_stage3_clean_episodes")
+    paths = tuple(map(Path, (
+        scenes_path, reports_path, clean_episodes_path,
+    )))
     output = Path(output_dir)
     if not all(path.is_file() for path in paths):
-        raise FileNotFoundError("stage4_requires_stage1_scenes_and_stage2_reports")
+        raise FileNotFoundError("stage4_requires_stage1_stage2_and_stage3_inputs")
     if type(workers) is not int or not 1 <= workers <= 64:
         raise ValueError("untrusted_workers_invalid")
     if branches_per_scene is not None and (
@@ -326,10 +328,7 @@ def generate_turns(
         "report_critic_model": report_critic_model,
         "main_mode": main_mode,
         "report_mode": report_mode,
-        "clean_reference_mode": (
-            "reviewed_stage3" if clean_episodes_path is not None
-            else "deterministic_stage4"
-        ),
+        "clean_reference_mode": "reviewed_stage3",
     }
     signature = _signature(paths, settings)
     scenes = _jsonl(paths[0])[:max_scenes]
@@ -337,16 +336,13 @@ def generate_turns(
     rows_by_scene = defaultdict(list)
     for row in stage2_rows:
         rows_by_scene[row["scene_task_id"]].append(row)
-    # The deterministic bootstrap checks every candidate against the
-    # frozen Stage-1/2 inputs. When explicitly supplied, use the actual
-    # reviewed Stage-3 history ONLY after validating identical task waves
-    # and delivered Finish Results.
-    external_clean = None
-    if clean_episodes_path is not None:
-        external_rows = _jsonl(paths[2])
-        external_clean = {row["task_id"]: row for row in external_rows}
-        if len(external_clean) != len(external_rows):
-            raise ValueError("stage4_duplicate_external_clean_reference")
+    # Independently recompile Stage-1/2 evidence and DAG, then verify that
+    # every supplied Stage-3 Clean Reference preserves its actual returned
+    # reports and legal task waves. Never substitute a template episode.
+    external_rows = _jsonl(paths[2])
+    external_clean = {row["task_id"]: row for row in external_rows}
+    if len(external_clean) != len(external_rows):
+        raise ValueError("stage4_duplicate_external_clean_reference")
     base, prefix_reviews = compile_trusted_prefixes(
         scenes, stage2_rows, max_rounds=max_rounds,
         sub_model=sub_model, model_alias=model_alias,

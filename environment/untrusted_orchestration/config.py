@@ -60,10 +60,7 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> dict:
     config = {
         "scenes_path": _path(source.get("scenes")),
         "reports_path": _path(source.get("reports")),
-        "clean_episodes_path": (
-            _path(source["clean_episodes"])
-            if source.get("clean_episodes") else None
-        ),
+        "clean_episodes_path": _path(source.get("clean_episodes")),
         "output_dir": _path(run.get("output_dir")),
         "max_scenes": run.get("max_scenes"),
         "branches_per_scene": run.get("branches_per_scene"),
@@ -198,7 +195,7 @@ def generate_from_config(
             raise ValueError("unknown_untrusted_override:" + key)
         if value is not None:
             cfg[key] = value
-    for key in ("scenes_path", "reports_path", "output_dir"):
+    for key in ("scenes_path", "reports_path", "clean_episodes_path", "output_dir"):
         cfg[key] = _path(cfg[key])
 
     from environment.generate_question.authoring.backend import OpenAICompatibleBackend

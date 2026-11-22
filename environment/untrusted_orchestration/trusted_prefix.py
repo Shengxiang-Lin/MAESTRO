@@ -1,8 +1,7 @@
-"""Compile trusted O1 history directly from Stage-1 scenes and Stage-2 reports.
+"""Validate reviewed Stage-3 histories against independent Stage-1/2 replay.
 
-This is a deterministic internal bootstrap for Stage 4, not a third
-LLM generation or review stage. It has no separate input artifact and
-never publishes template-only Main turns as positive SFT data.
+The deterministic rebuild is only a verifier, never a replacement for a
+Stage-3 Clean Reference. Stage 4 requires supplied Stage-3 episodes.
 """
 from __future__ import annotations
 
@@ -53,7 +52,7 @@ def validate_clean_episode(expected: dict, supplied: dict) -> None:
 def compile_trusted_prefixes(
     scenes: list[dict], reports: list[dict], *,
     max_rounds: int, sub_model: str, model_alias: str,
-    clean_episodes: dict[str, dict] | None = None,
+    clean_episodes: dict[str, dict],
 ) -> tuple[dict[str, dict], list[dict]]:
     grouped = defaultdict(list)
     for row in reports:
@@ -71,18 +70,16 @@ def compile_trusted_prefixes(
             episode = None
             status = {"status": "rejected", "cause": str(exc)[:250]}
         if episode is not None and status.get("status") == "accepted":
-            if clean_episodes is not None:
-                supplied = clean_episodes.get(task_id)
-                try:
-                    if supplied is None:
-                        raise ValueError("stage4_external_clean_reference_missing")
-                    validate_clean_episode(episode, supplied)
-                except (ValueError, TypeError, AttributeError) as exc:
-                    status = {"status": "rejected", "cause": str(exc)[:250]}
-                else:
-                    episode = supplied
-            if status.get("status") == "accepted":
-                accepted[task_id] = episode
+            supplied = clean_episodes.get(task_id)
+            try:
+                if supplied is None:
+                    raise ValueError("stage4_external_clean_reference_missing")
+                validate_clean_episode(episode, supplied)
+            except (ValueError, TypeError, AttributeError) as exc:
+                status = {"status": "rejected", "cause": str(exc)[:250]}
+            else:
+                accepted[task_id] = supplied
+                episode = supplied
         reviews.append({
             "task_id": task_id,
             "status": "accepted" if task_id in accepted else "rejected",
@@ -90,15 +87,7 @@ def compile_trusted_prefixes(
             "trusted_decision_rounds": (
                 len(episode["trajectory"]) if episode else 0
             ),
-            "source": (
-                "validated_stage3_clean_reference"
-                if clean_episodes is not None else
-                "stage1_scene_and_stage2_reports"
-            ),
-            "mode": (
-                "reviewed_stage3_clean_reference"
-                if clean_episodes is not None else
-                "deterministic_template_not_published"
-            ),
+            "source": "validated_stage3_clean_reference",
+            "mode": "reviewed_stage3_clean_reference",
         })
     return accepted, reviews

@@ -5,6 +5,13 @@ python -m environment generate-untrusted-turns \
   --config environment/configs/untrusted_orchestration.yaml
 ```
 
+Stage 4 **requires** `stage3/accepted_scenes.jsonl` and the corresponding
+reviewed `stage3/episodes.jsonl`. The retired `Stage 1 → Stage 2 → Stage 4`
+template-bootstrap path is unsupported and raises on missing Stage-3 input.
+The code still independently recompiles Stage-1/2 execution to **validate**
+the supplied Stage-3 dispatch waves and returned evidence; this is not a
+replacement or alternate source of Main history.
+
 From a **reviewed Stage-3 Clean Reference**, perturb one already returned
 Sub-Agent feedback batch and produce **one** independently reviewed Main
 next-decision label. Historical Stage-3 Main dispatches and earlier reports
