@@ -44,12 +44,12 @@ def load_config(path: str | Path = DEFAULT_CONFIG) -> dict:
     count = values.get("evidence_limit", 12)
     if type(count) is not int or count < 0:
         raise ValueError("evidence_limit must be a nonnegative integer")
-     return {
+    return {
         "scenes_path": _resolve(values["scenes"]),
         "output_dir": _resolve(values["output_dir"]),
         "max_records": limit,
         "evidence_limit": count,
-     }
+    }
 
 
 _REPORTING_FIELDS = {
@@ -86,7 +86,7 @@ def load_reporting_config(path: str | Path = DEFAULT_CONFIG) -> dict:
     maximum = values.get("max_scenes")
     if maximum is not None and (type(maximum) is not int or maximum < 1):
         raise ValueError("reporting.max_scenes must be null or positive integer")
-     flush_every = values.get("flush_every", 1)
+    flush_every = values.get("flush_every", 1)
     if type(flush_every) is not int or flush_every < 1:
         raise ValueError("reporting.flush_every must be positive")
     report_dir = _resolve(values["output_dir"])

@@ -92,7 +92,7 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> dict:
         "main_max_revisions": run.get("main_max_revisions", 2),
         "sub_model": run.get("sub_model", "qwen3-8b"),
         "model_alias": run.get("model_alias", "model_1"),
-         "author_api_base": model.get("author_api_base"),
+        "author_api_base": model.get("author_api_base"),
         "author_model": model.get("author_model"),
         "critic_api_base": model.get("critic_api_base"),
         "critic_model": model.get("critic_model"),
@@ -136,7 +136,7 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> dict:
         type(config["max_scenes"]) is not int or config["max_scenes"] < 1
     ):
         raise ValueError("untrusted_invalid_max_scenes")
-     if config["mode"] not in {"llm", "template"}:
+    if config["mode"] not in {"llm", "template"}:
         raise ValueError("untrusted_mode_requires_template_or_llm")
     # The maintained CLI accepts only the current single-turn, scenario-first
     # path. Invalid obsolete configuration keys fail the strict schema check.

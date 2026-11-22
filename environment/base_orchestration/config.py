@@ -68,7 +68,7 @@ def load_config(path: str | Path = DEFAULT_CONFIG) -> dict:
         "max_attempts": options.get("max_attempts", 10),
         "sub_model": options.get("sub_model", "qwen3-8b"),
         "model_alias": options.get("model_alias", "model_1"),
-         "author_api_base": models.get("author_api_base"),
+        "author_api_base": models.get("author_api_base"),
         "author_model": models.get("author_model"),
         "critic_api_base": models.get("critic_api_base"),
         "critic_model": models.get("critic_model"),
@@ -92,7 +92,7 @@ def load_config(path: str | Path = DEFAULT_CONFIG) -> dict:
             type(config["max_scenes"]) is not int
             or config["max_scenes"] < 1)):
         raise ValueError("trajectory_invalid_max_scenes")
-     for key in ("sub_model", "model_alias"):
+    for key in ("sub_model", "model_alias"):
         if not isinstance(config[key], str) or not config[key].strip():
             raise ValueError("trajectory_missing_" + key)
     temperature = config["temperature"]

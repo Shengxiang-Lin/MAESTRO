@@ -38,7 +38,7 @@ def parser() -> argparse.ArgumentParser:
                           help="Override generation.output_dir from YAML")
     generate.add_argument("--target", type=int,
                           help="Override generation.target from YAML")
-     generate.add_argument("--flush-every", type=int,
+    generate.add_argument("--flush-every", type=int,
                           help="Commit a durable checkpoint every N LLM reports")
     audit = sub.add_parser("quality",
                            help="Read-only strict replay and MacroGraph/Question audit")
@@ -47,7 +47,7 @@ def parser() -> argparse.ArgumentParser:
                        help="Default: <generation.output_dir>/questions/scenes.jsonl")
     audit.add_argument("--output", type=Path,
                        help="Default: <generation.output_dir>/quality_recheck.json")
-     naturalize = sub.add_parser(
+    naturalize = sub.add_parser(
         "naturalize-subtasks",
         help="Stage 2: frozen Oracle Macro -> realistic Sub-Agent finish via LLM Author/Critic",
     )
@@ -60,7 +60,7 @@ def parser() -> argparse.ArgumentParser:
                             help="Override output for reviewed Sub-Agent responses")
     naturalize.add_argument("--max-scenes", type=int,
                             help="Process a small scene subset for testing")
-     naturalize.add_argument("--flush-every", type=int,
+    naturalize.add_argument("--flush-every", type=int,
                             help="Commit a durable checkpoint every N Macro reports")
     trusted = sub.add_parser(
         "generate-main-turns",
@@ -73,7 +73,7 @@ def parser() -> argparse.ArgumentParser:
     trusted.add_argument("--max-scenes", type=int)
     trusted.add_argument("--workers", type=int)
     trusted.add_argument("--mode", choices=("template", "llm"))
-     untrusted = sub.add_parser(
+    untrusted = sub.add_parser(
         "generate-untrusted-turns",
         help="Branch trusted Main history at a returned Sub-Agent batch and simulate evidence failures",
     )
@@ -89,7 +89,7 @@ def parser() -> argparse.ArgumentParser:
         help="Global budget of publishable Main decisions; 4A remains exhaustive",
     )
     untrusted.add_argument("--mode", choices=("template", "llm"))
-     return root
+    return root
 
 
 def _cli_overrides(cli: argparse.Namespace, names: tuple[tuple[str, str], ...]) -> dict:
@@ -110,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
             value = getattr(cli, override)
             if value is not None:
                 options[override] = value
-         if cli.flush_every is not None:
+        if cli.flush_every is not None:
             options["flush_every"] = cli.flush_every
         impl = load_stage2_config(cli.config)
         result = generate_subagent_reports(
@@ -131,7 +131,7 @@ def main(argv: list[str] | None = None) -> int:
             ("output_dir", "output_dir"), ("max_scenes", "max_scenes"),
             ("workers", "workers"), ("mode", "mode"),
         ))
-         summary = generate_main_from_config(cli.config, **overrides)
+        summary = generate_main_from_config(cli.config, **overrides)
         out = overrides.get("output_dir") or load_main_config(
             cli.config
         )["output_dir"]
@@ -146,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
             ("workers", "workers"), ("mode", "mode"),
             ("target_main_turns", "target_main_turns"),
         ))
-         summary = generate_untrusted_from_config(cli.config, **overrides)
+        summary = generate_untrusted_from_config(cli.config, **overrides)
         out = overrides.get("output_dir") or load_untrusted_config(
             cli.config
         )["output_dir"]
@@ -161,7 +161,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         if cli.flush_every is not None:
             options.flush_every = cli.flush_every
-         result = generate_questions(options)
+        result = generate_questions(options)
         report_location = options.output_dir / "summary.json"
     else:
         config_args = args_from_config(config)
