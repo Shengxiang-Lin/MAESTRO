@@ -27,7 +27,7 @@ scenario:
   critic_model: null
   api_key_env: null
   critic_api_key_env: null
-  workers: 4
+  workers: 8
   max_revisions: 2
   timeout: 180
 
