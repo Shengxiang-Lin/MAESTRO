@@ -212,7 +212,6 @@ class SingleTurnBranchTests(unittest.TestCase):
                 "max_candidates_per_round": 2,
                 "max_distractors_per_fault": 1,
                 "target_main_turns": 2,
-                "no_progress": True,
             })
             config_path = root / "pilot.yaml"
             config_path.write_text(

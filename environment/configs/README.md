@@ -16,7 +16,10 @@ batch**, not the retired 10-scene pilot. Their paths all share the prefix
 Requires a local `local-qwen3.5-9b` OpenAI-compatible endpoint at
 `127.0.0.1:8807/v1`, available YAGO corpus at
 `data/world-source/YAGO-4.6`, and sufficient disk space for private
-Stage-4A candidate journals. Set `overwrite: false` (default).
+Stage-4A candidate journals. Run outputs are never overwritten by a YAML
+switch; use a new output directory for incompatible runs. The fixed
+`strict_replay=True` / `freeze_dispatch=True` safety contract is not
+configurable.
 
 ```bash
 python -m environment generate-questions --config environment/configs/questions.yaml

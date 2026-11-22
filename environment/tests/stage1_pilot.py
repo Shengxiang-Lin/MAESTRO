@@ -35,8 +35,9 @@ def run_pilot(output_dir: Path, *, target: int = 100,
     opts = args_from_config(
         load_config(DEFAULT_CONFIG),
         output_dir=output_dir / "constructed",
-        target=target, no_progress=True,
+        target=target,
     )
+    opts.no_progress = True  # suppress progress in the offline test runner
     opts.knowledge_yago = knowledge_yago
     opts.max_records = max(target * 4, target)
     opts.scenario_model = None

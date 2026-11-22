@@ -80,7 +80,7 @@ class CanonicalStagePathsTests(TestCase):
         self.assertEqual(stage4["round_sampling_strategy"], "chronological")
         self.assertNotIn("decision_unit", stage4)
         self.assertNotIn("max_post_fork_rounds", stage4)
-        self.assertTrue(main["freeze_dispatch"])
+        self.assertNotIn("freeze_dispatch", main)
         self.assertNotIn("max_fault_atoms", stage4)
         self.assertNotIn("delayed_evidence_probability", stage4)
         self.assertEqual(stage4["mode"], "llm")
