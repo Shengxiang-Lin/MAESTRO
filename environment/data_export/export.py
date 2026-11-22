@@ -517,14 +517,41 @@ def export_dataset(
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--batch-dir", type=Path,
+        help="Canonical Stage 1-4 batch root; derive Stage-1/3/4 inputs and "
+             "default <batch-dir>/unified output.",
+    )
     for name in ("scenes", "clean-episodes", "clean-turns",
                  "stage4-dir", "output-dir"):
-        parser.add_argument("--" + name, type=Path, required=True)
+        parser.add_argument("--" + name, type=Path)
     parser.add_argument("--strict-conflicts", action="store_true")
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--no-progress", action="store_true",
                         help="Disable tqdm progress bars for batch logs")
     args = parser.parse_args(argv)
+    if args.batch_dir is not None:
+        if any(getattr(args, name) is not None for name in (
+            "scenes", "clean_episodes", "clean_turns", "stage4_dir",
+        )):
+            parser.error(
+                "--batch-dir cannot be combined with explicit input paths"
+            )
+        batch = args.batch_dir
+        args.scenes = batch / "stage1" / "questions" / "scenes.jsonl"
+        args.clean_episodes = batch / "stage3" / "episodes.jsonl"
+        args.clean_turns = batch / "stage3" / "main_turns.jsonl"
+        args.stage4_dir = batch / "stage4"
+        if args.output_dir is None:
+            args.output_dir = batch / "unified"
+    elif any(getattr(args, name) is None for name in (
+        "scenes", "clean_episodes", "clean_turns", "stage4_dir",
+        "output_dir",
+    )):
+        parser.error(
+            "Without --batch-dir, --scenes, --clean-episodes, "
+            "--clean-turns, --stage4-dir, and --output-dir are required"
+        )
     result = export_dataset(
         scenes_path=args.scenes, clean_episodes_path=args.clean_episodes,
         clean_turns_path=args.clean_turns, stage4_dir=args.stage4_dir,
