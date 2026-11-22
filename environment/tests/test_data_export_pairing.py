@@ -89,6 +89,9 @@ class PairingTests(unittest.TestCase):
             annotate_and_pair(cases, [rows[1]])
         broken = deepcopy(rows)
         broken[1]["decision_round"] = 3
+        # A prior call annotated this row; clear the old group label to
+        # isolate the missing same-round pairing validation.
+        broken[1].pop("pair_group_id", None)
         with self.assertRaisesRegex(ValueError, "missing_same_round_clean_decision"):
             annotate_and_pair(cases, broken)
         broken = deepcopy(cases)

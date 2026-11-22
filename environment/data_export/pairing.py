@@ -7,7 +7,6 @@ actions can differ. No private injected fault label enters a policy prompt.
 """
 from __future__ import annotations
 
-from collections import defaultdict
 from copy import deepcopy
 from pathlib import Path
 
