@@ -13,8 +13,8 @@ import json
 from pathlib import Path
 
 from dataset.tokenization import extract_token_ids
-from environment.base_orchestration.o1_compat import o1_prompt_from_turn
-from environment.base_orchestration.trajectory_builder import _answer_text
+from environment.trusted.main.o1_compat import o1_prompt_from_turn
+from environment.trusted.main.trajectory_builder import _answer_text
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -91,16 +91,16 @@ def settings_for(turns_path: Path, scenes_path: Path, source: str) -> dict:
         settings = manifest
         # Match the version guard used by Stage 3's existing prompt exporter.
         code_hash = (manifest.get("code_sha256") or {}).get("o1_compat.py")
-        renderer = ROOT / "environment/base_orchestration/o1_compat.py"
+        renderer = ROOT / "environment/trusted/main/o1_compat.py"
         check_renderer_compatibility(code_hash, renderer, "Stage 3")
     else:
         hashes = manifest.get("input_sha256") or []
         expected = hashes[0] if hashes else None
         settings = manifest.get("settings") or {}
         code_hash = (manifest.get("source_code_sha256") or {}).get(
-            "../base_orchestration/o1_compat.py"
+            "../trusted/main/o1_compat.py"
         )
-        renderer = ROOT / "environment/base_orchestration/o1_compat.py"
+        renderer = ROOT / "environment/trusted/main/o1_compat.py"
         check_renderer_compatibility(code_hash, renderer, "Stage 4")
     if expected is None:
         raise ValueError(f"Manifest is missing source Scene hash: {manifest_path}")

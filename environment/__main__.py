@@ -7,18 +7,18 @@ from pathlib import Path
 
 from .config import DEFAULT_CONFIG, args_from_config, load_config
 from .generate_question.pipeline import generate_questions, audit_questions
-from .implement_subtask.config import (
+from .trusted.subagent.config import (
     DEFAULT_CONFIG as STAGE2_CONFIG,
     load_config as load_stage2_config,
     load_reporting_config,
 )
-from .implement_subtask.combined import generate_subagent_reports
-from .base_orchestration.config import (
+from .trusted.subagent.combined import generate_subagent_reports
+from .trusted.main.config import (
     DEFAULT_CONFIG as MAIN_CONFIG,
     generate_from_config as generate_main_from_config,
     load_config as load_main_config,
 )
-from .untrusted_orchestration.config import (
+from .untrusted.config import (
     DEFAULT_CONFIG as UNTRUSTED_CONFIG,
     load_config as load_untrusted_config,
     generate_from_config as generate_untrusted_from_config,

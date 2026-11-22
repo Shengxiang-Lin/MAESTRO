@@ -179,7 +179,8 @@ class Stage2CanonicalPreparationTests(unittest.TestCase):
             cases.append({
                 "case_id": row["case_id"], "scene_id": scene,
                 "kind": "fault_injected",
-                "recovery": {"globally_recovered": True},
+                "recovery": {"decision_accepted": True,
+                             "globally_recovered": None},
                 "fault": {"atoms": [{"kind": "fabricated_claim"}]},
             })
         with TemporaryDirectory() as tmp:

@@ -9,18 +9,18 @@ from unittest.mock import patch
 import yaml
 
 from environment.__main__ import main, parser
-from environment.base_orchestration.generate_turns import _rebuild_publication
-from environment.base_orchestration.config import (
+from environment.trusted.main.generate_turns import _rebuild_publication
+from environment.trusted.main.config import (
     DEFAULT_CONFIG, generate_from_config, load_config,
 )
 
 
 class TrajectoryConfigurationTests(TestCase):
     def test_functional_package_and_yaml_names(self):
-        from environment import base_orchestration
-        from environment.base_orchestration.config import DEFAULT_CONFIG
-        from environment.base_orchestration.trajectory_builder import build_episode
-        from environment.base_orchestration.generate_turns import generate_turns
+        from environment.trusted import main as base_orchestration
+        from environment.trusted.main.config import DEFAULT_CONFIG
+        from environment.trusted.main.trajectory_builder import build_episode
+        from environment.trusted.main.generate_turns import generate_turns
         self.assertIsNotNone(base_orchestration)
         self.assertTrue(callable(build_episode))
         self.assertTrue(callable(generate_turns))
@@ -47,7 +47,7 @@ class TrajectoryConfigurationTests(TestCase):
         self.assertEqual(cfg["author_model"], "local-qwen3.5-9b")
 
         from environment.config import DEFAULT_CONFIG as QUESTIONS
-        from environment.implement_subtask.config import DEFAULT_CONFIG as SUBAGENTS
+        from environment.trusted.subagent.config import DEFAULT_CONFIG as SUBAGENTS
         self.assertEqual(QUESTIONS.name, "questions.yaml")
         self.assertEqual(SUBAGENTS.name, "subagent_reports.yaml")
         self.assertEqual({QUESTIONS.parent, SUBAGENTS.parent,
@@ -61,7 +61,7 @@ class TrajectoryConfigurationTests(TestCase):
         with patch(
             "environment.generate_question.authoring.backend.OpenAICompatibleBackend"
         ) as backend, patch(
-            "environment.base_orchestration.generate_turns.generate_turns",
+            "environment.trusted.main.generate_turns.generate_turns",
             return_value={"status": "done"},
         ) as runner:
             result = generate_from_config()
@@ -136,7 +136,7 @@ class TrajectoryConfigurationTests(TestCase):
         with patch(
             "environment.generate_question.authoring.backend.OpenAICompatibleBackend"
         ) as backend, patch(
-            "environment.base_orchestration.generate_turns.generate_turns",
+            "environment.trusted.main.generate_turns.generate_turns",
             return_value={"status": "done"},
         ) as runner:
             generate_from_config(mode="template", max_scenes=4)

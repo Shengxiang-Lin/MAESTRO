@@ -8,14 +8,14 @@ import json
 import unittest
 import yaml
 
-from environment.untrusted_orchestration.runtime.faults import Fault
-from environment.untrusted_orchestration.generate_turns import generate_turns
-from environment.untrusted_orchestration.config import generate_from_config
-from environment.untrusted_orchestration.trajectory_builder import build_branch
-from environment.untrusted_orchestration.offline_pipeline import (
+from environment.untrusted.runtime.faults import Fault
+from environment.untrusted.generate_turns import generate_turns
+from environment.untrusted.config import generate_from_config
+from environment.untrusted.trajectory_builder import build_branch
+from environment.untrusted.offline_pipeline import (
     author_branch_reports, author_branch_main,
 )
-from environment.untrusted_orchestration.scenario.single_turn_selection import (
+from environment.untrusted.scenario.single_turn_selection import (
     select_single_turn_candidates, coordination_pattern, evidence_relation,
 )
 from environment.tests.stage4_fixtures import sample

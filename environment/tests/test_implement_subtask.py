@@ -9,11 +9,11 @@ from pathlib import Path
 
 from environment.__main__ import parser
 from environment.tests.current_stage1 import current_scene
-from environment.implement_subtask.config import (
+from environment.trusted.subagent.config import (
     DEFAULT_CONFIG, load_config,
 )
-from environment.implement_subtask.realize import realize_scene
-from environment.implement_subtask.pipeline import materialize_subtasks
+from environment.trusted.subagent.realize import realize_scene
+from environment.trusted.subagent.pipeline import materialize_subtasks
 
 
 def _scene(index: int, difficulty: str = "medium") -> dict:
@@ -214,7 +214,7 @@ class Stage2OutputTests(unittest.TestCase):
             ))
 
     def test_empty_oracle_writes_real_summary_with_failure_causes(self):
-        from environment.implement_subtask.combined import (
+        from environment.trusted.subagent.combined import (
             generate_subagent_reports,
         )
 

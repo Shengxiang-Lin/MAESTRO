@@ -314,7 +314,7 @@ class Stage1GeneratorTests(unittest.TestCase):
         from environment.generate_question.auditing.quality import (
             compile_and_validate, validate_replay,
         )
-        from environment.implement_subtask.realize import realize_scene
+        from environment.trusted.subagent.realize import realize_scene
         from environment.generate_question.pipeline import quality_report
 
         selected = {}

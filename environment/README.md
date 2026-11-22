@@ -1,6 +1,16 @@
 # MAESTRO environment
 
 The maintained environment has **four stages and four canonical YAML files**.
+
+The Python packages are organized by **feedback trust boundary**:
+`trusted/subagent/` (Stage 2 reports), `trusted/main/` (Stage 3 clean
+Main trajectories), and `untrusted/` (Stage 4 single-turn faulty feedback).
+Stage 1 remains under `generate_question/`. The public CLI commands,
+configuration filenames, on-disk batch outputs, case labels and pairing
+identifiers are unchanged; only Python import paths and internal source
+signature paths change. Old Python package names are not compatibility
+aliases. In-progress checkpoints from a pre-move code signature must not
+be resumed across this refactor; start a fresh output directory.
 Fixed operational choices (strict replay, frozen Stage-3 dispatch,
 no overwrite and standard progress) live in code, not in the YAML or CLI.
 No top-level YAML version key is required.
@@ -70,9 +80,9 @@ every candidate passed language review or that recovery succeeded globally.
 ## Packages
 
 - `generate_question/` — Stage 1 task plans, sources, evidence, auditing
-- `implement_subtask/` — Stage 2 Oracle and independently reviewed reports
-- `base_orchestration/` — Stage 3 frozen DAG dispatch, public O1 actions
-- `untrusted_orchestration/` — Stage 4 one-fault scenario-first decisions
+- `trusted/subagent/` — Stage 2 Oracle and independently reviewed reports
+- `trusted/main/` — Stage 3 frozen DAG dispatch, public O1 actions
+- `untrusted/` — Stage 4 one-fault scenario-first decisions
 - `data_export/` — generic dataset export, not a train/test splitting policy
 
 For exact caps, paths, and safe rollout advice see

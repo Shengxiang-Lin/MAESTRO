@@ -8,7 +8,7 @@ import unittest
 from environment.generate_question.execution.evidence_tools import (
     legacy_tools_from_task,
 )
-from environment.base_orchestration.action_author import (
+from environment.trusted.main.action_author import (
     _assignment,
     _stage3_task_prose_issues,
     _stage3_compile_task_prose,
@@ -16,10 +16,10 @@ from environment.base_orchestration.action_author import (
     stage3_reasoning_issues, STAGE3_TASK_PROSE_AUTHOR_SYSTEM,
     proposed_template_action,
 )
-from environment.base_orchestration.o1_compat import (
+from environment.trusted.main.o1_compat import (
     source_catalog, o1_prompt_from_turn, stage3_author_context,
 )
-from environment.base_orchestration.trajectory_builder import build_episode
+from environment.trusted.main.trajectory_builder import build_episode
 from environment.tests.current_stage1 import current_scene
 from environment.tests.test_main_turn_dataset import reviewed_rows
 
@@ -211,7 +211,7 @@ class CriticDispatchBoundaryTests(unittest.TestCase):
 
     def test_stage3_completion_review_improvements_are_retained(self):
         """Prompt rollback must NOT roll back P1 or Completion review."""
-        from environment.base_orchestration.action_author import (
+        from environment.trusted.main.action_author import (
             _COMPLETE_CRITIC_SYSTEM, author_complete_action,
         )
         self.assertIn("Main-Agent's AUTHORED", _COMPLETE_CRITIC_SYSTEM)
@@ -301,7 +301,7 @@ class FrozenTaskProseTests(unittest.TestCase):
                          assignment["source_ids"][0], errors)
 
     def test_identifier_and_missing_source_hints_are_public_and_scoped(self):
-        from environment.base_orchestration.action_author import (
+        from environment.trusted.main.action_author import (
             _stage3_task_prose_repair_guidance,
         )
         assignments = [{
@@ -355,7 +355,7 @@ class FrozenTaskProseTests(unittest.TestCase):
         )
 
     def test_identifier_repair_with_no_visible_id_does_not_guess(self):
-        from environment.base_orchestration.action_author import (
+        from environment.trusted.main.action_author import (
             _stage3_task_prose_repair_guidance,
         )
         assignment = {

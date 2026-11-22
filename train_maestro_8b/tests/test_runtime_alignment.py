@@ -1,7 +1,7 @@
 """End-to-end alignment smoke test against the repository's actual O1 renderer."""
 import unittest
 
-from environment.base_orchestration.o1_compat import o1_history, o1_prompt_from_history
+from environment.trusted.main.o1_compat import o1_history, o1_prompt_from_history
 from train_maestro_8b.data.export_risk import render_samples, history_spans
 
 

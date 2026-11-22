@@ -5,8 +5,8 @@ from copy import deepcopy
 import json
 
 from environment.tests.current_stage1 import current_scene
-from environment.implement_subtask.realize import realize_scene
-from environment.base_orchestration.trajectory_builder import build_episode
+from environment.trusted.subagent.realize import realize_scene
+from environment.trusted.main.trajectory_builder import build_episode
 
 
 def sample(i=0):

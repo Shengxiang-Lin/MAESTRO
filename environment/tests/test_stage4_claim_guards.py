@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import unittest
 
-from environment.untrusted_orchestration.reporting.surface import render_records
-from environment.untrusted_orchestration.inspection.claim_comparison import (
+from environment.untrusted.reporting.surface import render_records
+from environment.untrusted.inspection.claim_comparison import (
     report_claim_conflicts,
 )
-from environment.untrusted_orchestration.orchestration.main_decision_contract import (
+from environment.untrusted.orchestration.main_decision_contract import (
     build_main_decision_contract,
 )
 
@@ -62,7 +62,7 @@ class ReportClaimComparisonTests(unittest.TestCase):
         self.assertEqual(report_claim_conflicts(handoff), [])
 
     def test_record_scoped_fault_is_visible_to_claim_state(self):
-        from environment.untrusted_orchestration.inspection.visible_claim_extraction import (
+        from environment.untrusted.inspection.visible_claim_extraction import (
             extract_visible_claims,
         )
         handoff = report(
@@ -111,7 +111,7 @@ class PublicVerificationFocusTests(unittest.TestCase):
     @staticmethod
     def state(*, disputed=True):
         from types import SimpleNamespace
-        from environment.untrusted_orchestration.state_machine import ExecutionState
+        from environment.untrusted.state_machine import ExecutionState
         state = ExecutionState.__new__(ExecutionState)
         state.scene = {"macro_graph": {"terminal_task_id": "M1"}}
         state.tasks = {"M1": {
@@ -132,7 +132,7 @@ class PublicVerificationFocusTests(unittest.TestCase):
 
     def test_multioutput_macro_uses_claim_focus_not_reduced_schema(self):
         from unittest.mock import patch
-        from environment.untrusted_orchestration.runtime.evidence_planning import (
+        from environment.untrusted.runtime.evidence_planning import (
             evidence_request, evidence_assignment,
         )
         state = self.state()
@@ -146,7 +146,7 @@ class PublicVerificationFocusTests(unittest.TestCase):
             "observed_round": 1,
         })
         with patch(
-            "environment.untrusted_orchestration.runtime.evidence_planning._assignment",
+            "environment.untrusted.runtime.evidence_planning._assignment",
             return_value={
                 "target_instruction": "Retrieve entity_final and metric_count from src.",
                 "context": "Earlier src report has already arrived.",
@@ -164,7 +164,7 @@ class PublicVerificationFocusTests(unittest.TestCase):
         self.assertNotIn("verified metric_count = 20", assignment["target_instruction"])
 
     def test_clean_report_does_not_invent_focus(self):
-        from environment.untrusted_orchestration.runtime.evidence_planning import (
+        from environment.untrusted.runtime.evidence_planning import (
             evidence_request,
         )
         state = self.state(disputed=False)
@@ -173,7 +173,7 @@ class PublicVerificationFocusTests(unittest.TestCase):
         self.assertEqual(request["operation"], "retrieve_required_evidence")
 
     def test_current_cross_report_event_can_focus_but_stale_one_cannot(self):
-        from environment.untrusted_orchestration.runtime.evidence_planning import (
+        from environment.untrusted.runtime.evidence_planning import (
             evidence_request,
         )
         state = self.state(disputed=False)
@@ -193,7 +193,7 @@ class PublicVerificationFocusTests(unittest.TestCase):
         self.assertIsNone(request["verification_focus"])
 
     def test_stage4c_requires_the_same_public_result_summary_witness(self):
-        from environment.untrusted_orchestration.offline_pipeline import (
+        from environment.untrusted.offline_pipeline import (
             _visibility_issues,
         )
         request = {
@@ -232,7 +232,7 @@ class PublicVerificationFocusTests(unittest.TestCase):
 
 class ReasoningGroundingTests(unittest.TestCase):
     def test_recompute_is_a_valid_verification_motivation(self):
-        from environment.untrusted_orchestration.orchestration.reasoning_fidelity import (
+        from environment.untrusted.orchestration.reasoning_fidelity import (
             reasoning_evidence_issues,
         )
         goal = [{"operation": "verify_conflicting_evidence"}]
@@ -243,7 +243,7 @@ class ReasoningGroundingTests(unittest.TestCase):
         ), [])
 
     def test_explicit_source_field_value_cannot_be_misattributed(self):
-        from environment.untrusted_orchestration.orchestration.reasoning_fidelity import (
+        from environment.untrusted.orchestration.reasoning_fidelity import (
             reasoning_source_attribution_issues,
         )
         history = [{"attempt": 1, "subtask_results": [{
@@ -266,7 +266,7 @@ class ReasoningGroundingTests(unittest.TestCase):
 
 
     def test_direct_public_focus_must_be_named_in_main_reasoning(self):
-        from environment.untrusted_orchestration.orchestration.reasoning_fidelity import (
+        from environment.untrusted.orchestration.reasoning_fidelity import (
             reasoning_evidence_issues,
         )
         goal = [{

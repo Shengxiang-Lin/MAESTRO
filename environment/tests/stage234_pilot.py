@@ -13,10 +13,10 @@ import json
 from pathlib import Path
 
 from environment.tests.current_stage1 import current_scene
-from environment.implement_subtask.realize import realize_scene
-from environment.implement_subtask.reporting import code_owned_result
-from environment.base_orchestration.trajectory_builder import build_episode
-from environment.untrusted_orchestration.generate_turns import generate_turns
+from environment.trusted.subagent.realize import realize_scene
+from environment.trusted.subagent.reporting import code_owned_result
+from environment.trusted.main.trajectory_builder import build_episode
+from environment.untrusted.generate_turns import generate_turns
 from environment.data_export.export import export_dataset
 from environment.data_export.source_io import digest
 

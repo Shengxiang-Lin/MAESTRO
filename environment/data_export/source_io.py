@@ -81,7 +81,7 @@ def settings_for(turns_path: Path, scenes_path: Path, stage: str) -> dict:
         expected = recorded[0] if recorded else None
         cfg = manifest.get("settings") or {}
         code_hash = (manifest.get("source_code_sha256") or {}).get(
-            "../base_orchestration/o1_compat.py"
+            "../trusted/main/o1_compat.py"
         )
     else:
         raise ValueError("unknown_generation_stage")
@@ -89,7 +89,7 @@ def settings_for(turns_path: Path, scenes_path: Path, stage: str) -> dict:
         raise ValueError(f"{stage}_scene_manifest_hash_mismatch")
     check_renderer_compatibility(
         code_hash,
-        ROOT / "environment/base_orchestration/o1_compat.py",
+        ROOT / "environment/trusted/main/o1_compat.py",
         stage,
     )
     max_attempts = cfg.get("max_attempts", cfg.get("max_rounds"))

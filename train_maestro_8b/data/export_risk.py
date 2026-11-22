@@ -129,10 +129,10 @@ def label_reports(state: dict, snapshots: list[dict], slots: list[tuple[int, int
 def render_samples(scene: dict, episode: dict, states: dict, max_attempts: int,
                    *, sub_model="qwen3-8b", model_alias="model_1"):
     """Use full accumulated reports available BEFORE each Main decision."""
-    from environment.base_orchestration.o1_compat import (
+    from environment.trusted.main.o1_compat import (
         o1_history, o1_prompt_from_history,
     )
-    from environment.untrusted_orchestration.state_machine import public_history_item
+    from environment.untrusted.state_machine import public_history_item
     actions = [a for a in episode["trajectory"] if a.get("action") == "delegate_task"]
     actions.sort(key=lambda a: a["attempt"])
     history_items = []

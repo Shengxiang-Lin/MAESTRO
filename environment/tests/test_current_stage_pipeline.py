@@ -11,10 +11,10 @@ import unittest
 from environment.tests.current_stage1 import current_scene
 from environment.generate_question.planning.spec import spec_issues
 from environment.generate_question.auditing.quality import validate_replay
-from environment.implement_subtask.realize import realize_scene
-from environment.base_orchestration.trajectory_builder import build_episode
-from environment.untrusted_orchestration.trajectory_builder import build_branch
-from environment.untrusted_orchestration.runtime.faults import Fault
+from environment.trusted.subagent.realize import realize_scene
+from environment.trusted.main.trajectory_builder import build_episode
+from environment.untrusted.trajectory_builder import build_branch
+from environment.untrusted.runtime.faults import Fault
 
 
 def accepted_reports(scene):
@@ -120,7 +120,7 @@ class CurrentStagePipelineTests(unittest.TestCase):
         self.assertTrue(all(row["answer_with_provenance"] for row in teacher["macro_tasks"]))
 
     def test_stage4_requires_validated_stage3_clean_reference(self):
-        from environment.untrusted_orchestration.trusted_prefix import (
+        from environment.untrusted.trusted_prefix import (
             compile_trusted_prefixes,
         )
         scene = current_scene(0, "medium")
@@ -170,8 +170,8 @@ class CurrentStagePipelineTests(unittest.TestCase):
 
 
     def test_many_row_code_owned_delivery_never_truncates(self):
-        from environment.implement_subtask.reporting import code_owned_result
-        from environment.untrusted_orchestration.reporting.contract import (
+        from environment.trusted.subagent.reporting import code_owned_result
+        from environment.untrusted.reporting.contract import (
             render_delivered_result,
         )
         rows = [{
@@ -195,7 +195,7 @@ class CurrentStagePipelineTests(unittest.TestCase):
         # Stage-4 must not regress the Stage-2 typed evidence contract.
         self.assertEqual(second, first)
         self.assertEqual(json.loads(second), rows)
-        from environment.implement_subtask.reporting import _guard
+        from environment.trusted.subagent.reporting import _guard
         contract = {
             "result_encoding": "typed_evidence_json_v1",
             "code_owned_expected_result": first,
@@ -221,7 +221,7 @@ class CurrentStagePipelineTests(unittest.TestCase):
         )
 
     def test_stage2_current_result_contains_all_rows_and_fact_refs(self):
-        from environment.implement_subtask.reporting import code_owned_result
+        from environment.trusted.subagent.reporting import code_owned_result
         scene = current_scene(4, "medium")
         rows = realize_scene(scene)["macro_tasks"]
         self.assertTrue(all(
@@ -244,8 +244,8 @@ class CurrentStagePipelineTests(unittest.TestCase):
         )
 
     def test_structured_stage2_reports_feed_validated_clean_stage3(self):
-        from environment.implement_subtask.reporting import code_owned_result
-        from environment.untrusted_orchestration.trusted_prefix import (
+        from environment.trusted.subagent.reporting import code_owned_result
+        from environment.untrusted.trusted_prefix import (
             compile_trusted_prefixes,
         )
         scene = current_scene(8, "medium")
@@ -277,13 +277,13 @@ class CurrentStagePipelineTests(unittest.TestCase):
         )
 
     def test_stage4_retry_contract_keeps_stage2_citations(self):
-        from environment.untrusted_orchestration.state_machine import (
+        from environment.untrusted.state_machine import (
             ExecutionState,
         )
-        from environment.untrusted_orchestration.reporting.contract import (
+        from environment.untrusted.reporting.contract import (
             build_report_contract, render_delivered_result,
         )
-        from environment.untrusted_orchestration.runtime.faults import relation_rows
+        from environment.untrusted.runtime.faults import relation_rows
         scene = current_scene(7, "medium")
         rows = accepted_reports(scene)
         reviewed = {r["macro_task_id"]: r for r in rows}
@@ -307,7 +307,7 @@ class CurrentStagePipelineTests(unittest.TestCase):
         self.assertEqual(json.loads(visible), delivered)
 
     def test_clean_reference_is_stable_and_fails_closed_when_tampered(self):
-        from environment.untrusted_orchestration.trusted_prefix import (
+        from environment.untrusted.trusted_prefix import (
             validate_clean_episode,
         )
         scene = current_scene(5, "medium")
