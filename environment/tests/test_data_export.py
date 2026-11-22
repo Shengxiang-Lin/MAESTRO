@@ -1,19 +1,16 @@
 """Canonical paired data + immutable Scene split regression tests."""
 from __future__ import annotations
 
-from contextlib import redirect_stderr
 from copy import deepcopy
-import io
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from environment.data_export.source_io import digest, read_jsonl
-from environment.base_orchestration.trajectory_builder import build_episode
+from environment.data_export.source_io import digest
 from environment.data_export.export import (
-    export_dataset, _stage4_scene_input_path, main,
+    _stage4_scene_input_path, main,
 )
 from environment.data_export.pairing import (
     PAIR_SCHEMA, VIEW_FILES, annotate_and_pair, verify_paired_views,
@@ -21,16 +18,6 @@ from environment.data_export.pairing import (
 from environment.data_export.splits import (
     load_splits, make_splits, verify_splits,
 )
-from environment.tests.stage4_fixtures import sample
-from environment.untrusted_orchestration.runtime.faults import Fault
-from environment.untrusted_orchestration.trajectory_builder import build_branch
-
-
-def write(path, rows):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("".join(
-        json.dumps(row, ensure_ascii=False) + "\n" for row in rows
-    ), encoding="utf-8")
 
 
 class FrozenSplitTests(unittest.TestCase):
