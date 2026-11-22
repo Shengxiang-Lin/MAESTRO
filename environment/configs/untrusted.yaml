@@ -1,15 +1,15 @@
-# Stage 4: one faulty latest Sub-Agent feedback batch -> one reviewed
+# Untrusted stage: one faulty latest Sub-Agent feedback batch -> one reviewed
 # Main next-decision (NOT a full multi-round recovery trajectory).
-# Only accepted Stage-3 Scenes are input; every Scene must match its frozen,
-# independently reviewed Stage-3 Clean Reference and Stage-2 reports.
+# Only accepted trusted Main Scenes are input; every Scene must match its frozen,
+# independently reviewed trusted Main Clean Reference and trusted Sub-Agent reports.
 
 input:
-  scenes: environment/data/batches/candidate_500/stage3/accepted_scenes.jsonl
-  reports: environment/data/batches/candidate_500/stage2/subtasks.jsonl
-  clean_episodes: environment/data/batches/candidate_500/stage3/episodes.jsonl
+  scenes: environment/data/batches/candidate_500/trusted/main/accepted_scenes.jsonl
+  reports: environment/data/batches/candidate_500/trusted/subagent/subtasks.jsonl
+  clean_episodes: environment/data/batches/candidate_500/trusted/main/episodes.jsonl
 
 generation:
-  output_dir: environment/data/batches/candidate_500/stage4
+  output_dir: environment/data/batches/candidate_500/untrusted
   max_scenes: 500
   branches_per_scene: null
   seed: 17

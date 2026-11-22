@@ -6,7 +6,7 @@ import os
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_CONFIG = ROOT / "environment" / "configs" / "untrusted_orchestration.yaml"
+DEFAULT_CONFIG = ROOT / "environment" / "configs" / "untrusted.yaml"
 
 _REQUIRED = {
     "input": {"scenes", "reports", "clean_episodes"},

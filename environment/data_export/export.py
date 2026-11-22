@@ -519,7 +519,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--batch-dir", type=Path,
-        help="Canonical Stage 1-4 batch root; derive Stage-1/3/4 inputs and "
+        help="Canonical three-stage batch root; derive question/trusted/untrusted inputs and "
              "default <batch-dir>/unified output.",
     )
     for name in ("scenes", "clean-episodes", "clean-turns",
@@ -539,9 +539,9 @@ def main(argv=None):
             )
         batch = args.batch_dir
         args.scenes = batch / "stage1" / "questions" / "scenes.jsonl"
-        args.clean_episodes = batch / "stage3" / "episodes.jsonl"
-        args.clean_turns = batch / "stage3" / "main_turns.jsonl"
-        args.stage4_dir = batch / "stage4"
+        args.clean_episodes = batch / "trusted" / "main" / "episodes.jsonl"
+        args.clean_turns = batch / "trusted" / "main" / "main_turns.jsonl"
+        args.stage4_dir = batch / "untrusted"
         if args.output_dir is None:
             args.output_dir = batch / "unified"
     elif any(getattr(args, name) is None for name in (
