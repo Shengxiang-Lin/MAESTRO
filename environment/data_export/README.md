@@ -45,6 +45,98 @@ environment/data/unified --verify-manifest` to verify all hashed files.
 
 # MAESTRO method-agnostic unified data export
 
+## Clean / faulty Stage-3/4 paired decisions
+
+The exporter keeps the existing canonical `cases.jsonl` and
+`decisions.jsonl` **unchanged as input interfaces** for `baseline/da-sft`
+and `baseline/da-grpo`. It additionally exposes *non-prompt metadata*:
+
+- `stage: "stage3" | "stage4"` and
+  `trust_label: "trusted" | "untrusted"` on each decision
+- `pair_group_id` on BOTH decisions for the same original Scene and
+  decision round
+- `paired_clean_case_id`, `paired_clean_decision_id`, and
+  `clean_reference_id` on Stage-4 decisions
+- an explicit `views/decision_pairs.jsonl` Stage4-to-Stage3 mapping
+- directly usable `views/stage3_decisions.jsonl` and
+  `views/stage4_decisions.jsonl` for separate sampling/training
+
+**These fields are exporter metadata, not text added to Main prompts.**
+The existing `source: "clean" | "untrusted"` and Case
+`kind: "clean" | "fault_injected"` remain supported. The exporter
+includes only **accepted** Stage-4 decisions in decision/pair views;
+diagnostic or unreviewed fault Cases may still be retained in
+`cases.jsonl` for private analysis.
+
+One-command export for the maintained 500-candidate batch:
+
+```bash
+python -m environment.data_export \
+  --batch-dir environment/data/batches/candidate_500
+python -m environment.data_export.audit \
+  --output-dir environment/data/batches/candidate_500/unified \
+  --verify-manifest
+```
+
+Produced files:
+
+```text
+candidate_500/unified/
+  manifest.json
+  quality_report.json
+  cases.jsonl                         # all clean and reviewed fault Cases
+  decisions.jsonl                     # Stage3+Stage4, trust-tagged
+  views/
+    stage3_decisions.jsonl            # trusted only
+    stage4_decisions.jsonl            # untrusted feedback, correct teacher action
+    decision_pairs.jsonl              # same-Scene, same-round counterfactual links
+  private/
+    decision_labels.jsonl             # evaluator-only expert and reward state
+    scenes.jsonl
+    claim_state_supervision.jsonl
+```
+
+An example pair index record (abbreviated):
+
+```json
+{
+  "scene_id": "scene-001",
+  "decision_round": 3,
+  "clean_reference_id": "clean-...",
+  "stage3_case_id": "clean:scene-001",
+  "stage3_decision_id": "stage3:scene-001-round-03",
+  "stage4_case_id": "scene-001-fork-round-03-candidate-002",
+  "stage4_decision_id": "stage4:scene-001-fork-round-03-candidate-002:round:03",
+  "pair_type": "same_scene_round_clean_vs_faulty_feedback",
+  "prompt_changed": true,
+  "reference_action_changed": true,
+  "preference_label": null
+}
+```
+
+A Stage-4 row **must** match a published Stage-3 decision at the
+same `scene_id`, `decision_round` and `clean_reference_id`; missing,
+cross-Scene or different-round links fail closed. Many fault candidates
+may pair to the same Stage-3 decision.
+
+These are *counterfactual contexts*, **not** preference-ranking pairs.
+The Stage-3 action is correct for trustworthy feedback and the Stage-4
+teacher action is correct for the fault-conditioned feedback. Do not
+automatically treat the Stage-3 action as "chosen" and the Stage-4
+action as "rejected", or vice versa. For contrastive training, first
+specify a learning objective that compares the two *contexts* and
+their separately appropriate actions. All train/test splits must group
+by original Scene (or a stricter shared-source template), keeping the
+entire pair and all fault variants in the same split.
+
+The Stage-3 accepted-scene publication can be a **subset** of the original
+Stage-1 Scene bank. The exporter validates the Stage-4 manifest against
+`stage3/accepted_scenes.jsonl` when present, while preserving compatibility
+with older Stage-3 exports that only provide the original Stage-1 input.
+All three new view hashes are recorded in `manifest.json` and checked by
+`--verify-manifest`.
+
+
 `python -m environment.data_export` exports only **base evidence and
 Main-Agent decisions**. It does not pick a training/evaluation split, choose
 loss/reward labels, filter generation modes, or write any trainer-specific
@@ -59,16 +151,15 @@ case identity and exact Orchestra-o1 Main prompt reconstruction.
 
 ```bash
 python -m environment.data_export \
-  --scenes environment/data/stage1/questions/scenes.jsonl \
-  --clean-episodes environment/data/pilots/qwen_stage234_10/stage3/episodes.jsonl \
-  --clean-turns environment/data/pilots/qwen_stage234_10/stage3/main_turns.jsonl \
-  --stage4-dir environment/data/pilots/qwen_stage234_10/stage4 \
-  --output-dir environment/data/unified
+  --scenes environment/data/batches/candidate_500/stage1/questions/scenes.jsonl \
+  --clean-episodes environment/data/batches/candidate_500/stage3/episodes.jsonl \
+  --clean-turns environment/data/batches/candidate_500/stage3/main_turns.jsonl \
+  --stage4-dir environment/data/batches/candidate_500/stage4 \
+  --output-dir environment/data/batches/candidate_500/unified
 ```
 
-The example paths are the current pilot configuration; replace them with
-the real matching generation files for a production dataset. Repeat only with
-an explicit `--overwrite` (or use a new output directory).
+Or use the shorter `--batch-dir` command above. If rerunning an existing
+export, supply `--overwrite` explicitly or choose a new output directory.
 
 ## Output (no method-specific datasets)
 
@@ -78,6 +169,10 @@ environment/data/unified/
   quality_report.json
   cases.jsonl
   decisions.jsonl
+  views/
+    stage3_decisions.jsonl
+    stage4_decisions.jsonl
+    decision_pairs.jsonl
   private/
     decision_labels.jsonl
 ```
