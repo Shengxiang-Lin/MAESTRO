@@ -1,0 +1,34 @@
+# One trusted trajectory stage: Oracle -> reviewed Sub-Agent feedback -> reviewed Main episodes.
+# Author/Critic model backend is shared; each role has its own prose and Guard.
+input:
+  scenes: environment/data/batches/candidate_500/stage1/questions/scenes.jsonl
+
+generation:
+  output_dir: environment/data/batches/candidate_500/trusted
+  max_scenes: 500
+  evidence_limit: 12
+  max_attempts: 16
+  sub_model: local-qwen3.5-9b
+  model_alias: model_1
+
+model:
+  api_base: http://127.0.0.1:8807/v1
+  author: local-qwen3.5-9b
+  critic: local-qwen3.5-9b
+  api_key_env: null
+  timeout: 180
+
+subagent:
+  workers: 10
+  max_revisions: 2
+  temperature: 0.55
+  author_max_tokens: 1100
+  critic_max_tokens: 800
+  flush_every: 1
+
+main:
+  workers: 8
+  max_revisions: 2
+  temperature: 0.1
+  author_max_tokens: 2800
+  critic_max_tokens: 1200
