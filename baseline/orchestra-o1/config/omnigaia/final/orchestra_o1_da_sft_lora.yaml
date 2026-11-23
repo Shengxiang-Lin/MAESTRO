@@ -7,7 +7,7 @@
 # Defaults/port/GPU/enable_thinking: config/model_config.yaml
 main_model: "qwen3-8b-da-sft-lora"
 sub_models:
-  - "qwen3.8-max"
+  - "qwen3.7-flash"
 
 search:
   provider: "dashscope"
