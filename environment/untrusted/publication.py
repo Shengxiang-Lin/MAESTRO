@@ -12,7 +12,7 @@ import json
 
 from .inspection.publication_guard import review_turn_surface
 from .scenario.single_turn_selection import (
-    coordination_pattern, current_public_witness, evidence_relation,
+    coordination_pattern, current_public_witness, evidence_relation, admissible_realization,
 )
 from .scenario.observable_scenarios import classify_observable_scenario
 from .storage import _atomic_jsonl
@@ -186,10 +186,8 @@ def _publish(output: Path, planned: list[dict],
                 )
             relation = evidence_relation(issues, conflicts)
             realized = classify_observable_scenario(issues, conflicts)
-            target = plan.get("target_scenario")
-            if not realized["scenario_id"] or (
-                target is not None and target != realized["scenario_id"]
-            ):
+            expected = (private.get("selected_realization") or {}).get("scenario_id")
+            if not admissible_realization(realized) or expected != realized["scenario_id"]:
                 raise RuntimeError(
                     "stage4_published_target_scenario_lacks_public_witness"
                 )

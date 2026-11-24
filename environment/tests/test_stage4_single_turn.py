@@ -327,6 +327,41 @@ class SingleTurnSelectionTests(unittest.TestCase):
         self.assertEqual(rows[1]["selection_reason"], "duplicate_public_issue_and_action")
         self.assertEqual(stats["single_turn_actionable"], 2)
 
+    def test_realized_label_recovers_cross_target_without_mixed_joint(self):
+        plans=[{**trial(0), "target_scenario":"I2"},
+               {**trial(1), "target_scenario":"I2"}]
+        a=journal(None)
+        a["private_audit"]["runtime"]["detected_conflicts"]=[{
+            "kind":"explicit_independent_claim_disagreement","latest_round":1}]
+        b=journal("Local issue")
+        b["private_audit"]["observable_issue_snapshots"][0]["issues"].extend([{
+            "reported_round":1,"task_id":"A","kind":"arithmetic_inconsistency",
+            "issue_type":"II3","report_scope":"inter_report","evidence":"Joint issue"},
+            {"reported_round":1,"task_id":"A","kind":"intra_report_conflict",
+             "issue_type":"I2","report_scope":"intra_report","evidence":"Local disagreement"}])
+        chosen,rows,stats=select_single_turn_candidates(plans,[a,b],
+            target_main_turns=2,max_selected_per_round=None,seed=17)
+        self.assertIn(0,chosen)
+        self.assertEqual(rows[0]["realized_scenario"],"II1")
+        self.assertTrue(rows[0]["cross_target_realization"])
+        self.assertNotIn(1,chosen)
+        self.assertEqual(stats["recovered_cross_target_candidates"],{"I2->II1":1})
+
+    def test_context_diagnostic_distinguishes_report_and_assignment_copies(self):
+        from environment.untrusted.scenario.single_turn_selection import joint_accessibility
+        issues=[{"task_id":"A","issue_type":"II3","calculation_operands":[319,80]}]
+        step={"action":"delegate_task","attempt":1,
+              "params":{"tasks":[{"task_instruction":"Compute ratio","context":"319 and 80"}]},
+              "result":{"subtask_results":[{"finish_result":{"result":"4.99","summary":"Computed ratio."}}]}}
+        ep={"trajectory":[step]}
+        def category():
+            return joint_accessibility(issues,ep,["A"],2)[0]["accessibility"]
+        self.assertEqual(category(),"context_accessible")
+        step["params"]["tasks"][0]["context"]="319"
+        self.assertEqual(category(),"history_dependent_candidate")
+        step["result"]["subtask_results"][0]["finish_result"]["summary"]="319 / 80 = 4.99"
+        self.assertEqual(category(),"report_local")
+
     def test_independent_cross_source_and_same_source_are_not_conflated(self):
         independent = [{
             "kind": "explicit_independent_claim_disagreement",
