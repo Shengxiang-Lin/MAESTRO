@@ -20,6 +20,7 @@ from environment.generate_question.planning.goal_plan import (
 PATTERN = "task_plan"
 VERSION = "maestro.task_plan.v1"
 POLICY = "single_task_plan_counterfactual_v1"
+COMPACT_CLAIMS = "compact_claims_v1"
 SALT = "maestro-single-task-plan-frozen"
 MODES = ("trace", "event", "verify")
 # Sampling policy flags only: do not create another complete generator or
@@ -391,10 +392,16 @@ def _bind_sources(plan, grounding, *, seed: int, ordinal: int):
                "Inspect events subject to an explicit eligibility rule",
                schema, key="project_id" if keyed_event else None)
     if mode == "event":
+        reference_schema = {"event_id": "str", "entity_0": "str"}
+        # One contextual assertion, already meaningful to the goal. It is
+        # accessible only after the event ID is obtained, never a new lookup.
+        if plan.get("claim_policy") == COMPACT_CLAIMS:
+            field = plan["condition"]["field"]
+            reference_schema[field] = schema[field]
         source("event_ref", "text",
                "Event-specific subject reference",
                "Follow the selected event's independently indexed entity",
-               {"event_id": "str", "entity_0": "str"}, key="event_id")
+               reference_schema, key="event_id")
     if mode == "verify":
         for sid in ("link_a", "link_b"):
             source(sid, "text", f"Project reference report {sid[-1].upper()}",
@@ -569,6 +576,8 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
         hops=hops, goal_keys=goal_recipe[0], relation_profile=relation_profile,
         macro_task_range=macro_task_range,
     )
+    if difficulty is None:
+        plan["claim_policy"] = COMPACT_CLAIMS
     plan["semantic_grounding_policy"] = SEMANTIC_GOALS
     plan["knowledge_world_mode"] = "compose"
     plan["question_surface_policy"] = MACRO_GOAL_QUESTION
@@ -626,7 +635,7 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
         "task_id": f"question-tp-{ordinal:06d}-"+digest(
             seed, ordinal, plan["mode"], hops,
             *([relation_profile] if relation_profile != "legacy" else []),
-            *(["macro_budget_v1", list(macro_task_range)] if difficulty is None else [])
+            *(["macro_budget_v1", list(macro_task_range), COMPACT_CLAIMS] if difficulty is None else [])
         )[:8],
         "scene_id": f"task-plan-{ordinal:06d}",
         "source_anchor": {
@@ -685,6 +694,16 @@ def validate_spec(spec: dict) -> list[str]:
             plan, witness, spec["seed"], spec["ordinal"], SALT,
         ):
             return ["task_plan_frozen_hash_mismatch"]
+        claim_policy = plan.get("claim_policy")
+        if claim_policy not in (None, COMPACT_CLAIMS) or (
+                claim_policy is not None and plan.get("macro_task_range") is None):
+            return ["task_plan_unknown_claim_policy"]
+        if claim_policy == COMPACT_CLAIMS and plan["mode"] == "event":
+            field = plan["condition"]["field"]
+            expected = {"event_id": "str", "entity_0": "str",
+                        field: "str" if field == "event_status" else "int"}
+            if plan["source_schemas"].get("event_ref") != expected:
+                return ["task_plan_event_claim_schema_mismatch"]
         question_policy = plan.get("question_surface_policy")
         if question_policy == MACRO_GOAL_QUESTION:
             if (plan.get("knowledge_world_mode") != "compose"

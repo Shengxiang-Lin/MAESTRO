@@ -1419,6 +1419,18 @@ def quality_report(scenes: list[dict], *, no_progress: bool = False) -> dict:
             "necessary_handoffs": sum(s["difficulty_audit"]["macro_first_audit"]["handoff_counterfactuals"]["sensitive_edges"] for s in scenes),
             "scope": "private_executed_clean_relations_not_public_witness",
         }
+        compact_audits = [a for a in relation_audits if "direct_claim_counts" in a]
+        if compact_audits:
+            counts = [n for a in compact_audits for n in a["direct_claim_counts"].values()]
+            data["realized_evidence_relations"].update({
+                "compact_claim_scenes": len(compact_audits),
+                "direct_claim_count_histogram": dict(sorted(Counter(counts).items())),
+                "mean_direct_claims_per_macro": round(sum(counts) / len(counts), 3),
+                "cross_wave_overlap_scenes": sum(a["cross_wave_overlap_pairs"] > 0 for a in compact_audits),
+                "overlap_attributes": dict(Counter(
+                    p["claim_attribute"] for a in compact_audits
+                    for p in a["claim_overlap_pairs"] if p["independent_agreements"])),
+            })
         if len(relation_audits) == len(scenes):
             data.pop("difficulty_distribution", None)
             data.get("answer_value_diversity", {}).pop("by_difficulty", None)

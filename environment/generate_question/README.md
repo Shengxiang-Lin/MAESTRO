@@ -86,3 +86,24 @@ set sizes and pairwise intersections can vary without sacrificing
 singleton joint identification, clue necessity or substitution feasibility.
 This is a constrained variation of the existing three-query construction,
 not yet arbitrary multiway relation generation.
+
+
+## Compact claim projection
+
+New ungraded Scenes use a compact claim policy. The existing source record
+and executable Macro WorkProduct remain authoritative; semantic atom IDs
+are computed on demand from cited, directly acquired observations. No
+additional evidence graph, solver, LLM call, or per-column atom store
+is introduced. Discovery sets and aggregate ledgers retain their existing
+set semantics. Only meaningful identity, association, eligibility,
+relationship and count/date assertions are projected.
+
+In event routes, the keyed event-reference record also records exactly
+one eligibility attribute (status OR year) drawn from the canonical
+fictional event. Both clean source records are independently modeled
+within the simulator. The new field is not a Macro output or input to
+Gold derivation: it is accessible only after the existing event handoff.
+The private audit checks cross-wave corroboration using the existing
+semantic claim comparator, never inherited provenance. This is not yet
+proof that Stage 2 publishes the claim or Stage 3 can observe a fault.
+Historical frozen Worlds keep their original replay and audit shape.

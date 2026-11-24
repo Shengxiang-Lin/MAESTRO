@@ -4,6 +4,8 @@ The private replay proves clean task necessity and a hypothetical single
 substitution opportunity; it does not establish a published Stage-4 witness.
 """
 from itertools import combinations
+from collections import defaultdict
+from environment.generate_question.planning.task_plan import COMPACT_CLAIMS
 from environment.generate_question.planning.evidence_plan import (
     JOINT_CANDIDATES, JOINT_CANDIDATES_RULE,
 )
@@ -67,6 +69,113 @@ def audit_evidence_relations(scene):
     }
 
 
+def observation_claims(sid, observation, plan):
+    """Project only semantic assertions, not one atom per column.
+
+    Record refs stay authoritative for replay. Atom IDs are stable views
+    over the cited observation; no second fact store or new DAG is needed.
+    Candidate membership and aggregate ledgers keep their set semantics.
+    """
+    v = observation["values"]
+    condition = (plan.get("condition") or {}).get("field")
+    if sid == "entity_index":
+        triples = [(v["case_id"], "project_id", v["project_id"])]
+    elif sid == "project_ref":
+        triples = [(v["project_id"], "entity_0", v["entity_0"])]
+    elif sid in {"link_a", "link_b"}:
+        triples = [(v["route_key"], "entity_0", v["entity_0"])]
+    elif sid == "event_ledger":
+        triples = [(v["project_id"], "has_event", v["event_id"]),
+                   (v["event_id"], condition, v[condition])]
+    elif sid == "event_ref":
+        triples = [(v["event_id"], "entity_0", v["entity_0"])]
+        if condition in v:
+            triples.append((v["event_id"], condition, v[condition]))
+    elif sid.startswith("relation_") or sid == "real_fork":
+        fact = observation["knowledge_fact"]
+        triples = [(fact["subject"], fact["predicate"], fact["object"])]
+    elif sid in {"metric_a", "metric_b"}:
+        # Preserve count and date when requested. A coordinate pair is
+        # one measurement, not two comparable independent scalar claims.
+        triples = [(v["entity_final"], field, v[field])
+                   for field in (sid, "date_" + sid[-1]) if field in v]
+    else:
+        return []
+    return [{
+        "claim_id": observation["observation_id"] + "::" + attribute,
+        "subject": subject, "attribute": attribute,
+        "valid_scope": "source_record",
+        "value": value, "source_id": sid,
+        "fact_refs": observation["fact_refs"],
+        "evidence_origin_id": observation["evidence_origin_id"],
+    } for subject, attribute, value in triples]
+
+
+def _compact_relations(scene):
+    """Compare only source-local records supporting executed Macro results."""
+    from environment.untrusted.runtime.evidence_operators import relate_claims
+
+    plan = scene["problem_spec"]["macro_plan"]
+    observations = {
+        ref: (sid, obs)
+        for sid, source in scene["world"]["sources"].items()
+        for obs in source["observations"] for ref in obs["fact_refs"]
+    }
+    tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
+    waves = {tid: i + 1 for i, wave in enumerate(scene["macro_graph"]["reference_waves"])
+             for tid in wave}
+    grouped = defaultdict(dict)
+    counts = {}
+    for report in scene["task_feedback"]:
+        tid = report["task_id"]
+        direct = set(tasks[tid]["source_ids"])
+        seen = {}
+        for ref in report["fact_refs"]:
+            sid, obs = observations[ref]
+            if sid not in direct:
+                continue
+            for atom in observation_claims(sid, obs, plan):
+                seen[atom["claim_id"]] = atom
+        counts[tid] = len(seen)
+        for claim in seen.values():
+            # has_event is a multi-valued membership assertion, not a
+            # functional claim; compare only explicitly functional facts.
+            if claim["attribute"] == "has_event":
+                continue
+            key = (claim["subject"], claim["attribute"], claim["valid_scope"],
+                   type(claim["value"]).__name__)
+            grouped[key].setdefault(tid, []).append(claim)
+
+    pairs = {}
+    for key, by_task in grouped.items():
+        for left, right in combinations(sorted(by_task), 2):
+            a, b = by_task[left], by_task[right]
+            if len(a) != 1 or len(b) != 1:
+                continue  # ambiguous/multiple claims are not contradiction proof
+            a, b = a[0], b[0]
+            if a["source_id"] == b["source_id"]:
+                continue
+            relation = relate_claims(a, b)["relation"]
+            if relation not in {"corroborates", "contradicts", "dependent_duplicate"}:
+                continue
+            pkey = (left, right, key[1])
+            pair = pairs.setdefault(pkey, {
+                "tasks": [left, right],
+                "claim_attribute": key[1],
+                "independent_agreements": 0,
+                "independent_contradictions": 0,
+                "shared_origin_claims": 0,
+                "reference_waves": [waves[left], waves[right]],
+                "witness_claim_ids": [],
+            })
+            field = {"corroborates": "independent_agreements",
+                     "contradicts": "independent_contradictions",
+                     "dependent_duplicate": "shared_origin_claims"}[relation]
+            pair[field] += 1
+            pair["witness_claim_ids"].append([a["claim_id"], b["claim_id"]])
+    return counts, list(pairs.values())
+
+
 def audit_realized_relations(scene):
     """Audit executed clean claim overlap, not shared DAG edges or field names."""
     tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
@@ -124,9 +233,28 @@ def audit_realized_relations(scene):
     overlap_passed = (not requested_overlap or any(
         r["independent_agreements"] > 0 and min(r["exclusive_claims"]) > 0
         and not r["independent_contradictions"] for r in comparable))
+    # V9 frozen Scenes retain their exact historical audit. New Scenes
+    # reuse that route-necessity gate, but share one semantic comparator
+    # for relation statistics across both routes and ordinary Macros.
+    compact = plan.get("claim_policy") == COMPACT_CLAIMS
+    extra = {}
+    if compact:
+        counts, generalized = _compact_relations(scene)
+        # Preserve the old independent-reference exclusivity check above.
+        # The generalized pairs replace (not duplicate) legacy counts.
+        comparable = generalized
+        event_pair = plan["mode"] != "event" or any(
+            r["claim_attribute"] == plan["condition"]["field"]
+            and r["independent_agreements"] > 0
+            and r["reference_waves"][0] != r["reference_waves"][1]
+            for r in comparable)
+        overlap_passed = overlap_passed and event_pair
+        extra = {"claim_policy": COMPACT_CLAIMS,
+                 "direct_claim_counts": counts}
     joint = plan.get("relation_profile") == JOINT_CANDIDATES
     joint_passed = audit_evidence_relations(scene)["passed"] if joint else None
     return {
+        **extra,
         "passed": overlap_passed and joint_passed is not False and not any(r["independent_contradictions"] for r in comparable),
         "validation_scope": "private_executed_clean_relations_not_public_witness",
         "claim_overlap_requested": requested_overlap,

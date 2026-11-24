@@ -68,3 +68,55 @@ class StructuralStage1Tests(unittest.TestCase):
             accepted += 1
         self.assertGreaterEqual(accepted, 12)
         self.assertGreater(len(shapes), 1)
+
+
+    def test_compact_event_claims_are_source_local_and_cross_wave(self):
+        from copy import deepcopy
+        from environment.tests.test_stage1_generator import fixture
+        from environment.generate_question.planning.task_plan import make_spec
+        from environment.generate_question.authoring.question import reference_question
+        from environment.generate_question.auditing.quality import compile_and_validate, validate_replay
+        from environment.generate_question.auditing.evidence_relations import audit_realized_relations, observation_claims
+        from environment.trusted.subagent.realize import realize_scene
+        for ordinal in range(40):
+            try:
+                spec = make_spec(fixture(), seed=17, ordinal=ordinal)
+            except ValueError:
+                continue
+            if spec["macro_plan"]["mode"] != "event":
+                continue
+            try:
+                scene = compile_and_validate(spec, reference_question(spec))
+            except ValueError:
+                continue
+            break
+        else:
+            self.fail("No compact event Scene compiled")
+        plan = spec["macro_plan"]
+        field = plan["condition"]["field"]
+        audit = scene["difficulty_audit"]["realized_evidence_relations"]
+        self.assertTrue(audit["passed"])
+        self.assertEqual(audit["cross_wave_overlap_pairs"], 1)
+        self.assertEqual(audit["independent_shared_claims"], 1)
+        pair = next(p for p in audit["claim_overlap_pairs"]
+                    if p["claim_attribute"] == field)
+        self.assertEqual(len(pair["witness_claim_ids"]), 1)
+        self.assertNotIn(field, next(t["output_schema"] for t in plan["macro_tasks"]
+                                     if t["operation"] == "event_reference"))
+        self.assertEqual(validate_replay(scene)["status"], "valid")
+        trusted = realize_scene(scene)
+        record = next(r for r in trusted["macro_tasks"]
+                      if r["authorized_source_ids"] == ["event_ref"])
+        self.assertTrue(any(field in atom["values"]
+            for step in record["trace_summary"]["steps"]
+            for atom in step["evidence_atoms"] if atom["source_id"] == "event_ref"))
+        changed = deepcopy(scene)
+        task = next(t for t in changed["task_feedback"] if t["used_source_ids"] == ["event_ref"])
+        refs = set(task["fact_refs"])
+        obs = next(o for o in changed["world"]["sources"]["event_ref"]["observations"]
+                   if refs.intersection(o["fact_refs"]))
+        atoms = observation_claims("event_ref", obs, plan)
+        self.assertEqual(len(atoms), 2)
+        obs["values"][field] = "wrong" if field == "event_status" else -1
+        self.assertFalse(audit_realized_relations(changed)["passed"])
+        self.assertEqual(validate_replay(changed)["status"], "invalid")
