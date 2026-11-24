@@ -10,6 +10,24 @@ as partial evidence. Clean/faulty histories are matched by Scene and round;
 matched claims with unchanged state and text receive JS consistency, changed
 states receive paired cross entropy. This is not DPO or an action preference.
 
+## V2 supervision
+
+Re-export `maestro.claim_evidence.v2` from the existing frozen unified dataset
+(no Environment regeneration). The exporter retains exact visible text and
+aligns by public record slot, entity, field alias and typed value. Summary
+claims can disagree with the Result; Record N only resolves the subject.
+Agreement means a matching comparable assertion, never independent evidence
+or factual correctness. Relations are agreement, contradiction, directed
+dependency; unknown edges are masked. Semantic clique edges are weighted
+by inverse group size. The four possible states remain in the schema but
+classes absent from the training split are masked from the classifier loss
+and predictions. State/semantic weights are estimated only from train data.
+Counterfactual invariance/revision are averaged separately and scaled by
+train-row prevalence so rare revisions are not overwhelmed. Summary JSON
+reports raw/aligned/masked counts separately by source and split. No new
+labels are generated from hidden world values or unparsed prose.
+
+
 Train the same Qwen3-8B LoRA projections as Stage2 with a lightweight
 contextual evidence head. Loss: state CE + 0.5 masked relation BCE + 0.3
 counterfactual loss. Freeze the base and LM head. Only the adapter transfers;

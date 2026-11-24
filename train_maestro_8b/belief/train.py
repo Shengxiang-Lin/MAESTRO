@@ -10,7 +10,7 @@ import random
 import torch
 from torch.utils.data import Dataset, DataLoader
 from train_maestro_8b.belief.data import SCHEMA, STATES, RELATIONS
-from train_maestro_8b.belief.model import EvidenceHead, evidence_loss
+from train_maestro_8b.belief.model import EvidenceHead, evidence_loss, active_logits
 
 TARGET_MODULES = ["q_proj","k_proj","v_proj","o_proj","gate_proj","up_proj","down_proj"]
 
@@ -116,13 +116,16 @@ class EvidenceDataset(Dataset):
         self.rows = []
         self.overlong = 0
         self.counts = Counter()
+        self.semantic_counts = Counter()
+        self.cf_rows = Counter()
+        self.history_mass = 0.0
         with Path(path).open(encoding="utf-8") as f:
             for line in f:
                 if not line.strip():
                     continue
                 row = json.loads(line)
                 if row["schema"] != SCHEMA or not 1 <= len(row["histories"]) <= 2:
-                    raise ValueError("invalid evidence row")
+                    raise ValueError("invalid evidence row; run belief-export again for v2")
                 if len(row["weights"]) != len(row["histories"]) or any(w<=0 for w in row["weights"]):
                     raise ValueError("invalid history weights")
                 encoded = []
@@ -145,9 +148,17 @@ class EvidenceDataset(Dataset):
                     self.overlong += 1
                     continue
                 self.rows.append((row,encoded))
+                self.history_mass += sum(row["weights"])
+                self.cf_rows["invariant"] += any(not m["changed"] for m in row["matches"])
+                self.cf_rows["revision"] += any(m["changed"] for m in row["matches"])
                 for hist,w in zip(row["histories"],row["weights"]):
                     for c in hist["claims"]:
                         self.counts[c["state"]] += w
+                    for e in hist["relations"]:
+                        if len(e["labels"])!=len(RELATIONS):
+                            raise ValueError("wrong relation schema; re-export Stage1 v2")
+                        if e["labels"][0]>=0:
+                            self.semantic_counts[e["labels"][1]] += w*e["semantic_weight"]
 
     def __len__(self):
         return len(self.rows)
@@ -156,7 +167,7 @@ class EvidenceDataset(Dataset):
         return self.rows[i]
 
 
-def forward(backbone,head,item,device,*,state_weight=None,relation_weight=.5,cf_weight=.3):
+def forward(backbone,head,item,device,**loss_kwargs):
     row,encoded = item
     outputs=[]
     for (ids,spans),hist in zip(encoded,row["histories"]):
@@ -164,8 +175,8 @@ def forward(backbone,head,item,device,*,state_weight=None,relation_weight=.5,cf_
         attention=torch.ones_like(ids)
         result=backbone(input_ids=ids,attention_mask=attention,use_cache=False,return_dict=True)
         outputs.append(head(result.last_hidden_state[0],attention[0],spans,hist["relations"]))
-    loss=evidence_loss(outputs,row,state_weight=state_weight,
-                       relation_weight=relation_weight,cf_weight=cf_weight)
+    loss=evidence_loss(outputs,row,**loss_kwargs)
+    outputs=[(active_logits(s,loss_kwargs.get("state_weight")),r) for s,r in outputs]
     return loss,outputs
 
 
@@ -174,7 +185,7 @@ def evaluate(backbone,head,dataset,device,kwargs):
     backbone.eval()
     head.eval()
     confusion=torch.zeros((4,4),dtype=torch.long)
-    relation=torch.zeros((4,3),dtype=torch.long) # tp/fp/fn
+    relation=torch.zeros((len(RELATIONS),3),dtype=torch.long) # tp/fp/fn
     changed=unchanged=changed_correct=invariant_correct=0
     total=0.
     seen=set()
@@ -209,7 +220,9 @@ def evaluate(backbone,head,dataset,device,kwargs):
     for k,name in enumerate(STATES):
         tp=int(confusion[k,k]); support=int(confusion[k].sum())
         den=int(confusion[k].sum()+confusion[:,k].sum())
-        per[name]={"support":support,"f1":2*tp/den if den else 0.}
+        per[name]={"support":support,"recall":tp/support if support else None,
+                   "trained":bool(kwargs["state_weight"][k]>0) if kwargs.get("state_weight") is not None else True,
+                   "f1":2*tp/den if den else None}
     rel={}
     for name,(tp,fp,fn) in zip(RELATIONS,relation.tolist()):
         rel[name]={"support":tp+fn,"f1":2*tp/(2*tp+fp+fn) if 2*tp+fp+fn else None}
@@ -219,6 +232,14 @@ def evaluate(backbone,head,dataset,device,kwargs):
             "state_per_class":per,"macro_f1":sum(x["f1"] for x in per.values() if x["support"])/max(1,sum(x["support"]>0 for x in per.values())),
             "relation":rel,"changed_count":changed,"changed_accuracy":changed_correct/changed if changed else None,
             "invariant_count":unchanged,"invariant_accuracy":invariant_correct/unchanged if unchanged else None}
+
+
+def balanced_weights(counts,size,device):
+    """Inverse-square-root weights normalized to unit expected mass."""
+    raw=[1/math.sqrt(counts[i]) if counts[i]>0 else 0. for i in range(size)]
+    mass=sum(counts[i]*raw[i] for i in range(size))
+    total=sum(counts.values())
+    return torch.tensor([v*total/mass if mass else 0. for v in raw],device=device)
 
 
 def main(argv=None):
@@ -257,7 +278,8 @@ def main(argv=None):
     if not len(train) or not len(val):
         raise ValueError("empty train/val after token-length filtering")
     print(json.dumps({"train":len(train),"val":len(val),"train_overlong":train.overlong,
-        "val_overlong":val.overlong,"state_counts":dict(train.counts)}),flush=True)
+        "val_overlong":val.overlong,"state_counts":dict(train.counts),
+        "semantic_counts":dict(train.semantic_counts),"cf_rows":dict(train.cf_rows)}),flush=True)
     policy,backbone=make_lora_backbone(args.model,load_in_4bit=not args.bf16_full,
         rank=args.lora_rank,alpha=args.lora_alpha,max_length=args.max_length,
         attention_backend=args.attention_backend)
@@ -272,8 +294,19 @@ def main(argv=None):
     if args.max_steps>0:
         total=min(total,args.max_steps)
     scheduler=get_linear_schedule_with_warmup(optimizer,int(.03*total),total)
-    weights=torch.tensor([1/math.sqrt(max(train.counts[i],1)) for i in range(4)],device=device)
-    kwargs=dict(state_weight=weights,relation_weight=args.relation_weight,cf_weight=args.cf_weight)
+    weights=balanced_weights(train.counts,len(STATES),device)
+    semantic_weights=balanced_weights(train.semantic_counts,2,device)
+    # A missing semantic class is still a valid negative target for the
+    # observed relation, unlike an unsupported categorical state output.
+    kinds=sum(train.cf_rows[k]>0 for k in ("invariant","revision"))
+    cf_scales=[len(train)/(kinds*train.cf_rows[k]) if train.cf_rows[k] else 0.
+               for k in ("invariant","revision")]
+    kwargs=dict(state_weight=weights,semantic_weight=semantic_weights,
+                relation_weight=args.relation_weight,cf_weight=args.cf_weight,
+                cf_scales=cf_scales,history_scale=train.history_mass/len(train))
+    print(json.dumps({"active_states":[name for i,name in enumerate(STATES) if train.counts[i]>0],
+                      "state_weights":weights.tolist(),"semantic_weights":semantic_weights.tolist(),
+                      "cf_scales":cf_scales}),flush=True)
     output=Path(args.output_dir)
     if output.exists() and any(output.iterdir()):
         raise ValueError("nonempty checkpoint directory")
@@ -312,7 +345,10 @@ def main(argv=None):
     manifest={"schema":"maestro.stage1_belief_checkpoint.v2","base_model":str(Path(args.model).resolve()),
         "data_schema":SCHEMA,"lora_rank":args.lora_rank,"lora_alpha":args.lora_alpha,
         "lora_target_modules":TARGET_MODULES,"steps":step,"validation":metrics,
-        "config":vars(args),"train_samples":len(train),"val_samples":len(val)}
+        "config":vars(args),"train_samples":len(train),"val_samples":len(val),
+        "active_states":[name for i,name in enumerate(STATES) if train.counts[i]>0],
+        "relations":list(RELATIONS),"state_weights":weights.tolist(),
+        "semantic_weights":semantic_weights.tolist(),"cf_scales":cf_scales}
     (output/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n",encoding="utf-8")
 
 
