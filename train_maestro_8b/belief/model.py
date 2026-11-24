@@ -18,6 +18,8 @@ class EvidenceHead(nn.Module):
         # Older claim tokens cannot see later feedback; final token can.
         end = int(attention.sum())-1
         g = F.layer_norm(hidden[end].float(),(hidden.shape[-1],))
+        if not spans:
+            return hidden.new_empty((0,4)), hidden.new_empty((0,3))
         local = torch.stack([hidden[a:b].float().mean(0) for a,b in spans])
         local = F.layer_norm(local,(hidden.shape[-1],))
         g = g.expand_as(local)

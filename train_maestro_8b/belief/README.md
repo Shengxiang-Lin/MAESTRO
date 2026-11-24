@@ -72,3 +72,7 @@ separately after Stage1 to avoid competing for GPU memory):
 Unset STAGE1_BELIEF_ADAPTER for the pure Global GRPO control. Do not resume
 an unrelated optimizer or reuse the old report-level checkpoint. Actual
 8B GPU and end-to-end task success need empirical validation.
+
+## Evidence v3
+
+Attach the frozen private evidence products (see environment/data_export/README.md), then re-run belief-export into a fresh directory. All original decision pairs are retained even when one side lacks grounded claims. Entirely unsupervised rows are excluded by the trainer; missing labels do not create artificial facts. Grounded candidates are checked against actual public text; untrusted structured reports take precedence over execution products. Slot changes are audit metadata, not an additional loss. The State, Relation and Counterfactual objectives and Stage2 adapter contract are unchanged.

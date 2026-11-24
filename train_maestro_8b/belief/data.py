@@ -14,8 +14,10 @@ from environment.data_export.source_io import read_jsonl
 from environment.data_export.splits import make_splits, load_splits
 from environment.untrusted.inspection.visible_claim_state import audit_visible_claim_states
 from train_maestro_8b.belief.alignment import claim_span
+from train_maestro_8b.belief.grounding import extract, grounded_span
+from environment.data_export.evidence_context import TRUSTED, UNTRUSTED, verify as verify_evidence_context
 
-SCHEMA = "maestro.claim_evidence.v2"
+SCHEMA = "maestro.claim_evidence.v3"
 STATES = ("unverified", "corroborated", "disputed", "partial")
 RELATIONS = ("agreement", "contradiction", "dependency")
 STATE_MAP = {s: i for i, s in enumerate(STATES)}
@@ -70,7 +72,7 @@ def clean_rounds(scene, trajectory, before):
     return rounds
 
 
-def encode(decision, snapshot, rounds, stats):
+def encode(decision, snapshot, rounds, stats, *, keep_empty=False):
     prompt = decision["prompt"][0]["content"]
     history = decision["visible_state"]["subtask_history"]
     if not history or prompt.count(history) != 1:
@@ -93,7 +95,8 @@ def encode(decision, snapshot, rounds, stats):
         raw_state = STATES[label[1]] if label and label[1] is not None else "unknown"
         stats["raw_state_"+raw_state] += 1
         stats["raw_claims"] += 1
-        span = claim_span(prompt, slot, node)
+        span = (grounded_span(prompt, slot, node) if "grounded_span" in node
+                else claim_span(prompt, slot, node))
         if not span or not label or label[1] is None:
             stats["masked_claims"] += 1
             stats["masked_state_"+raw_state] += 1
@@ -105,7 +108,8 @@ def encode(decision, snapshot, rounds, stats):
         # Exact unchanged text is required for invariance in pair_matches.
         identity = [rnd, node["report_task_id"], label[0], node["surface"]]
         claims.append({"span": span, "state": label[1], "key": identity,
-                       "value": node["value"], "claim_id": cid})
+                       "value": node["value"], "claim_id": cid,
+                       "pair_key": [rnd,node["report_task_id"],node.get("slot_identity",label[0]),node["surface"]]})
         stats["state_"+STATES[label[1]]] += 1
     # Agreement is equality of a comparable assertion, not verified truth.
     # Semantic labels are symmetric; dependency remains directional.
@@ -118,7 +122,7 @@ def encode(decision, snapshot, rounds, stats):
         if kind is None:
             stats["unsupported_relation_"+name] += 1
             continue
-        if a is None or b is None or a == b:
+        if a is None or b is None or a == b or claims[a]["value"] is None or claims[b]["value"] is None:
             stats["masked_relation_"+name] += 1
             continue
         if kind == 0 and (type(claims[a]["value"]) is not type(claims[b]["value"])
@@ -133,7 +137,7 @@ def encode(decision, snapshot, rounds, stats):
     for edge in snapshot.get("claim_dependency_edges", []):
         stats["raw_dependency"] += 1
         a, b = index.get(edge["parent_claim_id"]), index.get(edge["child_claim_id"])
-        if a is None or b is None or a == b:
+        if a is None or b is None or a == b or claims[a]["value"] is None or claims[b]["value"] is None:
             stats["masked_dependency"] += 1
             continue
         edges.setdefault((a,b), [-1]*3)[2] = 1
@@ -167,7 +171,8 @@ def encode(decision, snapshot, rounds, stats):
         stats["report_partial"] += 1
     if not claims:
         stats["empty_decisions"] += 1
-        return None
+        if not keep_empty:
+            return None
     return {"decision_id":decision["decision_id"],"prompt":prompt,"claims":claims,
             "relations":relations}
 
@@ -177,7 +182,7 @@ def pair_matches(clean, faulty):
     def index(row):
         out = defaultdict(list)
         for i, c in enumerate(row["claims"]):
-            out[json.dumps(c["key"],ensure_ascii=False)].append(i)
+            out[json.dumps(c.get("pair_key",c["key"]),ensure_ascii=False)].append(i)
         return out
     a,b = index(clean),index(faulty)
     out = []
@@ -195,6 +200,33 @@ def pair_matches(clean, faulty):
     return out
 
 
+def slot_changes(clean, faulty):
+    """Record content changes separately from state-supervised matches.
+    Unmatched observations are not automatically missing/added facts.
+    """
+    def index(hist):
+        out=defaultdict(list)
+        for i,c in enumerate(hist["claims"]):
+            out[json.dumps(c.get("pair_key",c["key"]),ensure_ascii=False)].append(i)
+        return out
+    a,b=index(clean),index(faulty)
+    result=[]
+    for key in sorted(a.keys()|b.keys()):
+        x,y=a.get(key,[]),b.get(key,[])
+        if len(x)>1 or len(y)>1:
+            continue
+        i,j=(x[0] if x else None),(y[0] if y else None)
+        if i is None or j is None:
+            kind="unmatched"
+        else:
+            v,w=clean["claims"][i]["value"],faulty["claims"][j]["value"]
+            kind=("missing" if v is not None and w is None else
+                  "added" if v is None and w is not None else
+                  "stable" if type(v) is type(w) and v==w else "modified")
+        result.append({"clean":i,"faulty":j,"kind":kind})
+    return result
+
+
 def export(source, output, *, seed=17, split_map=None, overwrite=False):
     source,output = Path(source),Path(output)
     audit_output(source, verify_manifest=True)
@@ -202,43 +234,55 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
     verify_private_context(source,decisions=decisions)
     cases = {r["case_id"]:r for r in read_jsonl(source/"cases.jsonl")}
     scenes = {r["task_id"]:r for r in read_jsonl(source/"private/scenes.jsonl")}
-    snapshots = {(r["round_sample_id"],r["main_can_act_from_round"]):r
-                 for r in read_jsonl(source/"private/claim_state_supervision.jsonl")}
+    verify_evidence_context(source)
+    trusted = {(r["scene_task_id"],r["macro_task_id"]):r
+               for r in read_jsonl(source/TRUSTED)}
+    faulty = {r["decision_id"]:r for r in read_jsonl(source/UNTRUSTED)}
     pairs = read_jsonl(source/"views/decision_pairs.jsonl")
     split = (load_splits(Path(split_map),scenes) if split_map else make_splits(scenes,seed=seed))
     mapping = split["scene_to_split"]
     rows = {}
+    pair_ids = {p[k] for p in pairs for k in ("stage3_decision_id","stage4_decision_id")}
     stats = Counter()
+    stats["original_pairs"] = len(pairs)
     clean_cache = {}
     by_source = defaultdict(Counter)
     by_split = defaultdict(Counter)
     for d in decisions:
         if d["decision_round"] <= 1 or d["generation_mode"] not in REVIEWED:
             stats["excluded_decisions"] += 1
+            if d["decision_id"] in pair_ids:
+                rows[d["decision_id"]] = (d["scene_id"], {"decision_id":d["decision_id"],
+                    "prompt":d["prompt"][0]["content"],"claims":[],"relations":[]})
             continue
         sid,rnd = d["scene_id"],d["decision_round"]
         case,scene = cases[d["case_id"]],scenes[sid]
         clean = case["clean"]["trajectory"]
         rounds = clean_rounds(scene,clean,rnd)
+        def extractor(report, *, task, round_number, source_id):
+            tid=task["task_id"]
+            candidate=trusted[(sid,tid)]["answer_with_provenance"]
+            if d["source"]=="untrusted":
+                changed=faulty[d["decision_id"]]
+                if (round_number,tid)==(changed["observed_round"],changed["macro_task_id"]):
+                    candidate=changed["rows"] or []
+            return extract(report,task=task,source_id=source_id,candidates=candidate)
         if d["source"] == "clean":
             if sid not in clean_cache:
                 all_rounds = clean_rounds(scene,clean,10**9)
-                result = audit_visible_claim_states(scene,clean,task_ids_by_round=dict(all_rounds))
+                result = audit_visible_claim_states(scene,clean,task_ids_by_round=dict(all_rounds),claim_extractor=extractor)
                 clean_cache[sid] = {s["main_can_act_from_round"]:s for s in result["rounds"]}
             snapshot = clean_cache[sid][rnd]
         else:
-            snapshot = snapshots[(d["case_id"],rnd)]
-            # Current publication is the decision immediately after the fork;
-            # prior dispatch slots are shared with the clean reference.
             if case["untrusted"]["fork_round"] != rnd:
                 raise ValueError("unsupported non-single-turn branch")
-            events = snapshot.get("report_events",snapshot.get("returned_source_reports",[]))
-            if events:
-                rounds = [(r,t) for r,t in rounds if r != rnd-1]
-                rounds.append((rnd-1,[e["macro_task_id"] for e in events]))
-                rounds.sort()
+            branch=case["untrusted"]["episode"]["trajectory"]
+            visible=[s for s in branch if s["attempt"]<rnd and s["action"]=="delegate_task"
+                     and not (s.get("result") or {}).get("pending")]
+            result=audit_visible_claim_states(scene,visible,task_ids_by_round=dict(rounds),claim_extractor=extractor)
+            snapshot=next(s for s in result["rounds"] if s["main_can_act_from_round"]==rnd)
         local = Counter()
-        row = encode(d,snapshot,rounds,local)
+        row = encode(d,snapshot,rounds,local,keep_empty=d["decision_id"] in pair_ids)
         stats.update(local)
         by_source[d["source"]].update(local)
         by_split[mapping[sid]].update(local)
@@ -249,7 +293,7 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
     for pair in pairs:
         a,b = pair["stage3_decision_id"],pair["stage4_decision_id"]
         if a not in rows or b not in rows:
-            continue
+            raise ValueError("missing original paired decision")
         if rows[a][0] != rows[b][0] or rows[a][0] != pair["scene_id"]:
             raise ValueError("cross-scene pair")
         grouped[a].append(b)
@@ -261,6 +305,9 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
             faulty = rows[b][1]
             matches = pair_matches(clean,faulty)
             stats["pairs"] += 1
+            stats["pairs_with_empty_clean"] += not bool(clean["claims"])
+            stats["pairs_with_empty_untrusted"] += not bool(faulty["claims"])
+            stats["pairs_without_supervision"] += not bool(clean["claims"] or faulty["claims"])
             stats["changed_matches"] += sum(m["changed"] for m in matches)
             stats["invariant_matches"] += sum(not m["changed"] for m in matches)
             stats["pairs_with_matches"] += bool(matches)
@@ -269,7 +316,8 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
                                 ("invariant_matches", sum(not m["changed"] for m in matches))):
                 by_split[mapping[sid]][name] += count
             out[mapping[sid]].append({"schema":SCHEMA,"scene_id":sid,
-                "histories":[clean,faulty],"weights":[1/len(bs),1.0],"matches":matches})
+                "histories":[clean,faulty],"weights":[1/len(bs),1.0],"matches":matches,
+                "pair_id":b,"slot_changes":slot_changes(clean,faulty)})
     for did,(sid,row) in rows.items():
         if did not in paired:
             out[mapping[sid]].append({"schema":SCHEMA,"scene_id":sid,

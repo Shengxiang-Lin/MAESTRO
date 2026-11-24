@@ -238,6 +238,9 @@ def audit_output(output_dir: Path, *, verify_manifest: bool = False,
         if "private_context" in manifest:
             from .private_context import verify_private_context
             verify_private_context(root, require_complete=False)
+        if "evidence_context" in manifest:
+            from .evidence_context import verify
+            verify(root, manifest)
     cases = read_jsonl(files["cases.jsonl"], progress=progress,
                        desc="Read base Cases")
     decisions = read_jsonl(files["decisions.jsonl"], progress=progress,

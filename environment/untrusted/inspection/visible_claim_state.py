@@ -146,7 +146,8 @@ def _claim_relations(group: list[dict]) -> list[dict]:
 
 
 def audit_visible_claim_states(scene: dict, trajectory: list[dict], *,
-                               task_ids_by_round: dict[int, list[str]]) -> dict:
+                               task_ids_by_round: dict[int, list[str]],
+                               claim_extractor=None) -> dict:
     """Replay the received history without ever reading hidden answer rows.
 
     Includes all typed, explicit values that can be parsed from public
@@ -255,9 +256,13 @@ def audit_visible_claim_states(scene: dict, trajectory: list[dict], *,
             scopes = list(task.get("source_ids", []))
             source_id = scopes[0] if len(scopes) == 1 else None
             fields = task.get("outputs", {}).get("typed_relation", [])
-            found, parse = extract_visible_claims(
-                report, output_fields=fields, source_id=source_id,
-            )
+            if claim_extractor is None:
+                found, parse = extract_visible_claims(
+                    report, output_fields=fields, source_id=source_id,
+                )
+            else:
+                found, parse = claim_extractor(report, task=task, round_number=round_number,
+                                               source_id=source_id)
             previous_claims = latest_by_task.get(tid, [])
             replaced = tid in latest_by_task
             if replaced:
@@ -276,7 +281,7 @@ def audit_visible_claim_states(scene: dict, trajectory: list[dict], *,
             latest_by_task[tid] = [{
                 **c, "claim_id": _claim_id(tid, round_number, c),
                 "report_task_id": tid, "observed_in_round": round_number,
-                "delivery_status": parse["status"],
+                "delivery_status": c.get("delivery_status", parse["status"]),
                 "source_id": claim_source(c, source_id),
                 **claim_lineage(c, source_id),
                 "revision_seq": versions_by_task[tid],

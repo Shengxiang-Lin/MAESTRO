@@ -98,6 +98,7 @@ class EvidenceDataset(Dataset):
     def __init__(self, path, tokenizer, max_length):
         self.rows = []
         self.overlong = 0
+        self.unsupervised = 0
         self.counts = Counter()
         self.semantic_counts = Counter()
         self.cf_rows = Counter()
@@ -108,9 +109,12 @@ class EvidenceDataset(Dataset):
                     continue
                 row = json.loads(line)
                 if row["schema"] != SCHEMA or not 1 <= len(row["histories"]) <= 2:
-                    raise ValueError("invalid evidence row; run belief-export again for v2")
+                    raise ValueError("invalid evidence row; run belief-export again for v3")
                 if len(row["weights"]) != len(row["histories"]) or any(w<=0 for w in row["weights"]):
                     raise ValueError("invalid history weights")
+                if not any(h["claims"] for h in row["histories"]):
+                    self.unsupervised += 1
+                    continue
                 encoded = []
                 for history in row["histories"]:
                     prompt,offset = chat_wrapped_prompt(tokenizer,history["prompt"])
@@ -124,8 +128,6 @@ class EvidenceDataset(Dataset):
                         if not 0<=a<b<=len(history["prompt"]) or not 0<=c["state"]<4:
                             raise ValueError("invalid claim span or state")
                         spans.append(span_to_tokens(enc["offset_mapping"],a+offset,b+offset))
-                    if not spans:
-                        raise ValueError("empty claim row")
                     encoded.append((enc["input_ids"],spans))
                 if len(encoded) != len(row["histories"]):
                     self.overlong += 1
@@ -139,7 +141,7 @@ class EvidenceDataset(Dataset):
                         self.counts[c["state"]] += w
                     for e in hist["relations"]:
                         if len(e["labels"])!=len(RELATIONS):
-                            raise ValueError("wrong relation schema; re-export Stage1 v2")
+                            raise ValueError("wrong relation schema; re-export Stage1 v3")
                         if e["labels"][0]>=0:
                             self.semantic_counts[e["labels"][1]] += w*e["semantic_weight"]
 

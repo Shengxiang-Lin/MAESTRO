@@ -365,6 +365,7 @@ def export_dataset(
     clean_turns_path: Path, stage4_dir: Path, output_dir: Path,
     overwrite: bool = False, strict_conflicts: bool = False,
     progress: bool = False,
+    trusted_reports_path: Path | None = None,
 ) -> dict:
     paths = [Path(p) for p in (
         scenes_path, clean_episodes_path, clean_turns_path,
@@ -509,6 +510,10 @@ def export_dataset(
         claim_path=stage4_dir / "private/claim_state_supervision.jsonl",
         manifest=result,
     )
+    if trusted_reports_path is not None:
+        from .evidence_context import publish
+        publish(output_dir, scenes=scenes, cases=cases, decisions=decisions,
+                reports_path=trusted_reports_path, stage4_dir=stage4_dir, manifest=result)
     _write_json(output_dir / "manifest.json", result)
     # Verify persisted private context together with immutable base files.
     audit_output(output_dir, verify_manifest=True, progress=False)
@@ -525,6 +530,7 @@ def main(argv=None):
     for name in ("scenes", "clean-episodes", "clean-turns",
                  "stage4-dir", "output-dir"):
         parser.add_argument("--" + name, type=Path)
+    parser.add_argument("--trusted-reports", type=Path)
     parser.add_argument("--strict-conflicts", action="store_true")
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--no-progress", action="store_true",
@@ -542,6 +548,8 @@ def main(argv=None):
         args.clean_episodes = batch / "trusted" / "main" / "episodes.jsonl"
         args.clean_turns = batch / "trusted" / "main" / "main_turns.jsonl"
         args.stage4_dir = batch / "untrusted"
+        if args.trusted_reports is None:
+            args.trusted_reports = batch / "trusted/subagent/subtasks.jsonl"
         if args.output_dir is None:
             args.output_dir = batch / "unified"
     elif any(getattr(args, name) is None for name in (
@@ -557,7 +565,7 @@ def main(argv=None):
         clean_turns_path=args.clean_turns, stage4_dir=args.stage4_dir,
         output_dir=args.output_dir, overwrite=args.overwrite,
         strict_conflicts=args.strict_conflicts,
-        progress=not args.no_progress,
+        progress=not args.no_progress, trusted_reports_path=args.trusted_reports,
     )
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
