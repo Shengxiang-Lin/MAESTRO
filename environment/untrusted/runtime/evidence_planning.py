@@ -206,6 +206,8 @@ def evidence_assignment(state, task_id: str, *, catalog: dict,
             if verification_focus["basis"] == "lookup_key_disagreement"
             else "the earlier operands and returned calculation"
             if verification_focus["basis"] == "joint_arithmetic_disagreement"
+            else "the earlier candidate sets and returned intersection"
+            if verification_focus["basis"] == "joint_set_disagreement"
             else "the already received, conflicting reports"
         )
         objective += (

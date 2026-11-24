@@ -246,6 +246,7 @@ def _wrong_computation(
     if step["op"] not in {
         "count", "group_count", "derive_percentage",
         "derive_arithmetic", "derive_date_gap", "goal_compute",
+        "derive_comparison", "derive_great_circle",
     } or not clean.rows or variant_index > 3:
         return None
     # Only a *computed* output can be corrupted. In particular,
@@ -254,15 +255,42 @@ def _wrong_computation(
     # falsely labeled as a computation error and cannot be verified.
     if step["op"] == "goal_compute" and step.get(
         "goal_operation", {}
-    ).get("op") not in {"arithmetic", "temporal_difference"}:
+    ).get("op") not in {"arithmetic", "temporal_difference", "temporal_midpoint",
+                         "geographic_distance", "compare_select"}:
         return None
     field = (
         "count" if step["op"] in {"count", "group_count"}
         else step.get("output_field")
     )
-    if (not isinstance(field, str) or field not in clean.columns
-            or not all(type(row["values"].get(field)) in {int, float}
-                       for row in clean.rows)):
+    if not isinstance(field, str) or field not in clean.columns:
+        return None
+    if step["op"] == "derive_comparison" or (step["op"] == "goal_compute"
+            and step.get("goal_operation", {}).get("op") == "compare_select"):
+        if len(clean.rows) != 1 or variant_index > 1:
+            return None
+        row = clean.rows[0]
+        value = row["values"][field]
+        alternatives = [x for x in ("first", "second", "equal") if x != value]
+        if value not in {"first", "second", "equal"}:
+            return None
+        return Relation(clean.columns, ({"values": {**row["values"], field: alternatives[variant_index]},
+                "support": row["support"]},)), {
+            "primitive": step["id"], "kind": "misderived_comparison",
+            "calculation_field": field,
+        }
+    if step["op"] == "goal_compute" and step.get("goal_operation", {}).get("op") == "temporal_midpoint":
+        from datetime import date, timedelta
+        if len(clean.rows) != 1 or variant_index > 1:
+            return None
+        row = clean.rows[0]
+        value = date.fromisoformat(row["values"][field])
+        wrong = (value + timedelta(days=1 if variant_index == 0 else -1)).isoformat()
+        return Relation(clean.columns, ({"values": {**row["values"], field: wrong},
+                "support": row["support"]},)), {
+            "primitive": step["id"], "kind": "misderived_midpoint",
+            "calculation_field": field,
+        }
+    if not all(type(row["values"].get(field)) in {int, float} for row in clean.rows):
         return None
     if field is None:
         return None
@@ -619,7 +647,17 @@ def run_attempt(
             }),
         }
 
-    if fault.atom_kind == "computation_error":
+    if fault.atom_kind == "joint_derivation":
+        if grants or not parents or len(correct.rows) != 1 or len(correct.columns) != 1:
+            raise FaultUnsupported("joint_derivation_requires_source_free_scalar")
+        derived = {"count", "derive_arithmetic", "derive_percentage", "derive_date_gap",
+                   "derive_great_circle", "derive_comparison", "goal_compute"}
+        ordered = [(step, relation) for step, relation in clean_steps
+                   if step["op"] in derived]
+        if not ordered:
+            ordered = [(step, relation) for step, relation in clean_steps
+                       if step["op"] == "join"]
+    elif fault.atom_kind == "computation_error":
         ordered = [
             (step, relation) for step, relation in clean_steps
             if step["op"] in {
@@ -657,7 +695,7 @@ def run_attempt(
             _wrong_computation(
                 step, relation, variant_index=fault.variant_index,
                 input_products=prefix,
-            ) if fault.atom_kind == "computation_error"
+            ) if fault.atom_kind in {"computation_error", "joint_derivation"} and step["op"] != "join"
             else _wrong_lookup(step, prefix, sources, relation,
                                variant_index=fault.variant_index)
             if fault.atom_kind == "lookup_key_binding"
@@ -710,6 +748,7 @@ def run_attempt(
         "status": "done", "available_fields": list(final.columns),
         "primitive": target["id"],
         "observed_operator_steps": observed_actual,
+        **({"delivery_presentation": "joint_result"} if fault.atom_kind == "joint_derivation" else {}),
         "source_fact_refs": sorted({
             ref for row in final.rows for ref in row["support"]
         }),

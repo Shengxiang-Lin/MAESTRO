@@ -29,9 +29,7 @@ TARGETS = {
     "II2": ("inter_report", "dependency_inconsistency", (
         "lookup_key_binding", "wrong_retrieval", "fabricated_claim",
     )),
-    "II3": ("inter_report", "joint_incompatibility", (
-        "computation_error", "wrong_entity_binding", "wrong_retrieval",
-    )),
+    "II3": ("inter_report", "joint_incompatibility", ("joint_derivation",)),
 }
 CONSTRUCTION_ORDER = ("II1", "II2", "II3", "I3", "I1", "I2")
 # An overlap between candidate IDs returned by separate clue searches is
@@ -71,6 +69,8 @@ def classify_observable_scenario(issues: list[dict], conflicts: list[dict]) -> d
         elif kind in {"lookup_key_disagreement", "derived_identifier_disagreement",
                       "stale_downstream_result"}:
             matched.add("II2")
+        elif kind == "joint_set_incompatibility":
+            matched.add("II3")
         elif kind == "arithmetic_inconsistency":
             if reason.startswith("the delivered arithmetic result"):
                 matched.add("II3")
@@ -208,6 +208,24 @@ def feasible_fault_targets(
     allowed = set(kinds)
     tasks = {task["task_id"]: task for task in scene["macro_graph"]["tasks"]}
     comparable = comparable_incoming_tasks(scene, base_episode, round_plan)
+    # Collect actual frozen deliveries only up to this feedback position.
+    from ..inspection.joint_evidence import joint_expected, result_only_surface
+    reports = {}
+    if base_episode:
+        for action in base_episode.get("trajectory", []):
+            rnd = action.get("attempt")
+            if (action.get("action") != "delegate_task" or type(rnd) is not int
+                    or rnd >= round_plan["branch_round"]):
+                continue
+            wave = scene["macro_graph"]["reference_waves"][rnd - 1]
+            returned = (action.get("result") or {}).get("subtask_results") or []
+            if len(wave) != len(returned):
+                continue
+            for slot, (tid, report) in enumerate(zip(wave, returned)):
+                if not isinstance(report, dict):
+                    continue
+                reports[tid] = {**report, "task_instruction":
+                    action["params"]["tasks"][slot]["task_instruction"]}
     targets = []
     for scenario in CONSTRUCTION_ORDER:
         for tid in round_plan["incoming_task_ids"]:
@@ -221,11 +239,10 @@ def feasible_fault_targets(
                 "sort", "unique", "attach_evidence",
             }):
                 continue
-            if scenario == "II3" and (not parents or not operations & {
-                "join", "derive_arithmetic", "derive_percentage", "goal_compute",
-                "derive_date_gap", "count", "group_count",
-            }):
-                continue
+            if scenario == "II3":
+                proof = joint_expected(task, tasks, reports)
+                if proof is None or not result_only_surface(reports.get(tid, {}), proof):
+                    continue
             if scenario == "I3" and not operations & {"filter_eq", "filter_gte"}:
                 continue
             for atom in TARGETS[scenario][2]:

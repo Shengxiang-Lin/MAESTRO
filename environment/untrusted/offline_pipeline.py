@@ -732,7 +732,8 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
             issues, conflicts = current_public_witness(final_witness, audit["branch_round"])
             realized = classify_observable_scenario(issues, conflicts)
             target = (audit.get("event_scenario") or {}).get("target_scenario")
-            if not realized["scenario_id"] or (target and target != realized["scenario_id"]):
+            if (not realized["scenario_id"] or (target and target != realized["scenario_id"])
+                    or (target == "II3" and realized["witness_scope"] != "inter_only")):
                 raise ValueError("reviewed_report_lost_target_public_witness")
             audit["observable_issue_snapshots"] = final_witness["observable_issue_snapshots"]
             audit["runtime"]["detected_conflicts"] = final_witness["runtime"]["detected_conflicts"]

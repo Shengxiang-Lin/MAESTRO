@@ -19,7 +19,7 @@ from .observable_scenarios import (
 
 
 _VARIANT_KINDS = {
-    "wrong_retrieval", "wrong_entity_binding", "computation_error",
+    "wrong_retrieval", "wrong_entity_binding", "computation_error", "joint_derivation",
     "fabricated_claim", "result_summary_conflict", "lookup_key_binding", "filter_selection",
     "legacy_wrong_evidence",
 }
@@ -68,7 +68,7 @@ def _candidate_is_real(scene: dict, task: dict, kind: str, variant: int,
                  or runtime.get("reported_status") == "done")
         )
     if kind in {"wrong_retrieval", "wrong_entity_binding",
-                "computation_error", "lookup_key_binding", "filter_selection", "legacy_wrong_evidence"}:
+                "computation_error", "joint_derivation", "lookup_key_binding", "filter_selection", "legacy_wrong_evidence"}:
         return (
             mutated is not None
             and relation_rows(mutated) != relation_rows(
@@ -114,7 +114,7 @@ def _variant_count(
         return 1
     if max_distractors is not None:
         return max_distractors
-    if kind == "computation_error":
+    if kind in {"computation_error", "joint_derivation"}:
         return 4
     source_rows = sum(
         len(scene["world"]["sources"][sid].get("observations", []))

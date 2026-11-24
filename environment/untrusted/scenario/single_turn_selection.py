@@ -43,7 +43,7 @@ def evidence_relation(issues: list[dict], conflicts: list[dict]) -> str:
     for kind in (
         "historical_report_conflict", "cross_source_conflict",
         "intra_report_conflict", "entity_association_inconsistency",
-        "arithmetic_inconsistency", "lookup_key_disagreement",
+        "joint_set_incompatibility", "arithmetic_inconsistency", "lookup_key_disagreement",
         "derived_identifier_disagreement", "done_but_incomplete",
         "partial_delivery", "missing_delivery",
     ):
@@ -152,6 +152,7 @@ def select_single_turn_candidates(
             bool(realized["scenario_id"])
             and (not target_scenario or
                  target_scenario == realized["scenario_id"])
+            and (target_scenario != "II3" or realized["witness_scope"] == "inter_only")
         )
         pattern, operations, dispatch_size = coordination_pattern(
             audit.get("evidence_plan", [])
@@ -262,34 +263,52 @@ def select_single_turn_candidates(
     scenario_order = [
         key for key in CONSTRUCTION_ORDER if key in scenario_keys
     ]
-    groups = {
-        scenario: deque(sorted(keys, key=lambda key: sha256(
-            f"{seed}:{key}".encode("utf-8")).hexdigest()))
-        for scenario, keys in scenario_keys.items()
-    }
+    # Balance operations *within* each scenario before cycling positions.
+    # A rare but valid distortion receives a first chance, rather than
+    # being outnumbered by hundreds of substitution pools.
+    groups = {}
+    operation_order = {}
+    for scenario, keys in scenario_keys.items():
+        per_operation = defaultdict(list)
+        for key in keys:
+            per_operation[key[3]].append(key)
+        groups[scenario] = {
+            op: deque(sorted(items, key=lambda key: sha256(
+                f"{seed}:{key}".encode("utf-8")).hexdigest()))
+            for op, items in per_operation.items()
+        }
+        operation_order[scenario] = deque(sorted(per_operation))
     remaining = (target_main_turns if target_main_turns is not None else
                  sum(len(queue) for queue in queues.values()))
     while remaining > 0:
         changed = False
         for scenario in scenario_order:
-            keys = groups[scenario]
-            while keys:
-                key = keys.popleft()
-                pool = queues[key]
-                feedback = key[1:3]
-                if (not pool or (max_selected_per_round is not None and
-                                 per_round[feedback] >= max_selected_per_round)):
+            order = operation_order[scenario]
+            for _ in range(len(order)):
+                op = order.popleft()
+                keys = groups[scenario][op]
+                while keys:
+                    key = keys.popleft()
+                    pool = queues[key]
+                    feedback = key[1:3]
+                    if (not pool or (max_selected_per_round is not None and
+                                     per_round[feedback] >= max_selected_per_round)):
+                        continue
+                    row = pool.pop(0)
+                    if pool:
+                        keys.append(key)
+                    row["selection_purpose"] = "positive"
+                    row["selected_for_language_review"] = True
+                    row["selection_reason"] = "balanced_public_scenario_and_action"
+                    chosen.add(row["candidate_index"])
+                    per_round[feedback] += 1
+                    remaining -= 1
+                    changed = True
+                    break
+                else:
                     continue
-                row = pool.pop(0)
-                if pool:
-                    keys.append(key)
-                row["selection_purpose"] = "positive"
-                row["selected_for_language_review"] = True
-                row["selection_reason"] = "balanced_public_scenario_and_action"
-                chosen.add(row["candidate_index"])
-                per_round[feedback] += 1
-                remaining -= 1
-                changed = True
+                if keys:
+                    order.append(op)
                 break
             if remaining == 0:
                 break
