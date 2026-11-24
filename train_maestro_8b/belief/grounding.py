@@ -40,7 +40,9 @@ def extract(report, *, task, source_id, candidates):
     text = finish.get("result")
     if parse["status"] not in ("done", "partial") or not isinstance(text, str):
         return old, parse
-    scope = "source:" + (source_id or task["task_id"])
+    # A scalar lookup does not identify its subject merely by sharing a source.
+    # Use the delegated task slot unless the Result supplies an explicit key.
+    scope = "source:task:" + task["task_id"]
     sf = subject_field(fields) if len(fields) > 1 else None
     nodes = []
     def add(subject, field, value, a, b, refs=(), missing=False, surface="result"):

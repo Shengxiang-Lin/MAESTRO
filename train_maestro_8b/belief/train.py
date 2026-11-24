@@ -133,7 +133,7 @@ class EvidenceDataset(Dataset):
                     self.overlong += 1
                     continue
                 self.rows.append((row,encoded))
-                self.history_mass += sum(row["weights"])
+                self.history_mass += sum(w for h,w in zip(row["histories"],row["weights"]) if h["claims"])
                 self.cf_rows["invariant"] += any(not m["changed"] for m in row["matches"])
                 self.cf_rows["revision"] += any(m["changed"] for m in row["matches"])
                 for hist,w in zip(row["histories"],row["weights"]):
@@ -326,7 +326,8 @@ def main(argv=None):
     if not len(train) or not len(val):
         raise ValueError("empty train/val after token-length filtering")
     print(json.dumps({"train":len(train),"val":len(val),"train_overlong":train.overlong,
-        "val_overlong":val.overlong,"state_counts":dict(train.counts),
+        "val_overlong":val.overlong,"train_unsupervised":train.unsupervised,
+        "val_unsupervised":val.unsupervised,"state_counts":dict(train.counts),
         "semantic_counts":dict(train.semantic_counts),"cf_rows":dict(train.cf_rows)}),flush=True)
     device=next(backbone.parameters()).device
     head=EvidenceHead(policy.config.hidden_size,args.head_size).to(device)

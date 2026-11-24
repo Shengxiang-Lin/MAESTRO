@@ -255,6 +255,7 @@ class BatchCLIContractTests(unittest.TestCase):
         self.assertEqual(kwargs["clean_turns_path"],
                          root / "trusted/main/main_turns.jsonl")
         self.assertEqual(kwargs["stage4_dir"], root / "untrusted")
+        self.assertEqual(kwargs["trusted_reports_path"], root / "trusted/subagent/subtasks.jsonl")
         self.assertEqual(kwargs["output_dir"], root / "unified")
         self.assertIs(kwargs["progress"], False)
 

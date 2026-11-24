@@ -23,6 +23,11 @@ SCHEMA = "maestro.private_evidence_products.v1"
 
 def collect(scenes, cases, decisions, reports_path, stage4_dir):
     """Only accepted Scenes and fault branches; join by explicit IDs."""
+    stage4_dir = Path(stage4_dir)
+    manifest = json.loads((stage4_dir/"manifest.json").read_text(encoding="utf-8"))
+    hashes = manifest.get("input_sha256", [])
+    if len(hashes)<2 or digest(reports_path)!=hashes[1]:
+        raise ValueError("evidence_trusted_source_hash_mismatch")
     selected = {d["scene_id"] for d in decisions}
     clean = {c["scene_id"]: c for c in cases if c["kind"] == "clean"}
     branches = {c["case_id"]: c for c in cases if c["kind"] == "fault_injected"}
@@ -57,7 +62,10 @@ def collect(scenes, cases, decisions, reports_path, stage4_dir):
         tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
         if set(tasks) != set(by_task):
             raise ValueError("evidence_incomplete_trusted_scene:" + sid)
-        if clean_reference_identity(scene, by_task)["clean_reference_id"] != clean[sid]["clean_reference_id"]:
+        if clean_reference_identity(scene, {
+                tid: {"finish_result": row["reviewed_finish"]}
+                for tid,row in by_task.items()
+        })["clean_reference_id"] != clean[sid]["clean_reference_id"]:
             raise ValueError("evidence_clean_reference_mismatch:" + sid)
         for tid, row in sorted(by_task.items()):
             task = tasks[tid]
@@ -145,6 +153,17 @@ def verify(root, manifest=None):
     for name, expected in meta["file_sha256"].items():
         if digest(root/name) != expected:
             raise ValueError("unified_evidence_checksum_changed:" + name)
+    trusted, faulty = (read_jsonl(root/name) for name in FILES)
+    if (len(trusted)!=meta["trusted_reports"] or len(faulty)!=meta["untrusted_attempts"]
+            or len({(r["scene_task_id"],r["macro_task_id"]) for r in trusted})!=len(trusted)
+            or len({r["decision_id"] for r in faulty})!=len(faulty)
+            or not all(r.get("private_only") is True for r in trusted+faulty)):
+        raise ValueError("unified_evidence_identity_or_count_mismatch")
+    expected = {d["decision_id"]:(d["scene_id"],d["case_id"],d["decision_round"])
+                for d in read_jsonl(root/"decisions.jsonl") if d["source"]=="untrusted"}
+    actual = {r["decision_id"]:(r["scene_id"],r["case_id"],r["decision_round"]) for r in faulty}
+    if expected!=actual or any(r["observed_round"]!=r["decision_round"]-1 for r in faulty):
+        raise ValueError("unified_evidence_branch_or_round_mismatch")
     return meta
 
 

@@ -52,3 +52,18 @@ class GroundingTests(unittest.TestCase):
         b={"claims":[{**c,"state":3,"value":None}],"prompt":"null"}
         self.assertEqual(pair_matches(a,b),[{"clean":0,"faulty":0,"changed":True}])
         self.assertEqual(slot_changes(a,b)[0]["kind"],"missing")
+
+    def test_empty_history_does_not_create_loss(self):
+        import torch
+        from train_maestro_8b.belief.model import EvidenceHead, evidence_loss
+        head=EvidenceHead(8,16)
+        a,b=[torch.randn(6,8,requires_grad=True) for _ in range(2)]
+        empty={"claims":[],"relations":[]}
+        full={"claims":[{"state":0}],"relations":[]}
+        row={"histories":[empty,full],"weights":[1.,1.],"matches":[]}
+        outputs=[head(a,torch.ones(6),[],[]),head(b,torch.ones(6),[(1,3)],[])]
+        losses=evidence_loss(outputs,row,state_weight=torch.ones(4))
+        losses["loss"].backward()
+        self.assertTrue(torch.isfinite(losses["loss"]))
+        self.assertGreater(float(b.grad.abs().sum()),0)
+        self.assertIsNone(a.grad)

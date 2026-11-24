@@ -200,6 +200,39 @@ def pair_matches(clean, faulty):
     return out
 
 
+def report_metadata(decision, visible, rounds):
+    prompt=decision["prompt"][0]["content"]
+    history=decision["visible_state"]["subtask_history"]
+    slots=report_spans(history,prompt.index(history),rounds)
+    by_round=dict(rounds)
+    out=[]
+    for step in visible:
+        rnd=step["attempt"]
+        for tid,report in zip(by_round[rnd],step["result"]["subtask_results"]):
+            finish=report.get("finish_result") or {}
+            span=slots[(rnd,tid)]
+            out.append({"round":rnd,"task_id":tid,"span":list(span[:2]),
+                        "status":finish.get("status","missing"),
+                        "content_sha256":sha256(json.dumps(finish,sort_keys=True,
+                            ensure_ascii=False).encode("utf-8")).hexdigest()})
+    return out
+
+
+def report_changes(clean, faulty):
+    def index(row):
+        return {(r["round"],r["task_id"]):r for r in row.get("reports",[])}
+    a,b=index(clean),index(faulty)
+    out=[]
+    for k in sorted(a.keys()|b.keys()):
+        x,y=a.get(k),b.get(k)
+        out.append({"round":k[0],"task_id":k[1],
+                    "clean_status":x["status"] if x else None,
+                    "untrusted_status":y["status"] if y else None,
+                    "kind":"unmatched" if not x or not y else
+                    "stable" if x["content_sha256"]==y["content_sha256"] else "modified"})
+    return out
+
+
 def slot_changes(clean, faulty):
     """Record content changes separately from state-supervised matches.
     Unmatched observations are not automatically missing/added facts.
@@ -243,6 +276,7 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
     mapping = split["scene_to_split"]
     rows = {}
     pair_ids = {p[k] for p in pairs for k in ("stage3_decision_id","stage4_decision_id")}
+    pair_by_fault = {p["stage4_decision_id"]:p for p in pairs}
     stats = Counter()
     stats["original_pairs"] = len(pairs)
     clean_cache = {}
@@ -253,7 +287,7 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
             stats["excluded_decisions"] += 1
             if d["decision_id"] in pair_ids:
                 rows[d["decision_id"]] = (d["scene_id"], {"decision_id":d["decision_id"],
-                    "prompt":d["prompt"][0]["content"],"claims":[],"relations":[]})
+                    "prompt":d["prompt"][0]["content"],"claims":[],"relations":[],"reports":[]})
             continue
         sid,rnd = d["scene_id"],d["decision_round"]
         case,scene = cases[d["case_id"]],scenes[sid]
@@ -268,6 +302,7 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
                     candidate=changed["rows"] or []
             return extract(report,task=task,source_id=source_id,candidates=candidate)
         if d["source"] == "clean":
+            visible=[s for s in clean if s["attempt"]<rnd and s["action"]=="delegate_task"]
             if sid not in clean_cache:
                 all_rounds = clean_rounds(scene,clean,10**9)
                 result = audit_visible_claim_states(scene,clean,task_ids_by_round=dict(all_rounds),claim_extractor=extractor)
@@ -287,6 +322,7 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
         by_source[d["source"]].update(local)
         by_split[mapping[sid]].update(local)
         if row:
+            row["reports"] = report_metadata(d,visible,rounds)
             rows[d["decision_id"]] = (sid,row)
     grouped = defaultdict(list)
     paired = set()
@@ -304,6 +340,12 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
         for b in bs:
             faulty = rows[b][1]
             matches = pair_matches(clean,faulty)
+            changes = slot_changes(clean,faulty)
+            reports = report_changes(clean,faulty)
+            for item in changes:
+                stats["slot_"+item["kind"]] += 1
+            for item in reports:
+                stats["report_"+item["kind"]] += 1
             stats["pairs"] += 1
             stats["pairs_with_empty_clean"] += not bool(clean["claims"])
             stats["pairs_with_empty_untrusted"] += not bool(faulty["claims"])
@@ -317,7 +359,7 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
                 by_split[mapping[sid]][name] += count
             out[mapping[sid]].append({"schema":SCHEMA,"scene_id":sid,
                 "histories":[clean,faulty],"weights":[1/len(bs),1.0],"matches":matches,
-                "pair_id":b,"slot_changes":slot_changes(clean,faulty)})
+                "pair_id":pair_by_fault[b]["pair_id"],"slot_changes":changes,"report_changes":reports})
     for did,(sid,row) in rows.items():
         if did not in paired:
             out[mapping[sid]].append({"schema":SCHEMA,"scene_id":sid,
