@@ -5,10 +5,11 @@ from collections import Counter
 from contextlib import nullcontext
 import json
 import math
+import os
 from pathlib import Path
 import random
 import torch
-from torch.utils.data import Dataset, DataLoader
+from torch.utils.data import Dataset
 from train_maestro_8b.belief.data import SCHEMA, STATES, RELATIONS
 from train_maestro_8b.belief.model import EvidenceHead, evidence_loss, active_logits
 
@@ -54,54 +55,36 @@ def check_checkpointing(backbone):
 
 def make_lora_backbone(model_name: str, *, load_in_4bit: bool,
                        rank: int, alpha: int, max_length: int,
-                       attention_backend: str = "sdpa"):
-    """PEFT CausalLM architecture matches the Stage2 LoRA target modules."""
-    from transformers import AutoModelForCausalLM
-    from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
-    if attention_backend not in ("sdpa", "flash_attention_2"):
-        raise ValueError("Unsupported attention backend")
-    kwargs = {"dtype": torch.bfloat16,
-              "attn_implementation": attention_backend}
+                       attention_backend: str = "sdpa", seed: int = 17):
+    """Use the same Unsloth loader/LoRA projections as Stage2."""
+    from unsloth import FastLanguageModel
     if load_in_4bit:
-        from transformers import BitsAndBytesConfig
-        kwargs["quantization_config"] = BitsAndBytesConfig(
-            load_in_4bit=True, bnb_4bit_quant_type="nf4",
-            bnb_4bit_compute_dtype=torch.bfloat16,
-            bnb_4bit_use_double_quant=True,
-        )
-        kwargs["device_map"] = {"": 0}
-    base = AutoModelForCausalLM.from_pretrained(model_name, **kwargs)
-    base.config.use_cache = False
-    if load_in_4bit:
-        base = prepare_model_for_kbit_training(
-            base, use_gradient_checkpointing=True,
-        )
-    else:
-        base.requires_grad_(False)
-        base.gradient_checkpointing_enable()
-        base.enable_input_require_grads()
-    config = LoraConfig(
-        task_type="CAUSAL_LM", r=rank, lora_alpha=alpha,
-        lora_dropout=0.0, bias="none", target_modules=TARGET_MODULES,
+        from importlib.metadata import PackageNotFoundError, version
+        from packaging.version import Version
+        try:
+            available = Version(version("bitsandbytes")) >= Version("0.46.1")
+        except PackageNotFoundError:
+            available = False
+        if not available:
+            raise RuntimeError("4-bit Stage1 requires bitsandbytes>=0.46.1; use BF16 or install it")
+    policy, tokenizer = FastLanguageModel.from_pretrained(
+        model_name=model_name, max_seq_length=max_length,
+        dtype=torch.bfloat16, load_in_4bit=load_in_4bit,
+        fast_inference=False, attn_implementation=attention_backend,
     )
-    model = get_peft_model(base, config)
-    # Stage1 calls the inner decoder directly, bypassing CausalLM.forward.
-    # Verify that gradient checkpointing was propagated after PEFT wrapping.
-    model.gradient_checkpointing_enable(
-        gradient_checkpointing_kwargs={"use_reentrant": False},
+    policy = FastLanguageModel.get_peft_model(
+        policy, r=rank, lora_alpha=alpha, lora_dropout=0.,
+        target_modules=TARGET_MODULES, bias="none",
+        # Two live decoder graphs: avoid unverified activation-offload buffers.
+        use_gradient_checkpointing=True, random_state=seed,
     )
-    if not load_in_4bit:
-        model.to("cuda")
-    # Avoid computing giant vocabulary logits in belief-only Stage1.
-    # The LoRA projections are injected INTO Qwen's underlying model.
-    backbone = model.get_base_model().model
-    if not hasattr(backbone, "forward"):
-        raise RuntimeError("Cannot access LoRA-enabled Qwen3 base model")
+    FastLanguageModel.for_training(policy, use_gradient_checkpointing=True)
+    policy.config.use_cache = False
+    backbone = policy.get_base_model().model
     count = check_checkpointing(backbone)
-    print(f"[MAESTRO/Stage1] gradient_checkpointing_enabled: {count} modules",
+    print(f"[MAESTRO/Stage1] Unsloth decoder checkpointing: {count} modules",
           flush=True)
-    return model, backbone
-
+    return policy, backbone, tokenizer
 
 
 def span_to_tokens(offsets, start, end):
@@ -261,16 +244,27 @@ def main(argv=None):
     p.add_argument("--relation_weight",type=float,default=.5)
     p.add_argument("--cf_weight",type=float,default=.3)
     p.add_argument("--head_size",type=int,default=256)
-    p.add_argument("--bf16_full",action="store_true")
+    precision=p.add_mutually_exclusive_group()
+    precision.add_argument("--bf16_full",action="store_true",default=True)
+    precision.add_argument("--load_in_4bit",dest="bf16_full",action="store_false")
     p.add_argument("--seed",type=int,default=17)
     args=p.parse_args(argv)
     if min(args.epochs,args.grad_accum,args.max_length,args.lora_rank,args.lora_alpha,args.head_size)<1 or args.max_steps==0 or min(args.lr,args.head_lr)<=0 or min(args.relation_weight,args.cf_weight)<0:
         raise ValueError("invalid training config")
     if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
         raise RuntimeError("BF16-capable CUDA GPU required")
+    if torch.cuda.device_count()!=1 or int(os.environ.get("WORLD_SIZE","1"))!=1:
+        raise RuntimeError("Stage1 currently requires one visible GPU; set CUDA_VISIBLE_DEVICES")
+    output=Path(args.output_dir)
+    if output.exists() and any(output.iterdir()):
+        raise ValueError("nonempty checkpoint directory; use a fresh path")
     torch.manual_seed(args.seed); random.seed(args.seed)
-    from transformers import AutoTokenizer,get_linear_schedule_with_warmup
-    tokenizer=AutoTokenizer.from_pretrained(args.model,use_fast=True)
+    # Import Unsloth before Transformers Trainer is initialized.
+    policy,backbone,tokenizer=make_lora_backbone(args.model,load_in_4bit=not args.bf16_full,
+        rank=args.lora_rank,alpha=args.lora_alpha,max_length=args.max_length,
+        attention_backend=args.attention_backend,seed=args.seed)
+    from transformers import TrainingArguments
+    from train_maestro_8b.belief.trainer import make_evidence_trainer
     if not tokenizer.is_fast:
         raise ValueError("fast tokenizer required")
     train=EvidenceDataset(args.train_file,tokenizer,args.max_length)
@@ -280,20 +274,14 @@ def main(argv=None):
     print(json.dumps({"train":len(train),"val":len(val),"train_overlong":train.overlong,
         "val_overlong":val.overlong,"state_counts":dict(train.counts),
         "semantic_counts":dict(train.semantic_counts),"cf_rows":dict(train.cf_rows)}),flush=True)
-    policy,backbone=make_lora_backbone(args.model,load_in_4bit=not args.bf16_full,
-        rank=args.lora_rank,alpha=args.lora_alpha,max_length=args.max_length,
-        attention_backend=args.attention_backend)
     device=next(backbone.parameters()).device
     head=EvidenceHead(policy.config.hidden_size,args.head_size).to(device)
     params=[v for k,v in policy.named_parameters() if v.requires_grad]
     if not params or any("lora_" not in k for k,v in policy.named_parameters() if v.requires_grad):
         raise RuntimeError("only LoRA parameters may be trainable")
-    optimizer=torch.optim.AdamW([{"params":params,"lr":args.lr},
-        {"params":list(head.parameters()),"lr":args.head_lr}],weight_decay=.01)
     total=math.ceil(len(train)/args.grad_accum)*args.epochs
     if args.max_steps>0:
         total=min(total,args.max_steps)
-    scheduler=get_linear_schedule_with_warmup(optimizer,int(.03*total),total)
     weights=balanced_weights(train.counts,len(STATES),device)
     semantic_weights=balanced_weights(train.semantic_counts,2,device)
     # A missing semantic class is still a valid negative target for the
@@ -307,43 +295,38 @@ def main(argv=None):
     print(json.dumps({"active_states":[name for i,name in enumerate(STATES) if train.counts[i]>0],
                       "state_weights":weights.tolist(),"semantic_weights":semantic_weights.tolist(),
                       "cf_scales":cf_scales}),flush=True)
-    output=Path(args.output_dir)
-    if output.exists() and any(output.iterdir()):
-        raise ValueError("nonempty checkpoint directory")
     output.mkdir(parents=True,exist_ok=True)
-    step=0; metrics=[]
-    policy.train(); head.train()
-    loader=DataLoader(train,batch_size=None,shuffle=True,collate_fn=lambda x:x)
-    optimizer.zero_grad(set_to_none=True)
-    for epoch in range(args.epochs):
-        for i,item in enumerate(loader):
-            size=min(args.grad_accum,len(train)-(i//args.grad_accum)*args.grad_accum)
-            with safe_attention_context(args.attention_backend):
-                losses,_=forward(backbone,head,item,device,**kwargs)
-                if not torch.isfinite(losses["loss"]):
-                    raise RuntimeError("nonfinite evidence loss")
-                (losses["loss"]/size).backward()
-            if (i+1)%args.grad_accum==0 or i+1==len(train):
-                if step==0 and not any(v.grad is not None and torch.isfinite(v.grad).all() and v.grad.abs().sum()>0 for v in params):
-                    raise RuntimeError("no LoRA gradient")
-                torch.nn.utils.clip_grad_norm_(params+list(head.parameters()),1.,error_if_nonfinite=True)
-                optimizer.step(); scheduler.step(); optimizer.zero_grad(set_to_none=True)
-                step+=1
-                if step==1 or step%10==0:
-                    print(json.dumps({"step":step,**{k:float(v.detach()) for k,v in losses.items()}}),flush=True)
-                if step>=total:
-                    break
-        with safe_attention_context(args.attention_backend):
-            score=evaluate(backbone,head,val,device,kwargs)
-        metrics.append({"epoch":epoch+1,"step":step,**score})
-        print(json.dumps(metrics[-1]),flush=True)
-        if step>=total:
-            break
+    policy.add_module("evidence_head",head)
+    optimizer=torch.optim.AdamW([{"params":params,"lr":args.lr},
+        {"params":list(head.parameters()),"lr":args.head_lr}],weight_decay=.01)
+    training_args=TrainingArguments(
+        output_dir=str(output), per_device_train_batch_size=1,
+        per_device_eval_batch_size=1, gradient_accumulation_steps=args.grad_accum,
+        num_train_epochs=args.epochs, max_steps=total,
+        learning_rate=args.lr, lr_scheduler_type="linear",
+        warmup_steps=int(.03*total), max_grad_norm=1., weight_decay=.01,
+        bf16=True, fp16=False, gradient_checkpointing=False,
+        remove_unused_columns=False, label_names=[],
+        logging_steps=10, logging_first_step=True,
+        eval_strategy="epoch", save_strategy="no", report_to="none",
+        seed=args.seed, data_seed=args.seed, dataloader_num_workers=0,
+    )
+    trainer=make_evidence_trainer(
+        policy=policy, args=training_args, train_dataset=train, eval_dataset=val,
+        optimizer=optimizer, loss_kwargs=kwargs, attention_backend=args.attention_backend,
+    )
+    trainer.train()
+    step=trainer.state.global_step
+    metrics=trainer.evidence_validation
+    if not metrics or metrics[-1]["step"]!=step:
+        trainer.evaluate()
+    del policy.evidence_head
     policy.save_pretrained(str(output/"adapter"))
     tokenizer.save_pretrained(str(output/"adapter"))
     torch.save(head.state_dict(),output/"evidence_head.pt")
     manifest={"schema":"maestro.stage1_belief_checkpoint.v2","base_model":str(Path(args.model).resolve()),
-        "data_schema":SCHEMA,"lora_rank":args.lora_rank,"lora_alpha":args.lora_alpha,
+        "data_schema":SCHEMA,"trainer":"unsloth+transformers.Trainer",
+        "lora_rank":args.lora_rank,"lora_alpha":args.lora_alpha,
         "lora_target_modules":TARGET_MODULES,"steps":step,"validation":metrics,
         "config":vars(args),"train_samples":len(train),"val_samples":len(val),
         "active_states":[name for i,name in enumerate(STATES) if train.counts[i]>0],

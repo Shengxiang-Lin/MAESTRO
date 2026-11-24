@@ -6,13 +6,13 @@ Run from repository root. Set MODEL, DA_UNIFIED_DIR, RUN_ROOT and optionally DA_
 
     bash train_maestro_8b/run/pipeline.sh belief-export
     cat workspace/maestro_8b/stage1_evidence/summary.json
-    BELIEF_MAX_STEPS=20 BELIEF_MAX_LENGTH=4096 BELIEF_CKPT=workspace/maestro_8b/checkpoints/evidence-smoke bash train_maestro_8b/run/pipeline.sh belief-train
+    BELIEF_MAX_STEPS=20 BELIEF_MAX_LENGTH=12288 BELIEF_CKPT=workspace/maestro_8b/checkpoints/evidence-smoke bash train_maestro_8b/run/pipeline.sh belief-train
 
 After inspecting coverage, run the full Stage1 with a fresh checkpoint path:
 
     bash train_maestro_8b/run/pipeline.sh belief-train
 
-Default max length 12288, one epoch, LoRA LR 1e-5, head LR 2e-4; NF4 frozen backbone (BELIEF_BF16_FULL=1 for BF16). No Action imitation. The two histories in a pair share the LoRA and are evaluated together; monitor peak GPU memory. BELIEF_RELATION_WEIGHT=0 and BELIEF_CF_WEIGHT=0 enable state-only ablations. The checkpoint includes an adapter, evidence head, manifest and validation metrics.
+Default max length 12288, one epoch, LoRA LR 1e-5, head LR 2e-4; BF16 frozen backbone (BELIEF_BF16_FULL=0 for optional NF4; requires bitsandbytes>=0.46.1), Unsloth FastLanguageModel + native Transformers Trainer with custom evidence loss. No Action imitation. The two histories in a pair share the LoRA and are evaluated together; monitor peak GPU memory. BELIEF_RELATION_WEIGHT=0 and BELIEF_CF_WEIGHT=0 enable state-only ablations. The checkpoint includes an adapter, evidence head, manifest and validation metrics.
 
 ## Stage2 full method
 
