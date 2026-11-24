@@ -109,8 +109,11 @@ def _render_cardinality(base, reviewed, old_answer, new_answer, contract):
         spans = [m.span(1 if m[1] is not None else 2) for m in _count_matches(text)]
         # Explicit count language from reviewed execution narration.
         import re
-        spans.extend(m.span(1) for m in re.finditer(
-            r"\b(?:count(?:ed)?|total|result(?:ing)? count|count result)\s*(?:is|of|was|=|:|yielded|returned)?\s*(\d+)\b", text, re.I))
+        spans.extend(m.span(i) for m in re.finditer(
+            r"\b(?:count(?:ed)?|total|result(?:ing)? count|count result)\s*(?:is|of|was|=|:|yielded|returned)?\s*(\d+)\b"
+            r"|\b(\d+)\s+(?:retained|qualifying|eligible|filtered|matching|distinct)\s+records\b"
+            r"|\b(?:retained|counted|identified)\s+(\d+)\s+(?:records|observations)\b",
+            text, re.I) for i in (1, 2, 3) if m[i] is not None)
         for m in pattern.finditer(text):
             if m.span() not in spans:
                 raise FaultUnsupported("joint_cardinality_ambiguous_narrative_literal")

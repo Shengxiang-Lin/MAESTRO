@@ -19,14 +19,15 @@ def trusted_scope_conflict(assignment: dict, report: dict) -> bool:
     """
     text = str(assignment.get("task_instruction") or "")
     assigned = set(re.findall(r"\bpreviously returned project[ _]id\s*['\"]?(PRJ-[A-Za-z0-9]+)", text, re.I))
-    if len(assigned) != 1:
+    if len(assigned) != 1 or not re.search(r"project[ _]id\s*=\s*project[ _]id", text, re.I):
         return False
     finish = report.get("finish_result") or {}
     narrative = str(finish.get("summary") or "") + "\n" + str(report.get("trace_summary") or "")
-    claims = set(re.findall(
-        r"\b(?:mapped\s+(?:this|the) dossier\s+to|linked\s+to)\s+project\s+['\"]?(PRJ-[A-Za-z0-9]+)",
+    mapped = set(re.findall(
+        r"\bmapped\s+(?:this|the) dossier\s+to\s+project\s+['\"]?(PRJ-[A-Za-z0-9]+)",
         narrative, re.I))
-    return bool(claims and claims.isdisjoint(assigned))
+    linked = set(re.findall(r"\blinked\s+to\s+project\s+['\"]?(PRJ-[A-Za-z0-9]+)", narrative, re.I))
+    return bool(len(mapped) == 1 and mapped == linked and mapped.isdisjoint(assigned))
 
 
 def validate_clean_episode(expected: dict, supplied: dict) -> None:

@@ -155,9 +155,10 @@ def joint_accessibility(issues, episode, latest_task_ids, decision_round):
             finish.get("result"), finish.get("summary"), report.get("trace_summary")))
         # Use the actual baseline formatter, not the unrendered Context.
         rendered = public_history_item({
-            "task_instruction": assignment.get("task_instruction") or "",
+            **report,
+            "task_instruction": assignment.get("task_instruction") or report.get("task_instruction") or "",
             "model": report.get("model", "model_1"),
-            "steps_taken": report.get("steps_taken", 0), **report,
+            "steps_taken": report.get("steps_taken", 0),
         }, slot)
         latest_history = o1_history([{
             "attempt": decision_round - 1, "is_parallel_batch": True,

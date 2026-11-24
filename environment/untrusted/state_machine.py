@@ -1317,6 +1317,8 @@ class ExecutionState:
                 issues[-1]["calculation_operands"] = joint.get("calculation_operands", [])
                 issues[-1]["reported_values"] = joint["returned"]
                 issues[-1]["relation_implied_values"] = joint["expected"]
+                if joint.get("cardinality"):
+                    issues[-1]["count_threshold"] = joint["cardinality"]["threshold"]
         return issues
 
     def scheduling_state(self) -> dict:

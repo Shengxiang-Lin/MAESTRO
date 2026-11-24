@@ -40,19 +40,29 @@ def cardinality_contract(task):
             or fmt.get("field_types", {}).get(key) != "int"
             or (key == "observation_count" and fmt.get("output_kind") != "structured_multi_field")):
         return None
-    # Later nodes may only preserve the count, not filter or aggregate it.
-    prior = project["id"]
+    # Metric joins can be built before the count joins the target. Track
+    # the count-bearing path instead of requiring every node to consume it.
+    available = set(task.get("external_inputs", [])) | {project["id"]}
+    carries_count = {project["id"]}
     for node in chain[3:]:
+        inputs = node.get("inputs", [])
+        if not inputs or not set(inputs) <= available:
+            return None
         if node["op"] == "join":
-            if (prior not in node["inputs"] or node.get("left_on") != "entity_final"
-                    or node.get("right_on") != "entity_final"):
+            if (len(inputs) != 2 or node.get("left_on") != "entity_final"
+                    or node.get("right_on") != "entity_final"
+                    or sum(i in carries_count for i in inputs) > 1):
                 return None
         elif node["op"] in {"goal_compute", "goal_format"}:
-            if node["inputs"] != [prior] or node.get("output_field") == "observation_count":
+            if len(inputs) != 1 or node.get("output_field") == "observation_count":
                 return None
         else:
             return None
-        prior = node["id"]
+        if any(i in carries_count for i in inputs):
+            carries_count.add(node["id"])
+        available.add(node["id"])
+    if fmt["id"] not in carries_count:
+        return None
     external = task.get("external_inputs", [])
     if len(external) != len(task["depends_on"]) or filt["inputs"][0] not in external:
         return None
@@ -202,7 +212,7 @@ def cardinality_expected(task, tasks, reports, contract):
     if any(x != threshold for x in thresholds):
         return None
     # The ledger must not itself directly assert the filtered count.
-    if re.search(r"\b\d+\s+(?:qualifying|eligible|filtered|retained)\s+observations?\b", _report_text(ledger_report), re.I):
+    if re.search(r"\b\d+\s+(?:qualifying|eligible|filtered|retained)\s+observations?\b|\b(?:qualifying|eligible|filtered|2025\+)\s+count\s*(?:is|=|:)\s*\d+", _report_text(ledger_report), re.I):
         return None
     expected = sum(r["observation_year"] >= contract["threshold"] for r in rows)
     if not expected:  # group_count has no group for an empty input
@@ -216,7 +226,8 @@ def cardinality_expected(task, tasks, reports, contract):
 
 def count_surface(report, proof):
     old = proof["expected"][0][proof["field"]]
-    return (count_result(report, proof["cardinality"]) == old
+    return (("entity" not in proof["cardinality"]["bindings"] or _literal_pattern(proof["entity"]).search(report["finish_result"]["result"]))
+            and count_result(report, proof["cardinality"]) == old
             and len(_literal_pattern(old).findall(report["finish_result"]["result"])) == 1
             and not ledger_copied(_report_text(report), next(iter(proof["operands"].values()))))
 
