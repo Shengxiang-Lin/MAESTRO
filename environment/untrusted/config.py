@@ -15,7 +15,7 @@ _REQUIRED = {
         "max_rounds", "max_cost", "max_retries", "max_parallel_tasks",
         "workers", "mode", "report_max_revisions", "main_max_revisions",
         "sub_model", "model_alias",
-        "atomic_fault_kinds", "max_candidates_per_round",
+        "perturbation_operations", "max_candidates_per_round",
         "max_distractors_per_fault", "max_selected_per_round",
         "target_main_turns",
     },
@@ -75,11 +75,8 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> dict:
             "max_selected_per_round", None
         ),
         "target_main_turns": run.get("target_main_turns"),
-        "atomic_fault_kinds": run.get("atomic_fault_kinds", [
-            "no_result", "incomplete_retrieval", "done_but_incomplete",
-            "wrong_retrieval", "wrong_entity_binding", "computation_error",
-            "report_missing",
-            "result_summary_conflict", "fabricated_claim",
+        "perturbation_operations": run.get("perturbation_operations", [
+            "omission", "substitution", "misbinding", "misderivation", "distortion",
         ]),
         "max_rounds": run.get("max_rounds", 16),
         "max_cost": run.get("max_cost", 80),
@@ -139,7 +136,7 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> dict:
         raise ValueError("untrusted_mode_requires_template_or_llm")
     # The maintained CLI accepts only the current single-turn, scenario-first
     # path. Invalid obsolete configuration keys fail the strict schema check.
-    from environment.untrusted.runtime.atomic_faults import ATOM_TO_MODE
+    from .perturbation import variants_for
     for field, minimum, maximum in (
         ("max_candidates_per_round", 1, 128),
         ("max_distractors_per_fault", 1, 10),
@@ -155,12 +152,7 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> dict:
         or config["target_main_turns"] < 1
     ):
         raise ValueError("untrusted_invalid_target_main_turns")
-    kinds = config["atomic_fault_kinds"]
-    if (not isinstance(kinds, list) or not kinds
-            or any(not isinstance(k, str) for k in kinds)
-            or len(set(kinds)) != len(kinds)
-            or not set(kinds) <= set(ATOM_TO_MODE)):
-        raise ValueError("untrusted_invalid_atomic_fault_kinds")
+    variants_for(config["perturbation_operations"])
     if config["workers"] > 64 or config["max_rounds"] > 64:
         raise ValueError("untrusted_worker_or_round_limit")
     for key in ("sub_model", "model_alias"):

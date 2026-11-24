@@ -20,7 +20,7 @@ from .observable_scenarios import (
 
 _VARIANT_KINDS = {
     "wrong_retrieval", "wrong_entity_binding", "computation_error",
-    "fabricated_claim", "result_summary_conflict",
+    "fabricated_claim", "result_summary_conflict", "lookup_key_binding",
     "legacy_wrong_evidence",
 }
 
@@ -68,7 +68,7 @@ def _candidate_is_real(scene: dict, task: dict, kind: str, variant: int,
                  or runtime.get("reported_status") == "done")
         )
     if kind in {"wrong_retrieval", "wrong_entity_binding",
-                "computation_error", "legacy_wrong_evidence"}:
+                "computation_error", "lookup_key_binding", "legacy_wrong_evidence"}:
         return (
             mutated is not None
             and relation_rows(mutated) != relation_rows(
@@ -86,9 +86,10 @@ def _stable_candidate_order(
     Deterministic seeded ordering maintains source/task variety under a
     caller-configured hard cap.
     """
+    from ..perturbation import describe
     by_kind = defaultdict(list)
     for item in candidates:
-        by_kind[item[1]].append(item)
+        by_kind[describe(item[1])["operation"]].append(item)
     rng = random.Random(seed)
     keys = sorted(by_kind)
     rng.shuffle(keys)
@@ -155,13 +156,19 @@ def _enumerate_scenario_first(
         )):
             if _candidate_is_real(scene, tasks[tid], kind, variant, products):
                 eligible[target].append((tid, kind, variant))
-    ordered = [
-        (target, tid, kind, variant)
+    # Interleave classes BEFORE applying the round cap. A large pool of
+    # substitutes must not exhaust the budget for other relation targets.
+    from collections import deque
+    queues = {
+        target: deque(_stable_candidate_order(
+            eligible[target], seed_local + CONSTRUCTION_ORDER.index(target)))
         for target in CONSTRUCTION_ORDER
-        for tid, kind, variant in _stable_candidate_order(
-            eligible[target], seed_local + CONSTRUCTION_ORDER.index(target),
-        )
-    ]
+    }
+    ordered = []
+    while any(queues.values()):
+        for target in CONSTRUCTION_ORDER:
+            if queues[target]:
+                ordered.append((target, *queues[target].popleft()))
     if not ordered:
         skipped = deepcopy(round_plan)
         skipped.update({

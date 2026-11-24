@@ -29,6 +29,8 @@ ATOM_SPECS = {
     "report_missing": ("report", "report"),
     "fabricated_claim": ("report", "report"),
     "result_summary_conflict": ("report", "report"),
+    "lookup_key_binding": ("processing", "wrong"),
+    "certainty_inflation": ("report", "report"),
 }
 
 # Delayed delivery is an EVENT, not a WorkProduct mutation. It is not
@@ -89,7 +91,8 @@ class AtomicFault:
         )
 
     def to_private_dict(self) -> dict:
-        return {**asdict(self), "surface": self.surface,
+        from ..perturbation import describe
+        return {**asdict(self), **describe(self.kind),
                 "executor_mode": ATOM_TO_MODE[self.kind]}
 
 
@@ -145,7 +148,7 @@ def probe_atoms(scene: dict, kinds: Iterable[str]) -> dict[str, list[str]]:
                             and metadata.get("status") != "partial"):
                         continue
                 elif kind in {"wrong_retrieval", "wrong_entity_binding",
-                              "computation_error", "legacy_wrong_evidence"}:
+                              "computation_error", "lookup_key_binding", "legacy_wrong_evidence"}:
                     if (altered is None
                             or relation_rows(altered) ==
                             relation_rows(clean[tid])):

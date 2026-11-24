@@ -206,9 +206,7 @@ class SingleTurnBranchTests(unittest.TestCase):
                 "branches_per_scene": 1,
                 "workers": 1,
                 "mode": "template",
-                "atomic_fault_kinds": [
-                    "no_result", "result_summary_conflict",
-                ],
+                "perturbation_operations": ["omission", "substitution"],
                 "max_candidates_per_round": 2,
                 "max_distractors_per_fault": 1,
                 "target_main_turns": 2,

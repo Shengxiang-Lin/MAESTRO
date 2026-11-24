@@ -140,7 +140,7 @@ def run_pilot(*, target_scenes: int = 2, max_scene_scan: int = 50,
                     == "explicit_independent_claim_disagreement"
                     for event in conflicts
                 )
-                if independent and realized["scenario_id"] == "B3":
+                if independent and realized["scenario_id"] == "II1":
                     category = (
                         "b3_with_next_main_turn" if len(turns) == 1
                         else "b3_without_accepted_next_main_turn"

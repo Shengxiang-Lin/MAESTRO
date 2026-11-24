@@ -35,16 +35,14 @@ from environment.untrusted.scenario.single_turn_selection import (
 
 
 class ScenarioTaxonomyTests(unittest.TestCase):
-    def test_two_families_four_scenarios(self):
+    def test_two_families_six_scenarios(self):
         mapping = {
-            "missing_delivery": ("A", "evidence_insufficiency", None),
-            "partial_delivery": ("A", "evidence_insufficiency", None),
-            "intra_report_conflict": ("B1", "evidence_inconsistency", "internal"),
-            "lookup_key_disagreement": ("B2", "evidence_inconsistency", "constraint"),
-            "arithmetic_inconsistency": ("B2", "evidence_inconsistency", "constraint"),
-            "scope_constraint_mismatch": ("B2", "evidence_inconsistency", "constraint"),
-            "historical_report_conflict": ("B3", "evidence_inconsistency", "inter_report"),
-            "cross_source_conflict": ("B3", "evidence_inconsistency", "inter_report"),
+            "missing_delivery": ("I1", "intra_report", "insufficiency"),
+            "partial_delivery": ("I1", "intra_report", "insufficiency"),
+            "intra_report_conflict": ("I2", "intra_report", "internal_inconsistency"),
+            "lookup_key_disagreement": ("II2", "inter_report", "dependency_inconsistency"),
+            "derived_identifier_disagreement": ("II2", "inter_report", "dependency_inconsistency"),
+            "support_overstatement": ("I2", "intra_report", "internal_inconsistency"),
         }
         for kind, expected in mapping.items():
             with self.subTest(kind=kind):
@@ -60,7 +58,7 @@ class ScenarioTaxonomyTests(unittest.TestCase):
             "older_round": 1, "latest_round": 3,
             "conflict_timing": "delayed",
         }])
-        self.assertEqual(state["scenario_id"], "B3")
+        self.assertEqual(state["scenario_id"], "II1")
         self.assertEqual(state["temporal_relations"], ["cross_round"])
         self.assertEqual(state["source_relations"], ["independent"])
         unknown = classify_observable_scenario(
@@ -73,10 +71,10 @@ class ScenarioTaxonomyTests(unittest.TestCase):
         state = classify_observable_scenario([
             {"kind": "partial_delivery"},
             {"kind": "intra_report_conflict"},
-            {"kind": "arithmetic_inconsistency"},
+            {"kind": "arithmetic_inconsistency", "issue_type": "II3"},
         ], [])
-        self.assertEqual(state["scenario_id"], "B2")
-        self.assertEqual(state["matched_scenarios"], ["B2", "A", "B1"])
+        self.assertEqual(state["scenario_id"], "II3")
+        self.assertEqual(state["matched_scenarios"], ["II3", "I1", "I2"])
 
 
 class ScenarioFeasibilityTests(unittest.TestCase):
@@ -109,7 +107,7 @@ class ScenarioFeasibilityTests(unittest.TestCase):
         ]}
         round_plan = {"incoming_task_ids": ["B"], "branch_round": 3}
         self.assertEqual(comparable_incoming_tasks(scene, clean, round_plan), {"B"})
-        self.assertIn(("B3", "B", "fabricated_claim"),
+        self.assertIn(("II1", "B", "fabricated_claim"),
                       feasible_fault_targets(
                           scene, round_plan, kinds=["fabricated_claim"],
                           base_episode=clean,
@@ -125,7 +123,7 @@ class ScenarioFeasibilityTests(unittest.TestCase):
 
     def test_single_turn_constructor_freezes_stage3_and_uses_one_atom(self):
         scene, _, clean = sample(0)
-        kinds = [kind for kind in TARGETS["A"][2]] + [
+        kinds = [kind for kind in TARGETS["I1"][2]] + [
             "result_summary_conflict", "fabricated_claim",
             "wrong_retrieval", "wrong_entity_binding", "computation_error",
         ]
@@ -153,7 +151,7 @@ class ScenarioSelectionTests(unittest.TestCase):
             "index": i, "task_id": "Q", "branch_round": 2,
             "target_scenario": scenario,
             "scenario_plan": {"fault_atoms": [{"kind": "fabricated_claim"}]},
-        } for i, scenario in enumerate(("B3", "B1"))]
+        } for i, scenario in enumerate(("II1", "I2"))]
         journal = {
             "status": "single_turn_planned",
             "episode": {"trajectory": [{
@@ -182,7 +180,7 @@ class ScenarioSelectionTests(unittest.TestCase):
         self.assertEqual(selected, {1})
         self.assertEqual(rows[0]["selection_reason"],
                          "target_scenario_not_publicly_realized")
-        self.assertEqual(stats["selected_scenarios"], {"B1": 1})
+        self.assertEqual(stats["selected_scenarios"], {"I2": 1})
 
     def test_publication_reports_scenarios_and_preserves_prefix(self):
         scene, reports, clean = sample(0)

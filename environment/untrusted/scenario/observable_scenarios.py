@@ -11,42 +11,29 @@ from collections import defaultdict
 
 from ..inspection.visible_claim_extraction import extract_visible_claims
 
-# The four observable targets, not four new fault implementations.
+# Public evidence relationships, not injected kernel labels.
 TARGETS = {
-    "A": ("evidence_insufficiency", None, (
-        "no_result", "report_missing", "incomplete_retrieval",
-        "done_but_incomplete",
+    "I1": ("intra_report", "insufficiency", (
+        "no_result", "report_missing", "incomplete_retrieval", "done_but_incomplete",
     )),
-    "B1": ("evidence_inconsistency", "internal", (
-        "result_summary_conflict", "fabricated_claim",
+    "I2": ("intra_report", "internal_inconsistency", (
+        "result_summary_conflict", "fabricated_claim", "wrong_retrieval",
+        "wrong_entity_binding", "computation_error", "certainty_inflation",
     )),
-    "B2": ("evidence_inconsistency", "constraint", (
-        "wrong_retrieval", "wrong_entity_binding", "computation_error",
-        "legacy_wrong_evidence",
-    )),
-    "B3": ("evidence_inconsistency", "inter_report", (
+    "I3": ("intra_report", "constraint_violation", (
         "wrong_retrieval", "wrong_entity_binding", "fabricated_claim",
-        "legacy_wrong_evidence",
+    )),
+    "II1": ("inter_report", "claim_contradiction", (
+        "fabricated_claim", "wrong_retrieval", "wrong_entity_binding",
+    )),
+    "II2": ("inter_report", "dependency_inconsistency", (
+        "lookup_key_binding", "wrong_retrieval", "fabricated_claim",
+    )),
+    "II3": ("inter_report", "joint_incompatibility", (
+        "computation_error", "wrong_entity_binding", "wrong_retrieval",
     )),
 }
-# Rare, genuinely comparable cross-report claims get first opportunity.
-CONSTRUCTION_ORDER = ("B3", "B2", "A", "B1")
-
-_INSUFFICIENT = {
-    "missing_delivery", "partial_delivery", "done_but_incomplete",
-    "stale_downstream_result",
-}
-_INTERNAL = {"intra_report_conflict"}
-_CONSTRAINT = {
-    "entity_association_inconsistency", "arithmetic_inconsistency",
-    "lookup_key_disagreement", "derived_identifier_disagreement",
-    "scope_constraint_mismatch",
-}
-_INTER_REPORT = {"historical_report_conflict", "cross_source_conflict"}
-_CROSS_REPORT_EVENTS = {
-    "cross_round_report_disagreement",
-    "explicit_independent_claim_disagreement",
-}
+CONSTRUCTION_ORDER = ("II1", "II2", "II3", "I3", "I1", "I2")
 # An overlap between candidate IDs returned by separate clue searches is
 # not a repeated measurement of one attribute under the SAME query scope.
 _UNSCOPED_IDENTIFIERS = {
@@ -63,16 +50,41 @@ def classify_observable_scenario(issues: list[dict], conflicts: list[dict]) -> d
     independent evidence attributes rather than new fault categories.
     """
     kinds = {row.get("kind") for row in issues}
-    event_kinds = {row.get("kind") for row in conflicts}
     matched = set()
-    if kinds & _INSUFFICIENT:
-        matched.add("A")
-    if kinds & _INTERNAL:
-        matched.add("B1")
-    if kinds & _CONSTRAINT:
-        matched.add("B2")
-    if kinds & _INTER_REPORT or event_kinds & _CROSS_REPORT_EVENTS:
-        matched.add("B3")
+    for row in issues:
+        explicit = row.get("issue_type")
+        if explicit in TARGETS:
+            matched.add(explicit)
+            continue
+        kind = row.get("kind")
+        reason = (row.get("evidence") or "").lower()
+        if kind in {"missing_delivery", "partial_delivery", "done_but_incomplete"}:
+            matched.add("I1")
+        elif kind in {"intra_report_conflict", "entity_association_inconsistency",
+                      "support_overstatement"}:
+            matched.add("I2")
+        elif kind == "scope_constraint_mismatch":
+            if "explicitly reported completed filter" in reason:
+                matched.add("I2")
+            elif "assigned investigation explicitly requires" in reason:
+                matched.add("I3")
+        elif kind in {"lookup_key_disagreement", "derived_identifier_disagreement",
+                      "stale_downstream_result"}:
+            matched.add("II2")
+        elif kind == "arithmetic_inconsistency":
+            if reason.startswith("the delivered arithmetic result"):
+                matched.add("II3")
+            elif reason.startswith(("the report states", "the reported count")):
+                matched.add("I2")
+        elif kind in {"historical_report_conflict", "cross_source_conflict"}:
+            # Events below distinguish a rival claim from a handoff.
+            continue
+    for event in conflicts:
+        if event.get("comparison_kind") == "earlier_keyed_handoff":
+            matched.add("II2")
+        elif event.get("kind") in {"explicit_independent_claim_disagreement",
+                                   "cross_round_report_disagreement"}:
+            matched.add("II1")
     primary = next((name for name in CONSTRUCTION_ORDER if name in matched), None)
     family, comparison = TARGETS[primary][:2] if primary else (None, None)
     spans = {
@@ -197,23 +209,41 @@ def feasible_fault_targets(
         for tid in round_plan["incoming_task_ids"]:
             task = tasks[tid]
             operations = {op["op"] for op in task.get("operator_chain", [])}
-            if scenario == "B3" and tid not in comparable:
+            parents = task.get("depends_on", [])
+            if scenario == "II1" and tid not in comparable:
+                continue
+            if scenario == "II2" and (not parents or not operations & {
+                "lookup_by_key", "project", "filter_eq", "filter_gte", "take",
+                "sort", "unique", "attach_evidence",
+            }):
+                continue
+            if scenario == "II3" and (not parents or not operations & {
+                "join", "derive_arithmetic", "derive_percentage", "goal_compute",
+                "derive_date_gap", "count", "group_count",
+            }):
+                continue
+            if scenario == "I3" and not operations & {"filter_eq", "filter_gte"}:
                 continue
             for atom in TARGETS[scenario][2]:
                 if atom not in allowed:
                     continue
-                if scenario == "B2":
-                    if atom == "wrong_entity_binding" and "join" not in operations:
-                        continue
-                    if atom == "computation_error" and not operations & {
-                        "count", "group_count", "derive_percentage",
-                        "derive_arithmetic", "derive_date_gap", "goal_compute",
-                    }:
-                        continue
-                    if atom == "wrong_retrieval" and not operations & {
-                        "scan", "lookup_by_key", "filter_eq", "filter_gte",
-                        "take", "project", "sort", "unique",
-                    }:
-                        continue
+                if atom == "wrong_entity_binding" and "join" not in operations:
+                    continue
+                if atom == "lookup_key_binding" and "lookup_by_key" not in operations:
+                    continue
+                if atom == "computation_error" and not operations & {
+                    "count", "group_count", "derive_percentage",
+                    "derive_arithmetic", "derive_date_gap", "goal_compute",
+                }:
+                    continue
+                if atom == "wrong_retrieval" and not operations & {
+                    "scan", "lookup_by_key", "filter_eq", "filter_gte",
+                    "take", "project", "sort", "unique",
+                }:
+                    continue
+                if atom == "certainty_inflation" and (
+                    len(task.get("source_ids", [])) != 1 or parents
+                ):
+                    continue
                 targets.append((scenario, tid, atom))
     return targets

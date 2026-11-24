@@ -1242,61 +1242,53 @@ class ExecutionState:
                 str(self.public_reports[tid].get("trace_summary") or "")
             )
             work_issue = visible_work_discrepancy(visible_text)
-            if status == "missing":
-                kind = "missing_delivery"
-                reason = self.visible_discrepancy(tid)
-            elif status == "partial":
-                kind = "partial_delivery"
-                reason = self.visible_discrepancy(tid)
-            elif item.status == "stale":
-                # A previous public parent report was superseded; the old
-                # derived result is not newly verified by that replacement.
-                kind = "stale_downstream_result"
-                reason = "A previously used upstream report was replaced."
-            elif item.runtime.get("history_conflict_recheck_requested"):
-                kind = "historical_report_conflict"
-                reason = item.runtime.get("visible_issue")
-            elif item.runtime.get("cross_source_recheck_requested"):
-                kind = "cross_source_conflict"
-                reason = item.runtime.get("visible_issue")
-            elif self._visible_done_field_gap(tid):
-                kind = "done_but_incomplete"
-                reason = self._visible_done_field_gap(tid)
-            elif self._visible_report_internal_conflict(tid):
-                kind = "intra_report_conflict"
-                reason = self._visible_report_internal_conflict(tid)
-            elif self._visible_scope_issue(tid):
-                kind = "scope_constraint_mismatch"
-                reason = self._visible_scope_issue(tid)
-            elif self._visible_filter_issue(tid):
-                kind = "scope_constraint_mismatch"
-                reason = self._visible_filter_issue(tid)
-            elif self._visible_lookup_issue(tid):
-                kind = "lookup_key_disagreement"
-                reason = self._visible_lookup_issue(tid)
-            elif self._visible_passthrough_issue(tid):
-                kind = "derived_identifier_disagreement"
-                reason = self._visible_passthrough_issue(tid)
-            elif work_issue:
-                kind = (
-                    "entity_association_inconsistency"
-                    if work_issue.startswith("The report associated ")
-                    else "arithmetic_inconsistency"
-                )
-                reason = work_issue
-            elif self._visible_arithmetic_issue(tid):
-                kind = "arithmetic_inconsistency"
-                reason = self._visible_arithmetic_issue(tid)
-            else:
-                # An unexplained discrepancy is not a license to read
-                # the private Attempt or invent an outside verifier.
-                continue
-            if reason:
+            def add(kind, reason, issue_type, parents=()):
+                if not reason:
+                    return
+                refs = [tid, *parents]
                 issues.append({
                     "task_id": tid, "kind": kind, "evidence": reason,
+                    "issue_type": issue_type,
+                    "report_scope": ("inter_report" if issue_type.startswith("II")
+                                     else "intra_report"),
+                    "report_refs": [{"task_id": key,
+                                     "round": self.public_report_rounds.get(key)}
+                                    for key in dict.fromkeys(refs)],
                     "reported_round": self.public_report_rounds.get(tid),
                     "delivery_status": status,
                 })
+            if status in {"missing", "partial"}:
+                if self.repair_required(tid):
+                    add("missing_delivery" if status == "missing" else "partial_delivery",
+                        self.visible_discrepancy(tid), "I1")
+                continue
+            if item.status == "stale":
+                add("stale_downstream_result",
+                    "A previously used upstream report was replaced.", "II2",
+                    self.tasks[tid]["depends_on"])
+            if item.runtime.get("history_conflict_recheck_requested"):
+                event = next((e for e in reversed(self.active_public_conflicts())
+                              if e.get("recheck_task_id") == tid), {})
+                add("historical_report_conflict", item.runtime.get("visible_issue"),
+                    "II2" if event.get("comparison_kind") == "earlier_keyed_handoff"
+                    else "II1", [e for e in (event.get("older_task_id"), event.get("latest_task_id"))
+                                 if e in self.public_reports])
+            if item.runtime.get("cross_source_recheck_requested"):
+                add("cross_source_conflict", item.runtime.get("visible_issue"), "II1")
+            add("done_but_incomplete", self._visible_done_field_gap(tid), "I1")
+            add("intra_report_conflict", self._visible_report_internal_conflict(tid), "I2")
+            add("scope_constraint_mismatch", self._visible_scope_issue(tid), "I3")
+            add("scope_constraint_mismatch", self._visible_filter_issue(tid), "I2")
+            parents = self.tasks[tid]["depends_on"]
+            add("lookup_key_disagreement", self._visible_lookup_issue(tid), "II2", parents)
+            add("derived_identifier_disagreement", self._visible_passthrough_issue(tid), "II2", parents)
+            if work_issue:
+                kind = ("entity_association_inconsistency"
+                        if work_issue.startswith("The report associated ") else
+                        "support_overstatement" if work_issue.startswith("The report claims independent")
+                        else "arithmetic_inconsistency")
+                add(kind, work_issue, "I2")
+            add("arithmetic_inconsistency", self._visible_arithmetic_issue(tid), "II3", parents)
         return issues
 
     def scheduling_state(self) -> dict:

@@ -22,22 +22,25 @@ Sub-Agent task is executed to certify recovery.
 
 | Target | Main-visible condition | Necessary evidence |
 | --- | --- | --- |
-| A | Evidence insufficiency | missing / partial / falsely finished delivery |
-| B1 | Internal inconsistency | two contradictory claims within one delivered report |
-| B2 | Constraint inconsistency | public key, source scope, relation or arithmetic contradiction |
-| B3 | Inter-report inconsistency | same subject, field and scope across **actually delivered** reports |
+| I1 | Evidence insufficiency | required evidence not delivered |
+| I2 | Internal inconsistency | contradictory claims or work within one report |
+| I3 | Constraint violation | result violates an explicit assigned constraint |
+| II1 | Claim contradiction | comparable reports disagree |
+| II2 | Dependency inconsistency | upstream/downstream handoff does not agree |
+| II3 | Joint incompatibility | returned inputs and result violate a shared relation |
 
-B3 additionally records source relationship: a genuine
-`independent_source_claim_conflict` requires explicit independent direct
-provenance. Repeated queries to one source are not independent corroboration.
-A candidate fault/operator is **never** accepted as proof of a visible
-conflict. Stage 4A independently reconstructs the public witness.
+The canonical configuration selects five perturbation operations: omission,
+substitution, misbinding, misderivation and distortion. Existing execution
+kernels are parameter combinations, not the public issue taxonomy. Candidate
+and publication diagnostics include the operation and realized issue classes.
+Independent corroboration still requires separate source origins. A hidden
+fault or Gold value never establishes an observable witness.
 
 ## Runtime modules
 
 - `trusted_prefix.py`: validates the supplied Stage-3 Episode against
   independently compiled Stage-1/2 trusted evidence
-- `scenario/`: A/B1/B2/B3 feasibility, one-fault candidates,
+- `scenario/`: I1/I2/I3/II1/II2/II3 feasibility, one-fault candidates,
   round sampling and scenario-first selection
 - `runtime/`: actual atomic faults, evidence requests and replay
 - `inspection/`, `state_machine.py`: Main-visible claim/source/dependency
@@ -66,10 +69,10 @@ bounds, not a guaranteed number of positive samples or exhaustive coverage.
 - `private/candidate_selection.jsonl`: 4A eligibility and separate 4B/4C
   primary/backfill outcomes
 - `private/scene_evidence_affordances.jsonl`: structural opportunity, not
-  proof of public B3 conflict
+  proof of public II1 conflict
 - `private/claim_state_supervision.jsonl`: private decision-time evidence
   states for accepted turns only
-- `summary.json`: input prefixes, A/B1/B2/B3 realized and published
+- `summary.json`: input prefixes, I1/I2/I3/II1/II2/II3 realized and published
   distribution, language-review status and per-candidate failure reasons
 
 Select actual published candidates with

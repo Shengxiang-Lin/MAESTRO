@@ -123,6 +123,7 @@ def select_single_turn_candidates(
     *not* used as a teacher signal; local visibility and causal dispatch
     legality are the necessary conditions, not eventual Gold equality.
     """
+    from ..perturbation import describe
     rows = []
     unique = set()
     pools: dict[tuple, list[dict]] = defaultdict(list)
@@ -179,6 +180,7 @@ def select_single_turn_candidates(
             "question_id": plan["task_id"],
             "feedback_round": plan["branch_round"],
             "atom_kind": kind,
+            "perturbation": describe(kind),
             "target_scenario": target_scenario,
             "realized_scenario": realized["scenario_id"],
             "scenario_family": realized["scenario_family"],
@@ -195,6 +197,7 @@ def select_single_turn_candidates(
                 "stage3_prior_history_preserved"
             ),
             "observable_issue_kinds": list(family) if issues or conflicts else [],
+            "observable_witnesses": issues,
             "main_visible_justification": [i["evidence"] for i in issues],
             "execution_outcome": (data or {}).get("status"),
             "decision_rounds_post_fork": 1 if valid else 0,
@@ -221,7 +224,7 @@ def select_single_turn_candidates(
             # monopolize the language budget.
             pools[(
                 row["realized_scenario"], row["question_id"],
-                row["feedback_round"], kind, relation,
+                row["feedback_round"], describe(kind)["operation"], relation,
                 pattern, operations, focus,
             )].append(row)
 
@@ -309,6 +312,10 @@ def select_single_turn_candidates(
         "available_recovered_by_fault_kind": {},
         "selected_by_fault_kind": dict(Counter(
             row["atom_kind"] for row in selected)),
+        "available_perturbations": dict(Counter(
+            row["perturbation"]["operation"] for row in available)),
+        "selected_perturbations": dict(Counter(
+            row["perturbation"]["operation"] for row in selected)),
         "available_scenarios": dict(Counter(
             row["realized_scenario"] for row in available)),
         "selected_scenarios": dict(Counter(
