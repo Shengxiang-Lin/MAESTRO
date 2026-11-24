@@ -25,7 +25,7 @@ from reliability_core import METHODS, ReliabilityMainAgent
 
 async def amain(argv=None):
     parser = argparse.ArgumentParser()
-    parser.add_argument("--method", choices=METHODS, required=True)
+    parser.add_argument("--method", choices=(*METHODS, "omni-decision"), required=True)
     parser.add_argument("--config", default=str(
         HERE / "orchestra-o1/config/omnigaia/pretest/orchestra_o1_omnigaia.yaml"))
     parser.add_argument("--options", default="{}", help="JSON settings for reviewer")
@@ -37,6 +37,24 @@ async def amain(argv=None):
     options = json.loads(args.options)
     if not isinstance(options, dict):
         parser.error("--options must be JSON object")
+    if args.method == "omni-decision":
+        if options:
+            parser.error("Omni-Decision does not accept advisory reviewer options")
+        # Do not run a legacy O1 config into O1's own log directory.
+        config = Path(args.config)
+        if "orchestra-o1" in config.parts:
+            parser.error("Use baseline/omni-decision/config/... with the independent ledger planner")
+        sys.path.insert(0, str(HERE / "omni-decision"))
+        from bench_omni_decision_omnigaia import main
+        forwarded = ["--config", args.config]
+        for flag, value in (
+            ("--max-tasks", args.max_tasks), ("--tasks", args.tasks),
+            ("--task-ids-file", args.task_ids_file),
+            ("--max-concurrency", args.max_concurrency),
+        ):
+            if value is not None:
+                forwarded.extend([flag, str(value)])
+        return await main(forwarded)
     cfg = GAIAOrchestraConfig.load(args.config)
     if args.task_ids_file:
         path = Path(args.task_ids_file)

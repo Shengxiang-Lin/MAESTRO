@@ -43,19 +43,22 @@ DEFAULT_CONFIG_PATH = (
 )
 
 
-async def main() -> int:
+async def main(argv=None, *, main_agent_cls=O1MainAgent,
+               default_config_path=DEFAULT_CONFIG_PATH,
+               method_name="orchestra_o1", log_prefix="Orchestra-o1") -> int:
     parser = argparse.ArgumentParser(
-        description="Run OmniGAIA benchmark using Orchestra-o1 baseline."
+        description=f"Run benchmark using {log_prefix} baseline."
     )
-    parser.add_argument("--config", default=str(DEFAULT_CONFIG_PATH))
-    parser.add_argument("--max_concurrency", type=int, default=None)
+    parser.add_argument("--config", default=str(default_config_path))
+    parser.add_argument("--max_concurrency", "--max-concurrency", type=int, default=None)
+    parser.add_argument("--max-tasks", type=int, default=None)
     parser.add_argument("--tasks", type=str, default=None)
-    parser.add_argument("--task_ids_file", type=str, default=None)
+    parser.add_argument("--task_ids_file", "--task-ids-file", type=str, default=None)
     parser.add_argument("--skip_completed", type=str, default=None)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     logger.info("=" * 60)
-    logger.info("OmniGAIA Benchmark with Orchestra-o1 baseline")
+    logger.info(f"Benchmark with {log_prefix} baseline")
     logger.info("=" * 60)
 
     cfg = GAIAOrchestraConfig.load(args.config)
@@ -112,6 +115,9 @@ async def main() -> int:
     elif cfg.max_tasks and len(levels) > cfg.max_tasks:
         levels = levels[: cfg.max_tasks]
 
+    if args.max_tasks is not None:
+        levels = levels[:args.max_tasks]
+
     if args.skip_completed:
         path = Path(args.skip_completed)
         if path.exists():
@@ -130,6 +136,7 @@ async def main() -> int:
     cfg.result_folder.mkdir(parents=True, exist_ok=True)
     cfg.trajectory_folder.mkdir(parents=True, exist_ok=True)
     model_manifest = {
+        "method": method_name,
         "dataset_type": cfg.dataset_type,
         "dataset_source_path": str(cfg.dataset_source_path),
         "dataset_path": str(cfg.dataset_path),
@@ -151,7 +158,7 @@ async def main() -> int:
         encoding="utf-8",
     )
 
-    csv_path = cfg.result_folder / f"{cfg.dataset_type}_orchestra_o1_{timestamp}.csv"
+    csv_path = cfg.result_folder / f"{cfg.dataset_type}_{method_name}_{timestamp}.csv"
     runner = BaseOmniGAIARunner(
         benchmark=benchmark,
         main_model=cfg.main_model,
@@ -161,13 +168,13 @@ async def main() -> int:
         tool_models=cfg.tool_models,
         evaluation_model=cfg.evaluation_model,
         trace_summary_model=cfg.trace_summary_model,
-        main_agent_cls=O1MainAgent,
+        main_agent_cls=main_agent_cls,
         prompt_builder=OmniGAIAMainAgentPrompt,
-        log_prefix="Orchestra-o1",
+        log_prefix=log_prefix,
         summarize_trace=True,
     )
     logger.info(
-        f"[Orchestra-o1] main={cfg.main_model}, sub={cfg.sub_models}, "
+        f"[{log_prefix}] main={cfg.main_model}, sub={cfg.sub_models}, "
         f"search={search_cfg}, browse={browse_cfg}, tools={cfg.tool_models}, "
         f"evaluation={cfg.evaluation_model}, "
         f"trace_summary={cfg.trace_summary_model}, local={runtime_models}"

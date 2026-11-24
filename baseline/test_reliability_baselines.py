@@ -1,4 +1,4 @@
-"""CPU/offline contract checks for all five modules (no API and no model weights)."""
+"""CPU/offline contract checks for four advisory modules (no API and no model weights)."""
 from __future__ import annotations
 
 import asyncio
@@ -53,17 +53,6 @@ class BaselineTests(unittest.TestCase):
         values = {x["report_id"]: x["risk"] for x in result["evidence"]}
         self.assertAlmostEqual(values["r2.1"], 0.4)
         self.assertEqual(result["details"]["estimator"], "provided")
-
-    def test_ledger_conflict(self):
-        fake = FakeLLM([{"claims": [
-            {"report_id": "r1.1", "subject": "event", "attribute": "date",
-             "scope": "same", "value": "April 2"},
-            {"report_id": "r2.1", "subject": "event", "attribute": "date",
-             "scope": "same", "value": "April 3"}], "open_needs": [], "issues": []}])
-        result = asyncio.run(load_reviewer("omni-decision")(
-            reports=self.reports, llm=fake, options={}))
-        self.assertGreater(result["evidence"][0]["risk"], 0.8)
-        self.assertEqual(result["details"]["ledger"][0]["state"], "conflict")
 
     def test_verify_hypotheses(self):
         fake = FakeLLM([
