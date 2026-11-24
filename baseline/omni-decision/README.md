@@ -9,8 +9,10 @@ Sub-Agent reports. Deterministic deltas retain evidence provenance and prerequis
 values. Report agreement is not proof of truth. Main receives the ledger and latest
 reports instead of the full history. A closure check and Answer Critic guard complete;
 a blocked completion replans once in the same round. A best-effort final-round
-answer is explicitly marked forced if closure fails. Invalid critic JSON fails
-the task rather than silently falling back to O1.
+answer is explicitly marked forced if closure fails. All critics reuse O1's JSON parser, validate the schema against a staged ledger,
+and retry malformed outputs at most twice (three generations total). Failed
+outputs and stage names are logged. Exhausted format retries fail the task;
+semantic verdicts are not retried and there is no silent O1 fallback.
 
 Reuses O1 delegate/complete tools, parallel execution, action schema, model registry,
 runner, evaluation, task budget and cost logging. No oracle inputs or training.
