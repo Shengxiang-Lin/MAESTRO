@@ -1088,9 +1088,10 @@ def author_critic_report(
                     and teacher_record.get("authorized_source_ids")
                     in (["link_a"], ["link_b"])
                 )
+                closed_candidates = teacher_record.get("closed_candidate_delivery") is True
                 row["finish_result"] = {
                     "result": (
-                        frozen_result if cite_reference_claims
+                        frozen_result if (cite_reference_claims or closed_candidates)
                         else normalized_result
                     ),
                     "status": "done",
@@ -1102,7 +1103,7 @@ def author_critic_report(
                 row["report_authoring"] = {
                     "status": "accepted",
                     "public_result_format": (
-                        "typed_cited_result" if cite_reference_claims
+                        "typed_cited_result" if (cite_reference_claims or closed_candidates)
                         else "natural_answer"
                     ),
                     "oracle_result_immutable": True,

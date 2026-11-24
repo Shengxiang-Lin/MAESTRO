@@ -7,7 +7,7 @@ from copy import deepcopy
 from functools import lru_cache
 
 @lru_cache(maxsize=128)
-def _scene(i: int, difficulty: str):
+def _scene(i: int, difficulty: str, relation_profile: str = "legacy"):
     from environment.generate_question.grounding.yago import Edge, KnowledgeGraph
     from environment.generate_question.planning.knowledge_index import YagoKnowledgeIndex
     from environment.generate_question.planning.task_plan import make_spec
@@ -27,7 +27,7 @@ def _scene(i: int, difficulty: str):
         ordinal = i + 1000 * attempt
         spec = make_spec(
             graph, seed=17, ordinal=ordinal, difficulty=difficulty,
-            min_hops=2, max_hops=3, index=index,
+            min_hops=2, max_hops=3, index=index, relation_profile=relation_profile,
         )
         try:
             return compile_and_validate(spec, reference_question(spec))
@@ -36,7 +36,7 @@ def _scene(i: int, difficulty: str):
                 raise
     raise RuntimeError("unable_to_construct_valid_test_task_plan")
 
-def current_scene(i: int = 0, difficulty: str = "hard") -> dict:
+def current_scene(i: int = 0, difficulty: str = "hard", *, relation_profile: str = "legacy") -> dict:
     if difficulty not in {"medium", "hard"}:
         difficulty = "medium"
-    return deepcopy(_scene(i, difficulty))
+    return deepcopy(_scene(i, difficulty, relation_profile))

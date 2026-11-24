@@ -69,6 +69,7 @@ def _construction_identity(args) -> str:
         "target": args.target,
         "max_records": args.max_records,
         "seed": args.seed,
+        "relation_profile": getattr(args, "relation_profile", "legacy"),
         "difficulty_mix": args.difficulty_mix,
         "knowledge_source_identity": _knowledge_input_identity(args),
         "knowledge_limits": [
@@ -273,6 +274,7 @@ def construct_scenes(args) -> dict:
                 min_hops=args.knowledge_min_hops,
                 max_hops=args.knowledge_max_hops,
                 index=knowledge_index,
+                relation_profile=getattr(args, "relation_profile", "legacy"),
             )
             q = reference_question(spec)
             identity = _user_task_identity(spec, q)

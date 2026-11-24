@@ -11,6 +11,13 @@ import random
 from environment.schema import digest
 
 EVIDENCE_SCHEMA = "maestro.evidence_plan.v1"
+JOINT_CANDIDATES = "joint_candidates_v1"
+JOINT_CANDIDATES_RULE = (
+    "The six identifying observations above form three successive pairs. "
+    "Each pair can be checked independently against the complete dossier archive. "
+    "Exactly one dossier satisfies all three pairs. "
+    "For each pair, return every matching dossier identifier before combining the results."
+)
 
 # Explicit producer capabilities. A producer must satisfy the whole
 # requested evidence contract using sources that actually exist.
@@ -39,7 +46,7 @@ SUBJECT_PRODUCERS = {
 
 def _plan_information_needs(*, seed: int, ordinal: int,
                             goal_keys: tuple[str, ...],
-                            difficulty: str) -> dict:
+                            difficulty: str, relation_profile: str = "legacy") -> dict:
     """Plan goal obligations and source affordances *before* Macro edges.
 
     A route is accepted only if its typed producer satisfies the requested
@@ -58,6 +65,8 @@ def _plan_information_needs(*, seed: int, ordinal: int,
             [None, "event_status", "event_year"], weights=[38, 31, 31],
         )[0]
         independently_verify = bool(field and rng.random() < .42)
+        if relation_profile == JOINT_CANDIDATES and independently_verify:
+            continue
         obligations = (
             ["event_eligibility"] if field else []
         ) + (["independent_corroboration"] if independently_verify else [])
@@ -88,6 +97,8 @@ def _plan_information_needs(*, seed: int, ordinal: int,
             "keyed_lookup" if rng.random() < .57 else "browse"
             for _ in range(discoveries - 1)
         ]
+        if relation_profile == JOINT_CANDIDATES:
+            clue_access = ["browse"] * 3
         return {
             "version": EVIDENCE_SCHEMA,
             "requested": {
@@ -109,10 +120,15 @@ def _plan_information_needs(*, seed: int, ordinal: int,
 
 
 def compose_evidence_plan(*, seed: int, ordinal: int, difficulty: str,
-                          hops: int, goal_keys: tuple[str, ...]) -> dict:
+                          hops: int, goal_keys: tuple[str, ...],
+                          relation_profile: str = "legacy") -> dict:
     """Plan keyed discovery and source-scoped entity investigation."""
     if difficulty not in {"medium", "hard"}:
         raise ValueError("unsupported_composed_difficulty")
+    if relation_profile not in {"legacy", JOINT_CANDIDATES}:
+        raise ValueError("unsupported_evidence_relation_profile")
+    if relation_profile == JOINT_CANDIDATES and difficulty != "hard":
+        raise ValueError("joint_candidates_requires_hard")
     if not 2 <= hops <= 3 or len(goal_keys) != hops:
         raise ValueError("invalid_composed_goal_depth")
     rng = random.Random(int(digest(
@@ -120,7 +136,7 @@ def compose_evidence_plan(*, seed: int, ordinal: int, difficulty: str,
     )[:15], 16))
     needs = _plan_information_needs(
         seed=seed, ordinal=ordinal, goal_keys=tuple(goal_keys),
-        difficulty=difficulty,
+        difficulty=difficulty, relation_profile=relation_profile,
     )
     producer = needs["selected_producer"]
     condition = needs["requested"]["event_eligibility"]
@@ -169,7 +185,8 @@ def compose_evidence_plan(*, seed: int, ordinal: int, difficulty: str,
                 "discovery", "match_clues", deps, {"case_id": "str"},
                 [mid + "_a", mid + "_b"],
                 ("Refine the upstream candidates using case-keyed records"
-                 if deps else "Discover candidates from complementary clues"),
+                 if deps else "Return the complete set of dossier identifiers matching both assigned clues"
+                 if relation_profile == JOINT_CANDIDATES else "Discover candidates from complementary clues"),
             ))
         return tips
 
@@ -265,6 +282,7 @@ def compose_evidence_plan(*, seed: int, ordinal: int, difficulty: str,
         raise ValueError("composed_macro_budget_exceeded")
     return {
         "version": "maestro.task_plan.v1",
+        **({"relation_profile": relation_profile} if relation_profile != "legacy" else {}),
         "composer_policy": "output_first",
         "information_requirements": needs,
         "goal_recipe_keys": list(goal_keys),

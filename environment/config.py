@@ -15,7 +15,7 @@ SECTIONS = {
         "output_dir", "target", "seed", "difficulty_mix",
         "flush_every", "knowledge_yago",
         "knowledge_max_triples", "knowledge_max_edges",
-        "knowledge_min_hops", "knowledge_max_hops",
+        "knowledge_min_hops", "knowledge_max_hops", "relation_profile",
     },
     "scenario": {
         "api_base", "model", "critic_api_base", "critic_model",
@@ -148,6 +148,11 @@ def args_from_config(config: dict, *, output_dir=None,
     hi = generation.get("knowledge_max_hops", 3)
     if type(lo) is not int or type(hi) is not int or not 2 <= lo <= hi <= 4:
         raise ValueError("invalid_relation_hops")
+    relation_profile = generation.get("relation_profile", "legacy")
+    if relation_profile not in {"legacy", "joint_candidates_v1"}:
+        raise ValueError("unsupported_evidence_relation_profile")
+    if relation_profile == "joint_candidates_v1" and difficulty != [0, 0, 100]:
+        raise ValueError("joint_candidates_requires_hard_only_pilot")
     directory = output_dir or generation.get("output_dir")
     if not directory:
         raise ValueError("output_dir_required")
@@ -162,6 +167,7 @@ def args_from_config(config: dict, *, output_dir=None,
         knowledge_max_triples=generation.get("knowledge_max_triples", 1000000),
         knowledge_max_edges=generation.get("knowledge_max_edges", 250000),
         knowledge_min_hops=lo, knowledge_max_hops=hi,
+        relation_profile=relation_profile,
         no_progress=False, verbose_progress=False,
         scenario_api_base=scenario.get("api_base"),
         scenario_model=scenario.get("model"),
