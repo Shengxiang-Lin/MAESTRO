@@ -82,7 +82,7 @@ models:
     served_model_name: "qwen3-8b-local"
     host: "127.0.0.1"
     port: 8803
-    gpus: [0]
+    gpus: [1]
     tensor_parallel_size: 1
     dtype: "bfloat16"
     gpu_memory_utilization: 0.80
