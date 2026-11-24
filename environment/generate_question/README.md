@@ -56,3 +56,24 @@ python -m environment.tests.stage1_pilot --target 100 \
 
 Keep original Scene identifiers and provenance intact across later Stages.
 No older generator variants or compatibility facades are maintained.
+
+
+## Ungraded structural generation
+
+The canonical configuration uses `generation.macro_task_range: [9, 12]`
+and samples 2–3 semantic hops independently of discovery query count.
+Only real information handoffs can form Macro boundaries; the planner
+searches for a feasible budget rather than padding short questions.
+The former three-way difficulty mix is no longer a configuration input.
+Historical graded specs keep their original deterministic replay path.
+New specs carry the neutral serialized marker `ungraded` and a frozen
+`macro_task_range`.
+
+`joint_candidate_probability` samples the existing closed-candidate
+obligation independently of source-producer selection. Corroborated
+routes can coexist with a joint candidate constraint when the Macro
+budget permits. The ordinary source inventory, World and executable
+operator chain remain authoritative. Clean executed claim overlap is
+audited by aligned route claims and direct observation provenance, not
+by matching Macro DAG edges or field names. Audit results are private
+and do not constitute Stage-4 public witness proof.

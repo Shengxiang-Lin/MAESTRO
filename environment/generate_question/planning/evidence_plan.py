@@ -46,7 +46,7 @@ SUBJECT_PRODUCERS = {
 
 def _plan_information_needs(*, seed: int, ordinal: int,
                             goal_keys: tuple[str, ...],
-                            difficulty: str, relation_profile: str = "legacy") -> dict:
+                            difficulty: str | None, relation_profile: str = "legacy") -> dict:
     """Plan goal obligations and source affordances *before* Macro edges.
 
     A route is accepted only if its typed producer satisfies the requested
@@ -65,7 +65,7 @@ def _plan_information_needs(*, seed: int, ordinal: int,
             [None, "event_status", "event_year"], weights=[38, 31, 31],
         )[0]
         independently_verify = bool(field and rng.random() < .42)
-        if relation_profile == JOINT_CANDIDATES and independently_verify:
+        if difficulty is not None and relation_profile == JOINT_CANDIDATES and independently_verify:
             continue
         obligations = (
             ["event_eligibility"] if field else []
@@ -90,7 +90,10 @@ def _plan_information_needs(*, seed: int, ordinal: int,
             "qualified_event_reference": "event",
             "corroborated_reference": "verify",
         }[producer]
-        discoveries = 2 if difficulty == "medium" or mode == "verify" else 3
+        # Independent from path depth and subject producer on new plans.
+        # Historical plans retain their original deterministic RNG draws.
+        discoveries = (rng.choice((2, 3)) if difficulty is None else
+                       2 if difficulty == "medium" or mode == "verify" else 3)
         # Access modes are independent SOURCE affordances. Keyed lookup
         # requires an upstream candidate set; browse does not.
         clue_access = ["browse"] + [
@@ -119,15 +122,15 @@ def _plan_information_needs(*, seed: int, ordinal: int,
     raise ValueError("goal_has_no_feasible_source_producer")
 
 
-def compose_evidence_plan(*, seed: int, ordinal: int, difficulty: str,
+def compose_evidence_plan(*, seed: int, ordinal: int, difficulty: str | None = None,
                           hops: int, goal_keys: tuple[str, ...],
                           relation_profile: str = "legacy") -> dict:
     """Plan keyed discovery and source-scoped entity investigation."""
-    if difficulty not in {"medium", "hard"}:
+    if difficulty not in {None, "medium", "hard"}:
         raise ValueError("unsupported_composed_difficulty")
     if relation_profile not in {"legacy", JOINT_CANDIDATES}:
         raise ValueError("unsupported_evidence_relation_profile")
-    if relation_profile == JOINT_CANDIDATES and difficulty != "hard":
+    if relation_profile == JOINT_CANDIDATES and difficulty not in {None, "hard"}:
         raise ValueError("joint_candidates_requires_hard")
     if not 2 <= hops <= 3 or len(goal_keys) != hops:
         raise ValueError("invalid_composed_goal_depth")
@@ -145,7 +148,7 @@ def compose_evidence_plan(*, seed: int, ordinal: int, difficulty: str,
         "qualified_event_reference": "event",
         "corroborated_reference": "verify",
     }[producer]
-    discoveries = 2 if difficulty == "medium" or mode == "verify" else 3
+    discoveries = len(needs["source_access"])
     tasks = []
 
     def add(role, op, dependencies, output, sources, need):
@@ -253,7 +256,7 @@ def compose_evidence_plan(*, seed: int, ordinal: int, difficulty: str,
     previous = require("entity_0")
     # Partition the semantic relation path at real keyed information-handoff
     # boundaries; do not split a verification route beyond the Macro budget.
-    if mode == "verify":
+    if mode == "verify" and difficulty is not None:
         groups = [list(range(1, hops + 1))]
     else:
         groups, position = [], 1
@@ -287,7 +290,8 @@ def compose_evidence_plan(*, seed: int, ordinal: int, difficulty: str,
         "information_requirements": needs,
         "goal_recipe_keys": list(goal_keys),
         "mode": mode, "condition": condition, "hops": hops,
-        "difficulty_sampling_policy": "calibrated_structural_difficulty_v1",
+        "difficulty_sampling_policy": ("macro_budget_v1" if difficulty is None
+                                       else "calibrated_structural_difficulty_v1"),
         "evidence_sampling_policy": "eligibility_blind_event_names_v1",
         "question_sampling_policy": "grounded_relation_goal_question_v1",
         "macro_tasks": tasks, "terminal_macro_id": previous,

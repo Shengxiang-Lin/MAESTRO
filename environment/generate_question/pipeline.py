@@ -1398,6 +1398,20 @@ def quality_report(scenes: list[dict], *, no_progress: bool = False) -> dict:
                 "version": "task_plan_compose_v2",
                 **{key: knowledge[key] for key in keep if key in knowledge},
             }
+    relation_audits = [s.get("difficulty_audit", {}).get("realized_evidence_relations")
+                       for s in scenes]
+    relation_audits = [a for a in relation_audits if a is not None]
+    if relation_audits:
+        data["realized_evidence_relations"] = {
+            "audited_scenes": len(relation_audits),
+            "passed": sum(a["passed"] for a in relation_audits),
+            "claim_overlap_scenes": sum(a["independent_shared_claims"] > 0 for a in relation_audits),
+            "independent_shared_claims": sum(a["independent_shared_claims"] for a in relation_audits),
+            "joint_constraint_scenes": sum(a["joint_candidate_constraint"] for a in relation_audits),
+            "joint_and_overlap_scenes": sum(a["joint_candidate_constraint"] and a["independent_shared_claims"] > 0 for a in relation_audits),
+            "cross_wave_overlap_pairs": sum(a["cross_wave_overlap_pairs"] for a in relation_audits),
+            "scope": "private_executed_clean_relations_not_public_witness",
+        }
     return data
 
 
@@ -1525,7 +1539,8 @@ def _generate_batch(args) -> dict:
         "failed": args.target - final_count,
         "acceptance_rate": round(final_count / args.target, 4),
         "selection_policy": "fixed_initial_candidates_no_refill_no_quota_filter",
-        "difficulty_mix_policy": "initial_candidate_sampling_only",
+        "macro_task_range": list(args.macro_task_range),
+        "joint_candidate_probability": args.joint_candidate_probability,
         "failed_scenario": constructed_summary.get("failed", 0),
         "failed_question": failed_question_count,
         "failed_case_files": {
@@ -1543,7 +1558,8 @@ def _generate_batch(args) -> dict:
             question_summary["question_results"] if question_summary
             else {"off": constructed_summary["generated"]}
         ),
-        "difficulty_distribution": report["difficulty_distribution"],
+        "macro_task_histogram": report["knowledge_world_grounding"]["macro_count_histogram"],
+        "realized_evidence_relations": report.get("realized_evidence_relations", {}),
         "quality": {
             "checked": report["checked"],
             "macro_graph_diversity": report["macro_graph_diversity"],
@@ -1564,8 +1580,7 @@ def _generate_batch(args) -> dict:
 def generate_questions(args) -> dict:
     """Review exactly one fixed candidate batch; retain every valid Scene.
 
-    Candidate count and difficulty mix describe the *initial* proposed
-    pool. No additional candidates are sampled to refill rejection losses,
-    and no accepted Scene is withheld to satisfy a difficulty quota.
+    The Macro budget constrains feasible plans, not a difficulty quota.
+    No candidates are added to refill post-construction review losses.
     """
     return _generate_batch(args)

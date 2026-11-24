@@ -6,11 +6,11 @@ input:
   max_records: 2000  # room for rejected/duplicate candidate ProblemSpecs
 
 generation:
-  output_dir: environment/data/pilots/relation_v8_joint_40/stage1
+  output_dir: environment/data/pilots/relation_v9_joint_40/stage1
   target: 40
   seed: 17
-  difficulty_mix: [0, 0, 100]
-  relation_profile: joint_candidates_v1
+  macro_task_range: [9, 12]
+  joint_candidate_probability: 1.0
   flush_every: 1
   knowledge_yago: data/world-source/YAGO-4.6
   knowledge_max_triples: 1000000

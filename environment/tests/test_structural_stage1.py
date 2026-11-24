@@ -1,0 +1,46 @@
+"""Regress budget-driven planning and independent clean evidence obligations."""
+import unittest
+
+from environment.generate_question.planning.goal_plan import (
+    compose_goal_plan, validate_macro_task_range,
+)
+from environment.generate_question.planning.evidence_plan import JOINT_CANDIDATES
+
+
+class StructuralStage1Tests(unittest.TestCase):
+    def test_macro_budget_and_joint_obligation(self):
+        for ordinal in range(24):
+            plan = compose_goal_plan(seed=17, ordinal=ordinal, hops=3,
+                goal_keys=("birthplace", "containedinplace", "containedinplace"),
+                relation_profile=JOINT_CANDIDATES, macro_task_range=(9, 12))
+            self.assertTrue(9 <= len(plan["macro_tasks"]) <= 12)
+            self.assertEqual(plan["macro_task_range"], [9, 12])
+            self.assertEqual(plan["information_requirements"]["source_access"], ["browse"] * 3)
+            self.assertEqual(plan["difficulty_sampling_policy"], "macro_budget_v1")
+        with self.assertRaises(ValueError):
+            validate_macro_task_range([12, 9])
+
+    def test_ungraded_native_replay_and_clean_relation_audit(self):
+        from environment.tests.test_stage1_generator import fixture
+        from environment.generate_question.planning.task_plan import make_spec
+        from environment.generate_question.authoring.question import reference_question
+        from environment.generate_question.auditing.quality import compile_and_validate, validate_replay
+        from environment.generate_question.pipeline import quality_report
+        scenes = []
+        for ordinal in range(30):
+            try:
+                spec = make_spec(fixture(), seed=17, ordinal=ordinal,
+                                 macro_task_range=(9, 12))
+                scene = compile_and_validate(spec, reference_question(spec))
+            except ValueError:
+                continue
+            self.assertEqual(spec["difficulty_target"], "ungraded")
+            self.assertTrue(9 <= scene["macro_graph"]["macro_task_count"] <= 12)
+            self.assertTrue(scene["difficulty_audit"]["realized_evidence_relations"]["passed"])
+            self.assertEqual(validate_replay(scene)["status"], "valid")
+            scenes.append(scene)
+            if len(scenes) >= 6:
+                break
+        self.assertGreaterEqual(len(scenes), 6)
+        self.assertEqual(quality_report(scenes, no_progress=True)
+                         ["realized_evidence_relations"]["passed"], len(scenes))

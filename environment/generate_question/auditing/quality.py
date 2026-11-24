@@ -62,7 +62,7 @@ def audit_scene(scene: dict, *, strict: bool = True) -> dict:
         issues.append("missing_gold_answer")
     if not isinstance(scene.get("public"), dict) or set(scene["public"]) & {
         "world", "gold_program", "gold_answer", "entities", "gold_trace",
-        "evidence_ledger", "evidence_relation_audit",
+        "evidence_ledger", "evidence_relation_audit", "realized_evidence_relations",
     }:
         issues.append("privileged_world_leaked_to_public")
     if scene["public"].get("question") != scene["question"]:
@@ -114,6 +114,15 @@ def audit_scene(scene: dict, *, strict: bool = True) -> dict:
         evidence_relation_audit = audit_evidence_relations(scene)
         if not evidence_relation_audit["passed"]:
             issues.append("joint_candidate_relation_contract_failed")
+    budget_range = spec.get("macro_plan", {}).get("macro_task_range")
+    realized_relations = None
+    if budget_range is not None:
+        from .evidence_relations import audit_realized_relations
+        realized_relations = audit_realized_relations(scene)
+        if not realized_relations["passed"]:
+            issues.append("realized_evidence_relation_contract_failed")
+        if not budget_range[0] <= graph["macro_task_count"] <= budget_range[1]:
+            issues.append("macro_task_budget_violation")
     difficulty = spec["difficulty_target"]
     profile = program_complexity(program)
     profile["necessary_structural_operator_depth"] = _needed_operator_depth(program)
@@ -174,7 +183,7 @@ def audit_scene(scene: dict, *, strict: bool = True) -> dict:
         issues.append("duplicate_answer_rows")
     one_source = weak_single_source_baseline(scene)
     shortcut = one_source == answer
-    if difficulty in ("medium", "hard") and shortcut:
+    if shortcut:
         issues.append("weak_single_source_shortcut_succeeds")
     counterfactual = {}
     for source_id in sorted(world["sources"]):
@@ -200,7 +209,7 @@ def audit_scene(scene: dict, *, strict: bool = True) -> dict:
         }
         if not access_blocked:
             issues.append("missing_source_not_required:" + source_id)
-        if difficulty != "easy" and not semantic_effect:
+        if not semantic_effect:
             issues.append("counterfactual_not_answer_sensitive:" + source_id)
     # Full-World "oracle can compute" is expected for ANY deterministic
     # program; unlike one-source/one-step baseline, it is NOT a difficulty
@@ -227,6 +236,8 @@ def audit_scene(scene: dict, *, strict: bool = True) -> dict:
         "counterfactual_source_tests": counterfactual,
         **({"evidence_relation_audit": evidence_relation_audit}
            if evidence_relation_audit is not None else {}),
+        **({"realized_evidence_relations": realized_relations}
+           if realized_relations is not None else {}),
         "replay_exact": True,
         "answer_provenance": macro["answer_with_provenance"],
         "limitations": [

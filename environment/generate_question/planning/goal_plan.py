@@ -30,6 +30,16 @@ WORLD_SCHEMA = "maestro.goal_measurements.v1"
 # Single source of truth for Stage-1 total Macro Tasks (including
 # additional typed evidence sources and terminal synthesis).
 MAX_MACRO_TASKS = 12
+DEFAULT_MACRO_TASK_RANGE = (9, MAX_MACRO_TASKS)
+
+
+def validate_macro_task_range(value):
+    if (not isinstance(value, (list, tuple)) or len(value) != 2
+            or any(type(n) is not int for n in value)
+            or not 1 <= value[0] <= value[1] <= MAX_MACRO_TASKS):
+        raise ValueError("invalid_macro_task_range")
+    return tuple(value)
+
 
 OUTPUT_KINDS = (
     "single_entity", "single_number", "date_time",
@@ -293,9 +303,10 @@ def operation_subgraph_leq(smaller: dict, larger: dict) -> bool:
                for node in smaller["operations"])
 
 
-def compose_goal_plan(*, seed: int, ordinal: int, difficulty: str,
+def compose_goal_plan(*, seed: int, ordinal: int, difficulty: str | None = None,
                       hops: int, goal_keys: tuple[str, ...],
-                      relation_profile: str = "legacy") -> dict:
+                      relation_profile: str = "legacy",
+                      macro_task_range=None) -> dict:
     from environment.generate_question.planning.evidence_plan import compose_evidence_plan
     output = sample_output(seed, ordinal)
     goal = _build_operation_dag(output)
@@ -304,7 +315,12 @@ def compose_goal_plan(*, seed: int, ordinal: int, difficulty: str,
     # Cross-domain outputs can require three independent source Macros.
     # Reserve capacity for typed evidence and final synthesis under the
     # total Macro Task cap.
-    max_base = MAX_MACRO_TASKS - (len(source_ids)+1 if source_ids else 0)
+    budget = (validate_macro_task_range(macro_task_range if macro_task_range is not None else DEFAULT_MACRO_TASK_RANGE)
+              if difficulty is None else (1, MAX_MACRO_TASKS))
+    if difficulty is not None and macro_task_range is not None:
+        raise ValueError("graded_replay_cannot_override_macro_budget")
+    overhead = len(source_ids)+1 if source_ids else 0
+    min_base, max_base = budget[0] - overhead, budget[1] - overhead
     for attempt in range(140):
         probe = ordinal + 1009*attempt
         plan = compose_evidence_plan(
@@ -313,10 +329,12 @@ def compose_goal_plan(*, seed: int, ordinal: int, difficulty: str,
         )
         # Budget applies to every feasible evidence route, not just Trace.
         # Event-qualified investigations must remain available to typed Goals.
-        if len(plan["macro_tasks"]) <= max_base:
+        if min_base <= len(plan["macro_tasks"]) <= max_base:
             break
     else:
         raise ValueError("goal_no_source_feasible_macro_budget")
+    if difficulty is None:
+        plan["macro_task_range"] = list(budget)
     plan["composer_policy"] = COMPOSER
     plan["goal_spec"] = goal
     if source_ids:
@@ -396,7 +414,7 @@ def compose_goal_plan(*, seed: int, ordinal: int, difficulty: str,
             "dependent typed evidence operation graph"
         ),
     }
-    if len(plan["macro_tasks"]) > MAX_MACRO_TASKS:
+    if not budget[0] <= len(plan["macro_tasks"]) <= budget[1]:
         raise ValueError("goal_macro_budget_exceeded")
     return plan
 

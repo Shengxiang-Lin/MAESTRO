@@ -12,7 +12,6 @@ from pathlib import Path
 from tqdm.auto import tqdm
 
 from environment.schema import normalize_label
-from environment.generate_question.planning.spec import difficulty_sequence
 from environment.generate_question.authoring.question import naturalize_one, reference_question
 from environment.generate_question.auditing.quality import compile_and_validate, validate_replay
 from environment.streaming import (
@@ -69,8 +68,8 @@ def _construction_identity(args) -> str:
         "target": args.target,
         "max_records": args.max_records,
         "seed": args.seed,
-        "relation_profile": getattr(args, "relation_profile", "legacy"),
-        "difficulty_mix": args.difficulty_mix,
+        "joint_candidate_probability": args.joint_candidate_probability,
+        "macro_task_range": list(args.macro_task_range),
         "knowledge_source_identity": _knowledge_input_identity(args),
         "knowledge_limits": [
             getattr(args, key) for key in (
@@ -199,16 +198,6 @@ def read_jsonl(path: Path, *, limit: int | None = None) -> list[dict]:
     return entries
 
 
-def _parse_mix(text: str) -> tuple[int, int, int]:
-    try:
-        pieces = tuple(int(part.strip()) for part in text.split(","))
-    except ValueError as exc:
-        raise ValueError("difficulty mix must be easy,medium,hard percentages") from exc
-    if len(pieces) != 3 or any(x < 0 for x in pieces) or sum(pieces) != 100:
-        raise ValueError("difficulty mix must be three percentages totalling 100")
-    return pieces
-
-
 def _out_files(output_dir: Path) -> dict:
     return {
         "private": output_dir / "scenes.jsonl",
@@ -253,10 +242,6 @@ def construct_scenes(args) -> dict:
                 "Destination already contains a completed or legacy scene bank; "
                 "choose a new directory or enable overwrite"
             )
-    sequence = difficulty_sequence(
-        target=args.target, mix=_parse_mix(args.difficulty_mix),
-        run_seed=args.seed,
-    )
     order = list(seeds)
     random.Random(args.seed * 123457 + 137).shuffle(order)
     chosen, rejected, seen_tasks = [], Counter(), set()
@@ -270,11 +255,11 @@ def construct_scenes(args) -> dict:
             from environment.generate_question.planning.task_plan import make_spec
             spec = make_spec(
                 knowledge_graph, seed=args.seed, ordinal=ordinal,
-                difficulty=sequence[len(chosen)],
+                macro_task_range=args.macro_task_range,
                 min_hops=args.knowledge_min_hops,
                 max_hops=args.knowledge_max_hops,
                 index=knowledge_index,
-                relation_profile=getattr(args, "relation_profile", "legacy"),
+                joint_candidate_probability=args.joint_candidate_probability,
             )
             q = reference_question(spec)
             identity = _user_task_identity(spec, q)
@@ -391,7 +376,7 @@ def construct_scenes(args) -> dict:
           files["failed"].open("w", encoding="utf-8") as failed):
         for record in failed_cases:
             failed.write(json.dumps(record, ensure_ascii=False) + "\n")
-        with tqdm(selected_to_compile, desc="Compile & difficulty audit",
+        with tqdm(selected_to_compile, desc="Compile & quality audit",
                   unit="task", disable=getattr(args, "no_progress", False),
                   dynamic_ncols=True) as bar:
             for spec in bar:

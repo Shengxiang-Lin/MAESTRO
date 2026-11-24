@@ -14,6 +14,7 @@ from environment.schema import digest
 from environment.generate_question.planning.knowledge_index import YagoKnowledgeIndex, predicate_label
 from environment.generate_question.planning.goal_plan import (
     COMPOSER as OUTPUT_FIRST_COMPOSER, MAX_MACRO_TASKS,
+    DEFAULT_MACRO_TASK_RANGE, validate_macro_task_range,
 )
 
 PATTERN = "task_plan"
@@ -501,18 +502,34 @@ def _reference_card(plan: dict, sources: list[dict], *,
     }
 
 
-def make_spec(kg, *, seed: int, ordinal: int, difficulty: str,
+def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
               min_hops: int = 2, max_hops: int = 3,
               index: YagoKnowledgeIndex | None = None,
-              relation_profile: str = "legacy") -> dict:
+              relation_profile: str | None = None,
+              macro_task_range=None, joint_candidate_probability: float = 0.35) -> dict:
     """Construct the canonical output-first Goal, World and Task Plan."""
-    if difficulty not in ("medium", "hard"):
-        raise ValueError("task_plan_requires_medium_or_hard")
-    if not 2 <= min_hops <= max_hops <= 4:
+    if difficulty not in (None, "medium", "hard"):
+        raise ValueError("invalid_frozen_difficulty_marker")
+    if difficulty is not None and macro_task_range is not None:
+        raise ValueError("graded_replay_cannot_override_macro_budget")
+    if not 2 <= min_hops <= max_hops <= 3:
         raise ValueError("task_plan_invalid_hops")
     from environment.generate_question.grounding.world_motifs import motif_features, compose_relation_goal
     from environment.generate_question.planning.goal_plan import sample_output, compose_goal_plan
-    hops = min_hops if difficulty == "medium" else max_hops
+    if difficulty is None:
+        macro_task_range = validate_macro_task_range(
+            macro_task_range if macro_task_range is not None else DEFAULT_MACRO_TASK_RANGE)
+        if type(joint_candidate_probability) not in (int, float) or not 0 <= joint_candidate_probability <= 1:
+            raise ValueError("invalid_joint_candidate_probability")
+        hops = random.Random(int(digest(seed, ordinal, "semantic-hop-depth")[:15], 16)).randint(min_hops, max_hops)
+        if relation_profile is None:
+            from .evidence_plan import JOINT_CANDIDATES
+            relation_profile = (JOINT_CANDIDATES if random.Random(
+                int(digest(seed, ordinal, "joint-candidate-obligation")[:15], 16)
+            ).random() < joint_candidate_probability else "legacy")
+    else:
+        hops = min_hops if difficulty == "medium" else max_hops
+        relation_profile = relation_profile or "legacy"
     yago_index = index or YagoKnowledgeIndex(kg)
     choices = tuple(
         row for row in _SEMANTIC_RECIPES if len(row[0]) == hops
@@ -534,6 +551,7 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str,
     plan = compose_goal_plan(
         seed=seed, ordinal=ordinal, difficulty=difficulty,
         hops=hops, goal_keys=goal_recipe[0], relation_profile=relation_profile,
+        macro_task_range=macro_task_range,
     )
     plan["semantic_grounding_policy"] = SEMANTIC_GOALS
     plan["knowledge_world_mode"] = "compose"
@@ -591,7 +609,8 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str,
         "version": "maestro.problem_spec.v4",
         "task_id": f"question-tp-{ordinal:06d}-"+digest(
             seed, ordinal, plan["mode"], hops,
-            *([relation_profile] if relation_profile != "legacy" else [])
+            *([relation_profile] if relation_profile != "legacy" else []),
+            *(["macro_budget_v1", list(macro_task_range)] if difficulty is None else [])
         )[:8],
         "scene_id": f"task-plan-{ordinal:06d}",
         "source_anchor": {
@@ -603,7 +622,7 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str,
             "original_media_used": False,
         },
         "seed": seed, "ordinal": ordinal,
-        "difficulty_target": difficulty,
+        "difficulty_target": difficulty or "ungraded",
         "reasoning_pattern": PATTERN, "family": PATTERN,
         "scenario": scenario,
         "sources": sources,
@@ -831,9 +850,9 @@ def validate_spec(spec: dict) -> list[str]:
                   if x is not None) != list(range(2*ndisc)):
             return ["task_plan_bad_shadow_mapping"]
         sampling = plan.get("difficulty_sampling_policy")
-        if sampling not in (None, CALIBRATED):
+        if sampling not in (None, CALIBRATED, "macro_budget_v1"):
             return ["task_plan_unknown_sampling_policy"]
-        if sampling == CALIBRATED and (
+        if sampling in (CALIBRATED, "macro_budget_v1") and (
             plan.get("evidence_sampling_policy") != BLIND_EVENTS
             or plan.get("question_sampling_policy") != GOAL_QUESTIONS
         ):
@@ -843,15 +862,23 @@ def validate_spec(spec: dict) -> list[str]:
                                    "question_sampling_policy")
         ):
             return ["task_plan_unpaired_sampling_policy"]
+        budget = plan.get("macro_task_range")
+        if (sampling == "macro_budget_v1") != (budget is not None):
+            return ["task_plan_macro_budget_policy_mismatch"]
+        if budget is not None:
+            lo, hi = validate_macro_task_range(budget)
+            if not lo <= len(plan["macro_tasks"]) <= hi:
+                return ["task_plan_macro_budget_violation"]
         composer = plan.get("composer_policy")
         if composer != OUTPUT_FIRST_COMPOSER:
             return ["task_plan_unsupported_composer"]
         from environment.generate_question.planning.goal_plan import compose_goal_plan, validate_measurements
         expected = compose_goal_plan(
             seed=spec["seed"], ordinal=spec["ordinal"],
-            difficulty=spec["difficulty_target"], hops=plan["hops"],
+            difficulty=None if budget is not None else spec["difficulty_target"], hops=plan["hops"],
             goal_keys=tuple(plan["goal_recipe_keys"]),
             relation_profile=plan.get("relation_profile", "legacy"),
+            macro_task_range=budget,
         )
         if (plan["goal_recipe_keys"] != [
                 _predicate_key(fact["predicate"])
