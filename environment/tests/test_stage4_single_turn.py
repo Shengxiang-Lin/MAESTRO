@@ -19,12 +19,58 @@ from environment.untrusted.scenario.single_turn_selection import (
     select_single_turn_candidates, coordination_pattern, evidence_relation,
 )
 from environment.tests.stage4_fixtures import sample
+from environment.trusted.main.trajectory_builder import (
+    build_episode, clean_reference_identity, _strict_reports,
+)
+from environment.trusted.subagent.public_surface import reviewed_public_view
 
 
 class SingleTurnBranchTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.scene, cls.reports, cls.clean = sample(0)
+
+    def test_clean_identity_uses_same_public_view_for_direct_and_cached_forks(self):
+        reports = deepcopy(self.reports)
+        reports[0]["finish_result"]["summary"] = (
+            "This macro returned the observed result."
+        )
+        before = deepcopy(reports)
+        clean, _, _, status = build_episode(self.scene, reports)
+        self.assertEqual(status["status"], "accepted")
+        raw = _strict_reports(self.scene, reports)
+        public = {tid: reviewed_public_view(row) for tid, row in raw.items()}
+        self.assertNotEqual(raw, public)
+        self.assertEqual(reports, before)
+        identity = clean_reference_identity(self.scene, raw)
+        self.assertEqual(identity, clean_reference_identity(self.scene, public))
+        self.assertEqual(identity, status["clean_reference_identity"])
+        self.assertEqual(identity["clean_reference_id"], clean["clean_reference_id"])
+        task = self.scene["macro_graph"]["reference_waves"][0][0]
+        for cached in (None, (raw, identity)):
+            _, _, audit = build_branch(
+                self.scene, reports, clean, branch_round=2,
+                faults=[Fault(task, "missing")], validated_reference=cached,
+            )
+            self.assertEqual(audit["outcome"], "single_turn_planned")
+            self.assertEqual(audit["clean_reference_identity"], identity)
+        self.assertEqual(reports, before)
+        # Actual evidence or claim changes remain distinguishable.
+        for field in ("result", "summary"):
+            changed = deepcopy(raw)
+            changed[task]["finish_result"][field] += " Additional claim 999."
+            self.assertNotEqual(
+                clean_reference_identity(self.scene, changed), identity,
+            )
+        changed_scene = deepcopy(self.scene)
+        changed_scene["world"]["test_identity_marker"] = "changed"
+        self.assertNotEqual(
+            clean_reference_identity(changed_scene, raw), identity,
+        )
+        invalid = {**clean, "clean_reference_id": "clean-invalid"}
+        with self.assertRaisesRegex(ValueError, "stage4_clean_reference_fingerprint_mismatch"):
+            build_branch(self.scene, reports, invalid, branch_round=2,
+                         faults=[Fault(task, "missing")])
 
     def test_fork_emits_one_main_decision_without_executing_future_reports(self):
         task = self.scene["macro_graph"]["reference_waves"][0][0]
@@ -114,8 +160,12 @@ class SingleTurnBranchTests(unittest.TestCase):
             reports = root / "subtasks.jsonl"
             clean = root / "clean.jsonl"
             scenes.write_text(json.dumps(self.scene) + "\n")
-            reports.write_text("".join(json.dumps(row) + "\n" for row in self.reports))
-            clean.write_text(json.dumps(self.clean) + "\n")
+            raw_reports = deepcopy(self.reports)
+            raw_reports[0]["finish_result"]["summary"] = "This macro returned the observed result."
+            public_clean, _, _, status = build_episode(self.scene, raw_reports)
+            self.assertEqual(status["status"], "accepted")
+            reports.write_text("".join(json.dumps(row) + "\n" for row in raw_reports))
+            clean.write_text(json.dumps(public_clean) + "\n")
             output = root / "roundwise"
             summary = generate_turns(
                 scenes_path=scenes, reports_path=reports,
@@ -126,6 +176,8 @@ class SingleTurnBranchTests(unittest.TestCase):
                 target_main_turns=2, workers=1, no_progress=True,
             )
             self.assertEqual(summary["decision_unit"], "single_turn")
+            self.assertEqual(summary["trusted_prefixes_compiled"], 1)
+            self.assertEqual(summary["trusted_prefix_rejection_reasons"], {})
             self.assertGreaterEqual(summary["single_turn_accepted"], 1)
             self.assertEqual(summary["decision_unit"], "single_turn")
             self.assertEqual(summary["main_training_turns"],

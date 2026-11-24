@@ -49,6 +49,18 @@ def clean_public_prose(value: str) -> str:
     return cleaned
 
 
+def public_finish_result(finish: dict) -> dict:
+    """Canonical Finish Result shared by public delivery and identity hashing.
+
+    Only the approved narrative cleanup is applied; the result, status
+    and every other field remain exact. Safe on an already public view.
+    """
+    public = deepcopy(finish)
+    if isinstance(public.get("summary"), str):
+        public["summary"] = clean_public_prose(public["summary"])
+    return public
+
+
 def reviewed_public_view(record: dict) -> dict:
     """Return a sanitized COPY of a vetted Stage-2 record.
 
@@ -62,8 +74,7 @@ def reviewed_public_view(record: dict) -> dict:
     finish = public.get("finish_result")
     if not isinstance(finish, dict) or finish.get("status") != "done":
         raise ValueError("public_surface_requires_done_finish")
-    if isinstance(finish.get("summary"), str):
-        finish["summary"] = clean_public_prose(finish["summary"])
+    public["finish_result"] = public_finish_result(finish)
     trace = public.get("trace_summary")
     if isinstance(trace, dict) and isinstance(trace.get("narrative"), str):
         trace["narrative"] = clean_public_prose(trace["narrative"])

@@ -139,6 +139,7 @@ def _signature(inputs: tuple[Path, Path], settings: dict) -> dict:
         "../trusted/main/action_author.py",
         "../trusted/main/generation_meta.py",
         "../trusted/subagent/reporting.py",
+        "../trusted/subagent/public_surface.py",
         "../trusted/subagent/visible_evidence.py",
         "config.py",
         "../../orchestra/base_main_agent.py",
@@ -353,6 +354,27 @@ def generate_turns(
         sub_model=sub_model, model_alias=model_alias,
         clean_episodes=external_clean,
     )
+    # Cache the verified raw report bank and its canonical public identity
+    # before enumerating any candidate. compile_trusted_prefixes already
+    # compares the supplied episode with a deterministic trusted rebuild;
+    # this guard ensures the worker cache cannot disagree with that check.
+    validated_references = {}
+    prefix_by_id = {row["task_id"]: row for row in prefix_reviews}
+    for scene in scenes:
+        tid = scene["task_id"]
+        if tid not in base:
+            continue
+        reviewed = _strict_reports(scene, rows_by_scene[tid])
+        identity = clean_reference_identity(scene, reviewed)
+        if base[tid].get("clean_reference_id") != identity["clean_reference_id"]:
+            prefix_by_id[tid].update(
+                status="rejected",
+                cause="stage4_clean_reference_fingerprint_mismatch",
+                trusted_decision_rounds=0,
+            )
+            del base[tid]
+            continue
+        validated_references[tid] = (reviewed, identity)
     planned, no_base, no_eligible = _plan_branches(
         scenes, base, branches_per_scene=branches_per_scene,
         round_sampling_strategy=round_sampling_strategy, seed=seed,
@@ -743,18 +765,6 @@ def generate_turns(
                 refresh()
                 bar.refresh()
 
-    # Strict Stage-2 scene validation used to run once PER candidate.
-    # It is invariant under atomic report faults and is now computed once
-    # for each accepted scene. Stage 4B/4C remain unchanged.
-    validated_references = {}
-    for scene in scenes:
-        tid = scene["task_id"]
-        if tid not in base:
-            continue
-        reviewed = _strict_reports(scene, rows_by_scene[tid])
-        validated_references[tid] = (
-            reviewed, clean_reference_identity(scene, reviewed),
-        )
     evidence_context = {
         "scenes": scenes,
         "reports": dict(rows_by_scene),
@@ -1162,6 +1172,10 @@ def generate_turns(
         "input_scenes": len(scenes),
         "trusted_prefixes_compiled": len(base),
         "trusted_prefixes_rejected": len(prefix_reviews) - len(base),
+        "trusted_prefix_rejection_reasons": dict(Counter(
+            row.get("cause") or "unknown" for row in prefix_reviews
+            if row["status"] == "rejected"
+        )),
         "trusted_prefix_checks": str(output / "private" / "trusted_prefix_checks.jsonl"),
         "scenes_without_accepted_base": no_base,
         "round_sampling_unit": "question_x_feedback_round_x_atomic_instance",
