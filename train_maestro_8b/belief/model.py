@@ -91,10 +91,9 @@ def evidence_loss(outputs, row, *, state_weight=None, semantic_weight=None,
             if m["changed"]:
                 rev.append(-0.5*(a[i].log_softmax(-1)[x]+b[j].log_softmax(-1)[y]))
             else:
-                p,q=a[i].softmax(-1),b[j].softmax(-1)
-                mid=((p+q)/2).clamp_min(1e-8)
-                inv.append(0.5*(F.kl_div(mid.log(),p,reduction="sum")+
-                                F.kl_div(mid.log(),q,reduction="sum")))
+                lp,lq=a[i].log_softmax(-1),b[j].log_softmax(-1)
+                lm=torch.logaddexp(lp,lq)-0.6931471805599453
+                inv.append(0.5*((lp.exp()*(lp-lm)).sum()+(lq.exp()*(lq-lm)).sum()))
     if inv:
         inv_loss=torch.stack(inv).mean()
     if rev:

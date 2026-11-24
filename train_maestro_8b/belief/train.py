@@ -125,7 +125,7 @@ class EvidenceDataset(Dataset):
                     continue
                 row = json.loads(line)
                 if row["schema"] != SCHEMA or not 1 <= len(row["histories"]) <= 2:
-                    raise ValueError("invalid evidence row")
+                    raise ValueError("invalid evidence row; run belief-export again for v2")
                 if len(row["weights"]) != len(row["histories"]) or any(w<=0 for w in row["weights"]):
                     raise ValueError("invalid history weights")
                 encoded = []

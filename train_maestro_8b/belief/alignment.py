@@ -34,8 +34,6 @@ def _field_pattern(field):
 
 
 def _field_hits(text,field,value):
-    pattern = (r'(?<![\w])"?' + _field_pattern(field) + r'"?\s*[:=]\s*'
-               + _value_pattern(value) + r'(?![\w-]|\.\d)')
     # Field aliases ignore case, value matching does not (except booleans).
     fieldpat = r'(?<![\w])"?(?i:'+_field_pattern(field)+r')"?\s*[:=]\s*'
     valpat = _value_pattern(value)
@@ -65,7 +63,8 @@ def _record_matches(row,claim):
     vals=row.get("values",row)
     subject=_record_subject(row)
     if subject is not None:
-        if subject!=claim["subject"]:
+        if subject!=claim["subject"] and not (claim["subject"].startswith("source:")
+                and len(vals)==1 and claim["attribute"] in SUBJECT_FIELDS):
             return False
     elif not claim["subject"].startswith("source:"):
         return False

@@ -100,6 +100,7 @@ class EvidenceGradientTests(unittest.TestCase):
         more=evidence_loss(outputs,{**row,"matches":[inv]*20+[rev]},state_weight=weights)
         self.assertTrue(torch.allclose(loss["cf_loss"],more["cf_loss"]))
         loss["loss"].backward()
+        self.assertTrue(torch.isfinite(a.grad).all() and torch.isfinite(b.grad).all())
         self.assertEqual(float(a.grad[:,1].abs().sum()+b.grad[:,1].abs().sum()),0.)
 
     def test_tiny_qwen_lora_receives_evidence_gradient(self):
