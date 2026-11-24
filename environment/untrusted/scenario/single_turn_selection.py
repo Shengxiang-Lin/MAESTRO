@@ -128,6 +128,9 @@ def joint_accessibility(issues, episode, latest_task_ids, decision_round):
     Context copies are not additional independent source observations.
     """
     from ..inspection.joint_evidence import _literal_pattern
+    from ..inspection.cardinality import ledger_copied
+    from ..state_machine import public_history_item
+    from environment.trusted.main.o1_compat import o1_history
     batch = next((step for step in (episode or {}).get("trajectory", [])
                   if step.get("action") == "delegate_task"
                   and step.get("attempt") == decision_round - 1), {})
@@ -150,18 +153,37 @@ def joint_accessibility(issues, episode, latest_task_ids, decision_round):
         finish = report.get("finish_result") or {}
         local = " ".join(str(x or "") for x in (
             finish.get("result"), finish.get("summary"), report.get("trace_summary")))
-        context = " ".join((local, str(assignment.get("task_instruction") or ""),
-                            str(assignment.get("context") or "")))
-        all_local = all(_literal_pattern(v).search(local) for v in values)
-        all_context = all(_literal_pattern(v).search(context) for v in values)
+        # Use the actual baseline formatter, not the unrendered Context.
+        rendered = public_history_item({
+            **report,
+            "task_instruction": assignment.get("task_instruction") or report.get("task_instruction") or "",
+            "model": report.get("model", "model_1"),
+            "steps_taken": report.get("steps_taken", 0),
+        }, slot)
+        latest_history = o1_history([{
+            "attempt": decision_round - 1, "is_parallel_batch": True,
+            "subtask_results": [rendered], "total_steps": rendered["steps_taken"],
+            "total_cost": 0.0,
+        }])
+        context = str(assignment.get("context") or "")
+        ledger = next(iter((issue.get("observed_operands") or {}).values()), [])
+        if issue.get("joint_relation") == "filtered_cardinality" and ledger:
+            contains = lambda text: ledger_copied(text, ledger)
+        else:
+            contains = lambda text: all(_literal_pattern(v).search(text) for v in values)
+        all_local = contains(local)
+        all_visible = contains(latest_history)
+        all_context = contains(" ".join((latest_history, context)))
         result.append({
             "task_id": tid,
             "accessibility": ("report_local" if all_local else
-                              "context_accessible" if all_context else
+                              "latest_prompt_accessible" if all_visible else
                               "history_dependent_candidate"),
             "all_operands_in_report": all_local,
+            "all_operands_in_latest_serialized_history": all_visible,
             "all_operands_in_assignment_and_report": all_context,
-            "method": "exact_operand_literal_presence_not_semantic_ablation",
+            "unrendered_context_contains_missing_operands": bool(all_context and not all_visible),
+            "method": "o1_formatted_latest_history_literal_check_not_semantic_ablation",
         })
     return result
 

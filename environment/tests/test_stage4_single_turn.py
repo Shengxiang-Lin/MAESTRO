@@ -133,6 +133,85 @@ class SingleTurnBranchTests(unittest.TestCase):
              previous["result"]["subtask_results"]],
         )
 
+    def test_trusted_scope_conflict_uses_public_explicit_binding(self):
+        from environment.untrusted.trusted_prefix import trusted_scope_conflict
+        assignment={"task_instruction":"Join with the previously returned project_id 'PRJ-81A5433087FF' using project_id = project_id."}
+        report={"finish_result":{"summary":"Mapped this dossier to project PRJ-121970A2D243 via the event ledger."},
+                "trace_summary":"Identified a match linked to project PRJ-121970A2D243."}
+        self.assertTrue(trusted_scope_conflict(assignment,report))
+        report["trace_summary"]="Compared another project PRJ-121970A2D243."
+        self.assertFalse(trusted_scope_conflict(assignment,report))
+        report["finish_result"]["summary"]="Mapped this dossier to project PRJ-81A5433087FF."
+        self.assertFalse(trusted_scope_conflict(assignment,report))
+
+    def test_cardinality_native_replay_and_publication(self):
+        # Build a genuine current Stage-1 scene with a scalar count goal,
+        # then use the audited public ledger/assignment surface.
+        from environment.tests.current_stage1 import current_scene
+        from environment.trusted.subagent.realize import realize_scene
+        from environment.untrusted.inspection.cardinality import cardinality_contract
+        from environment.untrusted.scenario.observable_scenarios import (
+            feasible_fault_targets, classify_observable_scenario,
+        )
+        from environment.untrusted.scenario.single_turn_selection import current_public_witness
+        from environment.untrusted.inspection.joint_evidence import joint_witness
+        from environment.untrusted.decision_reward_replay import replay_reward_states
+        for ordinal in range(120):
+            scene = current_scene(ordinal)
+            tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
+            candidates = [(tid, cardinality_contract(t)) for tid,t in tasks.items()]
+            found = next(((tid,c) for tid,c in candidates if c and c["key"] == "answer"), None)
+            if found:
+                break
+        else:
+            self.fail("No current scalar count fixture found")
+        tid, contract = found
+        ledger_id = contract["ledger_task"]
+        reports = []
+        for row in realize_scene(scene)["macro_tasks"]:
+            row = deepcopy(row)
+            value = row["answer"]
+            result = "Observed: " + json.dumps(value)
+            if row["macro_task_id"] == ledger_id:
+                ledger = [r["values"] for r in row["answer_with_provenance"]]
+                entity = ledger[0]["entity_final"]
+                result = str(len(ledger)) + " observation records match " + entity + ": " + ", ".join(
+                    r["observation_id"] + " (" + str(r["observation_year"]) + ")" for r in ledger)
+            elif row["macro_task_id"] == tid:
+                result = str(row["answer_with_provenance"][0]["values"]["answer"])
+            row["finish_result"] = {"status":"done","result":result,"summary":"Returned the requested evidence."}
+            row["trace_summary"]["narrative"] = "Processed the requested records."
+            row["report_authoring"] = {"status":"accepted"}
+            reports.append(row)
+        clean, _, _, status = build_episode(scene, reports)
+        self.assertEqual(status["status"], "accepted")
+        waves = scene["macro_graph"]["reference_waves"]
+        wave = next(i for i,w in enumerate(waves) if tid in w)
+        step = next(s for s in clean["trajectory"] if s["attempt"] == wave+1)
+        slot = waves[wave].index(tid)
+        instruction = ("Process the previously returned observation records for entity '" + entity
+                       + "'. Filter observation_year at least " + str(contract["threshold"])
+                       + ". Count the number of retained records and return this count as the final answer.")
+        step["params"]["tasks"][slot]["task_instruction"] = instruction
+        step["result"]["subtask_results"][slot]["task_instruction"] = instruction
+        fork = wave+2
+        self.assertIn(("II3",tid,"joint_derivation"), feasible_fault_targets(scene,
+            {"branch_round":fork,"incoming_task_ids":waves[wave]}, kinds=["joint_derivation"],base_episode=clean))
+        episode, _, audit = build_branch(scene,reports,clean,branch_round=fork,
+            faults=[Fault(tid,"wrong",atom_kind="joint_derivation")])
+        self.assertEqual(audit["outcome"],"single_turn_planned")
+        issues,conflicts = current_public_witness(audit,fork)
+        self.assertEqual(classify_observable_scenario(issues,conflicts)["scenario_id"],"II3")
+        self.assertTrue(any(i.get("joint_relation")=="filtered_cardinality" for i in issues))
+        authored, au = author_branch_reports(scene,reports,episode,audit)
+        final, turns, au = author_branch_main(scene,authored,au)
+        self.assertEqual(au["outcome"],"single_turn_accepted",au.get("decision_reward_replay_error"))
+        self.assertEqual(len(turns),1)
+        self.assertEqual(len(replay_reward_states(scene,final,au)),1)
+        self.assertTrue(final["trajectory"][-1]["result"]["pending"])
+        for original, observed in zip(clean["trajectory"][:wave],final["trajectory"][:wave]):
+            self.assertEqual(original,observed)
+
     def test_stage4b_c_publish_one_turn_without_terminal_gold_recovery(self):
         task = self.scene["macro_graph"]["reference_waves"][0][0]
         episode, _, audit = build_branch(
@@ -356,7 +435,10 @@ class SingleTurnSelectionTests(unittest.TestCase):
         ep={"trajectory":[step]}
         def category():
             return joint_accessibility(issues,ep,["A"],2)[0]["accessibility"]
-        self.assertEqual(category(),"context_accessible")
+        self.assertEqual(category(),"history_dependent_candidate")
+        step["params"]["tasks"][0]["task_instruction"]="Compute ratio of 319 and 80"
+        self.assertEqual(category(),"latest_prompt_accessible")
+        step["params"]["tasks"][0]["task_instruction"]="Compute ratio"
         step["params"]["tasks"][0]["context"]="319"
         self.assertEqual(category(),"history_dependent_candidate")
         step["result"]["subtask_results"][0]["finish_result"]["summary"]="319 / 80 = 4.99"

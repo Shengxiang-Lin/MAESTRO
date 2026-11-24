@@ -95,3 +95,7 @@ V4 permits several explicitly assigned joins and multi-row historical deliveries
 ### Structured joint derivation
 
 Source-free audited two-join chains can replay multiple explicit numeric/date computations and bind a closed structured answer. The joint_derivation kernel changes one computed field, preserving the reviewed result's surface, other fields, and prior evidence. A complete report-local calculation is not pure II3. Compare/verify outputs that expose both raw counts, ambiguous winner semantics, arbitrary prose and general set/association generation remain unsupported by this adapter. The Context accessibility diagnostic remains a literal-copy check, not proof of history necessity.
+
+### Filtered observation cardinality and visibility
+
+The existing joint_derivation atom can perturb one entity-scoped observation count, including a count inside a structured answer. The native witness independently recomputes it from a closed public ledger of distinct IDs and years under an explicit public threshold. No World lookup, new fault category, or extra verifier is used. The O1 latest-history diagnostic calls the real formatter; assignment Context is recorded separately because it is not rendered. This is a literal-copy screen, not proof of semantic history necessity. A narrowly detected pre-existing public project-scope contradiction rejects the trusted reference without modifying it.

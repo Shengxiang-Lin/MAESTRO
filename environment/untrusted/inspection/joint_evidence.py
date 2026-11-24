@@ -503,6 +503,10 @@ def joint_expected(task, tasks, reports):
     """
     tid = task["task_id"]
     latest = reports.get(tid) or {}
+    from .cardinality import cardinality_contract, cardinality_expected
+    cardinality = cardinality_contract(task)
+    if cardinality:
+        return cardinality_expected(task, tasks, reports, cardinality)
     kind = _relation_spec(task, latest, tasks=tasks, reports=reports)
     parents = task.get("depends_on", [])
     external = task.get("external_inputs", [])
@@ -701,6 +705,9 @@ def joint_witness(task, tasks, reports):
     latest = reports.get(task["task_id"]) or {}
     if (latest.get("finish_result") or {}).get("status") != "done":
         return None
+    if proof.get("cardinality"):
+        from .cardinality import cardinality_witness
+        return cardinality_witness(latest, proof)
     returned = joint_result_rows(latest, task["outputs"]["typed_relation"], proof.get("structured"))
     if returned is None or not returned or _bag(returned) == _bag(proof["expected"]):
         return None
@@ -762,6 +769,9 @@ def result_only_surface(report, proof):
     derivation. Preserve the reviewed scalar surface and fail closed on
     ambiguous output mentions or output/operand aliasing.
     """
+    if proof.get("cardinality"):
+        from .cardinality import count_surface
+        return count_surface(report, proof)
     if proof.get("structured"):
         return bool(structured_mutable_fields(report, proof))
     finish = report.get("finish_result") or {}

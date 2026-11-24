@@ -6,8 +6,28 @@ Stage-3 Clean Reference. Stage 4 requires supplied Stage-3 episodes.
 from __future__ import annotations
 
 from collections import defaultdict
+import re
 
 from environment.trusted.main.trajectory_builder import build_episode
+
+
+def trusted_scope_conflict(assignment: dict, report: dict) -> bool:
+    """Narrow public scope guard for an explicitly bound project ID.
+
+    Do not compare arbitrary IDs in a report: only explicit positive
+    claims that a dossier/event was mapped or linked to a project.
+    """
+    text = str(assignment.get("task_instruction") or "")
+    assigned = set(re.findall(r"\bpreviously returned project[ _]id\s*['\"]?(PRJ-[A-Za-z0-9]+)", text, re.I))
+    if len(assigned) != 1 or not re.search(r"project[ _]id\s*=\s*project[ _]id", text, re.I):
+        return False
+    finish = report.get("finish_result") or {}
+    narrative = str(finish.get("summary") or "") + "\n" + str(report.get("trace_summary") or "")
+    mapped = set(re.findall(
+        r"\bmapped\s+(?:this|the) dossier\s+to\s+project\s+['\"]?(PRJ-[A-Za-z0-9]+)",
+        narrative, re.I))
+    linked = set(re.findall(r"\blinked\s+to\s+project\s+['\"]?(PRJ-[A-Za-z0-9]+)", narrative, re.I))
+    return bool(len(mapped) == 1 and mapped == linked and mapped.isdisjoint(assigned))
 
 
 def validate_clean_episode(expected: dict, supplied: dict) -> None:
@@ -43,7 +63,9 @@ def validate_clean_episode(expected: dict, supplied: dict) -> None:
                 or len(actual) != len(trusted)
                 or len(assigned) != len(trusted)):
             raise ValueError("stage4_external_clean_batch_mismatch")
-        for delivered, known in zip(actual, trusted):
+        for delivered, known, assignment in zip(actual, trusted, assigned):
+            if trusted_scope_conflict(assignment, delivered):
+                raise ValueError("stage4_trusted_public_project_scope_conflict")
             if (delivered.get("finish_result") != known["finish_result"]
                     or delivered.get("model") != known["model"]):
                 raise ValueError("stage4_external_clean_report_mismatch")
