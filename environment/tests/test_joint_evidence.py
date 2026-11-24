@@ -69,8 +69,8 @@ class PublicJointTests(unittest.TestCase):
            "goal_operation":{"op":"temporal_midpoint"},
            "input_fields":["date_a","date_b"],"output_field":"midpoint_date"}
         fmt={"id":"fmt","op":"goal_format","inputs":["calc"],
-             "bindings":{"answer":"midpoint_date"},"field_types":{"answer":"date"},
-             "output_kind":"single_entity","output_field":"answer"}
+             "bindings":{"answer":"midpoint_date"},"field_types":{"answer":"str"},
+             "output_kind":"date_time","output_field":"answer"}
         t=task("t",["answer"],["p","q","r"],[j1,j2,d,fmt])
         tasks={x["task_id"]:x for x in [a,b,c,t]}
         instr=("Using the previously returned evidence, match the entity 'Harrowgate Valley' "

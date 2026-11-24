@@ -227,14 +227,15 @@ def _named_entity_join(text, task, reports, tasks):
     # An explicit common key with match/join/filter semantics, or the
     # same named entity visibly selected from the public parent result.
     key = r"(?:entity final|entity name)"
-    explicit_key = re.search(
+    key_clauses = re.findall(
         r"(?:using|on|by|against)\s+(?:the\s+)?(?:field\s+)?['\"]?" + key +
-        r"['\"]?(?:\s+field)?(?:\s+(?:as\s+the\s+(?:join |matching )?key|equality)|\s*(?:=|equals))",
+        r"['\"]?(?:\s+field)?(?:\s+(?:as\s+the\s+(?:join |matching )?key|equality)|\s*=\s*" + key + r")",
         text)
-    if explicit_key is None:
-        explicit_key = re.search(r"\b" + key + r"['\"]?\s+(?:equals|=)", text)
+    # One explicit equality for two joins is not sufficient by itself.
+    # A named selected entity can alternatively bind all three reports.
+    explicit_key = len(key_clauses) >= len(joins)
     if reports is None or tasks is None:
-        return bool(explicit_key)
+        return explicit_key
     singleton = []
     attrs = []
     for pid in task["depends_on"]:
@@ -264,10 +265,14 @@ def _named_entity_join(text, task, reports, tasks):
     if any(x != entity and x not in {"entity final", "date a", "date b", "metric a", "metric b"}
            for x in bound):
         return False
-    return bool(explicit_key or (
-        re.search(r"(?<!\w)" + re.escape(entity) + r"(?!\w)", text)
-        and re.search(r"\b(?:match|join|filter|corresponding|cross-reference|cross reference)\b", text)
-    ))
+    named = re.escape(entity)
+    # A selected entity must be explicitly associated with matching or
+    # a filter, not just appear somewhere in a narrative/input inventory.
+    selection = re.search(
+        r"\b(?:match|join|filter|locate|identify|find|retain|isolate|retrieve|extract)"
+        r"[^.!?]{0,180}(?<!\w)" + named + r"(?!\w)", text)
+    selected_key = bool(chosen or selection)
+    return bool(explicit_key or selected_key)
 
 
 def _relation_spec(task, report, *, tasks=None, reports=None):

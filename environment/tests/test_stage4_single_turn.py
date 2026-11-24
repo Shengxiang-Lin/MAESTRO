@@ -333,7 +333,7 @@ class SingleTurnSelectionTests(unittest.TestCase):
         a=journal(None)
         a["private_audit"]["runtime"]["detected_conflicts"]=[{
             "kind":"explicit_independent_claim_disagreement","latest_round":1}]
-        b=journal("Local issue")
+        b=journal(None)
         b["private_audit"]["observable_issue_snapshots"][0]["issues"].extend([{
             "reported_round":1,"task_id":"A","kind":"arithmetic_inconsistency",
             "issue_type":"II3","report_scope":"inter_report","evidence":"Joint issue"},
