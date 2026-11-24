@@ -225,6 +225,7 @@ def generate_turns(
     max_rounds: int = 16, max_cost: int = 80, max_retries: int = 1,
     max_parallel_tasks: int = 4, workers: int = 4,
     atomic_fault_kinds: list[str] | None = None,
+    perturbation_operations: list[str] | None = None,
     max_candidates_per_round: int | None = None,
     max_distractors_per_fault: int | None = None,
     max_selected_per_round: int | None = None,
@@ -294,12 +295,14 @@ def generate_turns(
         type(target_main_turns) is not int or target_main_turns < 1
     ):
         raise ValueError("invalid_global_main_turn_budget")
-    kinds = list(atomic_fault_kinds or [
-        "no_result", "incomplete_retrieval", "done_but_incomplete",
-        "wrong_retrieval", "wrong_entity_binding", "computation_error",
-        "report_missing",
-        "result_summary_conflict", "fabricated_claim",
-    ])
+    from .perturbation import OPERATIONS, variants_for, describe
+    if atomic_fault_kinds is not None and perturbation_operations is not None:
+        raise ValueError("choose_operations_or_explicit_kernel_test_subset")
+    operations = list(perturbation_operations if perturbation_operations is not None else OPERATIONS)
+    kinds = (list(atomic_fault_kinds) if atomic_fault_kinds is not None
+             else variants_for(operations))
+    if atomic_fault_kinds is not None:
+        operations = sorted({describe(k)["operation"] for k in kinds})
     if (not kinds or any(kind not in ATOM_TO_MODE for kind in kinds)
             or len(kinds) != len(set(kinds))):
         raise ValueError("invalid_atomic_fault_kinds")
@@ -310,7 +313,9 @@ def generate_turns(
         "round_sampling_strategy": round_sampling_strategy,
         "seed": seed,
         "scenario_mode": "single_turn",
-        "atomic_fault_kinds": kinds,
+        "perturbation_operations": operations,
+        "perturbation_kernels": kinds,
+        "observable_issue_schema": "maestro.observable_issue.v2",
         "candidate_strategy": "enumerate",
         "max_candidates_per_round": max_candidates_per_round,
         "max_distractors_per_fault": max_distractors_per_fault,
@@ -939,8 +944,14 @@ def generate_turns(
             if row["candidate_index"] in attempted
             and published_decision(row["candidate_index"])
         )
+        accepted_by_scenario = Counter(
+            row["realized_scenario"] for row in selection_rows
+            if row["candidate_index"] in attempted
+            and published_decision(row["candidate_index"])
+        )
         keys = sorted(pools, key=lambda key: (
-            key not in failed_keys, accepted_by_round[key[:2]], key
+            accepted_by_scenario[key[2]], key not in failed_keys,
+            accepted_by_round[key[:2]], key
         ))
         next_active = set()
         while remaining and any(pools.values()):
@@ -956,6 +967,7 @@ def generate_turns(
                 row = pools[key].pop(0)
                 next_active.add(row["candidate_index"])
                 accepted_by_round[key[:2]] += 1
+                accepted_by_scenario[key[2]] += 1
                 backfilled_groups.add(key[:2])
                 remaining -= 1
                 made_progress = True
@@ -1060,6 +1072,9 @@ def generate_turns(
         Counter(row.get("recovery_effect") or "unknown"
                 for row in published_rows).items()
     ))
+    selection_stats["published_by_perturbation"] = dict(sorted(Counter(
+        describe(row.get("atom_kind"))["operation"] for row in published_rows
+    ).items()))
     selection_stats["published_by_fault_kind"] = dict(sorted(
         Counter(row.get("atom_kind") or "unknown"
                 for row in published_rows).items()

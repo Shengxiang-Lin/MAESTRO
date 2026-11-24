@@ -13,7 +13,7 @@ stage** then runs the deterministic Macro Oracle, generates independently
 reviewed Sub-Agent feedback and builds fully reviewed, dependency-safe clean
 Main trajectories. The untrusted stage changes only the newest feedback batch
 of an accepted clean trajectory, identifies a genuinely Main-observable
-A/B1/B2/B3 issue, and publishes one independently reviewed next decision.
+I1/I2/I3/II1/II2/II3 issue, and publishes one independently reviewed next decision.
 
 ## Run a canonical 500-candidate batch
 

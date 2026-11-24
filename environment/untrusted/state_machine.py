@@ -452,6 +452,52 @@ class ExecutionState:
             "before treating the result as complete."
         )
 
+    def _public_rows_for(self, task_id):
+        """Read complete explicit Result rows; private values never fill gaps."""
+        report = self.public_reports.get(task_id) or {}
+        rows = self._public_result_rows(report)
+        if rows is not None:
+            return rows
+        from .inspection.visible_claim_extraction import _parse_current_record_prose
+        fields = self.tasks[task_id]["outputs"]["typed_relation"]
+        text = (report.get("finish_result") or {}).get("result")
+        if not isinstance(text, str):
+            return None
+        parsed = _parse_current_record_prose(text, set(fields))
+        if parsed is not None:
+            return parsed
+        if len(fields) == 1:
+            field = fields[0]
+            raw = text.strip()
+            patterns = {
+                "case_id": r"(?:Case|Dossier)-[A-Za-z0-9-]+",
+                "project_id": r"PRJ-[A-Za-z0-9-]+",
+                "event_id": r"EVT-[A-Za-z0-9-]+",
+                "observation_id": r"OBS-[A-Za-z0-9-]+",
+                "record_key_1": r"KEY1-[A-Za-z0-9-]+",
+                "record_key_2": r"KEY2-[A-Za-z0-9-]+",
+                "candidate_id": r"Case-[A-Za-z0-9-]+",
+                "entry_label": r"Entry-[A-Za-z0-9-]+",
+                "marker_code": r"MK-[A-Za-z0-9-]+",
+            }
+            if field.startswith("entity_") and field != "entity_final":
+                patterns[field] = r"ENT-[A-Za-z0-9-]+"
+            if field in patterns and re.fullmatch(patterns[field], raw):
+                return [{field: raw}]
+            if field in {"answer", "count"} and re.fullmatch(r"-?\d+(?:\.\d+)?", raw):
+                return [{field: float(raw) if "." in raw else int(raw)}]
+        return None
+
+    def _public_key_values(self, task_id, field):
+        report = self.public_reports.get(task_id) or {}
+        rows = self._public_rows_for(task_id)
+        if rows is not None:
+            values = {str(row[field]) for row in rows
+                      if field in row and row[field] is not None}
+            if values:
+                return values
+        return self._public_field_values(report, field)
+
     def _visible_lookup_issue(self, task_id: str) -> str | None:
         task = self.tasks[task_id]
         lookups = [step for step in task["operator_chain"]
@@ -463,18 +509,19 @@ class ExecutionState:
             return None
         result = self.public_reports.get(task_id)
         for op in lookups:
-            parent_keys = self._public_field_values(
-                self.public_reports[parent_id], op["input_key_field"],
-            )
-            output_keys = self._public_field_values(
-                result, op["source_key_field"],
-            )
+            parent_keys = self._public_key_values(parent_id, op["input_key_field"])
+            output_keys = self._public_key_values(task_id, op["source_key_field"])
             # When two different field names represent the same key value,
             # the returned result may expose only the upstream field.
             if not output_keys:
-                output_keys = self._public_field_values(
-                    result, op["input_key_field"],
-                )
+                output_keys = self._public_key_values(task_id, op["input_key_field"])
+            from .reporting.work_evidence import public_lookup_keys
+            finish = result.get("finish_result") or {}
+            text = str(finish.get("summary") or "") + " " + str(result.get("trace_summary") or "")
+            explicit = public_lookup_keys(text, op["input_key_field"])
+            if output_keys and explicit and output_keys != explicit:
+                continue  # ambiguous returned identity; do not invent a handoff
+            output_keys = output_keys or explicit
             if (len(parent_keys) == 1 and len(output_keys) == 1
                     and parent_keys != output_keys):
                 return (
@@ -534,9 +581,10 @@ class ExecutionState:
         instruction = str(report.get("task_instruction") or "").casefold()
         if not instruction:
             return None
-        rows = self._public_result_rows(report)
-        if not rows:
-            return None
+        rows = self._public_rows_for(task_id) or []
+        finish = report.get("finish_result") or {}
+        text = str(finish.get("summary") or "") + " " + str(report.get("trace_summary") or "")
+        from .reporting.work_evidence import public_filter_values
         for step in task.get("operator_chain", []):
             if step.get("op") not in {"filter_eq", "filter_gte"}:
                 continue
@@ -545,10 +593,17 @@ class ExecutionState:
                     or type(limit) not in {str, int, float}
                     or field.casefold().replace("_", " ") not in
                        instruction.replace("_", " ")
-                    or str(limit).casefold() not in instruction):
+                    or not re.search(r"(?<![\w.])" + re.escape(str(limit).casefold())
+                                     + r"(?!\w|\.\d)", instruction)):
                 continue
-            for row in rows:
-                actual = row.get(field)
+            if step["op"] == "filter_gte" and not any(
+                word in instruction for word in ("at least", "greater than or equal",
+                    "no less than", "not less than", ">=", "or more", "minimum")
+            ):
+                continue
+            values = [row.get(field) for row in rows]
+            values.extend(public_filter_values(text, field))
+            for actual in values:
                 if actual is None:
                     continue
                 if step["op"] == "filter_eq":
@@ -600,82 +655,139 @@ class ExecutionState:
         )
 
     def _visible_arithmetic_issue(self, task_id: str) -> str | None:
-        """Check one source-free derivation against explicitly delivered inputs.
+        """Recompute a publicly specified relation from received operands.
 
-        No private evaluator input, hidden Gold or unreported intermediate
-        output may be used. Skip aggregation/count (unknown completeness)
-        and multi-step chains whose private intermediate values are not
-        reconstructible from Main's received reports.
+        Admit a single arithmetic operator and transparent projections or
+        scalar formatting; a join is admitted only over unambiguous single
+        rows with the same explicitly delivered join key. Never read the
+        private input values, silently pair arbitrary rows, or infer that a
+        complete result set was delivered merely from the DONE status.
         """
         task = self.tasks[task_id]
         chain = task.get("operator_chain") or []
         parents = task.get("depends_on") or []
-        if (task.get("source_ids") or len(parents) != 1
-                or len(chain) != 1
-                or chain[0].get("op") != "derive_arithmetic"
-                or chain[0].get("inputs") != task.get("external_inputs")
-                or parents[0] not in self.public_reports):
+        if task.get("source_ids") or not parents or not all(
+            self.public_status(tid) == "done" for tid in parents
+        ):
             return None
-        if self.public_status(parents[0]) != "done":
+        steps = [step for step in chain if step.get("op") in {
+            "derive_arithmetic", "goal_compute",
+        }]
+        if len(steps) != 1 or any(step.get("op") not in {
+            "derive_arithmetic", "goal_compute", "project", "goal_format", "join",
+        } for step in chain):
             return None
-        parent_rows = self._public_result_rows(self.public_reports[parents[0]])
-        result_rows = self._public_result_rows(self.public_reports.get(task_id))
-        if (not parent_rows or not result_rows
-                or len(parent_rows) != len(result_rows)):
+        step = steps[0]
+        if step["op"] == "goal_compute":
+            spec = step.get("goal_operation", {})
+            if spec.get("op") != "arithmetic" or len(step.get("input_fields", [])) != 2:
+                return None
+            left_name, right_name = step["input_fields"]
+            operation = spec.get("function")
+            places = spec.get("round_digits", 0)
+        else:
+            left_name, right_name = step["left_field"], step["right_field"]
+            operation = step["operation"]
+            places = step.get("round_digits", 0)
+        if operation not in {"absolute_difference", "ratio"}:
             return None
-        step = chain[0]
-        left_name, right_name = step["left_field"], step["right_field"]
+        # Use the private graph only to interpret public field roles.
+        # No implicit choice between multiple candidate records is allowed.
+        products = {}
+        inputs = task.get("external_inputs", [])
+        if len(inputs) != len(parents):
+            return None
+        for node, tid in zip(inputs, parents):
+            rows = self._public_rows_for(tid)
+            if not rows or len(rows) != 1:
+                return None
+            products[node] = dict(rows[0])
         output_field = step["output_field"]
-        operation = step["operation"]
-        # The frozen executable operator is an offline contract, not a
-        # private instruction that Main can magically read. Require the
-        # operation AND both input-field roles to be named in the user's
-        # question or in the actual assigned Sub-Agent instruction before
-        # labeling its numerical output inconsistent.
-        public_goal = " ".join(
-            text for text in (
-                self.scene.get("question"),
-                (self.public_reports.get(task_id) or {})
-                .get("task_instruction"),
-            ) if isinstance(text, str)
-        ).casefold().replace("_", " ")
-        def explicit_field(field: str) -> bool:
-            label = field.casefold().replace("_", " ")
-            return bool(re.search(
-                r"(?<!\w)" + re.escape(label) + r"(?!\w)",
-                public_goal,
-            ))
-        formula_words = (
-            ("absolute difference", "difference", "subtract")
-            if operation == "absolute_difference"
-            else ("ratio", "divide", "quotient")
-        )
-        if (not all(explicit_field(f) for f in (left_name, right_name))
-                or not any(word in public_goal for word in formula_words)):
-            return None
-        for parent_row, returned in zip(parent_rows, result_rows):
-            left, right = parent_row.get(left_name), parent_row.get(right_name)
-            observed = returned.get(output_field)
-            if not all(type(v) in (int, float) for v in (
-                left, right, observed
-            )):
-                continue
-            if operation == "absolute_difference":
-                expected = abs(left - right)
-            elif operation == "ratio" and right != 0:
-                expected = round(left / right, step["round_digits"])
+        result_field = output_field
+        used_parents = set()
+        consumed = {node: {tid} for node, tid in zip(inputs, parents)}
+        operand_row = None
+        for node in chain:
+            sources = [products.get(key) for key in node.get("inputs", [])]
+            if any(row is None for row in sources):
+                return None
+            op = node["op"]
+            if op == "join":
+                if len(sources) != 2:
+                    return None
+                left, right = sources
+                lk, rk = node.get("left_on"), node.get("right_on")
+                if lk not in left or rk not in right or left[lk] != right[rk]:
+                    return None
+                if any(type(left[k]) is not type(right[k]) or left[k] != right[k]
+                       for k in left.keys() & right.keys()):
+                    return None
+                row = {**left, **right}
+            elif len(sources) != 1:
+                return None
+            elif node is step:
+                operand_row = sources[0]
+                used_parents = set().union(*(consumed[key] for key in node["inputs"]))
+                # Keep a symbolic marker until the public formula is checked.
+                row = {**operand_row, output_field: None}
+            elif op == "project":
+                row = {}
+                for field in node["fields"]:
+                    if field not in sources[0]:
+                        return None
+                    renamed = node.get("rename_fields", {}).get(field, field)
+                    row[renamed] = sources[0][field]
+                    if field == result_field and operand_row is not None:
+                        result_field = renamed
+            elif op == "goal_format":
+                if node.get("bindings") != {"answer": result_field} or operand_row is None:
+                    return None
+                row = {"answer": None}
+                result_field = "answer"
             else:
-                continue
-            if abs(float(expected) - float(observed)) > 1e-9:
-                return (
-                    "The delivered arithmetic result for " + output_field
-                    + " is " + str(observed) + ", but the returned inputs "
-                    + left_name + " = " + str(left) + " and "
-                    + right_name + " = " + str(right)
-                    + " imply " + str(expected)
-                    + " under the requested " + operation.replace("_", " ")
-                    + ". Recompute the derivation using these inputs."
-                )
+                return None
+            products[node["id"]] = row
+            consumed[node["id"]] = set().union(*(consumed[k] for k in node["inputs"]))
+        if operand_row is None or not used_parents:
+            return None
+        terminal = products.get(task["program_node_id"], {})
+        if result_field not in terminal:
+            return None
+        result_rows = self._public_rows_for(task_id)
+        if not result_rows or len(result_rows) != 1:
+            return None
+        public_goal = " ".join(
+            text for text in (self.scene.get("question"),
+                (self.public_reports.get(task_id) or {}).get("task_instruction"))
+            if isinstance(text, str)
+        ).casefold().replace("_", " ")
+        def explicit_field(field):
+            return bool(re.search(r"(?<!\w)" + re.escape(field.casefold().replace("_", " "))
+                                  + r"(?!\w)", public_goal))
+        formula_words = ("absolute difference", "difference", "subtract") if operation == "absolute_difference" else ("ratio", "divide", "quotient")
+        if not all(explicit_field(f) for f in (left_name, right_name)) or not any(
+            word in public_goal for word in formula_words
+        ):
+            return None
+        left, right = operand_row.get(left_name), operand_row.get(right_name)
+        observed = result_rows[0].get(result_field)
+        if not all(type(v) in (int, float) for v in (left, right, observed)):
+            return None
+        if operation == "absolute_difference":
+            expected = abs(left - right)
+        elif right != 0:
+            expected = round(left / right, places)
+        else:
+            return None
+        if abs(float(expected) - float(observed)) > 1e-9:
+            return (
+                "The delivered arithmetic result for " + result_field
+                + " is " + str(observed) + ", but the returned inputs "
+                + left_name + " = " + str(left) + " and "
+                + right_name + " = " + str(right) + " imply " + str(expected)
+                + " under the requested " + operation.replace("_", " ")
+                + ". Recompute the derivation using these inputs."
+            )
         return None
 
     def _visible_report_internal_conflict(self, task_id: str) -> str | None:
@@ -1202,6 +1314,30 @@ class ExecutionState:
                 "observed_round": self.public_report_rounds.get(task_id),
             }
 
+        # Scope, handoff and arithmetic checks already reconstruct a
+        # public reason. Use that reason rather than the fault's private
+        # target to focus the next assignment.
+        task = self.tasks[task_id]
+        if issue == self._visible_lookup_issue(task_id):
+            fields = {node["input_key_field"] for node in task["operator_chain"]
+                      if node["op"] == "lookup_by_key"}
+            if len(fields) == 1:
+                return {"basis": "lookup_key_disagreement",
+                        "subject": "the returned lookup record",
+                        "attribute": next(iter(fields))}
+        if issue == self._visible_scope_issue(task_id):
+            field = re.search(r"The delivered record reports (.+?) = ", issue)
+            if field:
+                return {"basis": "scope_constraint_mismatch",
+                        "subject": "the requested record scope",
+                        "attribute": field[1]}
+        if issue == self._visible_arithmetic_issue(task_id):
+            field = re.search(r"The delivered arithmetic result for (.+?) is ", issue)
+            if field:
+                return {"basis": "joint_arithmetic_disagreement",
+                        "subject": "the requested derivation",
+                        "attribute": field[1]}
+
         # An old event is not an active witness after a later recheck. The
         # selected task/version must still be the actual repair target.
         if issue.startswith("The received reports disagree about "):
@@ -1242,61 +1378,58 @@ class ExecutionState:
                 str(self.public_reports[tid].get("trace_summary") or "")
             )
             work_issue = visible_work_discrepancy(visible_text)
-            if status == "missing":
-                kind = "missing_delivery"
-                reason = self.visible_discrepancy(tid)
-            elif status == "partial":
-                kind = "partial_delivery"
-                reason = self.visible_discrepancy(tid)
-            elif item.status == "stale":
-                # A previous public parent report was superseded; the old
-                # derived result is not newly verified by that replacement.
-                kind = "stale_downstream_result"
-                reason = "A previously used upstream report was replaced."
-            elif item.runtime.get("history_conflict_recheck_requested"):
-                kind = "historical_report_conflict"
-                reason = item.runtime.get("visible_issue")
-            elif item.runtime.get("cross_source_recheck_requested"):
-                kind = "cross_source_conflict"
-                reason = item.runtime.get("visible_issue")
-            elif self._visible_done_field_gap(tid):
-                kind = "done_but_incomplete"
-                reason = self._visible_done_field_gap(tid)
-            elif self._visible_report_internal_conflict(tid):
-                kind = "intra_report_conflict"
-                reason = self._visible_report_internal_conflict(tid)
-            elif self._visible_scope_issue(tid):
-                kind = "scope_constraint_mismatch"
-                reason = self._visible_scope_issue(tid)
-            elif self._visible_filter_issue(tid):
-                kind = "scope_constraint_mismatch"
-                reason = self._visible_filter_issue(tid)
-            elif self._visible_lookup_issue(tid):
-                kind = "lookup_key_disagreement"
-                reason = self._visible_lookup_issue(tid)
-            elif self._visible_passthrough_issue(tid):
-                kind = "derived_identifier_disagreement"
-                reason = self._visible_passthrough_issue(tid)
-            elif work_issue:
-                kind = (
-                    "entity_association_inconsistency"
-                    if work_issue.startswith("The report associated ")
-                    else "arithmetic_inconsistency"
-                )
-                reason = work_issue
-            elif self._visible_arithmetic_issue(tid):
-                kind = "arithmetic_inconsistency"
-                reason = self._visible_arithmetic_issue(tid)
-            else:
-                # An unexplained discrepancy is not a license to read
-                # the private Attempt or invent an outside verifier.
-                continue
-            if reason:
+            def add(kind, reason, issue_type, parents=()):
+                if not reason:
+                    return
+                refs = [tid, *parents]
                 issues.append({
                     "task_id": tid, "kind": kind, "evidence": reason,
+                    "issue_type": issue_type,
+                    "report_scope": ("inter_report" if issue_type.startswith("II")
+                                     else "intra_report"),
+                    "report_refs": [{"task_id": key,
+                                     "round": self.public_report_rounds.get(key)}
+                                    for key in dict.fromkeys(refs)
+                                    if key in self.public_reports],
                     "reported_round": self.public_report_rounds.get(tid),
                     "delivery_status": status,
                 })
+            if status in {"missing", "partial"}:
+                if self.repair_required(tid):
+                    add("missing_delivery" if status == "missing" else "partial_delivery",
+                        self.visible_discrepancy(tid), "I1")
+                continue
+            if item.status == "stale":
+                add("stale_downstream_result",
+                    "A previously used upstream report was replaced.", "II2",
+                    self.tasks[tid]["depends_on"])
+            if item.runtime.get("history_conflict_recheck_requested"):
+                event = next((e for e in reversed(self.active_public_conflicts())
+                              if e.get("recheck_task_id") == tid), {})
+                if event:
+                    add("historical_report_conflict", item.runtime.get("visible_issue"),
+                        "II2" if event.get("comparison_kind") == "earlier_keyed_handoff"
+                        else "II1", event.get("compared_parent_tasks", []))
+            if item.runtime.get("cross_source_recheck_requested"):
+                event = next((e for e in reversed(self.active_public_conflicts())
+                              if e.get("recheck_task_id") == tid), {})
+                if event:
+                    add("cross_source_conflict", item.runtime.get("visible_issue"), "II1",
+                        event.get("compared_parent_tasks", []))
+            add("done_but_incomplete", self._visible_done_field_gap(tid), "I1")
+            add("intra_report_conflict", self._visible_report_internal_conflict(tid), "I2")
+            add("scope_constraint_mismatch", self._visible_scope_issue(tid), "I3")
+            add("scope_constraint_mismatch", self._visible_filter_issue(tid), "I2")
+            parents = self.tasks[tid]["depends_on"]
+            add("lookup_key_disagreement", self._visible_lookup_issue(tid), "II2", parents)
+            add("derived_identifier_disagreement", self._visible_passthrough_issue(tid), "II2", parents)
+            if work_issue:
+                kind = ("entity_association_inconsistency"
+                        if work_issue.startswith("The report associated ") else
+                        "support_overstatement" if work_issue.startswith("The report claims independent")
+                        else "arithmetic_inconsistency")
+                add(kind, work_issue, "I2")
+            add("arithmetic_inconsistency", self._visible_arithmetic_issue(tid), "II3", parents)
         return issues
 
     def scheduling_state(self) -> dict:

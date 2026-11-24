@@ -17,19 +17,11 @@ from environment.generate_question.execution.program_ir import ProgramError
 from environment.untrusted.runtime.faults import Fault, FaultUnsupported, relation_rows, run_attempt
 
 
-# Public names intentionally distinguish *where* the fault occurred from
-# the Main-visible symptom (which may be "done" in multiple categories).
-ATOM_SPECS = {
-    "no_result": ("acquisition", "missing"),
-    "incomplete_retrieval": ("acquisition", "partial"),
-    "done_but_incomplete": ("delivery", "partial"),
-    "wrong_retrieval": ("processing", "wrong"),
-    "computation_error": ("processing", "wrong"),
-    "wrong_entity_binding": ("processing", "wrong"),
-    "report_missing": ("report", "report"),
-    "fabricated_claim": ("report", "report"),
-    "result_summary_conflict": ("report", "report"),
-}
+# The execution adapter derives its dispatch from the canonical operation
+# parameters. There is no separate maintained nine-kind ontology.
+from ..perturbation import VARIANTS
+
+ATOM_SPECS = {key: (spec.surface, spec.executor_mode) for key, spec in VARIANTS.items()}
 
 # Delayed delivery is an EVENT, not a WorkProduct mutation. It is not
 # sampled as a fault until an explicit legal arrival/dispatch contract
@@ -89,7 +81,8 @@ class AtomicFault:
         )
 
     def to_private_dict(self) -> dict:
-        return {**asdict(self), "surface": self.surface,
+        from ..perturbation import describe
+        return {**asdict(self), **describe(self.kind),
                 "executor_mode": ATOM_TO_MODE[self.kind]}
 
 
@@ -145,7 +138,8 @@ def probe_atoms(scene: dict, kinds: Iterable[str]) -> dict[str, list[str]]:
                             and metadata.get("status") != "partial"):
                         continue
                 elif kind in {"wrong_retrieval", "wrong_entity_binding",
-                              "computation_error", "legacy_wrong_evidence"}:
+                              "computation_error", "lookup_key_binding", "filter_selection",
+                              "legacy_wrong_evidence"}:
                     if (altered is None
                             or relation_rows(altered) ==
                             relation_rows(clean[tid])):

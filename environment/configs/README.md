@@ -7,7 +7,7 @@ Three maintained YAML files share the batch root
 | --- | --- | --- |
 | Question | `questions.yaml` | 500 frozen candidate ProblemSpecs; reviewed questions |
 | Trusted | `trusted.yaml` | Sub-Agent Oracle + reviewed reports + clean Main history |
-| Untrusted | `untrusted.yaml` | A/B1/B2/B3 scenario-first single next decision |
+| Untrusted | `untrusted.yaml` | I1/I2/I3/II1/II2/II3 scenario-first single next decision |
 
 ```bash
 python -m environment generate-questions
@@ -54,8 +54,9 @@ trusted generation command.
 A clean reference is mandatory. The 500-batch defaults use 24 candidates
 per round, 8 distractors per fault, 2 selected per round and a **2,000**
 positive-decision budget. These are upper bounds, not guaranteed yields.
-B3 must have a real, independent, publicly visible cross-report witness;
-one fault cannot silently create a B3 label without that evidence.
+II1 requires actually comparable public claims; independent corroboration
+requires explicit separate source origins;
+one perturbation cannot silently create an inter-report label without that evidence.
 
 Fixed safety choices (strict replay, frozen DAG dispatch and no overwrite)
 live in code and are **not configurable YAML switches**. Review failures

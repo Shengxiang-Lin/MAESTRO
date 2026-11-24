@@ -9,6 +9,7 @@ and one pending Main delegation.
 from __future__ import annotations
 
 from copy import deepcopy
+from .perturbation import describe as describe_perturbation
 
 from environment.trusted.main.action_author import (
     _assignment, action_issues, author_delegate_action,
@@ -499,6 +500,7 @@ def build_branch(
         "fault_events_applied": [{
             "task_id": faults[0].task_id,
             "kind": faults[0].atom_kind or faults[0].mode,
+            "perturbation": describe_perturbation(faults[0].atom_kind),
             "actual_execution_round": branch_round - 1,
             "where": "incoming_feedback",
         }],

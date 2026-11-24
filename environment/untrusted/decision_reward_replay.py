@@ -81,7 +81,7 @@ def _rehydrate(state, task_id, report, round_number, audit, positions):
 
 def replay_reward_states(scene, episode, audit, *,
                          max_parallel_tasks=4, max_retries=1,
-                         model_alias="model_1"):
+                         model_alias="model_1", witness_audit=None):
     """Recreate the one decision-time state; never execute a future batch."""
     if episode["task_id"] != scene["task_id"]:
         raise ValueError("scene/episode mismatch")
@@ -155,5 +155,13 @@ def replay_reward_states(scene, episode, audit, *,
                 "teacher batch unavailable in replay state: " +
                 repr(sorted(set(chosen["task_ids"]) - allowed))
             )
+        if witness_audit is not None:
+            witness_audit.update({
+                "observable_issue_snapshots": [{
+                    "decision_round": rnd, "issues": state.observable_issues(),
+                    "private_only": True,
+                }],
+                "runtime": {"detected_conflicts": state.active_public_conflicts()},
+            })
         return [snapshot]
     raise ValueError("single_turn_missing_pending_decision")

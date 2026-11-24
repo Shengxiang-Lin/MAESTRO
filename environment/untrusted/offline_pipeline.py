@@ -719,18 +719,30 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
         from .decision_reward_replay import replay_reward_states
         settings = audit.get("decision_reward_settings") or {}
         try:
+            final_witness = {"fault_events_applied": audit.get("fault_events_applied", [])}
             audit["decision_reward_states"] = replay_reward_states(
                 scene, episode, audit,
                 max_parallel_tasks=settings.get("max_parallel_tasks", 4),
                 max_retries=settings.get("max_retries", 1),
                 model_alias=settings.get("model_alias", model_alias),
+                witness_audit=final_witness,
             )
+            from .scenario.single_turn_selection import current_public_witness
+            from .scenario.observable_scenarios import classify_observable_scenario
+            issues, conflicts = current_public_witness(final_witness, audit["branch_round"])
+            realized = classify_observable_scenario(issues, conflicts)
+            target = (audit.get("event_scenario") or {}).get("target_scenario")
+            if not realized["scenario_id"] or (target and target != realized["scenario_id"]):
+                raise ValueError("reviewed_report_lost_target_public_witness")
+            audit["observable_issue_snapshots"] = final_witness["observable_issue_snapshots"]
+            audit["runtime"]["detected_conflicts"] = final_witness["runtime"]["detected_conflicts"]
             audit["decision_reward_replay_error"] = None
         except (ValueError, KeyError, TypeError) as exc:
-            # Preserve accepted SFT turns; exclude ONLY unsafe reward rows.
-            # The private publisher records the explicit missing coverage.
+            # A one-step positive requires a reproducible FINAL witness.
             audit["decision_reward_states"] = []
             audit["decision_reward_replay_error"] = str(exc)[:300]
+            failure = "final_public_witness_or_dispatch_not_reproducible"
+            outcome = "main_action_not_accepted"
     audit["candidate_local_turns"] = deepcopy(turns)
     audit["main_action_reviews"] = reviews
     audit["outcome"] = outcome

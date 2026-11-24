@@ -170,7 +170,7 @@ class PublicCorroborationTests(unittest.TestCase):
         self.assertIn("link_a", scheduling["repair"])
         self.assertEqual(
             classify_observable_scenario(issues, conflicts)["matched_scenarios"],
-            ["B3"],
+            ["II1"],
         )
 
     def test_offline_b3_pilot_without_internal_conflict_detector(self):
@@ -245,7 +245,7 @@ class PublicCorroborationTests(unittest.TestCase):
             independent[0]["claim"]["attribute"], "entity_0",
         )
         realized = classify_observable_scenario([], independent)
-        self.assertEqual(realized["scenario_id"], "B3")
+        self.assertEqual(realized["scenario_id"], "II1")
 
 
 if __name__ == "__main__":
