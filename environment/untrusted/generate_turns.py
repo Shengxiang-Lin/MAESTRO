@@ -117,6 +117,7 @@ def _signature(inputs: tuple[Path, Path], settings: dict) -> dict:
         "inspection/history_reports.py", "inspection/visible_history.py", "inspection/visible_claim_state.py",
         "inspection/visible_claim_extraction.py",
         "inspection/joint_evidence.py",
+        "inspection/cardinality.py",
         "reporting/joint_delivery.py",
         "inspection/claim_comparison.py",
         "orchestration/main_decision_contract.py",

@@ -356,7 +356,10 @@ class SingleTurnSelectionTests(unittest.TestCase):
         ep={"trajectory":[step]}
         def category():
             return joint_accessibility(issues,ep,["A"],2)[0]["accessibility"]
-        self.assertEqual(category(),"context_accessible")
+        self.assertEqual(category(),"history_dependent_candidate")
+        step["params"]["tasks"][0]["task_instruction"]="Compute ratio of 319 and 80"
+        self.assertEqual(category(),"latest_prompt_accessible")
+        step["params"]["tasks"][0]["task_instruction"]="Compute ratio"
         step["params"]["tasks"][0]["context"]="319"
         self.assertEqual(category(),"history_dependent_candidate")
         step["result"]["subtask_results"][0]["finish_result"]["summary"]="319 / 80 = 4.99"

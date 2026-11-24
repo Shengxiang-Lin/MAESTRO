@@ -654,9 +654,16 @@ def run_attempt(
                    "derive_great_circle", "derive_comparison", "goal_compute"}
         ordered = [(step, relation) for step, relation in reversed(clean_steps)
                    if step["op"] in derived and len(relation.rows) == 1]
+        from ..inspection.cardinality import cardinality_contract
+        cardinality = cardinality_contract(task)
+        if cardinality:
+            ordered = [(step, relation) for step, relation in ordered
+                       if step["id"] == cardinality["count_node"]]
+            if not ordered:
+                raise FaultUnsupported("joint_derivation_no_single_ledger_group")
         # For a structured result only corrupt one bound numeric/date
         # derivation. Preserve winner labels and all passthrough operands.
-        if isinstance(correct.rows[0]["values"][correct.columns[0]], dict):
+        if not cardinality and isinstance(correct.rows[0]["values"][correct.columns[0]], dict):
             from ..inspection.joint_evidence import structured_binding_fields
             spec = structured_binding_fields(task)
             if not spec:

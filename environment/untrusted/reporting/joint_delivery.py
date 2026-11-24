@@ -23,6 +23,10 @@ def render_joint_delivery(base, task, attempt, reviewed):
         raise FaultUnsupported("joint_delivery_requires_scalar_output")
     field = fields[0]
     old, new = old_rows[0]["values"][field], new_rows[0]["values"][field]
+    from ..inspection.cardinality import cardinality_contract
+    cardinality = cardinality_contract(task)
+    if cardinality:
+        return _render_cardinality(base, reviewed, old, new, cardinality)
     spec = structured_binding_fields(task)
     structured = isinstance(old, dict) or isinstance(new, dict)
     old_answer, new_answer = old, new
@@ -64,6 +68,57 @@ def render_joint_delivery(base, task, attempt, reviewed):
     parsed = joint_result_rows(result, fields, spec if structured else None)
     if not parsed or len(parsed) != 1 or parsed[0][field] != new_answer:
         raise FaultUnsupported("joint_delivery_changed_literal_not_aligned")
+    return result, {"status": "accepted", "mode": "controlled_untrusted_report",
+                    "fault_surface": "execution", "llm_authored": False,
+                    "same_reviewed_surface": True}
+
+
+def _render_cardinality(base, reviewed, old_answer, new_answer, contract):
+    """Same reviewed surface; only the count may change."""
+    from ..inspection.cardinality import count_result, _count_matches
+    key = contract["key"]
+    if key == "answer":
+        old, new = old_answer, new_answer
+    else:
+        if (not isinstance(old_answer, dict) or not isinstance(new_answer, dict)
+                or set(old_answer) != set(new_answer) or set(old_answer) != set(contract["bindings"])
+                or any(old_answer[k] != new_answer[k] for k in old_answer if k != key)):
+            raise FaultUnsupported("joint_cardinality_non_count_field_changed")
+        old, new = old_answer[key], new_answer[key]
+        if any(old == v for k, v in old_answer.items() if k != key):
+            raise FaultUnsupported("joint_cardinality_ambiguous_count_literal")
+    if type(old) is not int or type(new) is not int or old == new or new < 0:
+        raise FaultUnsupported("joint_cardinality_invalid_count")
+    public = reviewed_public_view(reviewed)
+    result = deepcopy(base)
+    result.pop("_report_mode", None)
+    result["finish_result"] = deepcopy(public["finish_result"])
+    result["trace_summary"] = public.get("trace_summary", {}).get("narrative") or result["finish_result"]["summary"]
+    pattern = _literal_pattern(old)
+    if count_result(result, contract) != old or len(pattern.findall(result["finish_result"]["result"])) != 1:
+        raise FaultUnsupported("joint_cardinality_ambiguous_result")
+    if isinstance(old_answer, dict) and any(
+        not _literal_pattern(v).search(result["finish_result"]["result"])
+        for k, v in old_answer.items() if k != key
+    ):
+        raise FaultUnsupported("joint_cardinality_other_fields_not_aligned")
+    # Do not rewrite unrelated numbers in narration. All occurrences
+    # must be explicitly count-bound, otherwise fail closed.
+    for surface, container in (("summary", result["finish_result"]), ("trace_summary", result)):
+        text = container[surface]
+        spans = [m.span(1 if m[1] is not None else 2) for m in _count_matches(text)]
+        # Explicit count language from reviewed execution narration.
+        import re
+        spans.extend(m.span(1) for m in re.finditer(
+            r"\b(?:count(?:ed)?|total|result(?:ing)? count|count result)\s*(?:is|of|was|=|:|yielded|returned)?\s*(\d+)\b", text, re.I))
+        for m in pattern.finditer(text):
+            if m.span() not in spans:
+                raise FaultUnsupported("joint_cardinality_ambiguous_narrative_literal")
+        container[surface] = pattern.sub(lambda _: str(new), text)
+    result["finish_result"]["result"] = pattern.sub(lambda _: str(new), result["finish_result"]["result"])
+    result = sanitize_public_report(result)
+    if count_result(result, contract) != new:
+        raise FaultUnsupported("joint_cardinality_changed_count_not_aligned")
     return result, {"status": "accepted", "mode": "controlled_untrusted_report",
                     "fault_surface": "execution", "llm_authored": False,
                     "same_reviewed_surface": True}
