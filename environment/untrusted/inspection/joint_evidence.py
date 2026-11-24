@@ -230,7 +230,7 @@ def _relation_spec(task, report):
             comparison = (r"(?:equal to|=)" if op == "filter_eq"
                           else r"(?:at least|greater than or equal to|>=|no less than)")
             if not re.search(r"\b" + re.escape(field) + r"\s+" + comparison
-                             + r"\s+\"?" + re.escape(value) + r"\"?(?![\w.]|\d)", text.rstrip(".")):
+                             + r"\s+\"?" + re.escape(value) + r"\"?(?!\w|\.\d)", text):
                 return None
         if op == "group_count":
             if not _has_field(text, step["field"]) or not re.search(r"count.{0,70}(?:separately|each|per|by)", text):
@@ -360,6 +360,7 @@ def joint_expected(task, tasks, reports):
             row_tokens[token] = (pid, row)
             materialized.append({"values": row, "support": (token,)})
         products[node] = Relation(tuple(fields), tuple(materialized))
+    calculation_operands = []
     try:
         for step in task["operator_chain"]:
             inputs = [products[k] for k in step["inputs"]]
@@ -370,6 +371,16 @@ def joint_expected(task, tasks, reports):
                 len(inputs) != 1 or len(inputs[0].rows) != 1
             ):
                 return None
+            if step["op"] in _DERIVE and step["op"] != "count":
+                if step["op"] == "goal_compute":
+                    used_fields = step["input_fields"]
+                elif step["op"] == "derive_great_circle":
+                    used_fields = [step[k] for k in ("lat_a", "lon_a", "lat_b", "lon_b")]
+                else:
+                    used_fields = [step["left_field"], step["right_field"]]
+                calculation_operands = [
+                    inputs[0].rows[0]["values"][field] for field in used_fields
+                ]
             products[step["id"]] = _apply(step, inputs)
         output = products[task["program_node_id"]]
     except (ProgramError, KeyError, TypeError, ValueError, IndexError, ZeroDivisionError, OverflowError):
@@ -398,7 +409,7 @@ def joint_expected(task, tasks, reports):
     if any(not rows for rows in matched.values()):
         return None
     return {"relation": kind, "field": fields[0], "expected": expected,
-            "operands": matched}
+            "operands": matched, "calculation_operands": calculation_operands}
 
 
 def _bag(rows):
@@ -475,4 +486,5 @@ def result_only_surface(report, proof):
     # absent from the latest report is sufficient to retain history
     # dependence. This is conservative: incidental literal matches can
     # only reduce coverage, never manufacture a witness.
-    return any(not _literal_pattern(value).search(text) for value in operands)
+    necessary = proof.get("calculation_operands") or operands
+    return any(not _literal_pattern(value).search(text) for value in necessary)
