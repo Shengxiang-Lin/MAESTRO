@@ -383,6 +383,14 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
             sanitize_public_report(report) for report in report_list
         ]
     fork = audit["branch_round"]
+    from .scenario.single_turn_selection import (
+        current_public_witness, admissible_realization, joint_accessibility,
+    )
+    from .scenario.observable_scenarios import classify_observable_scenario
+    # Lock the actual 4A classification, not its construction hint.
+    initial_issues, initial_conflicts = current_public_witness(audit, fork)
+    selected_realization = classify_observable_scenario(initial_issues, initial_conflicts)
+    audit["selected_realization"] = selected_realization
     plans = {p["round"]: p for p in audit.get("evidence_plan", [])}
     tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
     catalog = source_catalog(scene)
@@ -731,10 +739,15 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
             from .scenario.observable_scenarios import classify_observable_scenario
             issues, conflicts = current_public_witness(final_witness, audit["branch_round"])
             realized = classify_observable_scenario(issues, conflicts)
-            target = (audit.get("event_scenario") or {}).get("target_scenario")
-            if (not realized["scenario_id"] or (target and target != realized["scenario_id"])
-                    or (target == "II3" and realized["witness_scope"] != "inter_only")):
+            accessibility = joint_accessibility(
+                issues, episode, scene["macro_graph"]["reference_waves"][fork - 2], fork,
+            )
+            if (not admissible_realization(realized)
+                    or realized["scenario_id"] != selected_realization["scenario_id"]
+                    or (realized["scenario_id"] == "II3" and any(
+                        row["accessibility"] == "report_local" for row in accessibility))):
                 raise ValueError("reviewed_report_lost_target_public_witness")
+            audit["joint_evidence_accessibility"] = accessibility
             audit["observable_issue_snapshots"] = final_witness["observable_issue_snapshots"]
             audit["runtime"]["detected_conflicts"] = final_witness["runtime"]["detected_conflicts"]
             audit["decision_reward_replay_error"] = None

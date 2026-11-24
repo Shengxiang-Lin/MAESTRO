@@ -146,7 +146,7 @@ class ScenarioFeasibilityTests(unittest.TestCase):
 
 
 class ScenarioSelectionTests(unittest.TestCase):
-    def test_target_mismatch_is_not_a_training_label(self):
+    def test_target_is_only_a_construction_hint_and_duplicates_are_removed(self):
         plans = [{
             "index": i, "task_id": "Q", "branch_round": 2,
             "target_scenario": scenario,
@@ -177,9 +177,11 @@ class ScenarioSelectionTests(unittest.TestCase):
             plans, [journal, journal], target_main_turns=2,
             max_selected_per_round=None, seed=17,
         )
-        self.assertEqual(selected, {1})
-        self.assertEqual(rows[0]["selection_reason"],
-                         "target_scenario_not_publicly_realized")
+        self.assertEqual(selected, {0})
+        self.assertEqual(rows[0]["realized_scenario"], "I2")
+        self.assertTrue(rows[0]["cross_target_realization"])
+        self.assertEqual(rows[1]["selection_reason"],
+                         "duplicate_public_issue_and_action")
         self.assertEqual(stats["selected_scenarios"], {"I2": 1})
 
     def test_publication_reports_scenarios_and_preserves_prefix(self):

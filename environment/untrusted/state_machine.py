@@ -1046,6 +1046,9 @@ class ExecutionState:
                     prev.runtime["cross_source_recheck_requested"] = True
                     self.detected_conflicts.append({
                         "kind": "explicit_independent_claim_disagreement",
+                        # Independence is certified offline by source-origin metadata.
+                        # The Main-visible conflict is only the cited value disagreement.
+                        "source_independence_certification": "private_origin_metadata",
                         "claim_pair_key": pair,
                         "older_round": earlier["observed_round"],
                         "latest_round": later["observed_round"],
@@ -1311,6 +1314,7 @@ class ExecutionState:
                 add(kind, joint["evidence"], "II3", joint["parent_task_ids"])
                 issues[-1]["joint_relation"] = joint["relation"]
                 issues[-1]["observed_operands"] = joint["operands"]
+                issues[-1]["calculation_operands"] = joint.get("calculation_operands", [])
                 issues[-1]["reported_values"] = joint["returned"]
                 issues[-1]["relation_implied_values"] = joint["expected"]
         return issues

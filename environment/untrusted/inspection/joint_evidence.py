@@ -33,10 +33,10 @@ _COUNTS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
            "eleven": 11, "twelve": 12}
 _COUNT_PREFIX = r"(?P<count>\d+|" + "|".join(_COUNTS) + r")"
 _LIST_PREFIX = re.compile(
-    r"(?:(?:the )?" + _COUNT_PREFIX +
-    r"\s+(?:[a-z]+\s+){0,4}(?:measurements|records|entries|entities|regions|values)"
-    r"\s+(?:were extracted from|were obtained from|were returned from|match|matched|were identified in|were found in)"
-    r"\s+[^:]+:\s*)", re.I)
+    r"(?:(?:the following |the |a total of )?" + _COUNT_PREFIX +
+    r"\s+(?:[a-z]+\s+){0,4}(?:measurements|observations|records|entries|entities|regions|values|date pairs|entity-date pairs)"
+    r"\s+(?:were extracted from|were obtained from|were returned from|match|matched|were identified in|were found in|were recorded in|were retrieved from|were identified from|were found|were extracted|were retrieved|are listed)"
+    r"(?:\s+[^:]+)?:\s*)", re.I)
 
 
 def _subject_name(text):
@@ -195,7 +195,87 @@ def _has_field(text, field):
     return bool(re.search(r"(?<!\w)" + re.escape(_label(field)) + r"(?!\w)", text))
 
 
-def _relation_spec(task, report):
+def _named_entity_join(text, task, reports, tasks):
+    """Explicit matching by a named entity or a declared common key.
+
+    Restricted to the observed scalar two-join pattern: one singleton
+    entity report and two attribute tables. All role names must be public.
+    No guessed join key, direction, or named entity from private rows.
+    """
+    joins = [s for s in task["operator_chain"] if s["op"] == "join"]
+    derives = [s for s in task["operator_chain"] if s["op"] in _DERIVE]
+    if (len(joins) != 2 or len(derives) != 1 or len(task["depends_on"]) != 3
+            or any(j["left_on"] != "entity_final" or j["right_on"] != "entity_final"
+                   for j in joins)
+            or derives[0]["op"] != "goal_compute"
+            or task["outputs"]["typed_relation"] != ["answer"]):
+        return False
+    node = derives[0]
+    spec = node.get("goal_operation", {})
+    kind = spec.get("function", spec.get("op"))
+    fields = node.get("input_fields", [])
+    if kind not in {"temporal_midpoint", "temporal_difference", "ratio"} or len(fields) != 2:
+        return False
+    if not all(_has_field(text, field) for field in fields):
+        return False
+    if re.search(r"\b(?:not|except|exclude|different|unmatched|nonmatching)\b", text):
+        return False
+    if not re.search(r"\b(?:previously|earlier|returned|retrieved|extracted)\b", text):
+        return False
+    if not re.search(r"\b(?:match(?:ed|ing)?|join|filter|corresponding|cross-reference|cross reference)\b", text):
+        return False
+    # An explicit common key with match/join/filter semantics, or the
+    # same named entity visibly selected from the public parent result.
+    key = r"(?:entity final|entity name)"
+    key_clauses = re.findall(
+        r"(?:using|on|by|against)\s+(?:the\s+)?(?:field\s+)?['\"]?" + key +
+        r"['\"]?(?:\s+field)?(?:\s+(?:as\s+the\s+(?:join |matching )?key|equality)|\s*=\s*" + key + r")",
+        text)
+    # One explicit equality for two joins is not sufficient by itself.
+    # A named selected entity can alternatively bind all three reports.
+    explicit_key = len(key_clauses) >= len(joins)
+    if reports is None or tasks is None:
+        return explicit_key
+    singleton = []
+    attrs = []
+    for pid in task["depends_on"]:
+        schema = tasks[pid]["outputs"]["typed_relation"]
+        if schema == ["entity_final"]:
+            rows = public_rows(reports.get(pid, {}), schema)
+            if not rows or len(rows) != 1 or not isinstance(rows[0]["entity_final"], str):
+                return False
+            singleton.append(rows[0]["entity_final"].casefold())
+        elif len(schema) == 2 and "entity_final" in schema:
+            attrs.extend(x for x in schema if x != "entity_final")
+        else:
+            return False
+    if len(singleton) != 1 or sorted(attrs) != sorted(fields):
+        return False
+    entity = singleton[0]
+    # If an explicit entity equality appears it must agree with the
+    # earlier selection. A different quoted region cannot be silently
+    # ignored merely because the operator chain has a join.
+    chosen = re.findall(r"\b" + key + r"['\"]?\s*(?:equals|=)\s*['\"]([^'\"]+)['\"]", text)
+    if any(x != entity for x in chosen):
+        return False
+    # Reject alternative named entities in the matching instruction;
+    # lists in parentheses may be actual input inventories, so only
+    # check explicit selection/binding clauses, not every name mention.
+    bound = re.findall(r"(?:record (?:for|where|containing)|entity(?: name)?|value|key)\s+['\"]([^'\"]+)['\"]", text)
+    if any(x != entity and x not in {"entity final", "date a", "date b", "metric a", "metric b"}
+           for x in bound):
+        return False
+    named = re.escape(entity)
+    # A selected entity must be explicitly associated with matching or
+    # a filter, not just appear somewhere in a narrative/input inventory.
+    selection = re.search(
+        r"\b(?:match|join|filter|locate|identify|find|retain|isolate|retrieve|extract)"
+        r"[^.!?]{0,180}(?<!\w)" + named + r"(?!\w)", text)
+    selected_key = bool(chosen or selection)
+    return bool(explicit_key or selected_key)
+
+
+def _relation_spec(task, report, *, tasks=None, reports=None):
     """Allow only relation semantics actually named in the delegation."""
     chain = task.get("operator_chain", [])
     if task.get("source_ids") or not task.get("depends_on") or not chain:
@@ -218,9 +298,9 @@ def _relation_spec(task, report):
                              for j in joins)
     for (left, right), n in required_joins.items():
         pattern = r"\b" + re.escape(left) + r"\s*=\s*" + re.escape(right) + r"\b"
-        if len(re.findall(pattern, text)) < n:
+        if len(re.findall(pattern, text)) < n and not _named_entity_join(text, task, reports, tasks):
             return None
-    if joins and not any(word in text for word in ("match", "join", "intersection", "common", "both")):
+    if joins and not any(word in text for word in ("match", "join", "intersection", "common", "both", "filter", "corresponding", "cross-reference", "cross reference")):
         return None
     for step in chain:
         op = step["op"]
@@ -246,10 +326,22 @@ def _relation_spec(task, report):
         if op == "goal_format":
             # Single scalar formatting is supported; do not infer a
             # multi-field answer contract from unrelated field mentions.
-            if (step.get("bindings", {}).keys() != {"answer"} or
-                    not _has_field(text, step["bindings"]["answer"]) or
-                    not re.search(r"\b(?:format|return|answer)\b", text)):
+            if step.get("bindings", {}).keys() != {"answer"}:
                 return None
+            binding = step["bindings"]["answer"]
+            if not (_has_field(text, binding) and re.search(r"\b(?:format|return|answer)\b", text)):
+                # The final scalar is the only computed field being
+                # returned. A human request need not name its IR variable.
+                derive = nodes[0] if len(nodes) == 1 else {}
+                spec = derive.get("goal_operation", {})
+                kind = spec.get("function", spec.get("op"))
+                if not (derive.get("output_field") == binding
+                        and step["inputs"] == [derive.get("id")]
+                        and re.search(r"\b(?:return|format|report)\b", text)
+                        and ((kind == "temporal_midpoint" and "yyyy-mm-dd" in text)
+                             or (kind == "temporal_difference" and re.search(r"\b(?:integer|number|days)\b", text))
+                             or (kind == "ratio" and re.search(r"\b(?:ratio|single number|result|answer)\b", text)))):
+                    return None
     if not nodes:
         # Simple set intersection only. No hidden inventory completeness
         # assumptions or arbitrary non-key attribute fusion.
@@ -285,7 +377,7 @@ def _relation_spec(task, report):
         "ratio": ("ratio", "divide", "quotient"),
         "absolute_difference": ("absolute difference", "difference", "subtract"),
         "temporal_difference": ("elapsed days", "days between", "date gap", "difference in days"),
-        "temporal_midpoint": ("midpoint date", "middle date"),
+        "temporal_midpoint": ("midpoint date", "middle date", "temporal midpoint"),
         "geographic_distance": ("great-circle", "great circle", "distance in kilometres", "distance in kilometers"),
         "percentage": ("percentage", "percent", "completion rate"),
         "compare_select": ("higher", "larger", "greater", "maximum", "compare"),
@@ -304,8 +396,10 @@ def _relation_spec(task, report):
         # Exact rounding may change a near-boundary value; require the
         # declared precision to be part of the public request.
         digits = s.get("goal_operation", {}).get("round_digits", s.get("round_digits"))
-        if digits is not None and not re.search(r"\b" + str(digits) + r"\s+decimal places?\b", text):
-            return None
+        if digits is not None:
+            word = {0: "zero", 1: "one", 2: "two", 3: "three", 4: "four"}.get(digits, str(digits))
+            if not re.search(r"\b(?:" + str(digits) + "|" + word + r")\s+decimal places?\b", text):
+                return None
     if kind == "percentage" and not any(w in text for w in ("round down", "rounded down", "floor", "whole percent")):
         return None
     if kind == "geographic_distance" and not any(w in text for w in ("nearest kilomet", "round to", "rounded to")):
@@ -321,7 +415,7 @@ def joint_expected(task, tasks, reports):
     """
     tid = task["task_id"]
     latest = reports.get(tid) or {}
-    kind = _relation_spec(task, latest)
+    kind = _relation_spec(task, latest, tasks=tasks, reports=reports)
     parents = task.get("depends_on", [])
     external = task.get("external_inputs", [])
     if kind is None or len(parents) != len(external):

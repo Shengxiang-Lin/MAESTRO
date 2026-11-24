@@ -56,6 +56,45 @@ class PublicJointTests(unittest.TestCase):
         reports["t"]["task_instruction"]="Return a finding."
         self.assertIsNone(joint_witness(t,tasks,reports))
 
+    def test_audited_natural_date_midpoint_instruction(self):
+        # Actual instruction from question-tp-000010-9e79c6eb.
+        a=task("p",["entity_final"])
+        b=task("q",["entity_final","date_a"])
+        c=task("r",["entity_final","date_b"])
+        j1={"id":"j1","op":"join","inputs":["p_node","q_node"],
+            "left_on":"entity_final","right_on":"entity_final"}
+        j2={"id":"j2","op":"join","inputs":["j1","r_node"],
+            "left_on":"entity_final","right_on":"entity_final"}
+        d={"id":"calc","op":"goal_compute","inputs":["j2"],
+           "goal_operation":{"op":"temporal_midpoint"},
+           "input_fields":["date_a","date_b"],"output_field":"midpoint_date"}
+        fmt={"id":"fmt","op":"goal_format","inputs":["calc"],
+             "bindings":{"answer":"midpoint_date"},"field_types":{"answer":"str"},
+             "output_kind":"date_time","output_field":"answer"}
+        t=task("t",["answer"],["p","q","r"],[j1,j2,d,fmt])
+        tasks={x["task_id"]:x for x in [a,b,c,t]}
+        instr=("Using the previously returned evidence, match the entity 'Harrowgate Valley' "
+               "from the location relationship result with its corresponding date_a and date_b "
+               "records from the earlier metric_a and metric_b results. Calculate the midpoint "
+               "date between the matched date_a and date_b values, format it as YYYY-MM-DD, "
+               "and return only the answer.")
+        reports={"p":report("Harrowgate Valley"),
+                 "q":report("Two biographical observations were extracted from the audio briefing: "
+                            "Harrowgate Valley (2020-11-21), Greenvale District (2017-07-30)."),
+                 "r":report("Harrowgate Valley (2020-12-28), Greenvale District (2018-01-01)"),
+                 "t":report("2020-12-10",instr)}
+        proof=joint_witness(t,tasks,reports)
+        self.assertIsNotNone(proof)
+        self.assertEqual(proof["expected"],[{"answer":"2020-12-09"}])
+        for pid in t["depends_on"]:
+            self.assertIsNone(joint_witness(t,tasks,{k:v for k,v in reports.items() if k!=pid}))
+        for bad in (instr.replace("Harrowgate Valley","Greenvale District"),
+                    instr.replace("match the entity","do not match the entity"),
+                    instr.replace("date_a","date_c")):
+            changed=deepcopy(reports);changed["t"]["task_instruction"]=bad
+            self.assertIsNone(joint_witness(t,tasks,changed))
+        self.assertIsNone(public_rows(report("Three biographical observations were extracted from the audio briefing: Harrowgate Valley (2020-11-21), Greenvale District (2017-07-30)."),["entity_final","date_a"]))
+
     def test_set_membership_requires_both_complete_delivered_lists(self):
         p,q=task("p",["case_id"]),task("q",["case_id"])
         j={"id":"join","op":"join","inputs":["p_node","q_node"],"left_on":"case_id","right_on":"case_id"}

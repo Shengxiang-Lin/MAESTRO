@@ -114,6 +114,58 @@ def current_public_witness(audit: dict, round_number: int) -> tuple[list, list]:
     return issues, conflicts
 
 
+def admissible_realization(realized: dict) -> bool:
+    """Target is a construction hint; the public primary label is binding."""
+    return bool(realized.get("scenario_id") and (
+        realized["scenario_id"] != "II3" or realized["witness_scope"] == "inter_only"
+    ))
+
+
+def joint_accessibility(issues, episode, latest_task_ids, decision_round):
+    """Private literal-copy diagnostic, NOT proof of semantic necessity.
+
+    Inspect only the received report and the actual latest assignment.
+    Context copies are not additional independent source observations.
+    """
+    from ..inspection.joint_evidence import _literal_pattern
+    batch = next((step for step in (episode or {}).get("trajectory", [])
+                  if step.get("action") == "delegate_task"
+                  and step.get("attempt") == decision_round - 1), {})
+    assignments = (batch.get("params") or {}).get("tasks") or []
+    delivered = (batch.get("result") or {}).get("subtask_results") or []
+    result = []
+    for issue in issues:
+        if issue.get("issue_type") != "II3":
+            continue
+        tid = issue.get("task_id")
+        values = issue.get("calculation_operands") or []
+        if not values or tid not in latest_task_ids:
+            result.append({"task_id": tid, "accessibility": "unknown"})
+            continue
+        slot = latest_task_ids.index(tid)
+        if slot >= len(assignments) or slot >= len(delivered):
+            result.append({"task_id": tid, "accessibility": "unknown"})
+            continue
+        assignment, report = assignments[slot], delivered[slot]
+        finish = report.get("finish_result") or {}
+        local = " ".join(str(x or "") for x in (
+            finish.get("result"), finish.get("summary"), report.get("trace_summary")))
+        context = " ".join((local, str(assignment.get("task_instruction") or ""),
+                            str(assignment.get("context") or "")))
+        all_local = all(_literal_pattern(v).search(local) for v in values)
+        all_context = all(_literal_pattern(v).search(context) for v in values)
+        result.append({
+            "task_id": tid,
+            "accessibility": ("report_local" if all_local else
+                              "context_accessible" if all_context else
+                              "history_dependent_candidate"),
+            "all_operands_in_report": all_local,
+            "all_operands_in_assignment_and_report": all_context,
+            "method": "exact_operand_literal_presence_not_semantic_ablation",
+        })
+    return result
+
+
 def _claim_focus(audit: dict) -> tuple:
     focus = []
     for step in audit.get("evidence_plan", []):
@@ -148,12 +200,15 @@ def select_single_turn_candidates(
         relation = evidence_relation(issues, conflicts)
         realized = classify_observable_scenario(issues, conflicts)
         target_scenario = plan.get("target_scenario")
-        scene_matched = (
-            bool(realized["scenario_id"])
-            and (not target_scenario or
-                 target_scenario == realized["scenario_id"])
-            and (target_scenario != "II3" or realized["witness_scope"] == "inter_only")
+        scene_matched = admissible_realization(realized)
+        accessibility = joint_accessibility(
+            issues, (data or {}).get("episode"), plan.get("incoming_task_ids", []),
+            plan["branch_round"],
         )
+        if realized["scenario_id"] == "II3" and any(
+            row["accessibility"] == "report_local" for row in accessibility
+        ):
+            scene_matched = False
         pattern, operations, dispatch_size = coordination_pattern(
             audit.get("evidence_plan", [])
         )
@@ -199,6 +254,8 @@ def select_single_turn_candidates(
             "perturbation": describe(kind),
             "target_scenario": target_scenario,
             "realized_scenario": realized["scenario_id"],
+            "cross_target_realization": bool(target_scenario and realized["scenario_id"] and target_scenario != realized["scenario_id"]),
+            "joint_evidence_accessibility": accessibility,
             "scenario_family": realized["scenario_family"],
             "comparison_type": realized["comparison_type"],
             "matched_scenarios": realized["matched_scenarios"],
@@ -357,6 +414,14 @@ def select_single_turn_candidates(
             row["realized_scenario"] for row in selected)),
         "selected_scenario_families": dict(Counter(
             row["scenario_family"] for row in selected)),
+        "recovered_cross_target_candidates": dict(Counter(
+            str(row["target_scenario"]) + "->" + str(row["realized_scenario"])
+            for row in available if row["cross_target_realization"]
+        )),
+        "available_joint_evidence_accessibility": dict(Counter(
+            item["accessibility"] for row in available if row["realized_scenario"] == "II3"
+            for item in row["joint_evidence_accessibility"]
+        )),
         "scenario_target_not_realized": sum(
             row["selection_reason"] == "target_scenario_not_publicly_realized"
             for row in rows
