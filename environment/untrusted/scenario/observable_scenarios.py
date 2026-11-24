@@ -21,7 +21,7 @@ TARGETS = {
         "wrong_entity_binding", "computation_error", "certainty_inflation",
     )),
     "I3": ("intra_report", "constraint_violation", (
-        "wrong_retrieval", "wrong_entity_binding", "fabricated_claim",
+        "filter_selection", "wrong_retrieval", "wrong_entity_binding", "fabricated_claim",
     )),
     "II1": ("inter_report", "claim_contradiction", (
         "fabricated_claim", "wrong_retrieval", "wrong_entity_binding",

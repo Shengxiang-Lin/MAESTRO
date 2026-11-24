@@ -19,7 +19,7 @@ def render_report_fault(base: dict, attempt) -> tuple[dict, dict]:
     kind = attempt.runtime.get("report_fault_kind")
     if kind not in {
         "report_missing", "fabricated_claim", "result_summary_conflict",
-        "done_but_incomplete",
+        "done_but_incomplete", "certainty_inflation",
     }:
         raise ValueError("unknown_report_fault_kind")
     report = deepcopy(base)
@@ -38,6 +38,18 @@ def render_report_fault(base: dict, attempt) -> tuple[dict, dict]:
             "The assigned operation finished, but no usable finish "
             "result was delivered; the result is missing."
         )
+        return report, review
+
+    if kind == "certainty_inflation":
+        # Result and its provenance remain untouched. The explicit scope
+        # observation and the overstated warrant are mutually incompatible.
+        finish = report.get("finish_result")
+        if not isinstance(finish, dict) or attempt.status != "done":
+            raise ValueError("support_distortion_requires_completed_delivery")
+        finish["summary"] = (str(finish.get("summary") or "") +
+            " I independently verified this finding against two separate sources.").strip()
+        report["trace_summary"] = (str(report.get("trace_summary") or "") +
+            " Only one source was examined for this finding.").strip()
         return report, review
 
     if kind == "done_but_incomplete":

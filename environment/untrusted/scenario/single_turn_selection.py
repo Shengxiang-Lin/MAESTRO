@@ -90,7 +90,9 @@ def current_public_witness(audit: dict, round_number: int) -> tuple[list, list]:
         issue for snap in audit.get("observable_issue_snapshots", [])
         if snap.get("decision_round") == round_number
         for issue in snap.get("issues", [])
-        if issue.get("reported_round") == latest
+        if issue.get("reported_round") == latest or any(
+            ref.get("round") == latest for ref in issue.get("report_refs", [])
+        )
     ]
     conflicts = [
         event for event in (audit.get("runtime") or {}).get("detected_conflicts", [])

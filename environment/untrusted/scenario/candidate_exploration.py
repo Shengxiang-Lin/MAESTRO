@@ -20,7 +20,7 @@ from .observable_scenarios import (
 
 _VARIANT_KINDS = {
     "wrong_retrieval", "wrong_entity_binding", "computation_error",
-    "fabricated_claim", "result_summary_conflict", "lookup_key_binding",
+    "fabricated_claim", "result_summary_conflict", "lookup_key_binding", "filter_selection",
     "legacy_wrong_evidence",
 }
 
@@ -68,7 +68,7 @@ def _candidate_is_real(scene: dict, task: dict, kind: str, variant: int,
                  or runtime.get("reported_status") == "done")
         )
     if kind in {"wrong_retrieval", "wrong_entity_binding",
-                "computation_error", "lookup_key_binding", "legacy_wrong_evidence"}:
+                "computation_error", "lookup_key_binding", "filter_selection", "legacy_wrong_evidence"}:
         return (
             mutated is not None
             and relation_rows(mutated) != relation_rows(

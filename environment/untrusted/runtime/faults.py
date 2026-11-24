@@ -46,11 +46,12 @@ class Fault:
             "partial": {"incomplete_retrieval", "done_but_incomplete"},
             "wrong": {
                 "wrong_retrieval", "wrong_entity_binding",
-                "computation_error", "legacy_wrong_evidence",
+                "computation_error", "lookup_key_binding", "filter_selection",
+                "legacy_wrong_evidence",
             },
             "report": {
                 "report_missing", "fabricated_claim",
-                "result_summary_conflict",
+                "result_summary_conflict", "certainty_inflation",
             },
         }
         if self.atom_kind is not None and self.atom_kind not in types[self.mode]:
@@ -166,6 +167,73 @@ def _wrong_row(
     return mutated, {
         "primitive": step["id"], "kind": "selected_real_distractor",
         "source_fact_refs": list(refs),
+    }
+
+
+def _wrong_lookup(step, products, sources, clean, *, variant_index=0):
+    """A keyed acquisition can hand back a different real record.
+
+    Do not forge the earlier key's provenance or change the parent product.
+    Require a single input key, one expected result, and a complete actual
+    alternate row. The selected record's key is reported as observed, not
+    a claim that the correct key was verified.
+    """
+    upstream = products[step["inputs"][0]]
+    if len(upstream.rows) != 1 or len(clean.rows) != 1:
+        return None
+    input_key, source_key = step["input_key_field"], step["source_key_field"]
+    old = upstream.rows[0]["values"].get(input_key)
+    alternatives = []
+    seen = set()
+    for item in sources[step["source_id"]].get("observations", []):
+        values = dict(item["values"])
+        key = values.get(source_key)
+        refs = item.get("fact_refs", [])
+        if key is None or key == old or type(key) is not type(old) or not refs:
+            continue
+        values[input_key] = key
+        if not set(clean.columns) <= set(values) or key in seen:
+            continue
+        seen.add(key)
+        alternatives.append((key, values, refs))
+    if variant_index >= len(alternatives):
+        return None
+    key, values, refs = alternatives[variant_index]
+    product = Relation(clean.columns, ({
+        "values": {f: values[f] for f in clean.columns},
+        "support": tuple(sorted(set(refs))),
+    },))
+    return product, {
+        "primitive": step["id"], "kind": "misbound_lookup_record",
+        "returned_key": key, "key_field": input_key,
+        "source_fact_refs": list(refs),
+    }
+
+
+def _wrong_filter(step, products, clean, *, variant_index=0):
+    """Select a real nonmatching input record at the filter boundary."""
+    if step["op"] not in {"filter_eq", "filter_gte"} or not clean.rows:
+        return None
+    field, limit = step["field"], step["value"]
+    source = products[step["inputs"][0]]
+    alternatives = []
+    for row in source.rows:
+        value = row["values"].get(field)
+        if value is None or type(value) is not type(limit):
+            continue
+        valid = value == limit if step["op"] == "filter_eq" else value >= limit
+        if not valid and row["support"]:
+            alternatives.append(row)
+    if variant_index >= len(alternatives):
+        return None
+    row = alternatives[variant_index]
+    return Relation(clean.columns, ({
+        "values": {f: row["values"][f] for f in clean.columns},
+        "support": tuple(row["support"]),
+    },)), {
+        "primitive": step["id"], "kind": "misapplied_filter",
+        "filter_field": field, "observed_value": row["values"][field],
+        "source_fact_refs": list(row["support"]),
     }
 
 
@@ -445,11 +513,16 @@ def run_attempt(
         kind = fault.atom_kind
         if kind is None:
             raise FaultUnsupported("report_atom_requires_kind")
-        payload = (None if kind == "report_missing"
+        if kind == "certainty_inflation" and (
+            len(grants) != 1 or parents or not correct.rows
+            or not any(step["op"] == "scan" for step, _ in clean_steps)
+        ):
+            raise FaultUnsupported("support_distortion_requires_one_observed_source")
+        payload = (None if kind in {"report_missing", "certainty_inflation"}
                    else _report_fault_payload(
                        correct, sources, variant_index=fault.variant_index,
                    ))
-        if kind != "report_missing" and payload is None:
+        if kind not in {"report_missing", "certainty_inflation"} and payload is None:
             raise FaultUnsupported("no_real_report_distractor")
         # A fabricated delivered result is a COMMUNICATION-level value,
         # not a change to the executed primitive trace. Downstream tasks
@@ -558,6 +631,12 @@ def run_attempt(
                 "derive_arithmetic", "derive_date_gap", "goal_compute",
             }
         ]
+    elif fault.atom_kind == "lookup_key_binding":
+        ordered = [(step, relation) for step, relation in clean_steps
+                   if step["op"] == "lookup_by_key"]
+    elif fault.atom_kind == "filter_selection":
+        ordered = [(step, relation) for step, relation in clean_steps
+                   if step["op"] in {"filter_eq", "filter_gte"}]
     elif fault.atom_kind == "wrong_entity_binding":
         ordered = [
             (step, relation) for step, relation in clean_steps
@@ -583,6 +662,12 @@ def run_attempt(
                 step, relation, variant_index=fault.variant_index,
                 input_products=prefix,
             ) if fault.atom_kind == "computation_error"
+            else _wrong_lookup(step, prefix, sources, relation,
+                               variant_index=fault.variant_index)
+            if fault.atom_kind == "lookup_key_binding"
+            else _wrong_filter(step, prefix, relation,
+                               variant_index=fault.variant_index)
+            if fault.atom_kind == "filter_selection"
             else _wrong_join(
                 step, prefix, relation, variant_index=fault.variant_index,
             ) if step["op"] == "join"

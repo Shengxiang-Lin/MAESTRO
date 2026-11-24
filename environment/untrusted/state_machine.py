@@ -452,6 +452,52 @@ class ExecutionState:
             "before treating the result as complete."
         )
 
+    def _public_rows_for(self, task_id):
+        """Read complete explicit Result rows; private values never fill gaps."""
+        report = self.public_reports.get(task_id) or {}
+        rows = self._public_result_rows(report)
+        if rows is not None:
+            return rows
+        from .inspection.visible_claim_extraction import _parse_current_record_prose
+        fields = self.tasks[task_id]["outputs"]["typed_relation"]
+        text = (report.get("finish_result") or {}).get("result")
+        if not isinstance(text, str):
+            return None
+        parsed = _parse_current_record_prose(text, set(fields))
+        if parsed is not None:
+            return parsed
+        if len(fields) == 1:
+            field = fields[0]
+            raw = text.strip()
+            patterns = {
+                "case_id": r"(?:Case|Dossier)-[A-Za-z0-9-]+",
+                "project_id": r"PRJ-[A-Za-z0-9-]+",
+                "event_id": r"EVT-[A-Za-z0-9-]+",
+                "observation_id": r"OBS-[A-Za-z0-9-]+",
+                "record_key_1": r"KEY1-[A-Za-z0-9-]+",
+                "record_key_2": r"KEY2-[A-Za-z0-9-]+",
+                "candidate_id": r"Case-[A-Za-z0-9-]+",
+                "entry_label": r"Entry-[A-Za-z0-9-]+",
+                "marker_code": r"MK-[A-Za-z0-9-]+",
+            }
+            if field.startswith("entity_") and field != "entity_final":
+                patterns[field] = r"ENT-[A-Za-z0-9-]+"
+            if field in patterns and re.fullmatch(patterns[field], raw):
+                return [{field: raw}]
+            if field in {"answer", "count"} and re.fullmatch(r"-?\d+(?:\.\d+)?", raw):
+                return [{field: float(raw) if "." in raw else int(raw)}]
+        return None
+
+    def _public_key_values(self, task_id, field):
+        report = self.public_reports.get(task_id) or {}
+        rows = self._public_rows_for(task_id)
+        if rows is not None:
+            values = {str(row[field]) for row in rows
+                      if field in row and row[field] is not None}
+            if values:
+                return values
+        return self._public_field_values(report, field)
+
     def _visible_lookup_issue(self, task_id: str) -> str | None:
         task = self.tasks[task_id]
         lookups = [step for step in task["operator_chain"]
@@ -463,18 +509,19 @@ class ExecutionState:
             return None
         result = self.public_reports.get(task_id)
         for op in lookups:
-            parent_keys = self._public_field_values(
-                self.public_reports[parent_id], op["input_key_field"],
-            )
-            output_keys = self._public_field_values(
-                result, op["source_key_field"],
-            )
+            parent_keys = self._public_key_values(parent_id, op["input_key_field"])
+            output_keys = self._public_key_values(task_id, op["source_key_field"])
             # When two different field names represent the same key value,
             # the returned result may expose only the upstream field.
             if not output_keys:
-                output_keys = self._public_field_values(
-                    result, op["input_key_field"],
-                )
+                output_keys = self._public_key_values(task_id, op["input_key_field"])
+            from .reporting.work_evidence import public_lookup_keys
+            finish = result.get("finish_result") or {}
+            text = str(finish.get("summary") or "") + " " + str(result.get("trace_summary") or "")
+            explicit = public_lookup_keys(text, op["input_key_field"])
+            if output_keys and explicit and output_keys != explicit:
+                continue  # ambiguous returned identity; do not invent a handoff
+            output_keys = output_keys or explicit
             if (len(parent_keys) == 1 and len(output_keys) == 1
                     and parent_keys != output_keys):
                 return (
@@ -534,9 +581,10 @@ class ExecutionState:
         instruction = str(report.get("task_instruction") or "").casefold()
         if not instruction:
             return None
-        rows = self._public_result_rows(report)
-        if not rows:
-            return None
+        rows = self._public_rows_for(task_id) or []
+        finish = report.get("finish_result") or {}
+        text = str(finish.get("summary") or "") + " " + str(report.get("trace_summary") or "")
+        from .reporting.work_evidence import public_filter_values
         for step in task.get("operator_chain", []):
             if step.get("op") not in {"filter_eq", "filter_gte"}:
                 continue
@@ -547,8 +595,9 @@ class ExecutionState:
                        instruction.replace("_", " ")
                     or str(limit).casefold() not in instruction):
                 continue
-            for row in rows:
-                actual = row.get(field)
+            values = [row.get(field) for row in rows]
+            values.extend(public_filter_values(text, field))
+            for actual in values:
                 if actual is None:
                     continue
                 if step["op"] == "filter_eq":
@@ -618,10 +667,10 @@ class ExecutionState:
             return None
         if self.public_status(parents[0]) != "done":
             return None
-        parent_rows = self._public_result_rows(self.public_reports[parents[0]])
-        result_rows = self._public_result_rows(self.public_reports.get(task_id))
+        parent_rows = self._public_rows_for(parents[0])
+        result_rows = self._public_rows_for(task_id)
         if (not parent_rows or not result_rows
-                or len(parent_rows) != len(result_rows)):
+                or len(parent_rows) != 1 or len(result_rows) != 1):
             return None
         step = chain[0]
         left_name, right_name = step["left_field"], step["right_field"]
@@ -1253,7 +1302,8 @@ class ExecutionState:
                                      else "intra_report"),
                     "report_refs": [{"task_id": key,
                                      "round": self.public_report_rounds.get(key)}
-                                    for key in dict.fromkeys(refs)],
+                                    for key in dict.fromkeys(refs)
+                                    if key in self.public_reports],
                     "reported_round": self.public_report_rounds.get(tid),
                     "delivery_status": status,
                 })
@@ -1271,10 +1321,13 @@ class ExecutionState:
                               if e.get("recheck_task_id") == tid), {})
                 add("historical_report_conflict", item.runtime.get("visible_issue"),
                     "II2" if event.get("comparison_kind") == "earlier_keyed_handoff"
-                    else "II1", [e for e in (event.get("older_task_id"), event.get("latest_task_id"))
-                                 if e in self.public_reports])
+                    else "II1", event.get("compared_parent_tasks", []))
             if item.runtime.get("cross_source_recheck_requested"):
-                add("cross_source_conflict", item.runtime.get("visible_issue"), "II1")
+                event = next((e for e in reversed(self.active_public_conflicts())
+                              if e.get("recheck_task_id") == tid), {})
+                if event:
+                    add("cross_source_conflict", item.runtime.get("visible_issue"), "II1",
+                        event.get("compared_parent_tasks", []))
             add("done_but_incomplete", self._visible_done_field_gap(tid), "I1")
             add("intra_report_conflict", self._visible_report_internal_conflict(tid), "I2")
             add("scope_constraint_mismatch", self._visible_scope_issue(tid), "I3")

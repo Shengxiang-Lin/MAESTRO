@@ -52,9 +52,37 @@ def _unique_support_match(rows, refs):
     return matching[0] if len(matching) == 1 else None
 
 
+_LOOKUP_RETURN = re.compile(
+    r"The returned record has lookup key ([A-Za-z][A-Za-z0-9_ ]*?) = (" + _VALUE + r")\."
+)
+_FILTER_VALUE = re.compile(
+    r"The executed filter retained a record with ([A-Za-z][A-Za-z0-9_ ]*?) = (" + _VALUE + r")\."
+)
+
+
+def public_lookup_keys(text, field):
+    return {str(json.loads(m[2])) for m in _LOOKUP_RETURN.finditer(text)
+            if m[1].strip().replace(" ", "_") == field}
+
+
+def public_filter_values(text, field):
+    return [json.loads(m[2]) for m in _FILTER_VALUE.finditer(text)
+            if m[1].strip().replace(" ", "_") == field]
+
+
 def observed_work_checks(step: dict, inputs: list, output) -> list[dict]:
     """Describe observable inputs and outputs at the attempted operator."""
     kind = step["op"]
+    if kind == "lookup_by_key" and len(output.rows) == 1:
+        field = step["input_key_field"]
+        value = _scalar(output.rows[0]["values"].get(field))
+        if value is not None:
+            return [{"kind": "lookup_return", "field": field, "value": value}]
+    if kind in {"filter_eq", "filter_gte"} and len(output.rows) == 1:
+        field = step["field"]
+        value = _scalar(output.rows[0]["values"].get(field))
+        if value is not None:
+            return [{"kind": "filter_value", "field": field, "value": value}]
     if (kind in {"filter_eq", "filter_gte"}
             and len(inputs) == 1
             and "case_id" in output.columns
@@ -150,7 +178,15 @@ def public_work_clauses(observed: list[dict]) -> list[str]:
     for step in observed:
         for item in step.get("public_work_checks", []):
             kind = item["kind"]
-            if kind == "filtered_case_keys":
+            if kind == "lookup_return":
+                clauses.append("The returned record has lookup key "
+                    + item["field"].replace("_", " ") + " = "
+                    + json.dumps(item["value"], ensure_ascii=False) + ".")
+            elif kind == "filter_value":
+                clauses.append("The executed filter retained a record with "
+                    + item["field"].replace("_", " ") + " = "
+                    + json.dumps(item["value"], ensure_ascii=False) + ".")
+            elif kind == "filtered_case_keys":
                 clauses.append(
                     "The executed filter retained exactly these case identifiers: "
                     + json.dumps(item["case_ids"], ensure_ascii=False) + "."
@@ -218,6 +254,11 @@ def visible_work_discrepancy(public_text: str) -> str | None:
     The source sentence is the evidence, not the private task graph. No
     fault mode, source World, executor trace or clean Oracle is consulted.
     """
+    if ("independently verified this finding against two separate sources" in public_text.casefold()
+            and "only one source was examined for this finding" in public_text.casefold()):
+        return ("The report claims independent verification across two sources "
+                "but explicitly states only one was examined. Recheck the support "
+                "for this finding without assuming the value is wrong.")
     for match in _ASSOCIATION.finditer(public_text):
         left, right = (json.loads(match.group(i)) for i in (1, 2))
         if left != right:
