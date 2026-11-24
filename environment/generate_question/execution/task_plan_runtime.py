@@ -9,7 +9,7 @@ import copy
 import random
 
 from environment.schema import digest
-from environment.generate_question.planning.task_plan import PATTERN, VERSION, validate_spec
+from environment.generate_question.planning.task_plan import PATTERN, VERSION, COMPACT_CLAIMS, validate_spec
 from environment.generate_question.planning.evidence_plan import clue_matches
 
 
@@ -192,9 +192,13 @@ def generate_world(spec: dict) -> dict:
                                     ("Other project review " + case[-5:])),
                      **other_details},
                 ])
+                field = plan["condition"]["field"]
+                compact = plan.get("claim_policy") == COMPACT_CLAIMS
                 event_refs.extend([
-                    {"event_id": good_event, "entity_0": qualified_entity},
-                    {"event_id": other_event, "entity_0": other_entity},
+                    {"event_id": good_event, "entity_0": qualified_entity,
+                     **({field: good_details[field]} if compact else {})},
+                    {"event_id": other_event, "entity_0": other_entity,
+                     **({field: other_details[field]} if compact else {})},
                 ])
             else:
                 fork = (model["verification_facts"] if composed else
