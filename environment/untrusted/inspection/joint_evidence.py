@@ -74,7 +74,7 @@ def _entity_metric_rows(text, subject, attr):
         r"(?: value)?\s+(?:of|=|:)\s*(" + value_grammar + r")",
         body, re.I)
     if shared:
-        names = _split_list(shared[1])
+        names = _split_list(shared[1].rstrip(", "))
         value = scalar(shared[2])
         rows = [{subject: name, attr: value} for name in names
                 if _subject_name(name)]
