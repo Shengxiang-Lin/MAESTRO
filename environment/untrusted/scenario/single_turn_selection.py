@@ -98,6 +98,19 @@ def current_public_witness(audit: dict, round_number: int) -> tuple[list, list]:
         event for event in (audit.get("runtime") or {}).get("detected_conflicts", [])
         if event.get("latest_round") == latest
     ]
+    # Locality: an incidental problem in a different sibling report cannot
+    # make a privately perturbed but publicly indistinguishable report a
+    # positive example. Cross-report witnesses may refer to either endpoint.
+    events = audit.get("fault_events_applied") or []
+    targets = {event.get("task_id") for event in events
+               if event.get("actual_execution_round") == latest}
+    targets.discard(None)
+    if targets:
+        issues = [i for i in issues if i.get("task_id") in targets or
+                  targets.intersection(ref.get("task_id")
+                                       for ref in i.get("report_refs", []))]
+        conflicts = [e for e in conflicts if targets.intersection(
+            e.get("compared_parent_tasks") or [e.get("recheck_task_id")])]
     return issues, conflicts
 
 
@@ -188,6 +201,7 @@ def select_single_turn_candidates(
             "scenario_family": realized["scenario_family"],
             "comparison_type": realized["comparison_type"],
             "matched_scenarios": realized["matched_scenarios"],
+            "witness_scope": realized["witness_scope"],
             "observability": realized["observability"],
             "category": "+".join(family),
             "evidence_relation": relation,

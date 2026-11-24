@@ -17,22 +17,11 @@ from environment.generate_question.execution.program_ir import ProgramError
 from environment.untrusted.runtime.faults import Fault, FaultUnsupported, relation_rows, run_attempt
 
 
-# Public names intentionally distinguish *where* the fault occurred from
-# the Main-visible symptom (which may be "done" in multiple categories).
-ATOM_SPECS = {
-    "no_result": ("acquisition", "missing"),
-    "incomplete_retrieval": ("acquisition", "partial"),
-    "done_but_incomplete": ("delivery", "partial"),
-    "wrong_retrieval": ("processing", "wrong"),
-    "computation_error": ("processing", "wrong"),
-    "wrong_entity_binding": ("processing", "wrong"),
-    "report_missing": ("report", "report"),
-    "fabricated_claim": ("report", "report"),
-    "result_summary_conflict": ("report", "report"),
-    "lookup_key_binding": ("processing", "wrong"),
-    "filter_selection": ("processing", "wrong"),
-    "certainty_inflation": ("report", "report"),
-}
+# The execution adapter derives its dispatch from the canonical operation
+# parameters. There is no separate maintained nine-kind ontology.
+from ..perturbation import VARIANTS
+
+ATOM_SPECS = {key: (spec.surface, spec.executor_mode) for key, spec in VARIANTS.items()}
 
 # Delayed delivery is an EVENT, not a WorkProduct mutation. It is not
 # sampled as a fault until an explicit legal arrival/dispatch contract

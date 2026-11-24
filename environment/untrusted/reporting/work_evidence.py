@@ -78,11 +78,12 @@ def observed_work_checks(step: dict, inputs: list, output) -> list[dict]:
         value = _scalar(output.rows[0]["values"].get(field))
         if value is not None:
             return [{"kind": "lookup_return", "field": field, "value": value}]
+    field_check = []
     if kind in {"filter_eq", "filter_gte"} and len(output.rows) == 1:
-        field = step["field"]
+        field = step.get("field")
         value = _scalar(output.rows[0]["values"].get(field))
-        if value is not None:
-            return [{"kind": "filter_value", "field": field, "value": value}]
+        if isinstance(field, str) and value is not None:
+            field_check = [{"kind": "filter_value", "field": field, "value": value}]
     if (kind in {"filter_eq", "filter_gte"}
             and len(inputs) == 1
             and "case_id" in output.columns
@@ -97,7 +98,9 @@ def observed_work_checks(step: dict, inputs: list, output) -> list[dict]:
             "case_ids": sorted({
                 row["values"]["case_id"] for row in output.rows
             }),
-        }]
+        }, *field_check]
+    if kind in {"filter_eq", "filter_gte"}:
+        return field_check
     if kind == "join" and len(inputs) == 2 and len(output.rows) == 1:
         refs = set(output.rows[0]["support"])
         a = _unique_support_match(inputs[0].rows, refs)
@@ -217,7 +220,9 @@ def public_work_clauses(observed: list[dict]) -> list[str]:
                 )
     # The final attempted derivation is usually the one just delegated.
     # Bound prose size while keeping recently executed checks observable.
-    return clauses[-3:]
+    # One operator can emit both a complete case set and a predicate value.
+    # Preserve the former rather than displacing it with the new witness.
+    return clauses[-5:]
 
 
 def visible_filter_discrepancy(

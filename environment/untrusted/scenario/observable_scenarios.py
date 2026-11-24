@@ -86,6 +86,8 @@ def classify_observable_scenario(issues: list[dict], conflicts: list[dict]) -> d
                                    "cross_round_report_disagreement"}:
             matched.add("II1")
     primary = next((name for name in CONSTRUCTION_ORDER if name in matched), None)
+    intra = any(name.startswith("I") and not name.startswith("II") for name in matched)
+    inter = any(name.startswith("II") for name in matched)
     family, comparison = TARGETS[primary][:2] if primary else (None, None)
     spans = {
         "cross_round" if (
@@ -111,6 +113,8 @@ def classify_observable_scenario(issues: list[dict], conflicts: list[dict]) -> d
         "temporal_relations": sorted(spans),
         "source_relations": sorted(origins),
         "observability": "explicit_issue" if primary else "no_observable_issue",
+        "witness_scope": ("mixed" if intra and inter else "inter_only" if inter
+                          else "intra_only" if intra else "none"),
     }
 
 

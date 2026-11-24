@@ -41,20 +41,16 @@ class Fault:
             raise ValueError("unsupported_fault_mode")
         if self.persistence not in {"once", "same_path"}:
             raise ValueError("unsupported_fault_persistence")
-        types = {
-            "missing": {"no_result"},
-            "partial": {"incomplete_retrieval", "done_but_incomplete"},
-            "wrong": {
-                "wrong_retrieval", "wrong_entity_binding",
-                "computation_error", "lookup_key_binding", "filter_selection",
-                "legacy_wrong_evidence",
-            },
-            "report": {
-                "report_missing", "fabricated_claim",
-                "result_summary_conflict", "certainty_inflation",
-            },
-        }
-        if self.atom_kind is not None and self.atom_kind not in types[self.mode]:
+        from ..perturbation import VARIANTS
+        if self.atom_kind == "legacy_wrong_evidence":
+            expected = "wrong"
+        elif self.atom_kind in VARIANTS:
+            expected = VARIANTS[self.atom_kind].executor_mode
+        elif self.atom_kind is None:
+            expected = self.mode
+        else:
+            expected = None
+        if self.mode != expected:
             raise ValueError("fault_mode_atom_kind_mismatch")
 
 

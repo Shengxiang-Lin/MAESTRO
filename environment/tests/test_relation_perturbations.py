@@ -93,3 +93,14 @@ class RelationPerturbationTests(unittest.TestCase):
             self.assertEqual(classify_observable_scenario([issue],[])["scenario_id"],label)
         self.assertEqual(classify_observable_scenario([], [{"kind":"explicit_independent_claim_disagreement"}])["scenario_id"],"II1")
         self.assertIsNone(classify_observable_scenario([{"kind":"wrong_retrieval"}],[])["scenario_id"])
+
+    def test_current_witness_requires_perturbed_report_in_relation(self):
+        from environment.untrusted.scenario.single_turn_selection import current_public_witness
+        audit={"fault_events_applied":[{"task_id":"b","actual_execution_round":2}],
+               "observable_issue_snapshots":[{"decision_round":3,"issues":[
+                   {"task_id":"a","reported_round":2,"kind":"intra_report_conflict"},
+                   {"task_id":"c","reported_round":1,"kind":"cross_source_conflict",
+                    "report_refs":[{"task_id":"c","round":1},{"task_id":"b","round":2}]}]}],
+               "runtime":{"detected_conflicts":[]}}
+        issues,_=current_public_witness(audit,3)
+        self.assertEqual([r["task_id"] for r in issues],["c"])

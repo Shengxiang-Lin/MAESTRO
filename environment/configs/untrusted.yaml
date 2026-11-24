@@ -9,7 +9,7 @@ input:
   clean_episodes: environment/data/batches/candidate_500/trusted/main/episodes.jsonl
 
 generation:
-  output_dir: environment/data/batches/candidate_500/untrusted_relations_v2
+  output_dir: environment/data/batches/candidate_500/untrusted
   max_scenes: 500
   branches_per_scene: null
   seed: 17

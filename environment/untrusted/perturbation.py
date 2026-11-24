@@ -14,6 +14,14 @@ class Variant:
     target: str
     presentation: str = "consistent"
 
+    @property
+    def executor_mode(self):
+        if self.surface in {"report", "summary"}:
+            return "report"
+        if self.operation == "omission":
+            return "missing" if self.target == "entire" else "partial"
+        return "wrong"
+
 
 # The keys address existing executor kernels, not additional fault classes.
 VARIANTS = {
