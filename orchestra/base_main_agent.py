@@ -221,6 +221,10 @@ class BaseMainAgent(BaseAgent):
             logger.info("[MainAgent] Generated dry-run action without tool execution")
         return decision
 
+    async def _before_execute(self, decision, response):
+        """Optional decision guard; default leaves original O1 policy unchanged."""
+        return decision, response
+
     async def step(self, observation, history, **kwargs) -> tuple:
         del observation, history, kwargs
         self.attempt += 1
@@ -246,6 +250,7 @@ class BaseMainAgent(BaseAgent):
             f"[MainAgent Attempt {self.attempt}] PARSED DECISION:\n"
             f"{json.dumps(decision, indent=2, ensure_ascii=False)}",
         )
+        decision, response = await self._before_execute(decision, response)
         action_name = decision.get("action")
         params = decision.get("params", {})
         tool = next(
