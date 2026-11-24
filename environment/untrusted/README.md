@@ -85,3 +85,7 @@ never become positive training labels.
 For evaluation, use disjoint Scene (or stronger shared-template) splits and
 measure decisions from an independently running Main Agent, not just the
 offline Author/Critic acceptance rate.
+
+### Joint-relation targets
+
+II3 uses a source-free delegated relation with publicly delivered operands. The joint-result execution parameter is admitted only when the clean report already has a result-only scalar surface. The faulted report preserves that surface; no operand explanation is removed. Public replay uses only received reports and explicit assigned relation semantics. Mixed intra/inter-report examples are not selected as pure II3. Selection cycles perturbation operations within each realized scenario.

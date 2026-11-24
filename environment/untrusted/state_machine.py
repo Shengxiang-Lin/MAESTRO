@@ -455,7 +455,8 @@ class ExecutionState:
     def _public_rows_for(self, task_id):
         """Read complete explicit Result rows; private values never fill gaps."""
         report = self.public_reports.get(task_id) or {}
-        rows = self._public_result_rows(report)
+        from .inspection.joint_evidence import public_rows
+        rows = public_rows(report, self.tasks[task_id]["outputs"]["typed_relation"])
         if rows is not None:
             return rows
         from .inspection.visible_claim_extraction import _parse_current_record_prose
@@ -654,141 +655,15 @@ class ExecutionState:
             public_text, {row["case_id"] for row in delivered},
         )
 
-    def _visible_arithmetic_issue(self, task_id: str) -> str | None:
-        """Recompute a publicly specified relation from received operands.
+    def _joint_witness(self, task_id):
+        from .inspection.joint_evidence import joint_witness
+        return joint_witness(self.tasks[task_id], self.tasks, self.public_reports)
 
-        Admit a single arithmetic operator and transparent projections or
-        scalar formatting; a join is admitted only over unambiguous single
-        rows with the same explicitly delivered join key. Never read the
-        private input values, silently pair arbitrary rows, or infer that a
-        complete result set was delivered merely from the DONE status.
-        """
-        task = self.tasks[task_id]
-        chain = task.get("operator_chain") or []
-        parents = task.get("depends_on") or []
-        if task.get("source_ids") or not parents or not all(
-            self.public_status(tid) == "done" for tid in parents
-        ):
-            return None
-        steps = [step for step in chain if step.get("op") in {
-            "derive_arithmetic", "goal_compute",
-        }]
-        if len(steps) != 1 or any(step.get("op") not in {
-            "derive_arithmetic", "goal_compute", "project", "goal_format", "join",
-        } for step in chain):
-            return None
-        step = steps[0]
-        if step["op"] == "goal_compute":
-            spec = step.get("goal_operation", {})
-            if spec.get("op") != "arithmetic" or len(step.get("input_fields", [])) != 2:
-                return None
-            left_name, right_name = step["input_fields"]
-            operation = spec.get("function")
-            places = spec.get("round_digits", 0)
-        else:
-            left_name, right_name = step["left_field"], step["right_field"]
-            operation = step["operation"]
-            places = step.get("round_digits", 0)
-        if operation not in {"absolute_difference", "ratio"}:
-            return None
-        # Use the private graph only to interpret public field roles.
-        # No implicit choice between multiple candidate records is allowed.
-        products = {}
-        inputs = task.get("external_inputs", [])
-        if len(inputs) != len(parents):
-            return None
-        for node, tid in zip(inputs, parents):
-            rows = self._public_rows_for(tid)
-            if not rows or len(rows) != 1:
-                return None
-            products[node] = dict(rows[0])
-        output_field = step["output_field"]
-        result_field = output_field
-        used_parents = set()
-        consumed = {node: {tid} for node, tid in zip(inputs, parents)}
-        operand_row = None
-        for node in chain:
-            sources = [products.get(key) for key in node.get("inputs", [])]
-            if any(row is None for row in sources):
-                return None
-            op = node["op"]
-            if op == "join":
-                if len(sources) != 2:
-                    return None
-                left, right = sources
-                lk, rk = node.get("left_on"), node.get("right_on")
-                if lk not in left or rk not in right or left[lk] != right[rk]:
-                    return None
-                if any(type(left[k]) is not type(right[k]) or left[k] != right[k]
-                       for k in left.keys() & right.keys()):
-                    return None
-                row = {**left, **right}
-            elif len(sources) != 1:
-                return None
-            elif node is step:
-                operand_row = sources[0]
-                used_parents = set().union(*(consumed[key] for key in node["inputs"]))
-                # Keep a symbolic marker until the public formula is checked.
-                row = {**operand_row, output_field: None}
-            elif op == "project":
-                row = {}
-                for field in node["fields"]:
-                    if field not in sources[0]:
-                        return None
-                    renamed = node.get("rename_fields", {}).get(field, field)
-                    row[renamed] = sources[0][field]
-                    if field == result_field and operand_row is not None:
-                        result_field = renamed
-            elif op == "goal_format":
-                if node.get("bindings") != {"answer": result_field} or operand_row is None:
-                    return None
-                row = {"answer": None}
-                result_field = "answer"
-            else:
-                return None
-            products[node["id"]] = row
-            consumed[node["id"]] = set().union(*(consumed[k] for k in node["inputs"]))
-        if operand_row is None or not used_parents:
-            return None
-        terminal = products.get(task["program_node_id"], {})
-        if result_field not in terminal:
-            return None
-        result_rows = self._public_rows_for(task_id)
-        if not result_rows or len(result_rows) != 1:
-            return None
-        public_goal = " ".join(
-            text for text in (self.scene.get("question"),
-                (self.public_reports.get(task_id) or {}).get("task_instruction"))
-            if isinstance(text, str)
-        ).casefold().replace("_", " ")
-        def explicit_field(field):
-            return bool(re.search(r"(?<!\w)" + re.escape(field.casefold().replace("_", " "))
-                                  + r"(?!\w)", public_goal))
-        formula_words = ("absolute difference", "difference", "subtract") if operation == "absolute_difference" else ("ratio", "divide", "quotient")
-        if not all(explicit_field(f) for f in (left_name, right_name)) or not any(
-            word in public_goal for word in formula_words
-        ):
-            return None
-        left, right = operand_row.get(left_name), operand_row.get(right_name)
-        observed = result_rows[0].get(result_field)
-        if not all(type(v) in (int, float) for v in (left, right, observed)):
-            return None
-        if operation == "absolute_difference":
-            expected = abs(left - right)
-        elif right != 0:
-            expected = round(left / right, places)
-        else:
-            return None
-        if abs(float(expected) - float(observed)) > 1e-9:
-            return (
-                "The delivered arithmetic result for " + result_field
-                + " is " + str(observed) + ", but the returned inputs "
-                + left_name + " = " + str(left) + " and "
-                + right_name + " = " + str(right) + " imply " + str(expected)
-                + " under the requested " + operation.replace("_", " ")
-                + ". Recompute the derivation using these inputs."
-            )
-        return None
+    def _visible_arithmetic_issue(self, task_id: str) -> str | None:
+        # Compatibility name; the public check now covers joint set and
+        # numerical relations through one public-only replay.
+        witness = self._joint_witness(task_id)
+        return witness["evidence"] if witness else None
 
     def _visible_report_internal_conflict(self, task_id: str) -> str | None:
         """Compare explicit, same-object delivered Result/Summary claims.
@@ -1331,12 +1206,12 @@ class ExecutionState:
                 return {"basis": "scope_constraint_mismatch",
                         "subject": "the requested record scope",
                         "attribute": field[1]}
-        if issue == self._visible_arithmetic_issue(task_id):
-            field = re.search(r"The delivered arithmetic result for (.+?) is ", issue)
-            if field:
-                return {"basis": "joint_arithmetic_disagreement",
-                        "subject": "the requested derivation",
-                        "attribute": field[1]}
+        joint = self._joint_witness(task_id)
+        if joint and issue == joint["evidence"]:
+            return {"basis": ("joint_set_disagreement" if joint["relation"] == "intersection"
+                              else "joint_arithmetic_disagreement"),
+                    "subject": "the requested " + joint["relation"].replace("_", " "),
+                    "attribute": joint["field"]}
 
         # An old event is not an active witness after a later recheck. The
         # selected task/version must still be the actual repair target.
@@ -1429,7 +1304,15 @@ class ExecutionState:
                         "support_overstatement" if work_issue.startswith("The report claims independent")
                         else "arithmetic_inconsistency")
                 add(kind, work_issue, "I2")
-            add("arithmetic_inconsistency", self._visible_arithmetic_issue(tid), "II3", parents)
+            joint = self._joint_witness(tid)
+            if joint:
+                kind = ("joint_set_incompatibility" if joint["relation"] == "intersection"
+                        else "arithmetic_inconsistency")
+                add(kind, joint["evidence"], "II3", joint["parent_task_ids"])
+                issues[-1]["joint_relation"] = joint["relation"]
+                issues[-1]["observed_operands"] = joint["operands"]
+                issues[-1]["reported_values"] = joint["returned"]
+                issues[-1]["relation_implied_values"] = joint["expected"]
         return issues
 
     def scheduling_state(self) -> dict:

@@ -35,6 +35,7 @@ VARIANTS = {
     "wrong_entity_binding": Variant("misbinding", "execution", "association"),
     "lookup_key_binding": Variant("misbinding", "execution", "handoff"),
     "computation_error": Variant("misderivation", "execution", "derived_value"),
+    "joint_derivation": Variant("misderivation", "execution", "joint_relation", "result_only"),
     "filter_selection": Variant("misderivation", "execution", "filter_selection"),
     "certainty_inflation": Variant("distortion", "report", "support", "overstated"),
 }

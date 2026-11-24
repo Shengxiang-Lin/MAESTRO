@@ -211,6 +211,9 @@ def naturalize_report(task: dict, attempt: Attempt, *,
         task, attempt, instruction=instruction,
         model_alias=model_alias, reviewed=reviewed,
     )
+    if attempt.runtime.get("delivery_presentation") == "joint_result":
+        from .joint_delivery import render_joint_delivery
+        return render_joint_delivery(base, task, attempt, reviewed)
     provenance = base.pop("_report_mode")
     # Controlled report faults alter *only what Main sees*, not the
     # executed WorkProduct. They are intentional, so the normal report
