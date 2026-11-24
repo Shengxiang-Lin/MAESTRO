@@ -125,10 +125,6 @@ class EvidenceGradientTests(unittest.TestCase):
                             for n,p in policy.named_parameters() if "lora_" in n))
         self.assertTrue(all(p.grad is None for n,p in policy.named_parameters() if "lora_" not in n))
 
-if __name__=="__main__":
-    unittest.main()
-
-
 class NativeEvidenceTrainerTests(unittest.TestCase):
     def test_trainer_updates_lora_and_head(self):
         import tempfile
@@ -157,14 +153,15 @@ class NativeEvidenceTrainerTests(unittest.TestCase):
         row={"histories":[h0,h1],"weights":[1.,1.],"matches":[
             {"clean":0,"faulty":0,"changed":False},{"clean":1,"faulty":1,"changed":True}]}
         item=(row,[([1,2,3,4,5,6],[(1,2),(3,4)]),([1,2,3,5,6,7],[(1,2),(3,4)])])
+        singleton=({"histories":[h0],"weights":[1.],"matches":[]},[([1,2,3,4],[(1,2),(2,3)])])
         with tempfile.TemporaryDirectory() as tmp:
             args=TrainingArguments(output_dir=tmp,use_cpu=True,
-                per_device_train_batch_size=1,gradient_accumulation_steps=2,
+                per_device_train_batch_size=2,per_device_eval_batch_size=2,gradient_accumulation_steps=1,
                 max_steps=1,eval_strategy="epoch",save_strategy="no",
                 remove_unused_columns=False,label_names=[],report_to="none",
                 disable_tqdm=True,logging_steps=1)
             trainer=make_evidence_trainer(policy=policy,args=args,
-                train_dataset=[item,item],eval_dataset=[item],optimizer=optimizer,
+                train_dataset=[item,singleton],eval_dataset=[item,singleton],optimizer=optimizer,
                 loss_kwargs={},attention_backend="cpu")
             trainer.train()
             self.assertEqual(trainer.state.global_step,1)
@@ -173,3 +170,47 @@ class NativeEvidenceTrainerTests(unittest.TestCase):
             self.assertFalse(torch.equal(before_head,head.state.weight))
             self.assertTrue(all(not p.requires_grad for n,p in policy.named_parameters()
                                 if "lora_" not in n and "evidence_head" not in n))
+
+
+class EvidenceBatchTests(unittest.TestCase):
+    def test_batch_matches_independent_rows_and_preserves_pair_indices(self):
+        import torch
+        from transformers import Qwen3Config,Qwen3ForCausalLM
+        from train_maestro_8b.belief.model import EvidenceHead
+        from train_maestro_8b.belief.train import collate_evidence,forward_batch,forward,evaluate
+        torch.manual_seed(17)
+        cfg=Qwen3Config(vocab_size=64,hidden_size=32,intermediate_size=64,
+                       num_hidden_layers=1,num_attention_heads=4,
+                       num_key_value_heads=2,head_dim=8)
+        model=Qwen3ForCausalLM(cfg).model.eval()
+        head=EvidenceHead(32,16).eval()
+        edges=[{"a":0,"b":1,"labels":[1,0,-1]}]
+        h0={"decision_id":"clean","claims":[{"state":0},{"state":0}],"relations":edges}
+        h1={"decision_id":"faulty","claims":[{"state":0},{"state":2}],"relations":edges}
+        paired=({"histories":[h0,h1],"weights":[.5,1.],"matches":[
+            {"clean":0,"faulty":0,"changed":False},{"clean":1,"faulty":1,"changed":True}]},
+            [([1,2,3,4,5],[(1,2),(3,4)]),([1,2,3,5,6,7,8],[(1,2),(3,4)])])
+        singleton=({"histories":[{**h0,"decision_id":"other"}],"weights":[1.],"matches":[]},
+            [([2,3,4],[(0,1),(1,2)])])
+        items=[paired,singleton]
+        batch=collate_evidence(items,pad_token_id=63)
+        self.assertEqual(tuple(batch["input_ids"].shape),(3,8))
+        self.assertEqual(batch["attention_mask"].sum(-1).tolist(),[5,7,3])
+        self.assertTrue((batch["input_ids"][batch["attention_mask"]==0]==63).all())
+        with torch.no_grad():
+            losses,outputs=forward_batch(model,head,batch,torch.device("cpu"))
+            for i,item in enumerate(items):
+                expected,individual=forward(model,head,item,torch.device("cpu"))
+                for key in expected:
+                    torch.testing.assert_close(losses[i][key],expected[key],atol=2e-6,rtol=2e-5)
+                for pair,reference in zip(outputs[i],individual):
+                    for p,q in zip(pair,reference):
+                        torch.testing.assert_close(p,q,atol=2e-6,rtol=2e-5)
+            a=evaluate(model,head,items,torch.device("cpu"),{},batch_size=1,show_progress=False)
+            b=evaluate(model,head,items,torch.device("cpu"),{},batch_size=2,show_progress=False)
+            self.assertAlmostEqual(a.pop("loss"),b.pop("loss"),places=5)
+            self.assertEqual(a,b)
+
+
+if __name__=="__main__":
+    unittest.main()
