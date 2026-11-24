@@ -41,7 +41,9 @@ class TestOnlineLoRA(unittest.TestCase):
                 )
                 cfg = yaml.safe_load(path.read_text(encoding="utf-8"))
                 self.assertEqual(cfg["main_model"], name)
-                self.assertEqual(cfg["sub_models"], ["qwen3.8-max"])
+                expected_sub_model = ("qwen3.7-flash" if phase == "final" and method == "da-sft"
+                                      else "qwen3.8-max")
+                self.assertEqual(cfg["sub_models"], [expected_sub_model])
                 self.assertEqual(
                     cfg["task_ids_file"],
                     f"data/OmniGAIA/splits/{'pretest_60' if phase == 'pretest' else 'final_100'}_ids.txt",
