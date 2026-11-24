@@ -334,6 +334,10 @@ def realize_scene(scene: dict, *, evidence_limit: int = 12,
                     scene["problem_spec"]["evidence_trust_version"]}
                    if scene["problem_spec"].get("evidence_trust_version") else {}),
                 "macro_task_id": macro_id,
+                **({"closed_candidate_delivery": True}
+                   if (scene["problem_spec"]["macro_plan"].get("relation_profile") == "joint_candidates_v1"
+                       and not macro["depends_on"] and terminal_schema == ["case_id"])
+                   else {}),
                 **({"result_encoding": "typed_evidence_json_v1"}
                    if scene["problem_spec"].get("reasoning_pattern") == "task_plan"
                    else {}),

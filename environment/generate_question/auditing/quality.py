@@ -109,6 +109,11 @@ def audit_scene(scene: dict, *, strict: bool = True) -> dict:
             raise
         issues.append("execution_error:" + type(exc).__name__ + ":" + str(exc)[:140])
         return {"status": "invalid", "issues": issues}
+    if spec.get("macro_plan", {}).get("relation_profile"):
+        from environment.generate_question.auditing.evidence_relations import audit_evidence_relations
+        evidence_relation_audit = audit_evidence_relations(scene)
+        if not evidence_relation_audit["passed"]:
+            issues.append("joint_candidate_relation_contract_failed")
     difficulty = spec["difficulty_target"]
     profile = program_complexity(program)
     profile["necessary_structural_operator_depth"] = _needed_operator_depth(program)

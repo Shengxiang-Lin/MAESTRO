@@ -995,6 +995,14 @@ def quality_report(scenes: list[dict], *, no_progress: bool = False) -> dict:
                         "task_input" in s["public"]
                         for s in current_scenes
                     ),
+                    "joint_candidate_profile_scenes": sum(
+                        s["problem_spec"]["macro_plan"].get("relation_profile") == "joint_candidates_v1"
+                        for s in current_scenes
+                    ),
+                    "joint_candidate_structural_pass": sum(
+                        s["difficulty_audit"].get("evidence_relation_audit", {}).get("passed") is True
+                        for s in current_scenes
+                    ),
                     "natural_reference_cards": sum(
                         s["public"].get("task_input", {}).get("version")
                         == "macro_goal_reference_card_v2"

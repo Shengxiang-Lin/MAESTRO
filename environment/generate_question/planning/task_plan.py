@@ -488,6 +488,9 @@ def _reference_card(plan: dict, sources: list[dict], *,
         }
         for sid, info in sorted(plan["clues"].items())
     ]
+    from environment.generate_question.planning.evidence_plan import JOINT_CANDIDATES, JOINT_CANDIDATES_RULE
+    if plan.get("relation_profile") == JOINT_CANDIDATES:
+        observations.append({"modality": "text", "content": JOINT_CANDIDATES_RULE})
     return {
         "version": MACRO_GOAL_QUESTION,
         "reference_id": "REF-" + digest(
@@ -500,7 +503,8 @@ def _reference_card(plan: dict, sources: list[dict], *,
 
 def make_spec(kg, *, seed: int, ordinal: int, difficulty: str,
               min_hops: int = 2, max_hops: int = 3,
-              index: YagoKnowledgeIndex | None = None) -> dict:
+              index: YagoKnowledgeIndex | None = None,
+              relation_profile: str = "legacy") -> dict:
     """Construct the canonical output-first Goal, World and Task Plan."""
     if difficulty not in ("medium", "hard"):
         raise ValueError("task_plan_requires_medium_or_hard")
@@ -529,7 +533,7 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str,
     goal_recipe = compose_relation_goal(features, choices, rng=goal_rng)
     plan = compose_goal_plan(
         seed=seed, ordinal=ordinal, difficulty=difficulty,
-        hops=hops, goal_keys=goal_recipe[0],
+        hops=hops, goal_keys=goal_recipe[0], relation_profile=relation_profile,
     )
     plan["semantic_grounding_policy"] = SEMANTIC_GOALS
     plan["knowledge_world_mode"] = "compose"
@@ -586,7 +590,8 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str,
     spec = {
         "version": "maestro.problem_spec.v4",
         "task_id": f"question-tp-{ordinal:06d}-"+digest(
-            seed, ordinal, plan["mode"], hops
+            seed, ordinal, plan["mode"], hops,
+            *([relation_profile] if relation_profile != "legacy" else [])
         )[:8],
         "scene_id": f"task-plan-{ordinal:06d}",
         "source_anchor": {
@@ -846,6 +851,7 @@ def validate_spec(spec: dict) -> list[str]:
             seed=spec["seed"], ordinal=spec["ordinal"],
             difficulty=spec["difficulty_target"], hops=plan["hops"],
             goal_keys=tuple(plan["goal_recipe_keys"]),
+            relation_profile=plan.get("relation_profile", "legacy"),
         )
         if (plan["goal_recipe_keys"] != [
                 _predicate_key(fact["predicate"])

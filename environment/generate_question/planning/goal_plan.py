@@ -294,7 +294,8 @@ def operation_subgraph_leq(smaller: dict, larger: dict) -> bool:
 
 
 def compose_goal_plan(*, seed: int, ordinal: int, difficulty: str,
-                      hops: int, goal_keys: tuple[str, ...]) -> dict:
+                      hops: int, goal_keys: tuple[str, ...],
+                      relation_profile: str = "legacy") -> dict:
     from environment.generate_question.planning.evidence_plan import compose_evidence_plan
     output = sample_output(seed, ordinal)
     goal = _build_operation_dag(output)
@@ -308,7 +309,7 @@ def compose_goal_plan(*, seed: int, ordinal: int, difficulty: str,
         probe = ordinal + 1009*attempt
         plan = compose_evidence_plan(
             seed=seed, ordinal=probe, difficulty=difficulty,
-            hops=hops, goal_keys=goal_keys,
+            hops=hops, goal_keys=goal_keys, relation_profile=relation_profile,
         )
         # Budget applies to every feasible evidence route, not just Trace.
         # Event-qualified investigations must remain available to typed Goals.
