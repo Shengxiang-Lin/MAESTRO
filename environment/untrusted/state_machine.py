@@ -657,7 +657,9 @@ class ExecutionState:
 
     def _joint_witness(self, task_id):
         from .inspection.joint_evidence import joint_witness
-        return joint_witness(self.tasks[task_id], self.tasks, self.public_reports)
+        from .inspection.joint_constraints import constraint_witness
+        return (constraint_witness(self.scene, task_id, self.tasks, self.public_reports)
+                or joint_witness(self.tasks[task_id], self.tasks, self.public_reports))
 
     def _visible_arithmetic_issue(self, task_id: str) -> str | None:
         # Compatibility name; the public check now covers joint set and
@@ -1211,7 +1213,7 @@ class ExecutionState:
                         "attribute": field[1]}
         joint = self._joint_witness(task_id)
         if joint and issue == joint["evidence"]:
-            return {"basis": ("joint_set_disagreement" if joint["relation"] == "intersection"
+            return {"basis": ("joint_set_disagreement" if joint["relation"] in {"intersection", "candidate_uniqueness"}
                               else "joint_arithmetic_disagreement"),
                     "subject": "the requested " + joint["relation"].replace("_", " "),
                     "attribute": joint["field"]}
@@ -1309,10 +1311,12 @@ class ExecutionState:
                 add(kind, work_issue, "I2")
             joint = self._joint_witness(tid)
             if joint:
-                kind = ("joint_set_incompatibility" if joint["relation"] == "intersection"
+                kind = ("joint_set_incompatibility" if joint["relation"] in {"intersection", "candidate_uniqueness"}
                         else "arithmetic_inconsistency")
                 add(kind, joint["evidence"], "II3", joint["parent_task_ids"])
                 issues[-1]["joint_relation"] = joint["relation"]
+                if joint.get("constraint_outcome"):
+                    issues[-1]["constraint_outcome"] = joint["constraint_outcome"]
                 issues[-1]["observed_operands"] = joint["operands"]
                 issues[-1]["calculation_operands"] = joint.get("calculation_operands", [])
                 issues[-1]["reported_values"] = joint["returned"]

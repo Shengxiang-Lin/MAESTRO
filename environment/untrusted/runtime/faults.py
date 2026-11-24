@@ -647,6 +647,31 @@ def run_attempt(
             }),
         }
 
+    if fault.atom_kind == "candidate_membership_substitution":
+        if (parents or task.get("macro_role") != "discovery"
+                or len(grants) != 2):
+            raise FaultUnsupported("candidate_membership_requires_independent_query")
+        from ..inspection.joint_constraints import member_variants
+        variants = member_variants(correct, sources)
+        if fault.variant_index >= len(variants):
+            raise FaultUnsupported("no_real_candidate_member_distractor")
+        index, replacement, refs = variants[fault.variant_index]
+        rows = list(correct.rows)
+        rows[index] = {"values": {"case_id": replacement}, "support": refs}
+        final = Relation(correct.columns, tuple(rows))
+        # The delivery boundary is the sole mutation. Do not fabricate
+        # a claim that earlier filter execution returned this member.
+        observed = trace(clean_steps[:-1], prefix)
+        observed.append(_observed_step(clean_steps[-1][0], final,
+                                      evidence_index=evidence_index, source_ids=source_ids))
+        return final, {
+            "status": "done", "available_fields": list(final.columns),
+            "primitive": task["program_node_id"],
+            "observed_operator_steps": observed,
+            "delivery_presentation": "joint_candidate_set",
+            "source_fact_refs": sorted({ref for row in final.rows for ref in row["support"]}),
+        }
+
     if fault.atom_kind == "joint_derivation":
         if grants or not parents or len(correct.rows) != 1 or len(correct.columns) != 1:
             raise FaultUnsupported("joint_derivation_requires_source_free_scalar")

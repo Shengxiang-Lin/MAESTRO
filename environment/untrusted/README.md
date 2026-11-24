@@ -99,3 +99,18 @@ Source-free audited two-join chains can replay multiple explicit numeric/date co
 ### Filtered observation cardinality and visibility
 
 The existing joint_derivation atom can perturb one entity-scoped observation count, including a count inside a structured answer. The native witness independently recomputes it from a closed public ledger of distinct IDs and years under an explicit public threshold. No World lookup, new fault category, or extra verifier is used. The O1 latest-history diagnostic calls the real formatter; assignment Context is recorded separately because it is not rendered. This is a literal-copy screen, not proof of semantic history necessity. A narrowly detected pre-existing public project-scope contradiction rejects the trusted reference without modifying it.
+
+### Joint candidate uniqueness (V8)
+
+The opt-in Stage 1 candidate profile supports the existing II3 label via a
+source-backed single membership substitution (one internal parameter of
+substitution). Both empty and non-unique intersections are eligible; the
+clean public intersection must be singleton. The exact closed candidate
+result is preserved except one member and its provenance. Ambiguous
+narrative citations fail closed. The observer checks all three received
+sets and the public user constraint, not private World values, and marks
+all involved queries as disputed rather than using the injected position
+to select a retry. The ordinary one-turn planner and final reward replay
+remain responsible for verification and publication. No downstream recovery
+is executed. Controlled report changes are deterministic, not independently
+LLM-authored; Main review remains unchanged.

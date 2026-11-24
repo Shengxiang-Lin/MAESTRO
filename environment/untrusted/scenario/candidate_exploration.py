@@ -20,6 +20,7 @@ from .observable_scenarios import (
 
 _VARIANT_KINDS = {
     "wrong_retrieval", "wrong_entity_binding", "computation_error", "joint_derivation",
+    "candidate_membership_substitution",
     "fabricated_claim", "result_summary_conflict", "lookup_key_binding", "filter_selection",
     "legacy_wrong_evidence",
 }
@@ -68,7 +69,7 @@ def _candidate_is_real(scene: dict, task: dict, kind: str, variant: int,
                  or runtime.get("reported_status") == "done")
         )
     if kind in {"wrong_retrieval", "wrong_entity_binding",
-                "computation_error", "joint_derivation", "lookup_key_binding", "filter_selection", "legacy_wrong_evidence"}:
+                "computation_error", "joint_derivation", "candidate_membership_substitution", "lookup_key_binding", "filter_selection", "legacy_wrong_evidence"}:
         return (
             mutated is not None
             and relation_rows(mutated) != relation_rows(
@@ -151,6 +152,45 @@ def _enumerate_scenario_first(
     )
     eligible = defaultdict(list)
     for target, tid, kind in targets:
+        if kind == "candidate_membership_substitution":
+            # Explore the finite, source-backed domain before the cap. Use
+            # the clean prefix's actual delivered sets to balance both
+            # possible public uniqueness violations, not private Gold.
+            from ..inspection.joint_constraints import candidate_sets, member_variants, violation
+            reports = {}
+            for step in (base_episode or {}).get("trajectory", []):
+                rnd = step.get("attempt")
+                if step.get("action") != "delegate_task" or type(rnd) is not int or rnd >= round_plan["branch_round"]:
+                    continue
+                wave = scene["macro_graph"]["reference_waves"][rnd - 1]
+                returned = (step.get("result") or {}).get("subtask_results") or []
+                assignments = (step.get("params") or {}).get("tasks") or []
+                if len(wave) != len(returned) or len(wave) != len(assignments):
+                    continue
+                for key, report, assignment in zip(wave, returned, assignments):
+                    reports[key] = {**report, "task_instruction": assignment.get("task_instruction", "")}
+            sets = candidate_sets(scene, tasks, reports)
+            clean = products[tid]
+            if not sets or sets.get(tid) != {row["values"]["case_id"] for row in clean.rows}:
+                continue
+            sources = {sid: scene["world"]["sources"][sid] for sid in tasks[tid]["source_ids"]}
+            buckets = {"empty": [], "non_unique": []}
+            for index, (row, value, _) in enumerate(member_variants(clean, sources)):
+                changed = dict(sets)
+                changed[tid] = sets[tid] - {clean.rows[row]["values"]["case_id"]} | {value}
+                outcome = violation(changed)
+                if outcome:
+                    buckets[outcome].append(index)
+            # Seed-independent alternating coverage of the two outcomes.
+            ordered_members = []
+            while any(buckets.values()):
+                for bucket in buckets.values():
+                    if bucket:
+                        ordered_members.append(bucket.pop(0))
+            for variant in ordered_members[:max_distractors]:
+                if _candidate_is_real(scene, tasks[tid], kind, variant, products):
+                    eligible[target].append((tid, kind, variant))
+            continue
         for variant in range(_variant_count(
             scene, tasks[tid], kind, products, max_distractors,
         )):

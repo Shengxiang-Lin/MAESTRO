@@ -29,7 +29,7 @@ TARGETS = {
     "II2": ("inter_report", "dependency_inconsistency", (
         "lookup_key_binding", "wrong_retrieval", "fabricated_claim",
     )),
-    "II3": ("inter_report", "joint_incompatibility", ("joint_derivation",)),
+    "II3": ("inter_report", "joint_incompatibility", ("joint_derivation", "candidate_membership_substitution")),
 }
 CONSTRUCTION_ORDER = ("II1", "II2", "II3", "I3", "I1", "I2")
 # An overlap between candidate IDs returned by separate clue searches is
@@ -228,6 +228,8 @@ def feasible_fault_targets(
                 assignment = assignments[slot] if slot < len(assignments) else {}
                 reports[tid] = {**report, "task_instruction":
                     assignment.get("task_instruction") or report.get("task_instruction") or ""}
+    from ..inspection.joint_constraints import candidate_sets
+    closed_sets = candidate_sets(scene, tasks, reports)
     targets = []
     for scenario in CONSTRUCTION_ORDER:
         for tid in round_plan["incoming_task_ids"]:
@@ -242,15 +244,23 @@ def feasible_fault_targets(
             }):
                 continue
             if scenario == "II3":
-                if "joint_derivation" not in allowed:
-                    continue
                 proof = joint_expected(task, tasks, reports)
-                if proof is None or not result_only_surface(reports.get(tid, {}), proof):
+                scalar_ok = ("joint_derivation" in allowed and proof is not None
+                             and result_only_surface(reports.get(tid, {}), proof))
+                member_ok = ("candidate_membership_substitution" in allowed
+                             and closed_sets is not None and tid in closed_sets
+                             and len(set.intersection(*closed_sets.values())) == 1)
+                if not scalar_ok and not member_ok:
                     continue
             if scenario == "I3" and not operations & {"filter_eq", "filter_gte"}:
                 continue
             for atom in TARGETS[scenario][2]:
                 if atom not in allowed:
+                    continue
+                if scenario == "II3" and (
+                    (atom == "joint_derivation" and not scalar_ok) or
+                    (atom == "candidate_membership_substitution" and not member_ok)
+                ):
                     continue
                 if atom == "wrong_entity_binding" and "join" not in operations:
                     continue
