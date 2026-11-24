@@ -224,8 +224,10 @@ def feasible_fault_targets(
             for slot, (tid, report) in enumerate(zip(wave, returned)):
                 if not isinstance(report, dict):
                     continue
+                assignments = (action.get("params") or {}).get("tasks") or []
+                assignment = assignments[slot] if slot < len(assignments) else {}
                 reports[tid] = {**report, "task_instruction":
-                    action["params"]["tasks"][slot]["task_instruction"]}
+                    assignment.get("task_instruction") or report.get("task_instruction") or ""}
     targets = []
     for scenario in CONSTRUCTION_ORDER:
         for tid in round_plan["incoming_task_ids"]:
