@@ -217,6 +217,11 @@ def claim_span(prompt,span,claim):
         explicit=re.compile(r"(?<![\w-])"+re.escape(claim["subject"])+r"(?![\w-])\s*[:,]?\s*")
         scoped=[m for m in hits if any(s.end()==m.start() for s in explicit.finditer(text))]
         if scoped:
+            # Outside a verified record boundary, a repeated bare field
+            # may still refer to the same entity. Abstain rather than
+            # silently selecting the explicitly scoped occurrence.
+            if len(hits)!=1:
+                return None
             hits=scoped
         elif len(hits)!=1 or not _subject_present(text,claim):
             return None
