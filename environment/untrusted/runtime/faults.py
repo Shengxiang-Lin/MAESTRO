@@ -650,10 +650,10 @@ def run_attempt(
     if fault.atom_kind == "joint_derivation":
         if grants or not parents or len(correct.rows) != 1 or len(correct.columns) != 1:
             raise FaultUnsupported("joint_derivation_requires_source_free_scalar")
-        derived = {"count", "derive_arithmetic", "derive_percentage", "derive_date_gap",
+        derived = {"count", "group_count", "derive_arithmetic", "derive_percentage", "derive_date_gap",
                    "derive_great_circle", "derive_comparison", "goal_compute"}
-        ordered = [(step, relation) for step, relation in clean_steps
-                   if step["op"] in derived]
+        ordered = [(step, relation) for step, relation in reversed(clean_steps)
+                   if step["op"] in derived and len(relation.rows) == 1]
         if not ordered:
             ordered = [(step, relation) for step, relation in clean_steps
                        if step["op"] == "join"]

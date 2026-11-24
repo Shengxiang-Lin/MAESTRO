@@ -242,6 +242,8 @@ def feasible_fault_targets(
             }):
                 continue
             if scenario == "II3":
+                if "joint_derivation" not in allowed:
+                    continue
                 proof = joint_expected(task, tasks, reports)
                 if proof is None or not result_only_surface(reports.get(tid, {}), proof):
                     continue
