@@ -18,6 +18,8 @@ class EvidenceHead(nn.Module):
         # Older claim tokens cannot see later feedback; final token can.
         end = int(attention.sum())-1
         g = F.layer_norm(hidden[end].float(),(hidden.shape[-1],))
+        if not spans:
+            return hidden.new_empty((0,4)), hidden.new_empty((0,3))
         local = torch.stack([hidden[a:b].float().mean(0) for a,b in spans])
         local = F.layer_norm(local,(hidden.shape[-1],))
         g = g.expand_as(local)
@@ -45,7 +47,7 @@ def evidence_loss(outputs, row, *, state_weight=None, semantic_weight=None,
     state_loss = outputs[0][0].new_zeros(())
     relation_loss = state_loss.clone()
     for (states,relations),history,w in zip(outputs,row["histories"],row["weights"]):
-        y = torch.tensor([c["state"] for c in history["claims"]],device=states.device)
+        y = torch.tensor([c["state"] for c in history["claims"]],device=states.device,dtype=torch.long)
         logits = active_logits(states,state_weight)
         active = torch.ones_like(y,dtype=torch.bool) if state_weight is None else state_weight[y]>0
         if active.any():

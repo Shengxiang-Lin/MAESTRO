@@ -261,3 +261,13 @@ datasets remain unchanged on disk; regenerate new data with this single-turn
 schema and a fresh output directory.
 Dataset preparation should use `decision_accepted` when testing publication
 eligibility rather than treating null global recovery as failure.
+
+## Private evidence products
+
+Canonical `--batch-dir` exports also freeze `private/trusted_evidence.jsonl` (reviewed typed WorkProducts) and `private/untrusted_evidence.jsonl` (the affected published attempt only). These are not policy inputs. The manifest binds both sidecars. Backfill an existing matching batch without changing decisions, cases or pairs:
+
+```bash
+python -m environment.data_export.evidence_context --batch-dir environment/data/batches/candidate_500
+```
+
+Explicit input exports may supply `--trusted-reports`. The backfill validates the original source hashes, clean reference, public returns and exact published branch journals.

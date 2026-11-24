@@ -170,7 +170,11 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         stage4_dir=output_dir / "stage4",
         output_dir=output_dir / "unified",
         overwrite=True,
+        trusted_reports_path=output_dir / "stage2" / "subtasks.jsonl",
     )
+    if (unified["evidence_context"]["trusted_reports"] != len(reports)
+            or unified["evidence_context"]["untrusted_attempts"] != len(public)):
+        raise RuntimeError("stage234_pilot_evidence_context_mismatch")
     if (unified["accepted_fault_cases"] != len(public)
             or unified["decision_sources"].get("untrusted") != len(public)):
         raise RuntimeError("stage234_pilot_single_turn_export_mismatch")
