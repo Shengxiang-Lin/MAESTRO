@@ -1213,7 +1213,8 @@ class ExecutionState:
                         "attribute": field[1]}
         joint = self._joint_witness(task_id)
         if joint and issue == joint["evidence"]:
-            return {"basis": ("joint_set_disagreement" if joint["relation"] in {"intersection", "candidate_uniqueness"}
+            return {"basis": ("joint_candidate_uniqueness" if joint["relation"] == "candidate_uniqueness"
+                              else "joint_set_disagreement" if joint["relation"] == "intersection"
                               else "joint_arithmetic_disagreement"),
                     "subject": "the requested " + joint["relation"].replace("_", " "),
                     "attribute": joint["field"]}

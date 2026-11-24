@@ -12,6 +12,10 @@ from .joint_evidence import public_rows
 def candidate_group(scene, tasks):
     # The public user constraint is indispensable. The graph is used only
     # to bind the three assigned queries, not to infer any result value.
+    card = scene.get("public", {}).get("task_input") or {}
+    if not any(row.get("content") == JOINT_CANDIDATES_RULE
+               for row in card.get("observations", []) if isinstance(row, dict)):
+        return ()
     if JOINT_CANDIDATES_RULE not in o1_initial_instruction(scene):
         return ()
     roots = [tid for tid, task in tasks.items()
@@ -93,6 +97,11 @@ def member_variants(clean, sources):
             value = obs.get("values", {}).get("case_id")
             refs = obs.get("fact_refs") or []
             if isinstance(value, str) and value not in present and refs:
-                alternatives.setdefault(value, tuple(sorted(set(refs))))
-    return [(index, value, refs) for value, refs in sorted(alternatives.items())
+                alternatives.setdefault(value, {}).setdefault(sid, set()).update(refs)
+    # Match the source scope of the original closed candidate rows. A
+    # replacement is a real dossier observed in both queried sources,
+    # even though it does not satisfy the conjunction of their clues.
+    return [(index, value, tuple(sorted(set().union(*by_source.values()))))
+            for value, by_source in sorted(alternatives.items())
+            if set(by_source) == set(sources)
             for index in range(len(clean.rows))]

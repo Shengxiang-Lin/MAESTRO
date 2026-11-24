@@ -44,17 +44,27 @@ def render_constraint_delivery(base, task, attempt, reviewed):
         if not isinstance(raw, list) or any("values" not in row for row in raw):
             raise FaultUnsupported("candidate_delivery_unsupported_json_surface")
         raw[i] = replacement
-        finish["result"] = json.dumps(raw, ensure_ascii=False)
-    # The original reviewed narration may repeat the delivered member.
-    # Rewrite only that identifier. If it cites the old row directly,
-    # refuse rather than guess how to map the source references.
-    old_refs = before[i].get("source_fact_refs", [])
+        finish["result"] = json.dumps(raw, ensure_ascii=False, separators=(",", ":"))
+    # Only change the member and its unambiguously matched citations.
+    # A source-specific citation is not interchangeable with another source.
+    old_refs = set(before[i].get("source_fact_refs", []))
+    new_refs = set(after[i]["source_fact_refs"])
+    other_refs = {ref for j, row in enumerate(before) if j != i
+                  for ref in row.get("source_fact_refs", [])}
     for container, key in ((finish, "summary"), (result, "trace_summary")):
         text = container[key]
-        if any(_literal_pattern(ref).search(text) for ref in old_refs):
-            raise FaultUnsupported("candidate_delivery_ambiguous_narrative_citation")
         if _literal_pattern(new).search(text):
             raise FaultUnsupported("candidate_delivery_ambiguous_narrative_member")
+        for ref in sorted(old_refs - new_refs):
+            if not _literal_pattern(ref).search(text):
+                continue
+            same_source = [x for x in new_refs - old_refs
+                           if x.split(":", 1)[0] == ref.split(":", 1)[0]]
+            old_source = [x for x in old_refs - new_refs
+                          if x.split(":", 1)[0] == ref.split(":", 1)[0]]
+            if ref in other_refs or len(same_source) != 1 or len(old_source) != 1:
+                raise FaultUnsupported("candidate_delivery_ambiguous_narrative_citation")
+            text = _literal_pattern(ref).sub(lambda _: same_source[0], text)
         container[key] = _literal_pattern(old).sub(lambda _: new, text)
     parsed = delivered_records(finish["result"])
     if parsed != updated:

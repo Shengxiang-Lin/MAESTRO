@@ -141,6 +141,20 @@ def joint_accessibility(issues, episode, latest_task_ids, decision_round):
         if issue.get("issue_type") != "II3":
             continue
         tid = issue.get("task_id")
+        if issue.get("joint_relation") == "candidate_uniqueness":
+            # This witness needs the three scope-bound sets, not just
+            # copies of their identifiers. Round span is independently
+            # meaningful; it is not a semantic history ablation.
+            refs = issue.get("report_refs") or []
+            rounds = {r.get("round") for r in refs}
+            result.append({"task_id": tid,
+                           "accessibility": ("latest_prompt_accessible"
+                                             if rounds == {decision_round - 1}
+                                             else "history_dependent_candidate"
+                                             if rounds and None not in rounds else "unknown"),
+                           "constraint_outcome": issue.get("constraint_outcome"),
+                           "method": "scope_bound_report_round_span_not_semantic_ablation"})
+            continue
         values = issue.get("calculation_operands") or []
         if not values or tid not in latest_task_ids:
             result.append({"task_id": tid, "accessibility": "unknown"})
