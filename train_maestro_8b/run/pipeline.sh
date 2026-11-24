@@ -37,7 +37,7 @@ BELIEF_LR="${BELIEF_LR:-1e-5}"
 BELIEF_HEAD_LR="${BELIEF_HEAD_LR:-2e-4}"
 BELIEF_RELATION_WEIGHT="${BELIEF_RELATION_WEIGHT:-0.5}"
 BELIEF_CF_WEIGHT="${BELIEF_CF_WEIGHT:-0.3}"
-BELIEF_BF16_FULL="${BELIEF_BF16_FULL:-0}"
+BELIEF_BF16_FULL="${BELIEF_BF16_FULL:-1}"
 STAGE1_BELIEF_ADAPTER="${STAGE1_BELIEF_ADAPTER:-}"
 
 GRPO_EPOCHS="${GRPO_EPOCHS:-3}"
@@ -106,7 +106,7 @@ belief_train() {
   need_model
   need "$BELIEF_DATA/train.jsonl"; need "$BELIEF_DATA/val.jsonl"
   local extra=()
-  [[ "$BELIEF_BF16_FULL" == "1" ]] && extra+=(--bf16_full)
+  if [[ "$BELIEF_BF16_FULL" == "1" ]]; then extra+=(--bf16_full); else extra+=(--load_in_4bit); fi
   python -m train_maestro_8b.belief.train \
     --model "$MODEL" --train_file "$BELIEF_DATA/train.jsonl" \
     --val_file "$BELIEF_DATA/val.jsonl" --output_dir "$BELIEF_CKPT" \

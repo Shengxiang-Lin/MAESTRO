@@ -40,8 +40,15 @@ the evidence head is not needed during GRPO or inference.
     BELIEF_MAX_STEPS=20 BELIEF_CKPT=workspace/maestro_8b/checkpoints/evidence-smoke \
       bash train_maestro_8b/run/pipeline.sh belief-train
 
+Stage1 uses Unsloth FastLanguageModel + native Transformers Trainer with custom
+compute_loss and exact-span pair collation. No SFT token-label loss or packing.
+Trainer manages optimization, accumulation, scheduling, logging and epoch evaluation;
+only the final PEFT adapter and separate evidence head are saved. Single visible GPU.
+Ordinary decoder checkpointing is enabled; activation offload is not assumed safe
+for two simultaneous decoder graphs. GPU behavior requires empirical validation.
+
 Use a new directory for full training; default one epoch, LoRA LR 1e-5,
-head LR 2e-4, NF4 base, 12,288-token max prompt. Paired examples require two
+head LR 2e-4, BF16 frozen base, 12,288-token max prompt. Optional NF4: BELIEF_BF16_FULL=0 requires bitsandbytes>=0.46.1. Paired examples require two
 forwards; use a smaller context pilot if memory is limited. No prompt
 truncation. Review masked/empty claims and per-state/relation/pair support;
 a missing category cannot establish learning for that category.

@@ -1,6 +1,6 @@
-# Stage-2 only: CUDA Unsloth/Qwen3 loader, TRL GRPOConfig and Trainer.
+# Stage1 Unsloth + HF Trainer; Stage2 Unsloth + TRL GRPOTrainer.
 # Keep the resolver free to choose a mutually compatible release set.
-# For CPU-only CI, use requirements from the trl-grpo-cpu-integration job.
+# CPU CI uses the evidence-gradients job dependencies.
 unsloth
 unsloth_zoo
 trl

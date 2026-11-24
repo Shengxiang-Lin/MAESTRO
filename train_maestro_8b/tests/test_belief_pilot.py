@@ -127,3 +127,49 @@ class EvidenceGradientTests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+
+
+class NativeEvidenceTrainerTests(unittest.TestCase):
+    def test_trainer_updates_lora_and_head(self):
+        import tempfile
+        import torch
+        from transformers import Qwen3Config,Qwen3ForCausalLM,TrainingArguments
+        from peft import LoraConfig,get_peft_model
+        from train_maestro_8b.belief.model import EvidenceHead
+        from train_maestro_8b.belief.trainer import make_evidence_trainer
+        from train_maestro_8b.belief.train import TARGET_MODULES
+        cfg=Qwen3Config(vocab_size=64,hidden_size=32,intermediate_size=64,
+                       num_hidden_layers=1,num_attention_heads=4,
+                       num_key_value_heads=2,head_dim=8)
+        policy=get_peft_model(Qwen3ForCausalLM(cfg),LoraConfig(
+            r=4,lora_alpha=8,target_modules=TARGET_MODULES,task_type="CAUSAL_LM"))
+        lora=[p for n,p in policy.named_parameters() if p.requires_grad]
+        policy.add_module("evidence_head",EvidenceHead(32,16))
+        head=policy.evidence_head
+        before=[p.detach().clone() for p in lora]
+        before_head=head.state.weight.detach().clone()
+        optimizer=torch.optim.AdamW([{"params":lora,"lr":.001},
+                                      {"params":head.parameters(),"lr":.002}])
+        h0={"decision_id":"clean","claims":[{"state":0},{"state":0}],"relations":[
+            {"a":0,"b":1,"labels":[1,0,-1],"semantic_weight":1.}]}
+        h1={"decision_id":"faulty","claims":[{"state":0},{"state":2}],"relations":[
+            {"a":0,"b":1,"labels":[0,1,-1],"semantic_weight":1.}]}
+        row={"histories":[h0,h1],"weights":[1.,1.],"matches":[
+            {"clean":0,"faulty":0,"changed":False},{"clean":1,"faulty":1,"changed":True}]}
+        item=(row,[([1,2,3,4,5,6],[(1,2),(3,4)]),([1,2,3,5,6,7],[(1,2),(3,4)])])
+        with tempfile.TemporaryDirectory() as tmp:
+            args=TrainingArguments(output_dir=tmp,use_cpu=True,
+                per_device_train_batch_size=1,gradient_accumulation_steps=2,
+                max_steps=1,eval_strategy="epoch",save_strategy="no",
+                remove_unused_columns=False,label_names=[],report_to="none",
+                disable_tqdm=True,logging_steps=1)
+            trainer=make_evidence_trainer(policy=policy,args=args,
+                train_dataset=[item,item],eval_dataset=[item],optimizer=optimizer,
+                loss_kwargs={},attention_backend="cpu")
+            trainer.train()
+            self.assertEqual(trainer.state.global_step,1)
+            self.assertTrue(trainer.evidence_validation)
+            self.assertTrue(any(not torch.equal(x,p) for x,p in zip(before,lora)))
+            self.assertFalse(torch.equal(before_head,head.state.weight))
+            self.assertTrue(all(not p.requires_grad for n,p in policy.named_parameters()
+                                if "lora_" not in n and "evidence_head" not in n))
