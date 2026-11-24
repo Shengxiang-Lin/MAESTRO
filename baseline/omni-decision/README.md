@@ -1,19 +1,39 @@
-# Omni-Decision: Critic + Evidence Ledger online adapter
+# Omni-Decision (training-free, O1-adapted)
 
-Paper: Omni-Decision: Evidence-Ledger Planning for Omni-Modal Agents,
-https://arxiv.org/abs/2607.11433 (use latest revised version).
+Paper: [Omni-Decision: Evidence-Ledger Planning for Omni-Modal Agents](https://arxiv.org/abs/2607.11433).
+Independent inference-only adaptation, not the full State-SFT / Decision-RL model.
 
-Current implementation: a metered LLM Critic extracts typed evidence claims
-from Main-visible Sub-Agent outputs. A deterministic reducer groups identical
-(subject,attribute,scope) assertions, flags conflicting values and open
-needs, and appends an advisory ledger risk note to the unchanged O1 Planner.
+The task-local ledger maintains needs, facts, evidence and conflicts (U/F/E/C).
+The same metered Main LLM initializes the needs and reviews only newly delivered
+Sub-Agent reports. Deterministic deltas retain evidence provenance and prerequisite
+values. Report agreement is not proof of truth. Main receives the ledger and latest
+reports instead of the full history. A closure check and Answer Critic guard complete;
+a blocked completion replans once in the same round. A best-effort final-round
+answer is explicitly marked forced if closure fails. Invalid critic JSON fails
+the task rather than silently falling back to O1.
 
-This is the **zero-training Critic+Ledger component**, NOT the full
-Omni-Decision Planner with State-SFT / Decision-RL. Independent source
-confirmation is not silently assumed; agreement alone is not proof.
-Ledger is rebuilt from the currently delivered history each round.
+Reuses O1 delegate/complete tools, parallel execution, action schema, model registry,
+runner, evaluation, task budget and cost logging. No oracle inputs or training.
 
-    python baseline/reliability_benchmark.py --method omni-decision --max-tasks 3
+## Run from repository root
 
-Extra cost: one Critic call per Main turn after first return.
-Options: max_chars (default 22000), applied to reviewed history.
+    python baseline/omni-decision/bench_omni_decision_omnigaia.py \
+      --config baseline/omni-decision/config/omnigaia/final/omni_decision_omnigaia_qwen3_8b_qwen37_flash.yaml
+
+Add `--max-tasks 3 --max-concurrency 1` for a smoke test.
+Use `--tasks`, `--task_ids_file`, or `--skip_completed` as in O1.
+MM-BrowseComp uses the same entrypoint and its own final YAML.
+
+Final configs mirror O1 model/tool settings and frozen task IDs, with separate
+log paths. Local model paths are inherited and must match the running machine.
+Critic and Planner share the configured Main model and cost monitor.
+
+Trajectories include `decision_record` with ledger snapshots, new report IDs,
+gate outcome and forced-answer flag. Compare accuracy, calls, tokens, latency,
+cost and forced answers. This is not a claim of official reproduction.
+
+## Tests
+
+    python -m unittest discover -s baseline/omni-decision -p 'test_*.py'
+
+Reducer tests need no API or model weights.
