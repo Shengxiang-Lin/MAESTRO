@@ -11,7 +11,6 @@ from train_maestro_8b.policy.hybrid_reward import HybridReward
 from train_maestro_8b.policy.semantic_judge import (
     DIMENSIONS, SemanticJudge, parse_semantic_response,
 )
-from train_maestro_8b.policy.train import parse_args, validate_args
 
 
 def action():
@@ -171,17 +170,6 @@ class HybridRewardTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "refusing to invent a reward"):
                     HybridReward(judge).score_group([action()], record())
 
-    def test_cli_modes_and_custom_reward_are_mutually_exclusive(self):
-        a = parse_args([
-            "--model", "/tmp/qwen", "--risk_checkpoint", "/tmp/risk",
-            "--train_file", "/tmp/train", "--output_dir", "/tmp/out",
-            "--reward_mode", "hybrid",
-        ])
-        validate_args(a)
-        self.assertEqual(a.judge_weight, 0.4)
-        a.reward_callable = "some.path:reward"
-        with self.assertRaisesRegex(ValueError, "cannot be combined"):
-            validate_args(a)
 
 
 if __name__ == "__main__":

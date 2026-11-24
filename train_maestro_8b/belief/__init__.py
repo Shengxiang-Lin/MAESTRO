@@ -1,1 +1,1 @@
-"""Stage1 trainable-LoRA evidence-belief pretraining pilot."""
+"""Claim-level counterfactual evidence representation learning."""

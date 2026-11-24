@@ -1,0 +1,298 @@
+"""Claim-level supervision derived from the frozen unified Environment export."""
+from __future__ import annotations
+
+import argparse
+from collections import Counter, defaultdict
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+
+from environment.data_export.audit import audit_output
+from environment.data_export.private_context import verify_private_context
+from environment.data_export.source_io import read_jsonl
+from environment.data_export.splits import make_splits, load_splits
+from environment.untrusted.inspection.visible_claim_state import audit_visible_claim_states
+
+SCHEMA = "maestro.claim_evidence.v1"
+STATES = ("unverified", "corroborated", "disputed", "partial")
+RELATIONS = ("independent_support", "shared_source", "contradiction", "dependency")
+STATE_MAP = {s: i for i, s in enumerate(STATES)}
+STATE_MAP["intra_report_conflict"] = STATE_MAP["disputed"]
+BATCH = re.compile(r"(?m)^\[Attempt (\d+)\] 🔄 Parallel Batch \((\d+) subtasks\)")
+SLOT = re.compile(r"(?m)^  \[(\d+)\] [^\n]*")
+SURFACE = re.compile(r"(?m)^  [├└]─ (Result|Summary|Trace summary|Task):")
+REL_MAP = {"corroborates": 0, "dependent_duplicate": 1,
+           "contradicts": 2, "same_report_conflict": 2,
+           "visible_disagreement": 2, "same_report_observation": 1}
+REVIEWED = {"llm_reviewed", "llm_reviewed_completion", "llm_reviewed_contract_frozen"}
+
+
+def report_spans(history, base, rounds):
+    batches = list(BATCH.finditer(history))
+    if len(batches) != len(rounds):
+        raise ValueError("history batch count mismatch")
+    spans = {}
+    for n, (batch, (rnd, tasks)) in enumerate(zip(batches, rounds)):
+        if (int(batch[1]), int(batch[2])) != (rnd, len(tasks)):
+            raise ValueError("history batch identity mismatch")
+        end = batches[n+1].start() if n+1 < len(batches) else history.rfind("\n---\nSummary:")
+        if end < batch.end():
+            raise ValueError("history footer missing")
+        slots = list(SLOT.finditer(history, batch.end(), end))
+        if len(slots) != len(tasks):
+            raise ValueError("history slot count mismatch")
+        for i, (slot, tid) in enumerate(zip(slots, tasks)):
+            if int(slot[1]) != i+1:
+                raise ValueError("history slot order mismatch")
+            right = slots[i+1].start() if i+1 < len(slots) else end
+            markers = list(SURFACE.finditer(history, slot.end(), right))
+            surfaces = {}
+            for j, marker in enumerate(markers):
+                stop = markers[j+1].start() if j+1 < len(markers) else right
+                surfaces[marker[1].lower()] = (base+marker.end(), base+stop)
+            spans[(rnd, tid)] = (base+slot.start(), base+right, surfaces)
+    return spans
+
+
+def claim_span(prompt, span, claim):
+    """Conservative exact field/value match within the correct delivered surface.
+
+    Ambiguous repeated fields and ungrounded values are masked, not guessed.
+    The field/value pair may be JSON or explicit natural-language assignment.
+    """
+    region = span[2].get(claim["surface"])
+    if region is None:
+        return None
+    left, right = region
+    text = prompt[left:right]
+    field = r"[_ ]".join(re.escape(part) for part in claim["attribute"].split("_"))
+    value = claim["value"]
+    if claim["attribute"] == "identifier_present" and value is True:
+        pattern = r"(?<![\w-])" + re.escape(claim["subject"]) + r"(?![\w-])"
+    else:
+        raw = json.dumps(value, ensure_ascii=False)
+        alternatives = [re.escape(raw)]
+        if isinstance(value, str):
+            alternatives.append(re.escape(value))
+        pattern = (r'(?<!\w)"?' + field + r'"?\s*[:=]\s*(?:'
+                   + "|".join(alternatives) + r')(?![\w.\-])')
+    hits = list(re.finditer(pattern, text, re.IGNORECASE if isinstance(value, bool) else 0))
+    if len(hits) != 1:
+        return None
+    hit = hits[0]
+    return [left+hit.start(), left+hit.end()]
+
+
+def clean_rounds(scene, trajectory, before):
+    waves = scene["macro_graph"]["reference_waves"]
+    rounds = []
+    for action in trajectory:
+        rnd = action["attempt"]
+        if rnd >= before or action["action"] != "delegate_task":
+            continue
+        tasks = waves[rnd-1]
+        if len(tasks) != len(action["result"]["subtask_results"]):
+            raise ValueError("clean reference wave/slot mismatch")
+        rounds.append((rnd, list(tasks)))
+    return rounds
+
+
+def encode(decision, snapshot, rounds, stats):
+    prompt = decision["prompt"][0]["content"]
+    history = decision["visible_state"]["subtask_history"]
+    if not history or prompt.count(history) != 1:
+        raise ValueError("history not uniquely present in original O1 prompt")
+    slots = report_spans(history, prompt.index(history), rounds)
+    claims, index = [], {}
+    state_by_id = {}
+    for group, state in snapshot["claim_states"].items():
+        for cid in state["supporting_claim_ids"]:
+            state_by_id[cid] = (group, STATE_MAP.get(state["status"]))
+    for node in snapshot["claim_nodes"]:
+        cid = node["claim_id"]
+        rnd = node["observed_in_round"]
+        if rnd >= decision["decision_round"]:
+            raise ValueError("future claim")
+        slot = slots.get((rnd, node["report_task_id"]))
+        if slot is None:
+            raise ValueError("claim not aligned to visible dispatch")
+        label = state_by_id.get(cid)
+        span = claim_span(prompt, slot, node)
+        if not span or not label or label[1] is None:
+            stats["masked_claims"] += 1
+            continue
+        index[cid] = len(claims)
+        # Pair identity excludes state and value, but includes observation slot.
+        # Exact unchanged text is required for invariance in pair_matches.
+        identity = [rnd, node["report_task_id"], label[0], node["surface"]]
+        claims.append({"span": span, "state": label[1], "key": identity,
+                       "value": node["value"], "claim_id": cid})
+        stats["state_"+STATES[label[1]]] += 1
+    # Explicit semantic edges; absent edges are unknown, never negative.
+    # Separate dependency is independent of the first three semantic labels.
+    edges = {}
+    for edge in snapshot.get("claim_relations", []):
+        a, b = index.get(edge["from"]), index.get(edge["to"])
+        kind = REL_MAP.get(edge["relation"])
+        if a is None or b is None or kind is None or a == b:
+            continue
+        # Same-origin disagreement is a conflict, not matching evidence.
+        if kind == 1 and claims[a]["value"] != claims[b]["value"]:
+            kind = 2
+        key = tuple(sorted((a,b)))
+        edges[key] = [int(j == kind) for j in range(3)] + [-1]
+    for edge in snapshot.get("claim_dependency_edges", []):
+        a, b = index.get(edge["parent_claim_id"]), index.get(edge["child_claim_id"])
+        if a is None or b is None or a == b:
+            continue
+        edges.setdefault((a,b), [-1]*4)[3] = 1
+    # Reverse of a known dependency is a negative only if not independently linked.
+    for (a,b), labels in list(edges.items()):
+        if labels[3] == 1 and edges.get((b,a), [-1]*4)[3] != 1:
+            edges.setdefault((b,a), [-1]*4)[3] = 0
+    relations = [{"a":a,"b":b,"labels":labels} for (a,b),labels in sorted(edges.items())]
+    for edge in relations:
+        for i,v in enumerate(edge["labels"]):
+            if v == 1:
+                stats["relation_"+RELATIONS[i]] += 1
+    # Missing/partial feedback without a parsed claim remains report-level.
+    for event in snapshot.get("report_events", snapshot.get("returned_source_reports", [])):
+        if event["status"] == "done" or event.get("visible_claim_count",0):
+            continue
+        slot = slots.get((decision["decision_round"]-1,event["macro_task_id"]))
+        if slot is None:
+            continue
+        claims.append({"span":list(slot[:2]),"state":STATE_MAP["partial"],
+                       "key":[decision["decision_round"]-1,event["macro_task_id"],"delivery"],
+                       "value":None,"claim_id":None})
+        stats["state_partial"] += 1
+    if not claims:
+        stats["empty_decisions"] += 1
+        return None
+    return {"decision_id":decision["decision_id"],"prompt":prompt,"claims":claims,
+            "relations":relations}
+
+
+def pair_matches(clean, faulty):
+    """Match unique same-slot claim keys; compare state and exact visible text."""
+    def index(row):
+        out = defaultdict(list)
+        for i, c in enumerate(row["claims"]):
+            out[json.dumps(c["key"],ensure_ascii=False)].append(i)
+        return out
+    a,b = index(clean),index(faulty)
+    out = []
+    for key in sorted(a.keys() & b.keys()):
+        if len(a[key]) != 1 or len(b[key]) != 1:
+            continue
+        i,j = a[key][0],b[key][0]
+        x,y = clean["claims"][i],faulty["claims"][j]
+        sx,sy = x["span"],y["span"]
+        if x["state"] != y["state"]:
+            out.append({"clean":i,"faulty":j,"changed":True})
+        elif (x["value"] == y["value"] and
+              clean["prompt"][sx[0]:sx[1]] == faulty["prompt"][sy[0]:sy[1]]):
+            out.append({"clean":i,"faulty":j,"changed":False})
+    return out
+
+
+def export(source, output, *, seed=17, split_map=None, overwrite=False):
+    source,output = Path(source),Path(output)
+    audit_output(source, verify_manifest=True)
+    decisions = read_jsonl(source/"decisions.jsonl")
+    verify_private_context(source,decisions=decisions)
+    cases = {r["case_id"]:r for r in read_jsonl(source/"cases.jsonl")}
+    scenes = {r["task_id"]:r for r in read_jsonl(source/"private/scenes.jsonl")}
+    snapshots = {(r["round_sample_id"],r["main_can_act_from_round"]):r
+                 for r in read_jsonl(source/"private/claim_state_supervision.jsonl")}
+    pairs = read_jsonl(source/"views/decision_pairs.jsonl")
+    split = (load_splits(Path(split_map),scenes) if split_map else make_splits(scenes,seed=seed))
+    mapping = split["scene_to_split"]
+    rows = {}
+    stats = Counter()
+    clean_cache = {}
+    for d in decisions:
+        if d["decision_round"] <= 1 or d["generation_mode"] not in REVIEWED:
+            stats["excluded_decisions"] += 1
+            continue
+        sid,rnd = d["scene_id"],d["decision_round"]
+        case,scene = cases[d["case_id"]],scenes[sid]
+        clean = case["clean"]["trajectory"]
+        rounds = clean_rounds(scene,clean,rnd)
+        if d["source"] == "clean":
+            if sid not in clean_cache:
+                all_rounds = clean_rounds(scene,clean,10**9)
+                result = audit_visible_claim_states(scene,clean,task_ids_by_round=dict(all_rounds))
+                clean_cache[sid] = {s["main_can_act_from_round"]:s for s in result["rounds"]}
+            snapshot = clean_cache[sid][rnd]
+        else:
+            snapshot = snapshots[(d["case_id"],rnd)]
+            # Current publication is the decision immediately after the fork;
+            # prior dispatch slots are shared with the clean reference.
+            if case["untrusted"]["fork_round"] != rnd:
+                raise ValueError("unsupported non-single-turn branch")
+            events = snapshot.get("report_events",snapshot.get("returned_source_reports",[]))
+            if events:
+                rounds = [(r,t) for r,t in rounds if r != rnd-1]
+                rounds.append((rnd-1,[e["macro_task_id"] for e in events]))
+                rounds.sort()
+        row = encode(d,snapshot,rounds,stats)
+        if row:
+            rows[d["decision_id"]] = (sid,row)
+    grouped = defaultdict(list)
+    paired = set()
+    for pair in pairs:
+        a,b = pair["stage3_decision_id"],pair["stage4_decision_id"]
+        if a not in rows or b not in rows:
+            continue
+        if rows[a][0] != rows[b][0] or rows[a][0] != pair["scene_id"]:
+            raise ValueError("cross-scene pair")
+        grouped[a].append(b)
+        paired.update((a,b))
+    out = defaultdict(list)
+    for a, bs in grouped.items():
+        sid, clean = rows[a]
+        for b in bs:
+            faulty = rows[b][1]
+            matches = pair_matches(clean,faulty)
+            stats["pairs"] += 1
+            stats["changed_matches"] += sum(m["changed"] for m in matches)
+            stats["invariant_matches"] += sum(not m["changed"] for m in matches)
+            out[mapping[sid]].append({"schema":SCHEMA,"scene_id":sid,
+                "histories":[clean,faulty],"weights":[1/len(bs),1.0],"matches":matches})
+    for did,(sid,row) in rows.items():
+        if did not in paired:
+            out[mapping[sid]].append({"schema":SCHEMA,"scene_id":sid,
+                "histories":[row],"weights":[1.0],"matches":[]})
+    if any(not out[k] for k in ("train","val","test")):
+        raise ValueError("empty supervised split; inspect claim alignment and data coverage")
+    if output.exists() and any(output.iterdir()) and not overwrite:
+        raise ValueError("output already exists; use --overwrite or a fresh directory")
+    output.mkdir(parents=True,exist_ok=True)
+    for name in ("train","val","test"):
+        with (output/(name+".jsonl")).open("w",encoding="utf-8") as f:
+            for row in out[name]:
+                f.write(json.dumps(row,ensure_ascii=False)+"\n")
+    summary = {"schema":SCHEMA,"source":str(source.resolve()),
+               "manifest_sha256":sha256((source/"manifest.json").read_bytes()).hexdigest(),
+               "counts":{k:len(v) for k,v in out.items()},"coverage":dict(stats)}
+    for name,obj in (("splits.json",split),("summary.json",summary)):
+        (output/name).write_text(json.dumps(obj,indent=2)+"\n",encoding="utf-8")
+    print(json.dumps(summary,indent=2))
+    return summary
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--source-dir",default="environment/data/unified")
+    p.add_argument("--output-dir",required=True)
+    p.add_argument("--split-map")
+    p.add_argument("--seed",type=int,default=17)
+    p.add_argument("--overwrite",action="store_true")
+    a=p.parse_args()
+    export(a.source_dir,a.output_dir,seed=a.seed,split_map=a.split_map,overwrite=a.overwrite)
+
+
+if __name__ == "__main__":
+    main()
