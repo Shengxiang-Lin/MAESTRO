@@ -195,6 +195,65 @@ def _has_field(text, field):
     return bool(re.search(r"(?<!\w)" + re.escape(_label(field)) + r"(?!\w)", text))
 
 
+def structured_binding_fields(task):
+    """Supported structured outputs: computed numbers/dates, entity and winner.
+
+    A compare+verify result returning both original counts is deliberately
+    excluded: those operands make the comparison locally checkable.
+    """
+    chain = task.get("operator_chain", [])
+    if not chain or chain[-1].get("op") != "goal_format":
+        return None
+    fmt = chain[-1]
+    if fmt.get("output_kind") != "structured_multi_field":
+        return None
+    binds = fmt.get("bindings", {})
+    types = fmt.get("field_types", {})
+    if not 2 <= len(binds) <= 3 or set(binds) != set(types):
+        return None
+    nodes = [s for s in chain if s["op"] in _DERIVE]
+    if not 1 <= len(nodes) <= 3 or any(s["op"] != "goal_compute" for s in nodes):
+        return None
+    supported = {"absolute_difference", "ratio", "temporal_difference",
+                 "temporal_midpoint", "compare_select"}
+    kinds = {}
+    mutable = {}
+    for node in nodes:
+        spec = node.get("goal_operation", {})
+        kind = spec.get("function") if spec.get("op") == "arithmetic" else spec.get("op")
+        if kind not in supported or len(node.get("input_fields", [])) != 2:
+            return None
+        column = node.get("output_field")
+        keys = [key for key, val in binds.items() if val == column]
+        if len(keys) != 1:
+            return None
+        key = keys[0]
+        allowed = {
+            "absolute_difference": {"difference"},
+            "ratio": {"ratio"},
+            "temporal_difference": {"duration_days", "date_gap", "days"},
+            "temporal_midpoint": {"midpoint_date"},
+            "compare_select": {"higher_source"},
+        }[kind]
+        if key not in allowed or (kind == "compare_select" and spec.get("direction", "higher") != "higher"):
+            return None
+        kinds[column] = kind
+        if kind != "compare_select":
+            mutable[key] = column
+    if not mutable:
+        return None
+    for key, column in binds.items():
+        if column not in kinds and (key != "entity" or column != "entity_final"):
+            return None
+    # The audited pattern has two independent source tables plus an entity
+    # selection, and all derived fields consume the same two raw operands.
+    if len({tuple(n["input_fields"]) for n in nodes}) != 1:
+        return None
+    if any(field in kinds for node in nodes for field in node["input_fields"]):
+        return None
+    return {"bindings": binds, "types": types, "mutable": mutable, "kinds": kinds}
+
+
 def _named_entity_join(text, task, reports, tasks):
     """Explicit matching by a named entity or a declared common key.
 
@@ -204,7 +263,8 @@ def _named_entity_join(text, task, reports, tasks):
     """
     joins = [s for s in task["operator_chain"] if s["op"] == "join"]
     derives = [s for s in task["operator_chain"] if s["op"] in _DERIVE]
-    if (len(joins) != 2 or len(derives) != 1 or len(task["depends_on"]) != 3
+    structured = structured_binding_fields(task)
+    if (len(joins) != 2 or (len(derives) != 1 and not structured) or len(task["depends_on"]) != 3
             or any(j["left_on"] != "entity_final" or j["right_on"] != "entity_final"
                    for j in joins)
             or derives[0]["op"] != "goal_compute"
@@ -214,7 +274,7 @@ def _named_entity_join(text, task, reports, tasks):
     spec = node.get("goal_operation", {})
     kind = spec.get("function", spec.get("op"))
     fields = node.get("input_fields", [])
-    if kind not in {"temporal_midpoint", "temporal_difference", "ratio"} or len(fields) != 2:
+    if (kind not in {"temporal_midpoint", "temporal_difference", "ratio"} and not structured) or len(fields) != 2:
         return False
     if not all(_has_field(text, field) for field in fields):
         return False
@@ -222,7 +282,9 @@ def _named_entity_join(text, task, reports, tasks):
         return False
     if not re.search(r"\b(?:previously|earlier|returned|retrieved|extracted)\b", text):
         return False
-    if not re.search(r"\b(?:match(?:ed|ing)?|join|filter|corresponding|cross-reference|cross reference)\b", text):
+    if not re.search(r"\b(?:match(?:ed|ing)?|join|filter|corresponding|cross-reference|cross reference)\b", text) and not (
+        structured and re.search(r"\bsynthesize\b[^.!?]{0,100}\b(?:returned|retrieved)\b", text)
+    ):
         return False
     # An explicit common key with match/join/filter semantics, or the
     # same named entity visibly selected from the public parent result.
@@ -271,7 +333,8 @@ def _named_entity_join(text, task, reports, tasks):
     selection = re.search(
         r"\b(?:match|join|filter|locate|identify|find|retain|isolate|retrieve|extract)"
         r"[^.!?]{0,180}(?<!\w)" + named + r"(?!\w)", text)
-    selected_key = bool(chosen or selection)
+    synthesized = structured and re.search(r"\bsynthesize\b[^.!?]{0,150}\bfor\s+['\"]?" + named + r"(?!\w)", text)
+    selected_key = bool(chosen or selection or synthesized)
     return bool(explicit_key or selected_key)
 
 
@@ -284,7 +347,8 @@ def _relation_spec(task, report, *, tasks=None, reports=None):
         return None
     nodes = [s for s in chain if s["op"] in _DERIVE]
     joins = [s for s in chain if s["op"] == "join"]
-    if len(nodes) > 1:
+    structured = structured_binding_fields(task)
+    if len(nodes) > 1 and structured is None:
         return None
     text = _normalized(report.get("task_instruction"))
     # Don't use the question alone to infer which particular subtask is
@@ -300,7 +364,9 @@ def _relation_spec(task, report, *, tasks=None, reports=None):
         pattern = r"\b" + re.escape(left) + r"\s*=\s*" + re.escape(right) + r"\b"
         if len(re.findall(pattern, text)) < n and not _named_entity_join(text, task, reports, tasks):
             return None
-    if joins and not any(word in text for word in ("match", "join", "intersection", "common", "both", "filter", "corresponding", "cross-reference", "cross reference")):
+    if joins and not any(word in text for word in ("match", "join", "intersection", "common", "both", "filter", "corresponding", "cross-reference", "cross reference")) and not (
+        structured and _named_entity_join(text, task, reports, tasks)
+    ):
         return None
     for step in chain:
         op = step["op"]
@@ -324,6 +390,10 @@ def _relation_spec(task, report, *, tasks=None, reports=None):
                 if not re.search(re.escape(_label(old)) + r"\s+as\s+" + re.escape(_label(new)), text):
                     return None
         if op == "goal_format":
+            if structured:
+                if not all(_has_field(text, key) for key in structured["bindings"]) or not re.search(r"\b(?:return|format|report)\b", text):
+                    return None
+                continue
             # Single scalar formatting is supported; do not infer a
             # multi-field answer contract from unrelated field mentions.
             if step.get("bindings", {}).keys() != {"answer"}:
@@ -353,7 +423,25 @@ def _relation_spec(task, report, *, tasks=None, reports=None):
         if task["outputs"]["typed_relation"] != ["case_id"]:
             return None
         return "intersection"
-    s = nodes[0]
+    if structured:
+        kinds = []
+        for node in nodes:
+            kind = _derive_kind(node, text)
+            if not kind:
+                return None
+            # Do not confuse a numeric maximum with the requested source.
+            if kind == "compare_select" and not re.search(
+                r"\b(?:which source|higher source|source of the higher|higher source field)\b", text
+            ):
+                return None
+            if kind == "absolute_difference" and "absolute difference" not in text:
+                return None
+            kinds.append(kind)
+        return "+".join(kinds)
+    return _derive_kind(nodes[0], text)
+
+
+def _derive_kind(s, text):
     op = s["op"]
     if op == "goal_compute":
         goal = s.get("goal_operation", {})
@@ -455,6 +543,8 @@ def joint_expected(task, tasks, reports):
             materialized.append({"values": row, "support": (token,)})
         products[node] = Relation(tuple(fields), tuple(materialized))
     calculation_operands = []
+    field_operands = {}
+    structured = structured_binding_fields(task)
     try:
         for step in task["operator_chain"]:
             inputs = [products[k] for k in step["inputs"]]
@@ -472,9 +562,12 @@ def joint_expected(task, tasks, reports):
                     used_fields = [step[k] for k in ("lat_a", "lon_a", "lat_b", "lon_b")]
                 else:
                     used_fields = [step["left_field"], step["right_field"]]
-                calculation_operands = [
-                    inputs[0].rows[0]["values"][field] for field in used_fields
-                ]
+                values = [inputs[0].rows[0]["values"][field] for field in used_fields]
+                calculation_operands = values
+                if structured:
+                    for key, column in structured["mutable"].items():
+                        if column == step.get("output_field"):
+                            field_operands[key] = values
             products[step["id"]] = _apply(step, inputs)
         output = products[task["program_node_id"]]
     except (ProgramError, KeyError, TypeError, ValueError, IndexError, ZeroDivisionError, OverflowError):
@@ -483,9 +576,12 @@ def joint_expected(task, tasks, reports):
     if list(output.columns) != fields:
         return None
     expected = [r["values"] for r in output.rows]
-    if len(fields) != 1 or not expected or any(
-        type(r[fields[0]]) not in {str, int, float} for r in expected
-    ):
+    if len(fields) != 1 or not expected:
+        return None
+    if structured:
+        if len(expected) != 1 or not isinstance(expected[0][fields[0]], dict) or set(field_operands) != set(structured["mutable"]):
+            return None
+    elif any(type(r[fields[0]]) not in {str, int, float} for r in expected):
         return None
     if kind != "intersection" and len(expected) != 1:
         return None
@@ -502,12 +598,100 @@ def joint_expected(task, tasks, reports):
         matched = operands
     if any(not rows for rows in matched.values()):
         return None
-    return {"relation": kind, "field": fields[0], "expected": expected,
-            "operands": matched, "calculation_operands": calculation_operands}
+    proof = {"relation": kind, "field": fields[0], "expected": expected,
+             "operands": matched, "calculation_operands": calculation_operands}
+    if structured:
+        proof["structured"] = structured
+        proof["field_operands"] = field_operands
+    return proof
 
 
 def _bag(rows):
     return Counter(json.dumps(r, sort_keys=True, ensure_ascii=False) for r in rows)
+
+
+def joint_result_rows(report, fields, structured=None):
+    """Exact closed structured Result, or the existing scalar/list parser."""
+    if not structured:
+        return public_rows(report, fields)
+    raw = (report.get("finish_result") or {}).get("result")
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip().removesuffix(".")
+    keys = set(structured["bindings"])
+    def unique_object(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate_public_field")
+            result[key] = value
+        return result
+    try:
+        value = json.loads(text, object_pairs_hook=unique_object)
+    except (ValueError, TypeError):
+        value = None
+    if isinstance(value, dict) and set(value) == {"answer"}:
+        value = value["answer"]
+    if not isinstance(value, dict):
+        value = {}
+        # Exact attested natural wording from the audited multi-field case.
+        m = re.fullmatch(r"The difference between the two source counts is (" + _NUM +
+                         r"), with the higher source being ['\"]?(first|second|equal)['\"]?",
+                         text, re.I)
+        if m and keys == {"difference", "higher_source"}:
+            value = {"difference": scalar(m[1]), "higher_source": m[2].casefold()}
+        else:
+            # Fully consume explicitly labelled fields, not arbitrary
+            # narrative numbers. Preserve quoted entity/date literals.
+            for part in re.split(r"[,;]\s*", text):
+                m = re.fullmatch(r"['\"]?([A-Za-z][A-Za-z_ ]*)['\"]?\s*[:=]\s*['\"]?([^'\"]+)['\"]?", part)
+                if not m:
+                    return None
+                key = m[1].strip().casefold().replace(" ", "_")
+                if key not in keys or key in value:
+                    return None
+                token = m[2].strip()
+                value[key] = token if key == "entity" and _subject_name(token) else scalar(token)
+    if set(value) != keys:
+        return None
+    for key, typ in structured["types"].items():
+        v = value[key]
+        if (typ == "int" and type(v) is not int
+                or typ == "float" and type(v) not in {int, float}
+                or typ == "str" and not isinstance(v, str)):
+            return None
+        if key == "higher_source" and v not in {"first", "second", "equal"}:
+            return None
+        if key == "entity" and not _subject_name(v):
+            return None
+        if key == "midpoint_date" and not re.fullmatch(_DATE, v):
+            return None
+    return [{"answer": value}]
+
+
+def _report_text(report):
+    finish = report.get("finish_result") or {}
+    return " ".join(str(x or "") for x in (
+        finish.get("result"), finish.get("summary"), report.get("trace_summary")))
+
+
+def structured_mutable_fields(report, proof):
+    """Only a derived output literal, never a source value or another field."""
+    spec = proof.get("structured")
+    if not spec:
+        return []
+    rows = joint_result_rows(report, [proof["field"]], spec)
+    if rows != proof["expected"]:
+        return []
+    answer = rows[0][proof["field"]]
+    operands = [v for rs in proof["operands"].values() for row in rs for v in row.values()]
+    text = _report_text(report)
+    result = report["finish_result"]["result"]
+    return [key for key in spec["mutable"]
+            if not any(answer[key] == v for v in operands)
+            and not any(answer[key] == v for other, v in answer.items() if other != key)
+            and len(_literal_pattern(answer[key]).findall(result)) == 1
+            and any(not _literal_pattern(v).search(text) for v in proof["field_operands"][key])]
 
 
 def joint_witness(task, tasks, reports):
@@ -517,10 +701,28 @@ def joint_witness(task, tasks, reports):
     latest = reports.get(task["task_id"]) or {}
     if (latest.get("finish_result") or {}).get("status") != "done":
         return None
-    returned = public_rows(latest, task["outputs"]["typed_relation"])
+    returned = joint_result_rows(latest, task["outputs"]["typed_relation"], proof.get("structured"))
     if returned is None or not returned or _bag(returned) == _bag(proof["expected"]):
         return None
     field, relation = proof["field"], proof["relation"]
+    if proof.get("structured"):
+        if len(returned) != 1:
+            return None
+        a, b = returned[0][field], proof["expected"][0][field]
+        changed = [key for key in b if a[key] != b[key]]
+        if len(changed) != 1 or changed[0] not in proof["structured"]["mutable"]:
+            return None
+        key = changed[0]
+        values = proof["field_operands"][key]
+        if all(_literal_pattern(v).search(_report_text(latest)) for v in values):
+            return None
+        reason = ("The delivered arithmetic result for " + key + " is " + str(a[key])
+                  + ", but the earlier returned inputs " + json.dumps(values, ensure_ascii=False)
+                  + " imply " + str(b[key]) + " under the requested derivation. "
+                  + "Recheck the derivation from the earlier reports.")
+        return {**proof, "returned": returned, "evidence": reason,
+                "calculation_operands": values, "changed_field": key,
+                "parent_task_ids": list(proof["operands"])}
     if relation != "intersection" and len(returned) != 1:
         return None
     # The same numeric value with a different JSON type isn't a contradiction.
@@ -560,6 +762,8 @@ def result_only_surface(report, proof):
     derivation. Preserve the reviewed scalar surface and fail closed on
     ambiguous output mentions or output/operand aliasing.
     """
+    if proof.get("structured"):
+        return bool(structured_mutable_fields(report, proof))
     finish = report.get("finish_result") or {}
     fields = [proof["field"]]
     rows = public_rows(report, fields)

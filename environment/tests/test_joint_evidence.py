@@ -95,6 +95,93 @@ class PublicJointTests(unittest.TestCase):
             self.assertIsNone(joint_witness(t,tasks,changed))
         self.assertIsNone(public_rows(report("Three biographical observations were extracted from the audio briefing: Harrowgate Valley (2020-11-21), Greenvale District (2017-07-30)."),["entity_final","date_a"]))
 
+    def test_structured_audited_difference_preserves_comparison_and_ablation(self):
+        # Audited question-tp-000024-9eae9049, work_M10. The actual
+        # assignment contains both operands, but the report does not.
+        p=task("p",["entity_final"])
+        q=task("q",["entity_final","metric_a"])
+        r=task("r",["entity_final","metric_b"])
+        j1={"id":"j1","op":"join","inputs":["p_node","q_node"],
+            "left_on":"entity_final","right_on":"entity_final"}
+        j2={"id":"j2","op":"join","inputs":["j1","r_node"],
+            "left_on":"entity_final","right_on":"entity_final"}
+        d={"id":"diff","op":"goal_compute","inputs":["j2"],
+           "goal_operation":{"op":"arithmetic","function":"absolute_difference","round_digits":0},
+           "input_fields":["metric_a","metric_b"],"output_field":"difference"}
+        c={"id":"compare","op":"goal_compute","inputs":["diff"],
+           "goal_operation":{"op":"compare_select","direction":"higher"},
+           "input_fields":["metric_a","metric_b"],"output_field":"higher_source"}
+        fmt={"id":"fmt","op":"goal_format","inputs":["compare"],
+             "bindings":{"difference":"difference","higher_source":"higher_source"},
+             "field_types":{"difference":"int","higher_source":"str"},
+             "output_kind":"structured_multi_field","output_field":"answer"}
+        t=task("t",["answer"],["p","q","r"],[j1,j2,d,c,fmt])
+        t["input_schema"]={"input_0":["entity_final"],"input_1":["entity_final","metric_a"],"input_2":["entity_final","metric_b"]}
+        tasks={x["task_id"]:x for x in [p,q,r,t]}
+        instruction=("Synthesize the previously returned metric data for 'Riverton Township'. "
+            "Using the value 236 from the metric_a record and the value 50 from the metric_b record, "
+            "calculate the absolute difference between them and round to 0 decimal places. "
+            "Identify which source (metric_a or metric_b) holds the higher value. "
+            "Return the final answer containing the 'difference' and 'higher_source' fields.")
+        reports={
+            "p":report("Riverton Township"),
+            "q":report("Riverton Township: 236, Bellwater District: 80"),
+            "r":report("Riverton Township (50), Bellwater District (380)"),
+            "t":report("The difference between the two source counts is 186, with the higher source being 'first'.",
+                instruction, "Calculated a metric difference of 186, identifying the first source as higher.")
+        }
+        reports["t"]["trace_summary"]="Formatted the final result as difference: 186 and higher source: first."
+        proof=joint_expected(t,tasks,reports)
+        self.assertIsNotNone(proof)
+        self.assertEqual(proof["expected"],[{"answer":{"difference":186,"higher_source":"first"}}])
+        self.assertTrue(result_only_surface(reports["t"],proof))
+        self.assertIsNone(joint_witness(t,tasks,reports))
+        from environment.untrusted.scenario.observable_scenarios import feasible_fault_targets
+        waves=[["p","q","r"],["t"]]
+        scene={"macro_graph":{"tasks":list(tasks.values()),"reference_waves":waves}}
+        ep={"trajectory":[{"action":"delegate_task","attempt":i+1,
+            "params":{"tasks":[{"task_instruction":reports[tid]["task_instruction"]} for tid in wave]},
+            "result":{"subtask_results":[reports[tid] for tid in wave]}}
+            for i,wave in enumerate(waves)]}
+        self.assertIn(("II3","t","joint_derivation"),feasible_fault_targets(
+            scene,{"branch_round":3,"incoming_task_ids":["t"]},kinds=["joint_derivation"],base_episode=ep))
+        parents=[]
+        for tid in t["depends_on"]:
+            fields=tasks[tid]["outputs"]["typed_relation"]
+            rows=public_rows(reports[tid],fields)
+            parents.append(Relation(tuple(fields),tuple({"values":row,"support":(tid+":F"+str(i),)}
+                            for i,row in enumerate(rows))))
+        prod,meta=run_attempt(t,parents=parents,sources={},fault=Fault("t","wrong",atom_kind="joint_derivation"))
+        self.assertEqual(prod.rows[0]["values"]["answer"],{"difference":187,"higher_source":"first"})
+        reviewed={"report_authoring":{"status":"accepted"},
+            "answer_with_provenance":[{"values":proof["expected"][0],"source_fact_refs":[]}],
+            "finish_result":reports["t"]["finish_result"],
+            "trace_summary":{"narrative":reports["t"]["trace_summary"]}}
+        changed,_=render_joint_delivery(reports["t"],t,
+            Attempt("t",1,"done",prod,("answer",),{},meta),reviewed)
+        self.assertIn("187",changed["finish_result"]["result"])
+        self.assertIn("'first'",changed["finish_result"]["result"])
+        self.assertIn("187",changed["trace_summary"])
+        self.assertIn("186",reviewed["finish_result"]["result"])
+        reports["t"]=changed
+        witness=joint_witness(t,tasks,reports)
+        self.assertIsNotNone(witness)
+        self.assertEqual(witness["changed_field"],"difference")
+        self.assertEqual(witness["calculation_operands"],[236,50])
+        for tid in t["depends_on"]:
+            self.assertIsNone(joint_witness(t,tasks,{k:v for k,v in reports.items() if k!=tid}))
+        local=deepcopy(reports)
+        local["t"]["finish_result"]["summary"]="Computed 187 from 236 and 50."
+        self.assertIsNone(joint_witness(t,tasks,local))
+        both=deepcopy(reports)
+        both["t"]["finish_result"]["result"]=both["t"]["finish_result"]["result"].replace("'first'","'second'")
+        self.assertIsNone(joint_witness(t,tasks,both))
+        bad=deepcopy(reports)
+        bad["t"]["task_instruction"]=instruction.replace("Riverton Township","Bellwater District")
+        self.assertIsNone(joint_witness(t,tasks,bad))
+        reports["t"]["finish_result"]["result"]=reviewed["finish_result"]["result"]
+        self.assertIsNone(joint_witness(t,tasks,reports))
+
     def test_set_membership_requires_both_complete_delivered_lists(self):
         p,q=task("p",["case_id"]),task("q",["case_id"])
         j={"id":"join","op":"join","inputs":["p_node","q_node"],"left_on":"case_id","right_on":"case_id"}
