@@ -14,7 +14,7 @@ from pydantic import Field, PrivateAttr
 from orchestra.base_main_agent import BaseMainAgent
 
 HERE = Path(__file__).resolve().parent
-METHODS = ("a-trust", "omni-decision", "propuq-mas", "hassum", "verifymas")
+METHODS = ("a-trust", "propuq-mas", "hassum", "verifymas")
 
 
 def public_reports(task_entries: list[dict]) -> list[dict]:
