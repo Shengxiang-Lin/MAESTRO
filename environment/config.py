@@ -12,10 +12,10 @@ DEFAULT_CONFIG = Path(__file__).with_name("configs") / "questions.yaml"
 SECTIONS = {
     "input": {"max_records"},
     "generation": {
-        "output_dir", "target", "seed", "difficulty_mix",
+        "output_dir", "target", "seed", "macro_task_range",
         "flush_every", "knowledge_yago",
         "knowledge_max_triples", "knowledge_max_edges",
-        "knowledge_min_hops", "knowledge_max_hops", "relation_profile",
+        "knowledge_min_hops", "knowledge_max_hops", "joint_candidate_probability",
     },
     "scenario": {
         "api_base", "model", "critic_api_base", "critic_model",
@@ -127,11 +127,8 @@ def args_from_config(config: dict, *, output_dir=None,
     if (type(chosen_target) is not int or chosen_target < 1 or
             type(max_records) is not int or max_records < chosen_target):
         raise ValueError("target_must_be_positive_and_at_most_max_records")
-    difficulty = generation.get("difficulty_mix")
-    if (not isinstance(difficulty, list) or len(difficulty) != 3
-            or any(type(x) is not int or x < 0 for x in difficulty)
-            or sum(difficulty) != 100 or difficulty[0] != 0):
-        raise ValueError("difficulty_mix_must_be_[0,medium,hard]_percentages")
+    from environment.generate_question.planning.goal_plan import validate_macro_task_range
+    macro_task_range = validate_macro_task_range(generation.get("macro_task_range", [9, 12]))
     if type(generation.get("seed")) is not int:
         raise ValueError("seed_must_be_an_integer")
     flush = generation.get("flush_every", 1)
@@ -146,13 +143,11 @@ def args_from_config(config: dict, *, output_dir=None,
             raise ValueError(field + "_must_be_positive")
     lo = generation.get("knowledge_min_hops", 2)
     hi = generation.get("knowledge_max_hops", 3)
-    if type(lo) is not int or type(hi) is not int or not 2 <= lo <= hi <= 4:
+    if type(lo) is not int or type(hi) is not int or not 2 <= lo <= hi <= 3:
         raise ValueError("invalid_relation_hops")
-    relation_profile = generation.get("relation_profile", "legacy")
-    if relation_profile not in {"legacy", "joint_candidates_v1"}:
-        raise ValueError("unsupported_evidence_relation_profile")
-    if relation_profile == "joint_candidates_v1" and difficulty != [0, 0, 100]:
-        raise ValueError("joint_candidates_requires_hard_only_pilot")
+    joint_probability = generation.get("joint_candidate_probability", 0.35)
+    if type(joint_probability) not in (int, float) or not 0 <= joint_probability <= 1:
+        raise ValueError("invalid_joint_candidate_probability")
     directory = output_dir or generation.get("output_dir")
     if not directory:
         raise ValueError("output_dir_required")
@@ -160,14 +155,14 @@ def args_from_config(config: dict, *, output_dir=None,
     return argparse.Namespace(
         scenes=None, output_dir=_path(directory), target=chosen_target,
         max_records=max_records, seed=generation["seed"],
-        difficulty_mix=",".join(map(str, difficulty)),
+        macro_task_range=macro_task_range,
         overwrite=False,
         flush_every=flush,
         knowledge_yago=_path(knowledge),
         knowledge_max_triples=generation.get("knowledge_max_triples", 1000000),
         knowledge_max_edges=generation.get("knowledge_max_edges", 250000),
         knowledge_min_hops=lo, knowledge_max_hops=hi,
-        relation_profile=relation_profile,
+        joint_candidate_probability=joint_probability,
         no_progress=False, verbose_progress=False,
         scenario_api_base=scenario.get("api_base"),
         scenario_model=scenario.get("model"),

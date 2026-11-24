@@ -65,3 +65,76 @@ def audit_evidence_relations(scene):
         "single_membership_substitution_opportunities": sum(substitutions),
         "validation_scope": "structural_only_not_stage4_publication",
     }
+
+
+def audit_realized_relations(scene):
+    """Audit executed clean claim overlap, not shared DAG edges or field names."""
+    tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
+    feedback = {r["task_id"]: r for r in scene["task_feedback"]}
+    waves = {tid: i + 1 for i, wave in enumerate(scene["macro_graph"]["reference_waves"])
+             for tid in wave}
+    origin_by_ref = {
+        ref: obs.get("evidence_origin_id")
+        for source in scene["world"]["sources"].values()
+        for obs in source["observations"] for ref in obs["fact_refs"]
+    }
+    reference_tasks = [tid for tid, task in tasks.items()
+                       if set(task["outputs"]["typed_relation"]) == {"route_key", "entity_0"}
+                       and len(task["source_ids"]) == 1]
+
+    def claims(tid):
+        sid = tasks[tid]["source_ids"][0]
+        grouped = {}
+        for row in feedback[tid]["workproduct"]:
+            values = row["values"]
+            roots = {origin_by_ref.get(ref) for ref in row["source_fact_refs"]
+                     if ref.split(":", 1)[0] == sid}
+            if roots and None not in roots:
+                grouped.setdefault(values["route_key"], []).append((values["entity_0"], roots))
+        return grouped
+
+    comparable = []
+    for left, right in combinations(reference_tasks, 2):
+        if tasks[left]["source_ids"] == tasks[right]["source_ids"]:
+            continue
+        a, b = claims(left), claims(right)
+        matched, contradictions, duplicates = 0, 0, 0
+        for key in sorted(a.keys() & b.keys()):
+            if len(a[key]) != 1 or len(b[key]) != 1:
+                continue
+            (av, ar), (bv, br) = a[key][0], b[key][0]
+            if ar & br:
+                duplicates += 1
+            elif av == bv:
+                matched += 1
+            else:
+                contradictions += 1
+        comparable.append({
+            "tasks": [left, right],
+            "claim_subject": "route_key",
+            "claim_attribute": "entity_0",
+            "independent_agreements": matched,
+            "independent_contradictions": contradictions,
+            "shared_origin_claims": duplicates,
+            "exclusive_claims": [len(a.keys() - b.keys()), len(b.keys() - a.keys())],
+            "reference_waves": [waves[left], waves[right]],
+        })
+    plan = scene["problem_spec"]["macro_plan"]
+    requested_overlap = bool(plan["information_requirements"]["requested"]["independent_corroboration"])
+    overlap_passed = (not requested_overlap or any(
+        r["independent_agreements"] > 0 and min(r["exclusive_claims"]) > 0
+        and not r["independent_contradictions"] for r in comparable))
+    joint = plan.get("relation_profile") == JOINT_CANDIDATES
+    joint_passed = audit_evidence_relations(scene)["passed"] if joint else None
+    return {
+        "passed": overlap_passed and joint_passed is not False and not any(r["independent_contradictions"] for r in comparable),
+        "validation_scope": "private_executed_clean_relations_not_public_witness",
+        "claim_overlap_requested": requested_overlap,
+        "claim_overlap_pairs": comparable,
+        "independent_shared_claims": sum(r["independent_agreements"] for r in comparable),
+        "shared_origin_claims": sum(r["shared_origin_claims"] for r in comparable),
+        "cross_wave_overlap_pairs": sum(r["reference_waves"][0] != r["reference_waves"][1]
+                                       for r in comparable if r["independent_agreements"]),
+        "joint_candidate_constraint": joint,
+        "joint_candidate_constraint_passed": joint_passed,
+    }

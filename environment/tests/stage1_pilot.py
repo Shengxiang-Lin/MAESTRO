@@ -60,6 +60,12 @@ def run_pilot(output_dir: Path, *, target: int = 100,
         "llm_author_critic": "not_run",
         "target": target,
         "constructed": construction["generated"],
+        "macro_task_histogram": construction.get("macro_task_histogram", {}),
+        "realized_evidence_relations": report.get("realized_evidence_relations", {}),
+        "construction_rejection_reasons": dict(Counter(
+            row.get("error", "unknown") for row in (json.loads(line) for line in
+            (output_dir / "constructed" / "failed.jsonl").read_text().splitlines())
+        )) if (output_dir / "constructed" / "failed.jsonl").is_file() else {},
         "construction_status": construction["status"],
         "strict_replay_pass": report["replay_pass"],
         "strict_replay_fail": report["replay_fail"],

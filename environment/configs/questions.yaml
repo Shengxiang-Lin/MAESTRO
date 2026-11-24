@@ -9,7 +9,8 @@ generation:
   output_dir: environment/data/batches/candidate_500/stage1
   target: 500
   seed: 17
-  difficulty_mix: [0, 50, 50]
+  macro_task_range: [9, 12]
+  joint_candidate_probability: 0.35  # sample closed joint candidate obligations independently
   flush_every: 1
   knowledge_yago: data/world-source/YAGO-4.6
   knowledge_max_triples: 1000000

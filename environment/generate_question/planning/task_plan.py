@@ -14,6 +14,7 @@ from environment.schema import digest
 from environment.generate_question.planning.knowledge_index import YagoKnowledgeIndex, predicate_label
 from environment.generate_question.planning.goal_plan import (
     COMPOSER as OUTPUT_FIRST_COMPOSER, MAX_MACRO_TASKS,
+    DEFAULT_MACRO_TASK_RANGE, validate_macro_task_range,
 )
 
 PATTERN = "task_plan"
@@ -194,6 +195,15 @@ def _compose_ground(kg, index, plan, *, seed: int, ordinal: int):
         case: i if i < n_clues else None
         for i, case in enumerate(c for c in cases if c != target)
     }
+    from .evidence_plan import JOINT_CANDIDATES, extra_clue_exclusions, clue_matches
+    membership = {
+        "target_case": target, "case_shadow_slots": shadow_slots,
+    }
+    if (plan.get("macro_task_range") is not None
+            and plan.get("relation_profile") == JOINT_CANDIDATES):
+        membership["extra_clue_exclusions"] = extra_clue_exclusions(
+            shadow_slots, n_clues, seed=seed, ordinal=ordinal,
+        )
     # Reuse an EXISTING discovery source, not a new Macro or evidence bank.
     # Its associated shadow is the only case without the required relation.
     discovery = next(t for t in plan["macro_tasks"]
@@ -202,21 +212,19 @@ def _compose_ground(kg, index, plan, *, seed: int, ordinal: int):
     source_slot = 1
     excluded = next(case for case, slot in shadow_slots.items()
                     if slot == source_slot)
+    excluded_cases = [
+        case for case in shadow_slots
+        if not clue_matches(membership, case, source_slot)
+    ]
     paths, world_model = compose_typed_world(
         kg, index, recipe=recipe, cases=cases, seed=seed, ordinal=ordinal,
-        required_excluded_cases=[
-            case for case, slot in shadow_slots.items()
-            if slot is None or slot == source_slot
-        ],
+        required_excluded_cases=excluded_cases,
     )
     subject_role = world_model["entities"][paths[target][0]["subject"]]["type"]
     world_model["required_context_relation"] = {
         "source_id": source_id, "source_slot": source_slot,
         "excluded_case": excluded,
-        "excluded_cases": [
-            case for case, slot in shadow_slots.items()
-            if slot is None or slot == source_slot
-        ],
+        "excluded_cases": excluded_cases,
         "field": "cue",
         "predicate": ("http://schema.org/affiliation"
                       if subject_role == "person" else
@@ -275,6 +283,8 @@ def _compose_ground(kg, index, plan, *, seed: int, ordinal: int):
         "candidate_paths": paths, "real_fork": fork,
         "world_model": world_model,
         "case_shadow_slots": shadow_slots,
+        **({"extra_clue_exclusions": membership["extra_clue_exclusions"]}
+           if "extra_clue_exclusions" in membership else {}),
         "origin_file": SYNTHETIC_WORLD, "sample_triples_scanned": 0,
         "semantic_audit": {
             "policy": SEMANTIC_GOALS, "attempts": 1, "rejections": {},
@@ -322,7 +332,14 @@ def _bind_sources(plan, grounding, *, seed: int, ordinal: int):
             if context is not None:
                 title = f"{context} — {title}"
             sid = task["source_scope"][j]
-            chosen = rng.choice(choices)
+            # The generic event qualifier contains "review". Treat this
+            # as reserved question vocabulary rather than sampling it as a
+            # hidden target cue. Retain old deterministic Worlds unchanged.
+            eligible_choices = choices
+            if plan.get("macro_task_range") is not None and plan.get("condition"):
+                eligible_choices = [x for x in choices if x.casefold() not in {
+                    "review", "event", "session", "completed"}] or choices
+            chosen = rng.choice(eligible_choices)
             alt = rng.choice([x for x in choices if x != chosen])
             required = grounding.get("world_model", {}).get(
                 "required_context_relation"
@@ -501,18 +518,34 @@ def _reference_card(plan: dict, sources: list[dict], *,
     }
 
 
-def make_spec(kg, *, seed: int, ordinal: int, difficulty: str,
+def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
               min_hops: int = 2, max_hops: int = 3,
               index: YagoKnowledgeIndex | None = None,
-              relation_profile: str = "legacy") -> dict:
+              relation_profile: str | None = None,
+              macro_task_range=None, joint_candidate_probability: float = 0.35) -> dict:
     """Construct the canonical output-first Goal, World and Task Plan."""
-    if difficulty not in ("medium", "hard"):
-        raise ValueError("task_plan_requires_medium_or_hard")
-    if not 2 <= min_hops <= max_hops <= 4:
+    if difficulty not in (None, "medium", "hard"):
+        raise ValueError("invalid_frozen_difficulty_marker")
+    if difficulty is not None and macro_task_range is not None:
+        raise ValueError("graded_replay_cannot_override_macro_budget")
+    if not 2 <= min_hops <= max_hops <= 3:
         raise ValueError("task_plan_invalid_hops")
     from environment.generate_question.grounding.world_motifs import motif_features, compose_relation_goal
     from environment.generate_question.planning.goal_plan import sample_output, compose_goal_plan
-    hops = min_hops if difficulty == "medium" else max_hops
+    if difficulty is None:
+        macro_task_range = validate_macro_task_range(
+            macro_task_range if macro_task_range is not None else DEFAULT_MACRO_TASK_RANGE)
+        if type(joint_candidate_probability) not in (int, float) or not 0 <= joint_candidate_probability <= 1:
+            raise ValueError("invalid_joint_candidate_probability")
+        hops = random.Random(int(digest(seed, ordinal, "semantic-hop-depth")[:15], 16)).randint(min_hops, max_hops)
+        if relation_profile is None:
+            from .evidence_plan import JOINT_CANDIDATES
+            relation_profile = (JOINT_CANDIDATES if random.Random(
+                int(digest(seed, ordinal, "joint-candidate-obligation")[:15], 16)
+            ).random() < joint_candidate_probability else "legacy")
+    else:
+        hops = min_hops if difficulty == "medium" else max_hops
+        relation_profile = relation_profile or "legacy"
     yago_index = index or YagoKnowledgeIndex(kg)
     choices = tuple(
         row for row in _SEMANTIC_RECIPES if len(row[0]) == hops
@@ -534,6 +567,7 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str,
     plan = compose_goal_plan(
         seed=seed, ordinal=ordinal, difficulty=difficulty,
         hops=hops, goal_keys=goal_recipe[0], relation_profile=relation_profile,
+        macro_task_range=macro_task_range,
     )
     plan["semantic_grounding_policy"] = SEMANTIC_GOALS
     plan["knowledge_world_mode"] = "compose"
@@ -591,7 +625,8 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str,
         "version": "maestro.problem_spec.v4",
         "task_id": f"question-tp-{ordinal:06d}-"+digest(
             seed, ordinal, plan["mode"], hops,
-            *([relation_profile] if relation_profile != "legacy" else [])
+            *([relation_profile] if relation_profile != "legacy" else []),
+            *(["macro_budget_v1", list(macro_task_range)] if difficulty is None else [])
         )[:8],
         "scene_id": f"task-plan-{ordinal:06d}",
         "source_anchor": {
@@ -603,7 +638,7 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str,
             "original_media_used": False,
         },
         "seed": seed, "ordinal": ordinal,
-        "difficulty_target": difficulty,
+        "difficulty_target": difficulty or "ungraded",
         "reasoning_pattern": PATTERN, "family": PATTERN,
         "scenario": scenario,
         "sources": sources,
@@ -830,10 +865,20 @@ def validate_spec(spec: dict) -> list[str]:
         if sorted(x for x in binding["case_shadow_slots"].values()
                   if x is not None) != list(range(2*ndisc)):
             return ["task_plan_bad_shadow_mapping"]
+        from .evidence_plan import JOINT_CANDIDATES, extra_clue_exclusions
+        new_joint = (plan.get("macro_task_range") is not None
+                     and plan.get("relation_profile") == JOINT_CANDIDATES)
+        if new_joint:
+            if binding.get("extra_clue_exclusions") != extra_clue_exclusions(
+                    binding["case_shadow_slots"], 2*ndisc,
+                    seed=spec["seed"], ordinal=spec["ordinal"]):
+                return ["task_plan_extra_clue_membership_not_frozen"]
+        elif "extra_clue_exclusions" in binding:
+            return ["task_plan_unversioned_extra_clue_membership"]
         sampling = plan.get("difficulty_sampling_policy")
-        if sampling not in (None, CALIBRATED):
+        if sampling not in (None, CALIBRATED, "macro_budget_v1"):
             return ["task_plan_unknown_sampling_policy"]
-        if sampling == CALIBRATED and (
+        if sampling in (CALIBRATED, "macro_budget_v1") and (
             plan.get("evidence_sampling_policy") != BLIND_EVENTS
             or plan.get("question_sampling_policy") != GOAL_QUESTIONS
         ):
@@ -843,15 +888,23 @@ def validate_spec(spec: dict) -> list[str]:
                                    "question_sampling_policy")
         ):
             return ["task_plan_unpaired_sampling_policy"]
+        budget = plan.get("macro_task_range")
+        if (sampling == "macro_budget_v1") != (budget is not None):
+            return ["task_plan_macro_budget_policy_mismatch"]
+        if budget is not None:
+            lo, hi = validate_macro_task_range(budget)
+            if not lo <= len(plan["macro_tasks"]) <= hi:
+                return ["task_plan_macro_budget_violation"]
         composer = plan.get("composer_policy")
         if composer != OUTPUT_FIRST_COMPOSER:
             return ["task_plan_unsupported_composer"]
         from environment.generate_question.planning.goal_plan import compose_goal_plan, validate_measurements
         expected = compose_goal_plan(
             seed=spec["seed"], ordinal=spec["ordinal"],
-            difficulty=spec["difficulty_target"], hops=plan["hops"],
+            difficulty=None if budget is not None else spec["difficulty_target"], hops=plan["hops"],
             goal_keys=tuple(plan["goal_recipe_keys"]),
             relation_profile=plan.get("relation_profile", "legacy"),
+            macro_task_range=budget,
         )
         if (plan["goal_recipe_keys"] != [
                 _predicate_key(fact["predicate"])

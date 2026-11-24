@@ -655,9 +655,10 @@ def validate_composed_world(binding: dict) -> list[str]:
                     binding["target_case"], required["excluded_case"]
                 )
                 excluded_set = set(required.get("excluded_cases", ()))
+                from environment.generate_question.planning.evidence_plan import clue_matches
                 expected_exclusions = {
-                    case for case, slot in binding["case_shadow_slots"].items()
-                    if slot is None or slot == required["source_slot"]
+                    case for case in binding["case_shadow_slots"]
+                    if not clue_matches(binding, case, required["source_slot"])
                 }
                 if (excluded not in excluded_set
                         or target in excluded_set
