@@ -33,6 +33,7 @@ BELIEF_EPOCHS="${BELIEF_EPOCHS:-1}"
 BELIEF_MAX_STEPS="${BELIEF_MAX_STEPS:--1}"
 BELIEF_GRAD_ACCUM="${BELIEF_GRAD_ACCUM:-4}"
 BELIEF_BATCH_SIZE="${BELIEF_BATCH_SIZE:-1}"
+BELIEF_EVAL_BATCH_SIZE="${BELIEF_EVAL_BATCH_SIZE:-1}"
 BELIEF_LR="${BELIEF_LR:-1e-5}"
 BELIEF_HEAD_LR="${BELIEF_HEAD_LR:-2e-4}"
 BELIEF_RELATION_WEIGHT="${BELIEF_RELATION_WEIGHT:-0.5}"
@@ -89,7 +90,8 @@ Usage: bash train_maestro_8b/run/pipeline.sh COMMAND
   audit-pilot    Inspect recent rewards
   status         Show checkpoints
 Stage1: BELIEF_DATA, BELIEF_CKPT, BELIEF_MAX_LENGTH, BELIEF_LR,
-        BELIEF_EPOCHS, BELIEF_MAX_STEPS, BELIEF_GRAD_ACCUM, BELIEF_ATTN_BACKEND.
+        BELIEF_EPOCHS, BELIEF_MAX_STEPS, BELIEF_GRAD_ACCUM, BELIEF_ATTN_BACKEND,
+        BELIEF_BATCH_SIZE, BELIEF_EVAL_BATCH_SIZE.
 Both stages: MODEL, RUN_ROOT, DA_UNIFIED_DIR, DA_SPLIT_MAP, DA_SPLIT_SEED,
              GRPO_LORA_RANK, GRPO_LORA_ALPHA.
 EOF
@@ -112,7 +114,7 @@ belief_train() {
     --val_file "$BELIEF_DATA/val.jsonl" --output_dir "$BELIEF_CKPT" \
     --max_length "$BELIEF_MAX_LENGTH" --attention_backend "$BELIEF_ATTN_BACKEND" \
     --epochs "$BELIEF_EPOCHS" --max_steps "$BELIEF_MAX_STEPS" \
-    --batch_size "$BELIEF_BATCH_SIZE" --grad_accum "$BELIEF_GRAD_ACCUM" \
+    --batch_size "$BELIEF_BATCH_SIZE" --eval_batch_size "$BELIEF_EVAL_BATCH_SIZE" --grad_accum "$BELIEF_GRAD_ACCUM" \
     --lr "$BELIEF_LR" --head_lr "$BELIEF_HEAD_LR" \
     --lora_rank "$GRPO_LORA_RANK" --lora_alpha "$GRPO_LORA_ALPHA" \
     --relation_weight "$BELIEF_RELATION_WEIGHT" --cf_weight "$BELIEF_CF_WEIGHT" "${extra[@]}"

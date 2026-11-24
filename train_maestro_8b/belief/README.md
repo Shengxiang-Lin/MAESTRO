@@ -44,12 +44,16 @@ Stage1 uses Unsloth FastLanguageModel + native Transformers Trainer with custom
 compute_loss and exact-span pair collation. No SFT token-label loss or packing.
 Trainer manages optimization, accumulation, scheduling, logging and epoch evaluation;
 only the final PEFT adapter and separate evidence head are saved. Single visible GPU.
-Ordinary decoder checkpointing is enabled; activation offload is not assumed safe
-for two simultaneous decoder graphs. GPU behavior requires empirical validation.
+Ordinary decoder checkpointing is enabled; activation offload is not enabled. GPU behavior requires empirical validation.
 
 Use a new directory for full training; default one epoch, LoRA LR 1e-5,
-head LR 2e-4, BF16 frozen base, 12,288-token max prompt. Optional NF4: BELIEF_BF16_FULL=0 requires bitsandbytes>=0.46.1. Paired examples require two
-forwards; use a smaller context pilot if memory is limited. No prompt
+head LR 2e-4, BF16 frozen base, 12,288-token max prompt. Optional NF4: BELIEF_BF16_FULL=0 requires bitsandbytes>=0.46.1. Each row contains one or two histories. The collator flattens all histories
+in a microbatch, dynamically right-pads to its longest sequence, and runs
+one batched decoder forward. Span and pair indices stay local to each row;
+losses are averaged over rows. Train and eval batch sizes are independently
+configurable (both default 1). Validation displays a sample-level tqdm bar.
+Test batch 2 with grad accumulation 2 before increasing further; CUDA peak
+memory and throughput require server validation. No prompt
 truncation. Review masked/empty claims and per-state/relation/pair support;
 a missing category cannot establish learning for that category.
 

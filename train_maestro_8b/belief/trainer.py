@@ -1,18 +1,13 @@
 """Native HF Trainer with exact-span paired evidence loss, not token-label SFT."""
 from __future__ import annotations
 import torch
-
-
-def collate_evidence(items):
-    if len(items)!=1:
-        raise ValueError("Evidence Trainer requires one history/pair per microbatch")
-    return {"evidence_item":items[0]}
+from functools import partial
 
 
 def make_evidence_trainer(*, policy, args, train_dataset, eval_dataset,
-                          optimizer, loss_kwargs, attention_backend):
+                          optimizer, loss_kwargs, attention_backend, pad_token_id=0):
     from transformers import Trainer, TrainerCallback
-    from train_maestro_8b.belief.train import forward, evaluate, safe_attention_context
+    from train_maestro_8b.belief.train import collate_evidence, forward_batch, evaluate, safe_attention_context
 
     class CheckLoRAGradients(TrainerCallback):
         def __init__(self):
@@ -37,12 +32,14 @@ def make_evidence_trainer(*, policy, args, train_dataset, eval_dataset,
             self._component_count=0
 
         def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
-            item=inputs["evidence_item"]
             backbone=model.get_base_model().model
             head=model.evidence_head
             device=next(head.parameters()).device
             with safe_attention_context(attention_backend):
-                losses,_=forward(backbone,head,item,device,**loss_kwargs)
+                row_losses,_=forward_batch(backbone,head,inputs,device,**loss_kwargs)
+                # Keep the original per-row weighting; pairs count as one row.
+                losses={name:torch.stack([r[name] for r in row_losses]).mean()
+                        for name in row_losses[0]}
             loss=losses["loss"]
             if not torch.isfinite(loss):
                 raise RuntimeError("nonfinite evidence loss")
@@ -67,7 +64,9 @@ def make_evidence_trainer(*, policy, args, train_dataset, eval_dataset,
             head=model.evidence_head
             device=next(head.parameters()).device
             with self.accelerator.autocast(), safe_attention_context(attention_backend):
-                score=evaluate(backbone,head,dataset,device,loss_kwargs)
+                score=evaluate(backbone,head,dataset,device,loss_kwargs,
+                    batch_size=self.args.per_device_eval_batch_size,pad_token_id=pad_token_id,
+                    show_progress=not self.args.disable_tqdm)
             result={"epoch":self.state.epoch,"step":self.state.global_step,**score}
             self.evidence_validation.append(result)
             metrics={f"{metric_key_prefix}_{k}":v for k,v in score.items()
@@ -77,5 +76,5 @@ def make_evidence_trainer(*, policy, args, train_dataset, eval_dataset,
             return metrics
 
     return EvidenceTrainer(model=policy,args=args,train_dataset=train_dataset,
-                           eval_dataset=eval_dataset,data_collator=collate_evidence,
+                           eval_dataset=eval_dataset,data_collator=partial(collate_evidence,pad_token_id=pad_token_id),
                            optimizers=(optimizer,None),callbacks=[CheckLoRAGradients()])

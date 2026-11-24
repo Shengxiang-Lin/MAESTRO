@@ -150,21 +150,65 @@ class EvidenceDataset(Dataset):
         return self.rows[i]
 
 
+def collate_evidence(items, *, pad_token_id=0):
+    """Flatten singleton/pair rows, right-pad histories to the batch maximum.
+
+    Pair membership and all claim/edge indices remain row-local. Padding
+    never changes original token offsets or participates in a claim span.
+    """
+    if not items:
+        raise ValueError("empty evidence batch")
+    histories=[]
+    for row,encoded in items:
+        if not encoded or len(encoded)!=len(row["histories"]):
+            raise ValueError("invalid evidence batch row")
+        histories.extend(ids for ids,_ in encoded)
+    longest=max(map(len,histories))
+    if min(map(len,histories))!=longest:
+        # Aligned mask strides for memory-efficient SDPA on mixed lengths.
+        longest=((longest+7)//8)*8
+    ids=torch.full((len(histories),longest),pad_token_id,dtype=torch.long)
+    attention=torch.zeros_like(ids)
+    for i,tokens in enumerate(histories):
+        ids[i,:len(tokens)]=torch.as_tensor(tokens,dtype=torch.long)
+        attention[i,:len(tokens)]=1
+    return {"evidence_items":items,"input_ids":ids,"attention_mask":attention}
+
+
+def forward_batch(backbone,head,batch,device,**loss_kwargs):
+    """One true batched decoder call, then variable-size per-row supervision."""
+    items=batch["evidence_items"]
+    ids=batch["input_ids"].to(device)
+    attention=batch["attention_mask"].to(device)
+    result=backbone(input_ids=ids,attention_mask=attention,use_cache=False,return_dict=True)
+    hidden=result.last_hidden_state
+    all_losses,all_outputs=[],[]
+    cursor=0
+    for row,encoded in items:
+        outputs=[]
+        for (tokens,spans),hist in zip(encoded,row["histories"]):
+            # Right padding keeps spans and the last real token unchanged.
+            length=len(tokens)
+            outputs.append(head(hidden[cursor,:length],attention[cursor,:length],
+                                spans,hist["relations"]))
+            cursor+=1
+        loss=evidence_loss(outputs,row,**loss_kwargs)
+        all_losses.append(loss)
+        all_outputs.append([(active_logits(s,loss_kwargs.get("state_weight")),r)
+                            for s,r in outputs])
+    if cursor!=hidden.shape[0]:
+        raise ValueError("flattened history count mismatch")
+    return all_losses,all_outputs
+
+
 def forward(backbone,head,item,device,**loss_kwargs):
-    row,encoded = item
-    outputs=[]
-    for (ids,spans),hist in zip(encoded,row["histories"]):
-        ids=torch.tensor([ids],device=device)
-        attention=torch.ones_like(ids)
-        result=backbone(input_ids=ids,attention_mask=attention,use_cache=False,return_dict=True)
-        outputs.append(head(result.last_hidden_state[0],attention[0],spans,hist["relations"]))
-    loss=evidence_loss(outputs,row,**loss_kwargs)
-    outputs=[(active_logits(s,loss_kwargs.get("state_weight")),r) for s,r in outputs]
-    return loss,outputs
+    losses,outputs=forward_batch(backbone,head,collate_evidence([item]),device,**loss_kwargs)
+    return losses[0],outputs[0]
 
 
 @torch.no_grad()
-def evaluate(backbone,head,dataset,device,kwargs):
+def evaluate(backbone,head,dataset,device,kwargs,*,batch_size=1,pad_token_id=0,show_progress=True):
+    from tqdm.auto import tqdm
     backbone.eval()
     head.eval()
     confusion=torch.zeros((4,4),dtype=torch.long)
@@ -172,33 +216,40 @@ def evaluate(backbone,head,dataset,device,kwargs):
     changed=unchanged=changed_correct=invariant_correct=0
     total=0.
     seen=set()
-    for item in dataset:
-        row,_=item
-        loss,outputs=forward(backbone,head,item,device,**kwargs)
-        total+=float(loss["loss"])
-        for hist,(s,r) in zip(row["histories"],outputs):
-            if hist["decision_id"] in seen:
-                continue
-            seen.add(hist["decision_id"])
-            for c,p in zip(hist["claims"],s.argmax(-1).tolist()):
-                confusion[c["state"],p]+=1
-            for edge,p in zip(hist["relations"],(r>=0).tolist()):
-                for k,(label,pred) in enumerate(zip(edge["labels"],p)):
-                    if label<0:
+    with tqdm(total=len(dataset),desc="Stage1 validation",unit="sample",
+              dynamic_ncols=True,disable=not show_progress) as progress:
+        for start in range(0,len(dataset),batch_size):
+            items=[dataset[i] for i in range(start,min(start+batch_size,len(dataset)))]
+            batch=collate_evidence(items,pad_token_id=pad_token_id)
+            losses,all_outputs=forward_batch(backbone,head,batch,device,**kwargs)
+            for item,loss,outputs in zip(items,losses,all_outputs):
+                row,_=item
+                total+=float(loss["loss"])
+                for hist,(s,r) in zip(row["histories"],outputs):
+                    if hist["decision_id"] in seen:
                         continue
-                    relation[k,0]+=int(label==1 and pred)
-                    relation[k,1]+=int(label==0 and pred)
-                    relation[k,2]+=int(label==1 and not pred)
-        for m in row["matches"]:
-            i,j=m["clean"],m["faulty"]
-            a,b=outputs[0][0][i].argmax().item(),outputs[1][0][j].argmax().item()
-            x,y=row["histories"][0]["claims"][i]["state"],row["histories"][1]["claims"][j]["state"]
-            if m["changed"]:
-                changed+=1
-                changed_correct+=int(a==x and b==y)
-            else:
-                unchanged+=1
-                invariant_correct+=int(a==x and b==y)
+                    seen.add(hist["decision_id"])
+                    for c,p in zip(hist["claims"],s.argmax(-1).tolist()):
+                        confusion[c["state"],p]+=1
+                    for edge,p in zip(hist["relations"],(r>=0).tolist()):
+                        for k,(label,pred) in enumerate(zip(edge["labels"],p)):
+                            if label<0:
+                                continue
+                            relation[k,0]+=int(label==1 and pred)
+                            relation[k,1]+=int(label==0 and pred)
+                            relation[k,2]+=int(label==1 and not pred)
+                for m in row["matches"]:
+                    i,j=m["clean"],m["faulty"]
+                    a,b=outputs[0][0][i].argmax().item(),outputs[1][0][j].argmax().item()
+                    x,y=row["histories"][0]["claims"][i]["state"],row["histories"][1]["claims"][j]["state"]
+                    if m["changed"]:
+                        changed+=1
+                        changed_correct+=int(a==x and b==y)
+                    else:
+                        unchanged+=1
+                        invariant_correct+=int(a==x and b==y)
+            progress.update(len(items))
+            progress.set_postfix(loss=f"{total/(start+len(items)):.4f}",refresh=False)
     per={}
     for k,name in enumerate(STATES):
         tp=int(confusion[k,k]); support=int(confusion[k].sum())
@@ -236,7 +287,8 @@ def main(argv=None):
     p.add_argument("--epochs",type=int,default=1)
     p.add_argument("--max_steps",type=int,default=-1)
     p.add_argument("--grad_accum",type=int,default=4)
-    p.add_argument("--batch_size",type=int,default=1,choices=[1])
+    p.add_argument("--batch_size",type=int,default=1)
+    p.add_argument("--eval_batch_size",type=int,default=1)
     p.add_argument("--lr",type=float,default=1e-5)
     p.add_argument("--head_lr",type=float,default=2e-4)
     p.add_argument("--lora_rank",type=int,default=32)
@@ -249,7 +301,7 @@ def main(argv=None):
     precision.add_argument("--load_in_4bit",dest="bf16_full",action="store_false")
     p.add_argument("--seed",type=int,default=17)
     args=p.parse_args(argv)
-    if min(args.epochs,args.grad_accum,args.max_length,args.lora_rank,args.lora_alpha,args.head_size)<1 or args.max_steps==0 or min(args.lr,args.head_lr)<=0 or min(args.relation_weight,args.cf_weight)<0:
+    if min(args.epochs,args.grad_accum,args.max_length,args.lora_rank,args.lora_alpha,args.head_size,args.batch_size,args.eval_batch_size)<1 or args.max_steps==0 or min(args.lr,args.head_lr)<=0 or min(args.relation_weight,args.cf_weight)<0:
         raise ValueError("invalid training config")
     if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
         raise RuntimeError("BF16-capable CUDA GPU required")
@@ -279,7 +331,7 @@ def main(argv=None):
     params=[v for k,v in policy.named_parameters() if v.requires_grad]
     if not params or any("lora_" not in k for k,v in policy.named_parameters() if v.requires_grad):
         raise RuntimeError("only LoRA parameters may be trainable")
-    total=math.ceil(len(train)/args.grad_accum)*args.epochs
+    total=math.ceil(math.ceil(len(train)/args.batch_size)/args.grad_accum)*args.epochs
     if args.max_steps>0:
         total=min(total,args.max_steps)
     weights=balanced_weights(train.counts,len(STATES),device)
@@ -300,8 +352,8 @@ def main(argv=None):
     optimizer=torch.optim.AdamW([{"params":params,"lr":args.lr},
         {"params":list(head.parameters()),"lr":args.head_lr}],weight_decay=.01)
     training_args=TrainingArguments(
-        output_dir=str(output), per_device_train_batch_size=1,
-        per_device_eval_batch_size=1, gradient_accumulation_steps=args.grad_accum,
+        output_dir=str(output), per_device_train_batch_size=args.batch_size,
+        per_device_eval_batch_size=args.eval_batch_size, gradient_accumulation_steps=args.grad_accum,
         num_train_epochs=args.epochs, max_steps=total,
         learning_rate=args.lr, lr_scheduler_type="linear",
         warmup_steps=int(.03*total), max_grad_norm=1., weight_decay=.01,
@@ -314,12 +366,14 @@ def main(argv=None):
     trainer=make_evidence_trainer(
         policy=policy, args=training_args, train_dataset=train, eval_dataset=val,
         optimizer=optimizer, loss_kwargs=kwargs, attention_backend=args.attention_backend,
+        pad_token_id=tokenizer.pad_token_id if tokenizer.pad_token_id is not None else tokenizer.eos_token_id,
     )
     trainer.train()
     step=trainer.state.global_step
     metrics=trainer.evidence_validation
     if not metrics or metrics[-1]["step"]!=step:
         trainer.evaluate()
+    print(f"[MAESTRO/Stage1] Validation complete; saving adapter and evidence head to {output}",flush=True)
     del policy.evidence_head
     policy.save_pretrained(str(output/"adapter"))
     tokenizer.save_pretrained(str(output/"adapter"))
