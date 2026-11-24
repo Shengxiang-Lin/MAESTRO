@@ -143,7 +143,8 @@ def enrich_one(spec: dict, *, author, critic,
         raise ValueError("max revisions must be 0..8")
     frozen = {
         "topic": spec["scenario"]["topic"],
-        "difficulty": spec["difficulty_target"],
+        **({"difficulty": spec["difficulty_target"]}
+           if spec["difficulty_target"] != "ungraded" else {}),
         "goal_family": spec["family"],
         "semantic_pattern": spec.get("reasoning_pattern", "approval"),
         "source_scoped_conditions": (

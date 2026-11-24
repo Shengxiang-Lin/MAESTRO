@@ -19,6 +19,38 @@ JOINT_CANDIDATES_RULE = (
     "For each pair, return every matching dossier identifier before combining the results."
 )
 
+def extra_clue_exclusions(shadow_slots, n_clues, *, seed, ordinal):
+    """Vary ordinary distractor membership without losing any necessary clue.
+
+    The dedicated one-clue shadows remain unchanged. Of the additional
+    distractors, one misses every clue (a legal empty-intersection substitute),
+    while the others miss different multi-clue subsets. No new task,
+    fact type or operator is required.
+    """
+    extras = sorted(case for case, slot in shadow_slots.items() if slot is None)
+    if not extras or n_clues < 3:
+        raise ValueError("joint_constraint_extra_candidates_missing")
+    rng = random.Random(int(digest(seed, ordinal, "extra-clue-membership")[:15], 16))
+    rng.shuffle(extras)
+    excluded = {extras[0]: list(range(n_clues))}
+    for case in extras[1:]:
+        # Prefer 2–4 failed clues so nonmatching dossiers can still appear
+        # in one or two complete queries, rather than always failing all.
+        excluded[case] = sorted(rng.sample(range(n_clues), rng.randint(2, min(4, n_clues - 1))))
+    return excluded
+
+
+def clue_matches(binding, case, slot):
+    """Frozen clue membership; old Worlds use the original shadow rule."""
+    if case == binding["target_case"]:
+        return True
+    shadow = binding["case_shadow_slots"].get(case)
+    if shadow is not None:
+        return shadow != slot
+    extras = binding.get("extra_clue_exclusions")
+    return extras is not None and slot not in extras[case]
+
+
 # Explicit producer capabilities. A producer must satisfy the whole
 # requested evidence contract using sources that actually exist.
 SUBJECT_PRODUCERS = {

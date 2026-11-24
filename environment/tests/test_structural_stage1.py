@@ -44,3 +44,27 @@ class StructuralStage1Tests(unittest.TestCase):
         self.assertGreaterEqual(len(scenes), 6)
         self.assertEqual(quality_report(scenes, no_progress=True)
                          ["realized_evidence_relations"]["passed"], len(scenes))
+
+
+    def test_joint_membership_shapes_vary_without_relaxing_necessity(self):
+        from environment.tests.test_stage1_generator import fixture
+        from environment.generate_question.planning.task_plan import make_spec
+        from environment.generate_question.authoring.question import reference_question
+        from environment.generate_question.auditing.quality import compile_and_validate, validate_replay
+        shapes = set()
+        accepted = 0
+        for ordinal in range(18):
+            try:
+                spec = make_spec(fixture(), seed=17, ordinal=ordinal,
+                                 macro_task_range=(9, 12), joint_candidate_probability=1.0)
+                scene = compile_and_validate(spec, reference_question(spec))
+            except ValueError:
+                continue
+            audit = scene["difficulty_audit"]["evidence_relation_audit"]
+            self.assertTrue(audit["passed"])
+            self.assertEqual(audit["single_membership_substitution_opportunities"], 3)
+            self.assertEqual(validate_replay(scene)["status"], "valid")
+            shapes.add(tuple(audit["candidate_set_sizes"]))
+            accepted += 1
+        self.assertGreaterEqual(accepted, 12)
+        self.assertGreater(len(shapes), 1)

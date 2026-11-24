@@ -77,3 +77,12 @@ operator chain remain authoritative. Clean executed claim overlap is
 audited by aligned route claims and direct observation provenance, not
 by matching Macro DAG edges or field names. Audit results are private
 and do not constitute Stage-4 public witness proof.
+
+
+For new closed-candidate Worlds, the additional nonmatching dossiers
+have variable multi-clue exclusions. The six necessary one-clue shadows
+and at least one globally nonmatching dossier remain. Thus the exact
+set sizes and pairwise intersections can vary without sacrificing
+singleton joint identification, clue necessity or substitution feasibility.
+This is a constrained variation of the existing three-query construction,
+not yet arbitrary multiway relation generation.

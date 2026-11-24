@@ -102,7 +102,8 @@ def intent_contract(spec: dict) -> dict:
         ),
         "user_need": spec["scenario"]["purpose"],
         "reasoning_pattern": pattern,
-        "difficulty": spec["difficulty_target"],
+        **({"difficulty": spec["difficulty_target"]}
+           if spec["difficulty_target"] != "ungraded" else {}),
         "nonnegotiable_conditions": constraints,
         "output_contract": "Return one final related entity name.",
         "sources": [{

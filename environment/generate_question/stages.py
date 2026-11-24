@@ -94,6 +94,7 @@ def _construction_identity(args) -> str:
                     "intent.py": "authoring/intent.py",
                     "surface_quality.py": "authoring/surface_quality.py",
                     "quality.py": "auditing/quality.py",
+                    "evidence_relations.py": "auditing/evidence_relations.py",
                     "stages.py": "stages.py",
                 }[name]
             )
@@ -101,7 +102,7 @@ def _construction_identity(args) -> str:
                 "task_plan.py", "task_plan_runtime.py", "goal_plan.py",
                 "evidence_plan.py", "world_motifs.py", "knowledge_macro.py",
                 "question.py", "intent.py", "surface_quality.py",
-                "program_ir.py", "quality.py", "stages.py",
+                "program_ir.py", "quality.py", "evidence_relations.py", "stages.py",
             )
         },
         "scenario_model": args.scenario_model,
@@ -429,9 +430,10 @@ def construct_scenes(args) -> dict:
             s.get("scenario_authoring", {}).get("status", "off")
             for s in selected
         )),
-        "difficulty_target_distribution": dict(Counter(
-            s["problem_spec"]["difficulty_target"] for s in generated
-        )),
+        "macro_task_range": list(args.macro_task_range),
+        "macro_task_histogram": dict(sorted(Counter(
+            s["macro_graph"]["macro_task_count"] for s in generated
+        ).items())),
         "goal_family_distribution": dict(Counter(
             s["problem_spec"]["family"] for s in generated
         )),

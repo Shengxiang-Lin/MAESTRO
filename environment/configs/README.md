@@ -63,3 +63,11 @@ live in code and are **not configurable YAML switches**. Review failures
 and fallback language never count as accepted LLM-positive examples.
 Use fresh output directories when code, inputs or substantive parameters
 change; do not mix incompatible checkpoint signatures.
+
+
+Stage 1 now uses `generation.macro_task_range: [9, 12]` rather than
+difficulty buckets; the two YAGO hop bounds are independent.
+`joint_candidate_probability` controls the initial closed-candidate
+obligation sampling, not a quota on accepted Scenes. Use a fresh output
+directory for a new structural batch. Historical frozen Scenes remain
+replayable; old generation YAML difficulty keys are intentionally rejected.

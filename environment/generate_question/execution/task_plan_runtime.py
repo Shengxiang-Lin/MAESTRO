@@ -10,6 +10,7 @@ import random
 
 from environment.schema import digest
 from environment.generate_question.planning.task_plan import PATTERN, VERSION, validate_spec
+from environment.generate_question.planning.evidence_plan import clue_matches
 
 
 def _route_key(pid, entity):
@@ -84,9 +85,7 @@ def generate_world(spec: dict) -> dict:
     for sid, cue in plan["clues"].items():
         rows = []
         for case in cases:
-            shadow = b["case_shadow_slots"].get(case)
-            ok = case == target or (shadow is not None
-                                    and shadow != cue["source_slot"])
+            ok = clue_matches(b, case, cue["source_slot"])
             value = (
                 model["context_by_case"][case]["anchor_label"]
                 if required and sid == required["source_id"]
