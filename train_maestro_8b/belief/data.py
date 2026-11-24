@@ -13,18 +13,19 @@ from environment.data_export.private_context import verify_private_context
 from environment.data_export.source_io import read_jsonl
 from environment.data_export.splits import make_splits, load_splits
 from environment.untrusted.inspection.visible_claim_state import audit_visible_claim_states
+from train_maestro_8b.belief.alignment import claim_span
 
-SCHEMA = "maestro.claim_evidence.v1"
+SCHEMA = "maestro.claim_evidence.v2"
 STATES = ("unverified", "corroborated", "disputed", "partial")
-RELATIONS = ("independent_support", "shared_source", "contradiction", "dependency")
+RELATIONS = ("agreement", "contradiction", "dependency")
 STATE_MAP = {s: i for i, s in enumerate(STATES)}
 STATE_MAP["intra_report_conflict"] = STATE_MAP["disputed"]
 BATCH = re.compile(r"(?m)^\[Attempt (\d+)\] 🔄 Parallel Batch \((\d+) subtasks\)")
 SLOT = re.compile(r"(?m)^  \[(\d+)\] [^\n]*")
 SURFACE = re.compile(r"(?m)^  [├└]─ (Result|Summary|Trace summary|Task):")
-REL_MAP = {"corroborates": 0, "dependent_duplicate": 1,
-           "contradicts": 2, "same_report_conflict": 2,
-           "visible_disagreement": 2, "same_report_observation": 1}
+REL_MAP = {"corroborates": 0, "dependent_duplicate": 0,
+           "same_report_observation": 0, "unverified_same_value": 0,
+           "contradicts": 1, "same_report_conflict": 1, "visible_disagreement": 1}
 REVIEWED = {"llm_reviewed", "llm_reviewed_completion", "llm_reviewed_contract_frozen"}
 
 
@@ -53,35 +54,6 @@ def report_spans(history, base, rounds):
                 surfaces[marker[1].lower()] = (base+marker.end(), base+stop)
             spans[(rnd, tid)] = (base+slot.start(), base+right, surfaces)
     return spans
-
-
-def claim_span(prompt, span, claim):
-    """Conservative exact field/value match within the correct delivered surface.
-
-    Ambiguous repeated fields and ungrounded values are masked, not guessed.
-    The field/value pair may be JSON or explicit natural-language assignment.
-    """
-    region = span[2].get(claim["surface"])
-    if region is None:
-        return None
-    left, right = region
-    text = prompt[left:right]
-    field = r"[_ ]".join(re.escape(part) for part in claim["attribute"].split("_"))
-    value = claim["value"]
-    if claim["attribute"] == "identifier_present" and value is True:
-        pattern = r"(?<![\w-])" + re.escape(claim["subject"]) + r"(?![\w-])"
-    else:
-        raw = json.dumps(value, ensure_ascii=False)
-        alternatives = [re.escape(raw)]
-        if isinstance(value, str):
-            alternatives.append(re.escape(value))
-        pattern = (r'(?<!\w)"?' + field + r'"?\s*[:=]\s*(?:'
-                   + "|".join(alternatives) + r')(?![\w.\-])')
-    hits = list(re.finditer(pattern, text, re.IGNORECASE if isinstance(value, bool) else 0))
-    if len(hits) != 1:
-        return None
-    hit = hits[0]
-    return [left+hit.start(), left+hit.end()]
 
 
 def clean_rounds(scene, trajectory, before):
@@ -118,10 +90,16 @@ def encode(decision, snapshot, rounds, stats):
         if slot is None:
             raise ValueError("claim not aligned to visible dispatch")
         label = state_by_id.get(cid)
+        raw_state = STATES[label[1]] if label and label[1] is not None else "unknown"
+        stats["raw_state_"+raw_state] += 1
+        stats["raw_claims"] += 1
         span = claim_span(prompt, slot, node)
         if not span or not label or label[1] is None:
             stats["masked_claims"] += 1
+            stats["masked_state_"+raw_state] += 1
+            stats["masked_surface_"+node["surface"]] += 1
             continue
+        stats["aligned_claims"] += 1
         index[cid] = len(claims)
         # Pair identity excludes state and value, but includes observation slot.
         # Exact unchanged text is required for invariance in pair_matches.
@@ -129,31 +107,50 @@ def encode(decision, snapshot, rounds, stats):
         claims.append({"span": span, "state": label[1], "key": identity,
                        "value": node["value"], "claim_id": cid})
         stats["state_"+STATES[label[1]]] += 1
-    # Explicit semantic edges; absent edges are unknown, never negative.
-    # Separate dependency is independent of the first three semantic labels.
+    # Agreement is equality of a comparable assertion, not verified truth.
+    # Semantic labels are symmetric; dependency remains directional.
     edges = {}
     for edge in snapshot.get("claim_relations", []):
+        name = edge["relation"]
+        stats["raw_relation_"+name] += 1
         a, b = index.get(edge["from"]), index.get(edge["to"])
-        kind = REL_MAP.get(edge["relation"])
-        if a is None or b is None or kind is None or a == b:
+        kind = REL_MAP.get(name)
+        if kind is None:
+            stats["unsupported_relation_"+name] += 1
             continue
-        # Same-origin disagreement is a conflict, not matching evidence.
-        if kind == 1 and claims[a]["value"] != claims[b]["value"]:
-            kind = 2
+        if a is None or b is None or a == b:
+            stats["masked_relation_"+name] += 1
+            continue
+        if kind == 0 and (type(claims[a]["value"]) is not type(claims[b]["value"])
+                          or claims[a]["value"] != claims[b]["value"]):
+            kind = 1
+        # Canonical semantic orientation avoids double-counting. Preserve
+        # the original semantic group for density-aware loss weighting.
         key = tuple(sorted((a,b)))
-        edges[key] = [int(j == kind) for j in range(3)] + [-1]
+        labels = edges.setdefault(key, [-1]*3)
+        labels[:2] = [int(kind == 0),int(kind == 1)]
+        stats["aligned_relation_"+name] += 1
     for edge in snapshot.get("claim_dependency_edges", []):
+        stats["raw_dependency"] += 1
         a, b = index.get(edge["parent_claim_id"]), index.get(edge["child_claim_id"])
         if a is None or b is None or a == b:
+            stats["masked_dependency"] += 1
             continue
-        edges.setdefault((a,b), [-1]*4)[3] = 1
-    # Reverse of a known dependency is a negative only if not independently linked.
+        edges.setdefault((a,b), [-1]*3)[2] = 1
+    # The reverse of a known directed DAG edge is a justified negative.
     for (a,b), labels in list(edges.items()):
-        if labels[3] == 1 and edges.get((b,a), [-1]*4)[3] != 1:
-            edges.setdefault((b,a), [-1]*4)[3] = 0
-    relations = [{"a":a,"b":b,"labels":labels} for (a,b),labels in sorted(edges.items())]
-    for edge in relations:
-        for i,v in enumerate(edge["labels"]):
+        if labels[2] == 1 and edges.get((b,a), [-1]*3)[2] != 1:
+            edges.setdefault((b,a), [-1]*3)[2] = 0
+    density = Counter()
+    for (a,b), labels in edges.items():
+        if labels[0] >= 0:
+            density[claims[a]["key"][2]] += 1
+    relations = []
+    for (a,b), labels in sorted(edges.items()):
+        group = claims[a]["key"][2]
+        weight = 1.0 / density[group] if labels[0] >= 0 else 1.0
+        relations.append({"a":a,"b":b,"labels":labels,"semantic_weight":weight})
+        for i,v in enumerate(labels):
             if v == 1:
                 stats["relation_"+RELATIONS[i]] += 1
     # Missing/partial feedback without a parsed claim remains report-level.
@@ -167,6 +164,7 @@ def encode(decision, snapshot, rounds, stats):
                        "key":[decision["decision_round"]-1,event["macro_task_id"],"delivery"],
                        "value":None,"claim_id":None})
         stats["state_partial"] += 1
+        stats["report_partial"] += 1
     if not claims:
         stats["empty_decisions"] += 1
         return None
@@ -212,6 +210,8 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
     rows = {}
     stats = Counter()
     clean_cache = {}
+    by_source = defaultdict(Counter)
+    by_split = defaultdict(Counter)
     for d in decisions:
         if d["decision_round"] <= 1 or d["generation_mode"] not in REVIEWED:
             stats["excluded_decisions"] += 1
@@ -237,7 +237,11 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
                 rounds = [(r,t) for r,t in rounds if r != rnd-1]
                 rounds.append((rnd-1,[e["macro_task_id"] for e in events]))
                 rounds.sort()
-        row = encode(d,snapshot,rounds,stats)
+        local = Counter()
+        row = encode(d,snapshot,rounds,local)
+        stats.update(local)
+        by_source[d["source"]].update(local)
+        by_split[mapping[sid]].update(local)
         if row:
             rows[d["decision_id"]] = (sid,row)
     grouped = defaultdict(list)
@@ -259,6 +263,11 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
             stats["pairs"] += 1
             stats["changed_matches"] += sum(m["changed"] for m in matches)
             stats["invariant_matches"] += sum(not m["changed"] for m in matches)
+            stats["pairs_with_matches"] += bool(matches)
+            stats["pairs_with_revision"] += any(m["changed"] for m in matches)
+            for name, count in (("pairs", 1), ("changed_matches", sum(m["changed"] for m in matches)),
+                                ("invariant_matches", sum(not m["changed"] for m in matches))):
+                by_split[mapping[sid]][name] += count
             out[mapping[sid]].append({"schema":SCHEMA,"scene_id":sid,
                 "histories":[clean,faulty],"weights":[1/len(bs),1.0],"matches":matches})
     for did,(sid,row) in rows.items():
@@ -276,7 +285,10 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
                 f.write(json.dumps(row,ensure_ascii=False)+"\n")
     summary = {"schema":SCHEMA,"source":str(source.resolve()),
                "manifest_sha256":sha256((source/"manifest.json").read_bytes()).hexdigest(),
-               "counts":{k:len(v) for k,v in out.items()},"coverage":dict(stats)}
+               "counts":{k:len(v) for k,v in out.items()},"coverage":dict(stats),
+               "coverage_by_source":{k:dict(v) for k,v in by_source.items()},
+               "coverage_by_split":{k:dict(v) for k,v in by_split.items()},
+               "claim_alignment_rate":stats["aligned_claims"]/max(1,stats["raw_claims"])}
     for name,obj in (("splits.json",split),("summary.json",summary)):
         (output/name).write_text(json.dumps(obj,indent=2)+"\n",encoding="utf-8")
     print(json.dumps(summary,indent=2))
