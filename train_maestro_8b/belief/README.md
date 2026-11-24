@@ -51,9 +51,9 @@ head LR 2e-4, BF16 frozen base, 12,288-token max prompt. Optional NF4: BELIEF_BF
 in a microbatch, dynamically right-pads to its longest sequence, and runs
 one batched decoder forward. Span and pair indices stay local to each row;
 losses are averaged over rows. Train and eval batch sizes are independently
-configurable (both default 1). Validation displays a sample-level tqdm bar.
-Test batch 2 with grad accumulation 2 before increasing further; CUDA peak
-memory and throughput require server validation. No prompt
+configurable (both default 2 in pipeline.sh), with gradient accumulation 2.
+Validation displays a sample-level tqdm bar. The pipeline disables optional
+Unsloth statistics by default. Monitor CUDA peak memory and throughput. No prompt
 truncation. Review masked/empty claims and per-state/relation/pair support;
 a missing category cannot establish learning for that category.
 
