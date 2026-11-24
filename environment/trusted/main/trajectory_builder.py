@@ -18,7 +18,9 @@ from typing import Any
 
 from environment.generate_question.auditing.quality import validate_replay
 from environment.trusted.subagent.realize import realize_scene
-from environment.trusted.subagent.public_surface import reviewed_public_view
+from environment.trusted.subagent.public_surface import (
+    public_finish_result, reviewed_public_view,
+)
 
 from .o1_compat import (
     o1_prompt, o1_history, o1_prompt_from_turn, source_catalog,
@@ -45,14 +47,15 @@ def _hash(value: Any) -> str:
 def clean_reference_identity(scene: dict, reports: dict[str, dict]) -> dict:
     """Stable pairing identity for Stage-3 and Stage-4 clean histories.
 
-    Depends on the frozen environment and ACTUALLY reviewed Stage-2 returns,
-    not on optional LLM wording of Main actions. No private facts are
-    published through the ID itself.
+    Depends on the frozen environment and the canonical Main-visible
+    Stage-2 Finish Results, not on optional LLM wording of Main actions.
+    Raw reviewed reports and their public presentation yield the same
+    identity. This preserves existing v1 IDs of reviewed public episodes.
     """
     world_sha = _hash(scene["world"])
     graph_sha = _hash(scene["macro_graph"])
     report_sha = _hash({
-        tid: reports[tid]["finish_result"]
+        tid: public_finish_result(reports[tid]["finish_result"])
         for tid in sorted(reports)
     })
     identity = _hash([
