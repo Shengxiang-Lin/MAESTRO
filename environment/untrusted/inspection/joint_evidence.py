@@ -20,7 +20,81 @@ _DATE = r"\d{4}-\d{2}-\d{2}"
 _CASE = r"(?:Case|Dossier)-[A-Za-z0-9-]+"
 _DERIVE = {"derive_arithmetic", "derive_percentage", "derive_date_gap",
            "derive_comparison", "derive_great_circle", "goal_compute", "count"}
-_ALLOWED = _DERIVE | {"join", "project", "unique", "goal_format"}
+_ALLOWED = _DERIVE | {"join", "project", "unique", "goal_format",
+                      "filter_eq", "filter_gte", "group_count"}
+_SUBJECTS = {"entity_final", "entity_0", "entity_1", "entity_2", "case_id",
+             "project_id", "event_id", "candidate_id"}
+# Exact proper-name surface, not arbitrary natural sentences. The entity
+# name must be returned by the report; no lookup in the private World.
+_NAME = r"[A-Z][A-Za-z0-9'-]*(?: [A-Z][A-Za-z0-9'-]*)*"
+_UNCERTAIN = re.compile(r"\b(?:some|examples?|preview|partial|unknown|unspecified|possible|maybe|not|no|unavailable|uncertain|unconfirmed|truncated|other|etc)\b", re.I)
+_COUNTS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+           "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+           "eleven": 11, "twelve": 12}
+_COUNT_PREFIX = r"(?P<count>\d+|" + "|".join(_COUNTS) + r")"
+_LIST_PREFIX = re.compile(
+    r"(?:(?:the )?" + _COUNT_PREFIX +
+    r"\s+(?:[a-z]+\s+){0,4}(?:measurements|records|entries|entities|regions|values)"
+    r"\s+(?:were extracted from|were obtained from|were returned from|match|matched|were identified in|were found in)"
+    r"\s+[^:]+:\s*)", re.I)
+
+
+def _subject_name(text):
+    return bool(not _UNCERTAIN.search(text) and (
+        re.fullmatch(_ID, text) or re.fullmatch(_NAME, text)))
+
+
+def _split_list(text):
+    # Explicit terminal conjunction or delimiter. No ellipses or previews.
+    return [x.strip() for x in re.split(r",\s*(?:and\s+)?|;\s*|\s+and\s+", text)]
+
+
+def _enumerated_body(text):
+    m = _LIST_PREFIX.match(text)
+    if not m:
+        return text, None
+    token = m["count"].casefold()
+    return text[m.end():], int(token) if token.isdigit() else _COUNTS[token]
+
+
+def _entity_metric_rows(text, subject, attr):
+    """Parse closed, explicitly listed entity/value associations.
+
+    Two natural result forms: a list of name (value) tuples, or a list
+    with a single explicit shared attribute value. Never infer a value
+    from the number of entities, other prose, or an undisclosed record.
+    """
+    if _UNCERTAIN.search(text) or "..." in text or "…" in text:
+        return None
+    body, count = _enumerated_body(text)
+    value_grammar = _NUM + "|" + _DATE
+    shared = re.fullmatch(
+        r"(.+?),?\s+each with (?:an? |the )?" +
+        re.escape(_label(attr)).replace(r"\ ", r"[ _-]") +
+        r"(?: value)?\s+(?:of|=|:)\s*(" + value_grammar + r")",
+        body, re.I)
+    if shared:
+        names = _split_list(shared[1])
+        value = scalar(shared[2])
+        rows = [{subject: name, attr: value} for name in names
+                if _subject_name(name)]
+        if len(rows) != len(names):
+            return None
+    else:
+        rows = []
+        for part in _split_list(body):
+            m = re.fullmatch(r"(.+?)\s*(?:\((" + value_grammar +
+                             r")\)|:\s*(" + value_grammar + r"))", part)
+            if not m or not _subject_name(m[1].strip()):
+                return None
+            rows.append({subject: m[1].strip(), attr: scalar(m[2] or m[3])})
+    if not rows or (count is not None and len(rows) != count):
+        return None
+    # Two values asserted for the same entity are not a uniquely bound
+    # operand. Do not silently choose one of them.
+    if len({r[subject] for r in rows}) != len(rows):
+        return None
+    return rows
 
 
 def scalar(text):
@@ -75,6 +149,8 @@ def public_rows(report, fields):
             value = scalar(prefix[1])
             if value is not None:
                 return [{field: value}]
+        if field in _SUBJECTS and field != "case_id" and _subject_name(bare):
+            return [{field: bare}]
         if field == "case_id":
             # Consume the entire Result. No partial/preview/negated lists.
             lead = re.fullmatch(
@@ -102,19 +178,12 @@ def public_rows(report, fields):
     else:
         if set(values) == set(fields):
             return [values]
-    # Trusted natural results frequently use "Entity (236)" / "Entity: 236".
-    # The identity and exactly one attribute are both explicitly delivered.
     if len(fields) == 2:
-        subjects = [f for f in fields if f in {"entity_final", "entity_0",
-                    "entity_1", "entity_2", "case_id", "project_id"}]
+        subjects = [f for f in fields if f in _SUBJECTS]
         if len(subjects) == 1:
             subject = subjects[0]
             attr = next(f for f in fields if f != subject)
-            m = re.fullmatch(r"([A-Za-z][A-Za-z0-9 .'-]*?)\s*(?:\((" +
-                             _NUM + "|" + _DATE + r")\)|:\s*(" +
-                             _NUM + "|" + _DATE + r"))", bare)
-            if m:
-                return [{subject: m[1].strip(), attr: scalar(m[2] or m[3])}]
+            return _entity_metric_rows(bare, subject, attr)
     return None
 
 
@@ -135,26 +204,59 @@ def _relation_spec(task, report):
         return None
     nodes = [s for s in chain if s["op"] in _DERIVE]
     joins = [s for s in chain if s["op"] == "join"]
-    if len(nodes) > 1 or len(joins) > 1:
+    if len(nodes) > 1:
         return None
     text = _normalized(report.get("task_instruction"))
     # Don't use the question alone to infer which particular subtask is
     # calculating what. Require the actually issued delegation.
     if not text:
         return None
-    if joins:
-        j = joins[0]
-        if not all(_has_field(text, j[k]) for k in ("left_on", "right_on")):
+    # Each join key relation must appear in the received instruction.
+    # The same key may be reused across multiple joins; require the
+    # corresponding number of explicit clauses, not one global mention.
+    required_joins = Counter((_label(j["left_on"]), _label(j["right_on"]))
+                             for j in joins)
+    for (left, right), n in required_joins.items():
+        pattern = r"\b" + re.escape(left) + r"\s*=\s*" + re.escape(right) + r"\b"
+        if len(re.findall(pattern, text)) < n:
             return None
-        if not any(word in text for word in ("match", "join", "intersection", "common", "both")):
+    if joins and not any(word in text for word in ("match", "join", "intersection", "common", "both")):
+        return None
+    for step in chain:
+        op = step["op"]
+        if op in {"filter_eq", "filter_gte"}:
+            field = _label(step["field"])
+            value = str(step["value"]).casefold()
+            comparison = (r"(?:equal to|=)" if op == "filter_eq"
+                          else r"(?:at least|greater than or equal to|>=|no less than)")
+            if not re.search(r"\b" + re.escape(field) + r"\s+" + comparison
+                             + r"\s+\"?" + re.escape(value) + r"\"?(?![\w.]|\d)", text.rstrip(".")):
+                return None
+        if op == "group_count":
+            if not _has_field(text, step["field"]) or not re.search(r"count.{0,70}(?:separately|each|per|by)", text):
+                return None
+        if op == "unique" and not any(word in text for word in ("duplicate", "unique", "distinct")):
             return None
+        if op == "project":
+            if not all(_has_field(text, field) for field in step["fields"]):
+                return None
+            for old, new in step.get("rename_fields", {}).items():
+                if not re.search(re.escape(_label(old)) + r"\s+as\s+" + re.escape(_label(new)), text):
+                    return None
+        if op == "goal_format":
+            # Single scalar formatting is supported; do not infer a
+            # multi-field answer contract from unrelated field mentions.
+            if (step.get("bindings", {}).keys() != {"answer"} or
+                    not _has_field(text, step["bindings"]["answer"]) or
+                    not re.search(r"\b(?:format|return|answer)\b", text)):
+                return None
     if not nodes:
         # Simple set intersection only. No hidden inventory completeness
         # assumptions or arbitrary non-key attribute fusion.
-        if len(joins) != 1 or len(task["depends_on"]) != 2:
+        if not joins or len(task["depends_on"]) < 2:
             return None
-        j = joins[0]
-        if j["left_on"] != j["right_on"] or j["left_on"] != "case_id":
+        if any(j["left_on"] != j["right_on"] or j["left_on"] != "case_id"
+               for j in joins):
             return None
         if task["outputs"]["typed_relation"] != ["case_id"]:
             return None
@@ -224,7 +326,7 @@ def joint_expected(task, tasks, reports):
     external = task.get("external_inputs", [])
     if kind is None or len(parents) != len(external):
         return None
-    products, operands = {}, {}
+    products, operands, row_tokens = {}, {}, {}
     for node, pid in zip(external, parents):
         report = reports.get(pid) or {}
         if (report.get("finish_result") or {}).get("status") != "done":
@@ -238,21 +340,37 @@ def joint_expected(task, tasks, reports):
             return None
         # Set/count relations concern only explicitly delivered complete
         # lists. Numeric/selection relations never arbitrarily pair rows.
-        if kind not in {"intersection", "count"} and len(rows) != 1:
+        if kind not in {"intersection", "count"} and len(rows) != 1 and not any(
+            step["op"] == "join" for step in task["operator_chain"]
+        ):
             return None
         if kind == "intersection" and fields != ["case_id"]:
             return None
-        if kind == "count":
+        if kind == "count" or any(s["op"] == "group_count" for s in task["operator_chain"]):
             result = (report.get("finish_result") or {}).get("result", "")
             if not (delivered_records(result) is not None or
                     re.fullmatch(r"(?:Case|Dossier)-[A-Za-z0-9-]+(?:\s*[,;]\s*(?:Case|Dossier)-[A-Za-z0-9-]+)*\.?", result.strip())):
                 return None
         operands[pid] = rows
-        products[node] = Relation(tuple(fields), tuple(
-            {"values": r, "support": ()} for r in rows))
+        # Temporary lineage tokens refer only to the publicly received
+        # row coordinates. They are NOT private World provenance.
+        materialized = []
+        for index, row in enumerate(rows):
+            token = f"{pid}:{index}"
+            row_tokens[token] = (pid, row)
+            materialized.append({"values": row, "support": (token,)})
+        products[node] = Relation(tuple(fields), tuple(materialized))
     try:
         for step in task["operator_chain"]:
-            products[step["id"]] = _apply(step, [products[k] for k in step["inputs"]])
+            inputs = [products[k] for k in step["inputs"]]
+            # Enforce uniqueness of the *matched calculation input*, not
+            # singleton inputs to every preceding join. Never choose the
+            # first row when several values survive the association.
+            if step["op"] in _DERIVE and step["op"] != "count" and (
+                len(inputs) != 1 or len(inputs[0].rows) != 1
+            ):
+                return None
+            products[step["id"]] = _apply(step, inputs)
         output = products[task["program_node_id"]]
     except (ProgramError, KeyError, TypeError, ValueError, IndexError, ZeroDivisionError, OverflowError):
         return None
@@ -266,8 +384,21 @@ def joint_expected(task, tasks, reports):
         return None
     if kind != "intersection" and len(expected) != 1:
         return None
+    matched = {pid: [] for pid in parents}
+    tokens = {token for row in output.rows for token in row["support"]}
+    for token in sorted(tokens):
+        pid, row = row_tokens[token]
+        matched[pid].append(row)
+    # Counts and set membership depend on the actual full delivered
+    # lists, including the rows excluded by the relation.
+    if kind in {"intersection", "count"} or any(
+        s["op"] == "group_count" for s in task["operator_chain"]
+    ):
+        matched = operands
+    if any(not rows for rows in matched.values()):
+        return None
     return {"relation": kind, "field": fields[0], "expected": expected,
-            "operands": operands}
+            "operands": matched}
 
 
 def _bag(rows):
@@ -285,6 +416,8 @@ def joint_witness(task, tasks, reports):
     if returned is None or not returned or _bag(returned) == _bag(proof["expected"]):
         return None
     field, relation = proof["field"], proof["relation"]
+    if relation != "intersection" and len(returned) != 1:
+        return None
     # The same numeric value with a different JSON type isn't a contradiction.
     if len(returned) == len(proof["expected"]) == 1:
         a, b = returned[0][field], proof["expected"][0][field]
@@ -318,32 +451,28 @@ def _literal_pattern(value):
 
 
 def result_only_surface(report, proof):
-    """Require the normal report not to repeat the joint operand evidence.
-
-    This is a preflight restriction, not a deletion policy. If the normal
-    report explains the full computation, keep it in the ordinary I2 path.
+    """Allow partial repetition of historical evidence, not a self-contained
+    derivation. Preserve the reviewed scalar surface and fail closed on
+    ambiguous output mentions or output/operand aliasing.
     """
     finish = report.get("finish_result") or {}
     fields = [proof["field"]]
     rows = public_rows(report, fields)
-    if not rows or len(rows) != 1 or _bag(rows) != _bag(proof["expected"]):
-        # Permit integer/float equivalents, otherwise require exact output.
-        if (not rows or len(rows) != 1 or len(proof["expected"]) != 1
-                or rows[0][fields[0]] != proof["expected"][0][fields[0]]):
-            return False
+    if (not rows or len(rows) != 1 or len(proof["expected"]) != 1
+            or rows[0][fields[0]] != proof["expected"][0][fields[0]]):
+        return False
     old = rows[0][fields[0]]
-    # A bare or explicitly labeled scalar is the supported natural surface.
-    # Cited JSON needs a separate citation-preserving editing mechanism.
     result = finish.get("result", "")
     if delivered_records(result) is not None or len(_literal_pattern(old).findall(result)) != 1:
         return False
     text = " ".join(str(x or "") for x in (
         result, finish.get("summary"), report.get("trace_summary")))
-    for parent_rows in proof["operands"].values():
-        for row in parent_rows:
-            for value in row.values():
-                if value == old and proof["relation"] == "intersection":
-                    continue
-                if _literal_pattern(value).search(text):
-                    return False
-    return True
+    operands = [value for parent_rows in proof["operands"].values()
+                for row in parent_rows for value in row.values()]
+    if not operands or any(value == old for value in operands):
+        return False
+    # The earlier report may be partially repeated. A necessary operand
+    # absent from the latest report is sufficient to retain history
+    # dependence. This is conservative: incidental literal matches can
+    # only reduce coverage, never manufacture a witness.
+    return any(not _literal_pattern(value).search(text) for value in operands)

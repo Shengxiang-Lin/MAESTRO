@@ -90,3 +90,116 @@ class PublicJointTests(unittest.TestCase):
         self.assertEqual(changed["finish_result"]["summary"],"The difference is 5.")
         self.assertEqual(changed["trace_summary"],reviewed["trace_summary"]["narrative"])
         self.assertEqual(reviewed["finish_result"]["result"],"4")
+
+
+    def test_actual_m8_m11_two_joins_and_ten_row_reports(self):
+        # User's diagnostic from question-tp-000003-1a29c462.
+        m8=task("work_M8",["entity_final"])
+        m9=task("work_M9",["entity_final","metric_a"])
+        m10=task("work_M10",["entity_final","metric_b"])
+        j1={"id":"j1","op":"join","inputs":["work_M8_node","work_M9_node"],
+            "left_on":"entity_final","right_on":"entity_final"}
+        j2={"id":"j2","op":"join","inputs":["j1","work_M10_node"],
+            "left_on":"entity_final","right_on":"entity_final"}
+        d={"id":"derive","op":"goal_compute","inputs":["j2"],
+           "goal_operation":{"op":"arithmetic","function":"ratio","round_digits":2},
+           "input_fields":["metric_a","metric_b"],"output_field":"ratio"}
+        fmt={"id":"fmt","op":"goal_format","inputs":["derive"],
+             "bindings":{"answer":"ratio"},"field_types":{"answer":"float"},
+             "output_kind":"single_number","output_field":"answer"}
+        t=task("work_M11",["answer"],["work_M8","work_M9","work_M10"],[j1,j2,d,fmt])
+        t["input_schema"]={"input_0":["entity_final"],
+            "input_1":["entity_final","metric_a"],"input_2":["entity_final","metric_b"]}
+        tasks={x["task_id"]:x for x in [m8,m9,m10,t]}
+        instruction=("Use the previously returned evidence. Match earlier returned entity_final "
+            "records with earlier returned entity_final, metric_a records using entity_final = entity_final. "
+            "Match the matched records with earlier returned entity_final, metric_b records using "
+            "entity_final = entity_final. Using the matched records, calculate ratio of metric_a, metric_b; "
+            "store it as ratio. Round to 2 decimal places. Format the answer with answer from ratio. "
+            "Return only answer with supporting observations.")
+        reports={
+            "work_M8":report("Northbridge Region"),
+            "work_M9":report("Ten operational measurements were extracted from the photographed record: "
+                "Ashbourne Province (455), Ravenfield Region (472), Riverton Province (336), "
+                "Bellwater County (404), Greenvale Region (370), Eastford Province (353), "
+                "Lakehurst Province (421), Northbridge Region (319), Alderwick Province (438), and "
+                "Westmere County (387)."),
+            "work_M10":report("Ten operational records match the query: Ashbourne Province, Greenvale Region, "
+                "Eastford Province, Westmere County, Lakehurst Province, Ravenfield Region, "
+                "Northbridge Region, Riverton Province, Alderwick Province, and Bellwater County, "
+                "each with a metric b value of 80."),
+            "work_M11":report("3.99",instruction,
+                "Cross-referenced six institutional registry sources (M1_a through M3_b) for case ID "
+                "Dossier-267f634ab9, extracting operational counts from visual and audio annotations. "
+                "Calculated the ratio of the photographed metric to the recorded metric, yielding "
+                "the final value of 3.99.")
+        }
+        proof=joint_expected(t,tasks,reports)
+        self.assertIsNotNone(proof)
+        self.assertEqual(proof["expected"],[{"answer":3.99}])
+        self.assertEqual(proof["operands"]["work_M9"],
+                         [{"entity_final":"Northbridge Region","metric_a":319}])
+        self.assertEqual(proof["operands"]["work_M10"],
+                         [{"entity_final":"Northbridge Region","metric_b":80}])
+        self.assertTrue(result_only_surface(reports["work_M11"],proof))
+        self.assertIsNone(joint_witness(t,tasks,reports))
+        partial=deepcopy(reports["work_M11"])
+        partial["finish_result"]["summary"]="Used 319 from the photographed metric; ratio 3.99."
+        self.assertTrue(result_only_surface(partial,proof))
+        full=deepcopy(partial)
+        full["finish_result"]["summary"]="For Northbridge Region, 319 divided by 80 gives 3.99."
+        self.assertFalse(result_only_surface(full,proof))
+        # Real candidate preflight must admit the actual frozen history.
+        from environment.untrusted.scenario.observable_scenarios import feasible_fault_targets
+        waves=[[m8["task_id"],m9["task_id"],m10["task_id"]],[t["task_id"]]]
+        scene={"macro_graph":{"tasks":list(tasks.values()),"reference_waves":waves}}
+        ep={"trajectory":[{"action":"delegate_task","attempt":i+1,
+            "params":{"tasks":[{"task_instruction":reports[tid]["task_instruction"]} for tid in wave]},
+            "result":{"subtask_results":[reports[tid] for tid in wave]}}
+            for i,wave in enumerate(waves)]}
+        plan={"branch_round":3,"incoming_task_ids":["work_M11"]}
+        self.assertIn(("II3","work_M11","joint_derivation"),
+            feasible_fault_targets(scene,plan,kinds=["joint_derivation"],base_episode=ep))
+        # Actual primitive corruption, formatting, same-surface delivery,
+        # and final public witness (not a manually changed result).
+        parents=[]
+        for tid in t["depends_on"]:
+            fields=tasks[tid]["outputs"]["typed_relation"]
+            rows=public_rows(reports[tid],fields)
+            parents.append(Relation(tuple(fields),tuple(
+                {"values":row,"support":(tid+":F"+str(i),)} for i,row in enumerate(rows))))
+        prod,meta=run_attempt(t,parents=parents,sources={},
+                              fault=Fault("work_M11","wrong",atom_kind="joint_derivation"))
+        self.assertEqual(prod.rows[0]["values"]["answer"],4.99)
+        reviewed={"report_authoring":{"status":"accepted"},
+            "answer_with_provenance":[{"values":{"answer":3.99},"source_fact_refs":[]}],
+            "finish_result":reports["work_M11"]["finish_result"],
+            "trace_summary":{"narrative":reports["work_M11"]["trace_summary"]}}
+        changed,_=render_joint_delivery(reports["work_M11"],t,
+            Attempt("work_M11",1,"done",prod,("answer",),{},meta),reviewed)
+        self.assertEqual(changed["finish_result"]["result"],"4.99")
+        self.assertEqual(changed["finish_result"]["summary"],
+                         reviewed["finish_result"]["summary"].replace("3.99","4.99"))
+        reports["work_M11"]=changed
+        witness=joint_witness(t,tasks,reports)
+        self.assertIsNotNone(witness)
+        self.assertIn("imply 3.99",witness["evidence"])
+        for parent in t["depends_on"]:
+            removed=dict(reports);removed.pop(parent)
+            self.assertIsNone(joint_witness(t,tasks,removed))
+        ambiguous=deepcopy(reports)
+        ambiguous["work_M9"]["finish_result"]["result"]="Northbridge Region (319), Northbridge Region (320)"
+        self.assertIsNone(joint_witness(t,tasks,ambiguous))
+        incomplete=deepcopy(reports)
+        incomplete["work_M11"]["task_instruction"]=instruction.replace(
+            "using entity_final = entity_final", "using the entity", 1)
+        self.assertIsNone(joint_witness(t,tasks,incomplete))
+        reports["work_M11"]["finish_result"]["result"]="3.99"
+        self.assertIsNone(joint_witness(t,tasks,reports))
+
+    def test_declared_list_count_and_uncertainty_are_not_ignored(self):
+        fields=["entity_final","metric_a"]
+        self.assertIsNone(public_rows(report("Ten operational records match the query: Northbridge Region (319)."),fields))
+        self.assertIsNone(public_rows(report("Some examples: Northbridge Region (319)."),fields))
+        self.assertIsNone(public_rows(report("Northbridge Region (319), Northbridge Region (320)"),fields))
+        self.assertIsNone(public_rows(report("Unknown Region"),["entity_final"]))

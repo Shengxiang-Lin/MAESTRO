@@ -39,8 +39,8 @@ def render_joint_delivery(base, task, attempt, reviewed):
     pattern = _literal_pattern(visible_old)
     if len(pattern.findall(result["finish_result"]["result"])) != 1:
         raise FaultUnsupported("joint_delivery_ambiguous_result_literal")
-    # Replace all equivalent explicit output mentions without changing any
-    # other wording. Preflight already excludes reported operand mentions.
+    # Replace all equivalent output mentions without changing other wording.
+    # Preflight excludes aliasing between the output and matched operands.
     for key in ("result", "summary"):
         result["finish_result"][key] = pattern.sub(lambda _: str(new),
                                                     result["finish_result"][key])
