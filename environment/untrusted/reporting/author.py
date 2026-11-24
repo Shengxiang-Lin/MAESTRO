@@ -211,6 +211,9 @@ def naturalize_report(task: dict, attempt: Attempt, *,
         task, attempt, instruction=instruction,
         model_alias=model_alias, reviewed=reviewed,
     )
+    if attempt.runtime.get("delivery_presentation") == "joint_candidate_set":
+        from .constraint_delivery import render_constraint_delivery
+        return render_constraint_delivery(base, task, attempt, reviewed)
     if attempt.runtime.get("delivery_presentation") == "joint_result":
         from .joint_delivery import render_joint_delivery
         return render_joint_delivery(base, task, attempt, reviewed)

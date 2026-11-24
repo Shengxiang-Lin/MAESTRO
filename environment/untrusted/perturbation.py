@@ -30,6 +30,7 @@ VARIANTS = {
     "incomplete_retrieval": Variant("omission", "delivery", "field_or_record", "partial"),
     "done_but_incomplete": Variant("omission", "delivery", "field", "done"),
     "wrong_retrieval": Variant("substitution", "execution", "record"),
+    "candidate_membership_substitution": Variant("substitution", "execution", "joint_candidate_member"),
     "fabricated_claim": Variant("substitution", "report", "claim"),
     "result_summary_conflict": Variant("substitution", "summary", "claim", "local"),
     "wrong_entity_binding": Variant("misbinding", "execution", "association"),

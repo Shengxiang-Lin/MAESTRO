@@ -138,7 +138,7 @@ def probe_atoms(scene: dict, kinds: Iterable[str]) -> dict[str, list[str]]:
                             and metadata.get("status") != "partial"):
                         continue
                 elif kind in {"wrong_retrieval", "wrong_entity_binding",
-                              "computation_error", "joint_derivation", "lookup_key_binding", "filter_selection",
+                              "computation_error", "joint_derivation", "candidate_membership_substitution", "lookup_key_binding", "filter_selection",
                               "legacy_wrong_evidence"}:
                     if (altered is None
                             or relation_rows(altered) ==
