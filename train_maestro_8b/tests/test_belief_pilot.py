@@ -38,6 +38,27 @@ class EvidenceGradientTests(unittest.TestCase):
             self.assertGreater(float(x.grad[-1].abs().sum()),0)
         self.assertGreater(float(head.relation[-1].weight.grad.abs().sum()),0)
 
+    def test_tiny_qwen_lora_receives_evidence_gradient(self):
+        import torch
+        from transformers import Qwen3Config,Qwen3ForCausalLM
+        from peft import LoraConfig,get_peft_model
+        from train_maestro_8b.belief.model import EvidenceHead,evidence_loss
+        from train_maestro_8b.belief.train import TARGET_MODULES
+        cfg=Qwen3Config(vocab_size=64,hidden_size=32,intermediate_size=64,
+                        num_hidden_layers=1,num_attention_heads=4,
+                        num_key_value_heads=2,head_dim=8)
+        policy=get_peft_model(Qwen3ForCausalLM(cfg),LoraConfig(
+            r=4,lora_alpha=8,target_modules=TARGET_MODULES,task_type="CAUSAL_LM"))
+        head=EvidenceHead(32,16)
+        x=policy.get_base_model().model(input_ids=torch.arange(8).unsqueeze(0),
+                                        use_cache=False).last_hidden_state[0]
+        edges=[{"a":0,"b":1,"labels":[0,1,0,-1]}]
+        row={"histories":[{"claims":[{"state":0},{"state":2}],"relations":edges}],
+             "weights":[1.],"matches":[]}
+        evidence_loss([head(x,torch.ones(8),[(1,3),(4,6)],edges)],row)["loss"].backward()
+        self.assertTrue(any(p.grad is not None and p.grad.abs().sum()>0
+                            for n,p in policy.named_parameters() if "lora_" in n))
+        self.assertTrue(all(p.grad is None for n,p in policy.named_parameters() if "lora_" not in n))
 
 if __name__=="__main__":
     unittest.main()

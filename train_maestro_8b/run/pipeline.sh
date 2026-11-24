@@ -35,6 +35,9 @@ BELIEF_GRAD_ACCUM="${BELIEF_GRAD_ACCUM:-4}"
 BELIEF_BATCH_SIZE="${BELIEF_BATCH_SIZE:-1}"
 BELIEF_LR="${BELIEF_LR:-1e-5}"
 BELIEF_HEAD_LR="${BELIEF_HEAD_LR:-2e-4}"
+BELIEF_RELATION_WEIGHT="${BELIEF_RELATION_WEIGHT:-0.5}"
+BELIEF_CF_WEIGHT="${BELIEF_CF_WEIGHT:-0.3}"
+BELIEF_BF16_FULL="${BELIEF_BF16_FULL:-0}"
 STAGE1_BELIEF_ADAPTER="${STAGE1_BELIEF_ADAPTER:-}"
 
 GRPO_EPOCHS="${GRPO_EPOCHS:-3}"
@@ -75,6 +78,7 @@ Usage: bash train_maestro_8b/run/pipeline.sh COMMAND
   belief-export  Frozen unified data -> paired Claim supervision
   belief-train   Train Qwen3 LoRA + evidence heads
   all            Stage1 export/train -> Stage2 preflight/pilot/GRPO (warm-start)
+  stage2         Warm-start GRPO from existing Stage1 checkpoint
   prepare-grpo   Prepare Stage2 data
   serve-vllm     Start dedicated rollout server
   plan-gpus      Inspect Stage2 device placement
@@ -101,6 +105,8 @@ belief_export() {
 belief_train() {
   need_model
   need "$BELIEF_DATA/train.jsonl"; need "$BELIEF_DATA/val.jsonl"
+  local extra=()
+  [[ "$BELIEF_BF16_FULL" == "1" ]] && extra+=(--bf16_full)
   python -m train_maestro_8b.belief.train \
     --model "$MODEL" --train_file "$BELIEF_DATA/train.jsonl" \
     --val_file "$BELIEF_DATA/val.jsonl" --output_dir "$BELIEF_CKPT" \
@@ -108,7 +114,8 @@ belief_train() {
     --epochs "$BELIEF_EPOCHS" --max_steps "$BELIEF_MAX_STEPS" \
     --batch_size "$BELIEF_BATCH_SIZE" --grad_accum "$BELIEF_GRAD_ACCUM" \
     --lr "$BELIEF_LR" --head_lr "$BELIEF_HEAD_LR" \
-    --lora_rank "$GRPO_LORA_RANK" --lora_alpha "$GRPO_LORA_ALPHA"
+    --lora_rank "$GRPO_LORA_RANK" --lora_alpha "$GRPO_LORA_ALPHA" \
+    --relation_weight "$BELIEF_RELATION_WEIGHT" --cf_weight "$BELIEF_CF_WEIGHT" "${extra[@]}"
 }
 prepare_grpo() {
     need "$DA_UNIFIED_DIR/manifest.json"
@@ -272,16 +279,20 @@ status() {
     [[ -f "$file" ]] && printf 'OK %s\n' "$file" || printf 'MISSING %s\n' "$file"
   done
 }
+stage2_evidence() {
+  need "$BELIEF_CKPT/manifest.json"
+  need "$BELIEF_CKPT/adapter/adapter_model.safetensors"
+  need "$BELIEF_DATA/splits.json"
+  STAGE1_BELIEF_ADAPTER="$BELIEF_CKPT/adapter"
+  DA_SPLIT_MAP="$BELIEF_DATA/splits.json"
+  DA_DATA="$RUN_ROOT/stage2_evidence"
+  DA_GRPO_CKPT="$RUN_ROOT/checkpoints/stage2-evidence-$DA_REWARD_MODE-grpo"
+  DA_PILOT_CKPT="$RUN_ROOT/checkpoints/stage2-evidence-$DA_REWARD_MODE-pilot"
+  prepare_grpo; stage2_da_check; stage2_da_pilot; stage2_da_grpo; status
+}
 case "${1:-help}" in
-  all)
-    belief_export
-    belief_train
-    STAGE1_BELIEF_ADAPTER="$BELIEF_CKPT/adapter"
-    DA_SPLIT_MAP="$BELIEF_DATA/splits.json"
-    DA_GRPO_CKPT="$RUN_ROOT/checkpoints/stage2-evidence-$DA_REWARD_MODE-grpo"
-    DA_PILOT_CKPT="$RUN_ROOT/checkpoints/stage2-evidence-$DA_REWARD_MODE-pilot"
-    prepare_grpo; stage2_da_check; stage2_da_pilot; stage2_da_grpo; status
-    ;;
+  all) belief_export; belief_train; stage2_evidence ;;
+  stage2) stage2_evidence ;;
   belief-export|stage1-export) belief_export ;;
   belief-train|stage1-train) belief_train ;;
   prepare-grpo) prepare_grpo ;;
