@@ -593,8 +593,8 @@ class ExecutionState:
                     or type(limit) not in {str, int, float}
                     or field.casefold().replace("_", " ") not in
                        instruction.replace("_", " ")
-                    or not re.search(r"(?<![\\w.])" + re.escape(str(limit).casefold())
-                                     + r"(?![\\w.])", instruction)):
+                    or not re.search(r"(?<![\w.])" + re.escape(str(limit).casefold())
+                                     + r"(?!\w|\.\d)", instruction)):
                 continue
             if step["op"] == "filter_gte" and not any(
                 word in instruction for word in ("at least", "greater than or equal",

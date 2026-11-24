@@ -719,7 +719,7 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
         from .decision_reward_replay import replay_reward_states
         settings = audit.get("decision_reward_settings") or {}
         try:
-            final_witness = {}
+            final_witness = {"fault_events_applied": audit.get("fault_events_applied", [])}
             audit["decision_reward_states"] = replay_reward_states(
                 scene, episode, audit,
                 max_parallel_tasks=settings.get("max_parallel_tasks", 4),
