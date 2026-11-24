@@ -182,6 +182,73 @@ class PublicJointTests(unittest.TestCase):
         reports["t"]["finish_result"]["result"]=reviewed["finish_result"]["result"]
         self.assertIsNone(joint_witness(t,tasks,reports))
 
+    def test_audited_cardinality_scalar_and_structured_count(self):
+        from environment.untrusted.inspection.cardinality import closed_ledger, cardinality_contract
+        # Two observed Stage-3 surfaces: Mycology and Lakehurst ledger.
+        ledger_text=("Nine observation records match the entity 'Mycology': OBS-3B36E7E11AED (2021), "
+            "OBS-B64B1D27DB9A (2023), OBS-C0A3DA5DD040 (2022), OBS-96A34D881831 (2025), "
+            "OBS-C41A28BFF3EF (2020), OBS-2321156A36D3 (2025), OBS-F5B5DE782311 (2026), "
+            "OBS-DCC73D3833CC (2026), and OBS-4456997453DB (2025).")
+        p=task("p",["entity_final","observation_id","observation_year"])
+        q=task("q",["entity_final"])
+        filt={"id":"f","op":"filter_gte","inputs":["p_node"],"field":"observation_year","value":2025}
+        count={"id":"c","op":"group_count","inputs":["f"],"field":"entity_final"}
+        proj={"id":"pr","op":"project","inputs":["c"],"fields":["entity_final","count"],
+              "rename_fields":{"count":"observation_count"}}
+        join={"id":"j","op":"join","inputs":["q_node","pr"],"left_on":"entity_final","right_on":"entity_final"}
+        fmt={"id":"fmt","op":"goal_format","inputs":["j"],"bindings":{"answer":"observation_count"},
+            "field_types":{"answer":"int"},"output_kind":"single_number","output_field":"answer"}
+        t=task("t",["answer"],["p","q"],[filt,count,proj,join,fmt])
+        t["input_schema"]={"input_0":["entity_final","observation_id","observation_year"],"input_1":["entity_final"]}
+        tasks={x["task_id"]:x for x in (p,q,t)}
+        instruction=("Process the previously returned observation records for entity 'Mycology'. "
+            "Filter the list to retain only records where observation_year is at least 2025. "
+            "Count the number of retained records and return this count as the final answer.")
+        reports={"p":report(ledger_text),"q":report("Mycology"),"t":report("5",instruction,"Counted 5 observations.")}
+        self.assertEqual(len(closed_ledger(reports["p"])),9)
+        proof=joint_expected(t,tasks,reports)
+        self.assertEqual(proof["expected"],[{"observation_count":5}])
+        self.assertTrue(result_only_surface(reports["t"],proof))
+        self.assertIsNone(joint_witness(t,tasks,reports))
+        self.assertIsNone(closed_ledger(report(ledger_text.replace("Nine","Eight",1))))
+        self.assertIsNone(closed_ledger(report(ledger_text.replace("OBS-B64B1D27DB9A","OBS-3B36E7E11AED"))))
+        self.assertIsNone(closed_ledger(report(ledger_text+" Some of the records are omitted.")))
+        for bad in ("before 2025","at least 2024"):
+            altered=deepcopy(reports)
+            altered["t"]["task_instruction"]=instruction.replace("at least 2025",bad)
+            self.assertIsNone(joint_expected(t,tasks,altered))
+        parents=[]
+        for tid in t["depends_on"]:
+            fs=tasks[tid]["outputs"]["typed_relation"]
+            rows=closed_ledger(reports[tid]) if tid=="p" else public_rows(reports[tid],fs)
+            parents.append(Relation(tuple(fs),tuple({"values":r,"support":(tid+":F"+str(i),)}
+                                                   for i,r in enumerate(rows))))
+        for structured in (False, True):
+            if structured:
+                fmt.update(bindings={"entity":"entity_final","observation_count":"observation_count"},
+                           field_types={"entity":"str","observation_count":"int"},
+                           output_kind="structured_multi_field")
+                t["operator_chain"][-1]=fmt
+                reports["t"]=report("Mycology has 5 observations.",instruction,
+                                    "Counted 5 observations.")
+                old={"entity":"Mycology","observation_count":5}
+                expected={"entity":"Mycology","observation_count":6}
+            else:
+                old,expected=5,6
+            prod,meta=run_attempt(t,parents=parents,sources={},fault=Fault("t","wrong",atom_kind="joint_derivation"))
+            self.assertEqual(prod.rows[0]["values"]["answer"],expected)
+            reviewed={"report_authoring":{"status":"accepted"},"answer_with_provenance":[{"values":{"answer":old}}],
+                      "finish_result":reports["t"]["finish_result"],"trace_summary":{"narrative":"Counted 5 observations."}}
+            changed,_=render_joint_delivery(reports["t"],t,Attempt("t",1,"done",prod,("answer",),{},meta),reviewed)
+            bad={**reports,"t":changed}
+            self.assertEqual(joint_witness(t,tasks,bad)["relation"],"filtered_cardinality")
+            self.assertIsNone(joint_witness(t,tasks,{"t":changed,"q":reports["q"]}))
+            self.assertIsNone(joint_witness(t,tasks,reports))
+            local=deepcopy(bad)
+            local["t"]["finish_result"]["summary"]=ledger_text
+            self.assertIsNone(joint_witness(t,tasks,local))
+            self.assertIn("5",reviewed["finish_result"]["result"])
+
     def test_set_membership_requires_both_complete_delivered_lists(self):
         p,q=task("p",["case_id"]),task("q",["case_id"])
         j={"id":"join","op":"join","inputs":["p_node","q_node"],"left_on":"case_id","right_on":"case_id"}

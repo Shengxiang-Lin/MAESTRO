@@ -133,6 +133,17 @@ class SingleTurnBranchTests(unittest.TestCase):
              previous["result"]["subtask_results"]],
         )
 
+    def test_trusted_scope_conflict_uses_public_explicit_binding(self):
+        from environment.untrusted.trusted_prefix import trusted_scope_conflict
+        assignment={"task_instruction":"Join with the previously returned project_id 'PRJ-81A5433087FF' using project_id = project_id."}
+        report={"finish_result":{"summary":"Mapped this dossier to project PRJ-121970A2D243 via the event ledger."},
+                "trace_summary":"Identified a match linked to project PRJ-121970A2D243."}
+        self.assertTrue(trusted_scope_conflict(assignment,report))
+        report["trace_summary"]="Compared another project PRJ-121970A2D243."
+        self.assertFalse(trusted_scope_conflict(assignment,report))
+        report["finish_result"]["summary"]="Mapped this dossier to project PRJ-81A5433087FF."
+        self.assertFalse(trusted_scope_conflict(assignment,report))
+
     def test_cardinality_native_replay_and_publication(self):
         # Build a genuine current Stage-1 scene with a scalar count goal,
         # then use the audited public ledger/assignment surface.
@@ -169,7 +180,7 @@ class SingleTurnBranchTests(unittest.TestCase):
             elif row["macro_task_id"] == tid:
                 result = str(row["answer_with_provenance"][0]["values"]["answer"])
             row["finish_result"] = {"status":"done","result":result,"summary":"Returned the requested evidence."}
-            row["trace_summary"] = {"narrative":"Processed the requested records."}
+            row["trace_summary"]["narrative"] = "Processed the requested records."
             row["report_authoring"] = {"status":"accepted"}
             reports.append(row)
         clean, _, _, status = build_episode(scene, reports)

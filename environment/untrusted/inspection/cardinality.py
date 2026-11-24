@@ -149,7 +149,7 @@ def count_result(report, contract):
     if finish.get("status") != "done" or not isinstance(finish.get("result"), str):
         return None
     text = finish["result"].strip().removesuffix(".")
-    if _OPEN.search(text):
+    if _OPEN.search(text) or re.search(r"\b(?:before|less than|at most|excluding|except)\b", text, re.I):
         return None
     if contract["key"] == "answer" and re.fullmatch(r"\d+", text):
         return int(text)
