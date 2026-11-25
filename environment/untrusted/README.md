@@ -114,3 +114,24 @@ to select a retry. The ordinary one-turn planner and final reward replay
 remain responsible for verification and publication. No downstream recovery
 is executed. Controlled report changes are deterministic, not independently
 LLM-authored; Main review remains unchanged.
+
+
+## Compact claims and coordination opportunities
+
+Trusted event-ledger and event-reference reports now retain one explicitly
+cited eligibility assertion in the Summary. The executable handoff stays
+unchanged. The independent-source comparator admits these source-local
+assertions even across a keyed parent-child handoff, without treating the
+parent's output as a second source. The existing fabricated-claim variant
+can misreport just this assertion using a different observed value; it
+does not edit the World or earlier feedback.
+
+For a cited conflict in current compact scenes, two independent executable
+source rechecks are eligible together. A dependent lookup still waits
+for its disputed parent; unrelated ready work can advance under the
+existing scheduler and cap. Candidate selection interleaves available
+coordination patterns within each scenario and perturbation operation,
+without manufacturing parallel tasks or setting a parallel quota.
+The summary distinguishes available and selected patterns, legal width,
+single-task decisions with a legal parallel opportunity, and utilization.
+The single-turn setting still does not evaluate eventual recovery.

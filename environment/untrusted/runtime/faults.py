@@ -542,10 +542,32 @@ def run_attempt(
             or not any(step["op"] == "scan" for step, _ in clean_steps)
         ):
             raise FaultUnsupported("support_distortion_requires_one_observed_source")
-        payload = (None if kind in {"report_missing", "certainty_inflation"}
-                   else _report_fault_payload(
-                       correct, sources, variant_index=fault.variant_index,
-                   ))
+        # The compact event attribute is an observed source assertion,
+        # not a WorkProduct column. One variant misreports that assertion
+        # while preserving the executed handoff and its original citations.
+        compact = None
+        if kind == "fabricated_claim" and set(sources) == {"event_ref"}:
+            observations = sources["event_ref"]["observations"]
+            refs = {ref for row in correct.rows for ref in row["support"]}
+            direct = [o for o in observations if refs.intersection(o["fact_refs"])]
+            if len(direct) == 1:
+                obs = direct[0]
+                fields = [f for f in ("event_status", "event_year") if f in obs["values"]]
+                if len(fields) == 1:
+                    field = fields[0]
+                    alternatives = [o["values"][field] for o in observations
+                                    if o["values"].get(field) != obs["values"][field]]
+                    if alternatives:
+                        compact = {"subject": obs["values"]["event_id"],
+                                   "attribute": field, "value": alternatives[0],
+                                   "fact_refs": list(obs["fact_refs"])}
+        variant = fault.variant_index
+        payload = (
+            {"compact_event_claim": compact} if compact and variant == 0 else
+            None if kind in {"report_missing", "certainty_inflation"} else
+            _report_fault_payload(correct, sources,
+                                  variant_index=variant - int(compact is not None))
+        )
         if kind not in {"report_missing", "certainty_inflation"} and payload is None:
             raise FaultUnsupported("no_real_report_distractor")
         # A fabricated delivered result is a COMMUNICATION-level value,
@@ -553,7 +575,7 @@ def run_attempt(
         # may consume this false delivered value, so track the actual
         # communicated relation separately from the executor result.
         communicated = None
-        if kind == "fabricated_claim":
+        if kind == "fabricated_claim" and not payload.get("compact_event_claim"):
             communicated = relation_rows(correct)
             row_index = payload.get("row_index", 0)
             communicated[row_index]["values"][payload["field"]] = payload["replacement"]

@@ -249,6 +249,13 @@ def select_single_turn_candidates(
             audit.get("evidence_plan", [])
         )
         focus = _claim_focus(audit)
+        snapshots = audit.get("decision_reward_states") or []
+        legal_width = None
+        if len(snapshots) == 1 and snapshots[0].get("scorable"):
+            from ..rewards.orchestration_reward import _legal_optima
+            snapshot = snapshots[0]
+            _, _, legal_width = _legal_optima(
+                snapshot["actionable"], snapshot["max_parallel_tasks"])
         planned_actions = [
             step for step in (data or {}).get("episode", {}).get("trajectory", [])
             if step.get("attempt") == plan["branch_round"]
@@ -302,6 +309,7 @@ def select_single_turn_candidates(
             "coordination_pattern": pattern,
             "dispatch_operations": list(operations),
             "parallel_task_count": dispatch_size,
+            "max_legal_parallelism": legal_width,
             "claim_focus": [list(item) for item in focus],
             "stage3_prior_history_preserved": audit.get(
                 "stage3_prior_history_preserved"
@@ -365,11 +373,21 @@ def select_single_turn_candidates(
         per_operation = defaultdict(list)
         for key in keys:
             per_operation[key[3]].append(key)
-        groups[scenario] = {
-            op: deque(sorted(items, key=lambda key: sha256(
-                f"{seed}:{key}".encode("utf-8")).hexdigest()))
-            for op, items in per_operation.items()
-        }
+        groups[scenario] = {}
+        for op, items in per_operation.items():
+            # Interleave actually available coordination patterns within an
+            # operation. This is diversity sampling, not a parallel quota.
+            by_pattern = defaultdict(deque)
+            for key in sorted(items, key=lambda k: sha256(
+                    f"{seed}:{k}".encode("utf-8")).hexdigest()):
+                by_pattern[key[5]].append(key)
+            ordered = deque()
+            while by_pattern:
+                for pattern in sorted(by_pattern):
+                    ordered.append(by_pattern[pattern].popleft())
+                    if not by_pattern[pattern]:
+                        del by_pattern[pattern]
+            groups[scenario][op] = ordered
         operation_order[scenario] = deque(sorted(per_operation))
     remaining = (target_main_turns if target_main_turns is not None else
                  sum(len(queue) for queue in queues.values()))
@@ -414,7 +432,27 @@ def select_single_turn_candidates(
 
     available = [row for row in rows if row["recovery_rank"] is not None]
     selected = [row for row in rows if row["selected_for_language_review"]]
+    def width_stats(items):
+        known = [row for row in items if row["max_legal_parallelism"]]
+        return {
+            "scorable_width_rows": len(known),
+            "legal_width_histogram": dict(Counter(
+                row["max_legal_parallelism"] for row in known)),
+            "parallel_opportunity_rows": sum(row["max_legal_parallelism"] > 1
+                                             for row in known),
+            "single_when_parallel_legal": sum(row["max_legal_parallelism"] > 1
+                                              and row["parallel_task_count"] == 1
+                                              for row in known),
+            "mean_parallel_utilization": (
+                round(sum(row["parallel_task_count"] / row["max_legal_parallelism"]
+                          for row in known) / len(known), 4) if known else None),
+        }
+
     stats = {
+        "available_coordination_patterns": dict(Counter(
+            row["coordination_pattern"] for row in available)),
+        "available_parallel_opportunities": width_stats(available),
+        "selected_parallel_opportunities": width_stats(selected),
         "candidates_simulated": len(planned),
         "candidates_execution_recovered": 0,
         "single_turn_actionable": len(available),

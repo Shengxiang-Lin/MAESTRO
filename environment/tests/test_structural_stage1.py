@@ -120,3 +120,43 @@ class StructuralStage1Tests(unittest.TestCase):
         obs["values"][field] = "wrong" if field == "event_status" else -1
         self.assertFalse(audit_realized_relations(changed)["passed"])
         self.assertEqual(validate_replay(changed)["status"], "invalid")
+
+
+        # Publish exactly the current cited source fact; no extra output
+        # column or historical report rewriting is required for a fault.
+        import json
+        from environment.trusted.subagent.visible_evidence import compact_event_clause
+        from environment.trusted.main.trajectory_builder import build_episode
+        from environment.untrusted.trajectory_builder import build_branch
+        from environment.untrusted.runtime.faults import Fault
+        reports = []
+        for record in trusted["macro_tasks"]:
+            claim = record.get("compact_event_claim")
+            reports.append({
+                **deepcopy(record),
+                "finish_result": {"status": "done",
+                    "result": "Observed: " + json.dumps(record["answer"]),
+                    "summary": (compact_event_clause(claim) if claim else
+                                "Grounded observations " + json.dumps(record["answer"]))},
+                "report_authoring": {"status": "accepted"},
+            })
+        episode, _, _, status = build_episode(scene, reports)
+        self.assertEqual(status["status"], "accepted")
+        target = next(t for t in scene["macro_graph"]["tasks"]
+                      if t["source_ids"] == ["event_ref"])
+        parent = next(t for t in scene["macro_graph"]["tasks"]
+                      if t["source_ids"] == ["event_ledger"])
+        waves = scene["macro_graph"]["reference_waves"]
+        fork = next(i + 2 for i, wave in enumerate(waves) if target["task_id"] in wave)
+        branch, turns, audit = build_branch(
+            scene, reports, episode, branch_round=fork,
+            faults=[Fault(target["task_id"], "report", atom_kind="fabricated_claim")])
+        self.assertEqual(audit["outcome"], "single_turn_planned")
+        event = next(e for e in audit["runtime"]["detected_conflicts"]
+                     if e["kind"] == "explicit_independent_claim_disagreement")
+        self.assertEqual(event["claim"]["attribute"], field)
+        self.assertEqual(event["conflict_timing"], "delayed")
+        decision = audit["decision_audit"][0]["task_ids"]
+        self.assertIn(parent["task_id"], decision)
+        self.assertNotIn(target["task_id"], decision)
+        self.assertTrue(audit["stage3_prior_history_preserved"])

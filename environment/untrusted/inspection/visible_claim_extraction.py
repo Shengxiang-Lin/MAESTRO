@@ -10,7 +10,9 @@ from __future__ import annotations
 import json
 import re
 
-from environment.trusted.subagent.visible_evidence import visible_year_claims
+from environment.trusted.subagent.visible_evidence import (
+    visible_year_claims, visible_event_claims,
+)
 from environment.generate_question.authoring.surface_quality import SCHEMA_LABELS
 
 SUBJECT_FIELDS = (
@@ -377,6 +379,10 @@ def extract_visible_claims(report: dict, *, output_fields: list[str],
             add(item["subject"], field, item["value"], item["surface"])
             modes.add("source_year_digest")
 
+    compact = visible_event_claims(summary, source_id)
+    if compact:
+        claims.extend(compact)
+        modes.add("cited_event_eligibility")
     dedup, seen = [], set()
     for claim in claims:
         key = (claim["subject"], claim["attribute"], claim["valid_scope"],
