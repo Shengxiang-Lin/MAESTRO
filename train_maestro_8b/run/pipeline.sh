@@ -41,6 +41,7 @@ BELIEF_LR="${BELIEF_LR:-1e-5}"
 BELIEF_HEAD_LR="${BELIEF_HEAD_LR:-2e-4}"
 BELIEF_RELATION_WEIGHT="${BELIEF_RELATION_WEIGHT:-0.5}"
 BELIEF_CF_WEIGHT="${BELIEF_CF_WEIGHT:-0.3}"
+BELIEF_BACKGROUND_WEIGHT="${BELIEF_BACKGROUND_WEIGHT:-0.25}"
 BELIEF_BF16_FULL="${BELIEF_BF16_FULL:-1}"
 STAGE1_BELIEF_ADAPTER="${STAGE1_BELIEF_ADAPTER:-}"
 
@@ -120,7 +121,8 @@ belief_train() {
     --batch_size "$BELIEF_BATCH_SIZE" --eval_batch_size "$BELIEF_EVAL_BATCH_SIZE" --grad_accum "$BELIEF_GRAD_ACCUM" \
     --lr "$BELIEF_LR" --head_lr "$BELIEF_HEAD_LR" \
     --lora_rank "$GRPO_LORA_RANK" --lora_alpha "$GRPO_LORA_ALPHA" \
-    --relation_weight "$BELIEF_RELATION_WEIGHT" --cf_weight "$BELIEF_CF_WEIGHT" "${extra[@]}"
+    --relation_weight "$BELIEF_RELATION_WEIGHT" --cf_weight "$BELIEF_CF_WEIGHT" \
+    --background_weight "$BELIEF_BACKGROUND_WEIGHT" "${extra[@]}"
 }
 prepare_grpo() {
     need "$DA_UNIFIED_DIR/manifest.json"
