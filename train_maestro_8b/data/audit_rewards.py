@@ -1,70 +1,93 @@
-"""Audit deterministic Stage-2 reward quality before spending 8B GPU time.
+"""Inspect actual Global Judge v2 rollout rewards, not teacher similarity.
 
-Scores the PRIVATE reference decisions only as a sanity check; Teacher
-text matching is not used as a reward. The reference may legitimately
-score less than 1 when it misses legal parallel opportunities.
+Run with a checkpoint directory or an explicit reward_diagnostics JSONL.
+No LLM/GPU calls. Variance measures preference signal, not scoring accuracy.
 """
 from __future__ import annotations
 
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict
 import json
 from pathlib import Path
-from statistics import mean
+from statistics import mean, pstdev
 
-from environment.untrusted.rewards.orchestration_reward import score_decision
-from train_maestro_8b.data.contracts import iter_jsonl
+from train_maestro_8b.policy.global_judge import DIMENSIONS, RUBRIC_VERSION
 
 
-def audit_dataset(path, output=None, max_rows=0):
-    scores, failures = [], Counter()
-    observations = []
-    for row in iter_jsonl(path):
-        result = score_decision(
-            row["reference_action"], row["decision_state"]
-        )
-        result["sample_id"] = row["sample_id"]
-        scores.append(result)
-        if not result["valid"]:
-            failures[result["reason"]] += 1
-        observations.append(result)
-        if max_rows and len(scores) >= max_rows:
-            break
-    if not scores:
-        raise ValueError("empty reward inspection dataset")
-    columns = ("reward", "coverage", "priority", "parallel", "nonredundancy")
-    summary = {
-        "samples": len(scores),
-        "reference_valid": sum(row["valid"] for row in scores),
-        "reference_invalid": sum(not row["valid"] for row in scores),
-        "reference_invalid_reasons": dict(failures),
-        "reference_mean_components": {
-            key: round(mean(row[key] for row in scores), 5)
-            for key in columns
-        },
-        "interpretation": (
-            "Sanity check of binding/available choices ONLY; not task "
-            "success nor an oracle optimality claim"
-        ),
+def audit_diagnostics(path: str | Path) -> dict:
+    root = Path(path)
+    files = sorted(root.glob("reward_diagnostics*.jsonl")) if root.is_dir() else [root]
+    if not files or not all(p.is_file() for p in files):
+        raise FileNotFoundError(f"No reward diagnostics: {root}")
+    groups = defaultdict(list)
+    dimensions = defaultdict(list)
+    severity, invalid = Counter(), Counter()
+    rewards, valid_rewards, uncapped = [], [], []
+    capped = cached = 0
+    for file in files:
+        with file.open(encoding="utf-8") as handle:
+            for line in handle:
+                if not line.strip():
+                    continue
+                row = json.loads(line)
+                if row.get("rubric_version") != RUBRIC_VERSION:
+                    raise ValueError("Do not mix old reward schemas with Global Judge v2")
+                reward = float(row["reward"])
+                if not -1 <= reward <= 1:
+                    raise ValueError("Invalid reward")
+                rewards.append(reward)
+                groups[(str(file), row["batch_id"], row["group_index"])].append(row)
+                if not row["valid"]:
+                    invalid[row["reason"]] += 1
+                    continue
+                valid_rewards.append(reward)
+                s = row["severity"]
+                severity[s] += 1
+                raw = float(row["uncapped_reward"])
+                uncapped.append(raw)
+                capped += int(reward < raw - 1e-8)
+                cached += int(bool(row.get("judge_cached")))
+                for key in DIMENSIONS:
+                    dimensions[key].append(float(row["judge_dimensions"][key]))
+    if not rewards:
+        raise ValueError("Empty reward diagnostics")
+    variances = [pstdev([r["reward"] for r in rows]) for rows in groups.values()]
+    valid_variances = []
+    for rows in groups.values():
+        vals = [r["reward"] for r in rows if r["valid"]]
+        if len(vals) >= 2:
+            valid_variances.append(pstdev(vals))
+    def stats(values):
+        return {"count": len(values), "mean": round(mean(values), 6),
+                "std": round(pstdev(values), 6), "min": min(values), "max": max(values)} if values else None
+    return {
+        "rubric_version": RUBRIC_VERSION,
+        "files": len(files),
+        "candidates": len(rewards),
+        "valid_actions": len(valid_rewards),
+        "invalid_reasons": dict(invalid),
+        "reward": stats(rewards),
+        "valid_reward": stats(valid_rewards),
+        "uncapped_valid_reward": stats(uncapped),
+        "dimension_scores_0_to_10": {k: stats(dimensions[k]) for k in DIMENSIONS},
+        "severity_counts": dict(severity),
+        "capped_actions": capped,
+        "cached_actions": cached,
+        "groups": len(groups),
+        "zero_variance_groups": sum(v <= 1e-8 for v in variances),
+        "mean_group_std": round(mean(variances), 6),
+        "groups_with_at_least_two_valid_actions": len(valid_variances),
+        "zero_variance_valid_only_groups": sum(v <= 1e-8 for v in valid_variances),
+        "mean_valid_only_group_std": round(mean(valid_variances), 6) if valid_variances else None,
+        "interpretation": "Reward variance alone is not ranking accuracy; inspect concrete assessments and compare with independent labels.",
     }
-    if output is not None:
-        file = Path(output)
-        file.parent.mkdir(parents=True, exist_ok=True)
-        with file.open("w", encoding="utf-8") as handle:
-            for row in observations:
-                handle.write(json.dumps(row, ensure_ascii=False) + "\n")
-    return summary
 
 
-def main():
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--train_file", required=True)
-    p.add_argument("--output_jsonl")
-    p.add_argument("--max_rows", type=int, default=0)
-    args = p.parse_args()
-    print(json.dumps(audit_dataset(
-        args.train_file, args.output_jsonl, args.max_rows
-    ), indent=2, ensure_ascii=False))
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input", required=True, help="Checkpoint directory or reward_diagnostics JSONL")
+    args = parser.parse_args(argv)
+    print(json.dumps(audit_diagnostics(args.input), ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

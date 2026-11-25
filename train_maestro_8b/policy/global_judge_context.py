@@ -265,7 +265,11 @@ def load_global_contexts(*, scenes_path: str | Path,
         )
     if len(contexts) != len(rows):
         raise ValueError("Duplicate Global Judge sample_id")
+    context_chars = [len(json.dumps(ctx, ensure_ascii=False, separators=(",", ":")))
+                     for ctx in contexts.values()]
     return contexts, {
+        "max_private_context_chars": max(context_chars, default=0),
+        "mean_private_context_chars": round(sum(context_chars) / max(1, len(context_chars))),
         "rows": len(contexts), "claim_snapshots": len(snapshots),
         "source_scenes": len(scenes), **dict(count),
     }

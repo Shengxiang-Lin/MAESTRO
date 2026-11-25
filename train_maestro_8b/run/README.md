@@ -41,3 +41,8 @@ This checks the Stage1 adapter and shares its Scene split. Warm-start runs use w
 Default: BF16 LoRA rank 32 alpha 64, 8 generations per prompt, DAPO loss, KL 0.01, DeepSeek v4.1 Flash Judge. See policy/grpo_config.yaml for GPU placement and batch settings. Don't resume checkpoints across different initialization or reward objectives. Pilot must produce valid actions and nonzero within-group reward variance before full training.
 
 The v2 Judge uses fresh default cache/checkpoint names. Existing unified exports and Scene split maps can be reused. Do not resume a v1 optimizer or use its cache. Review evidence findings, severity, uncapped reward and group variance in reward_diagnostics.jsonl before full training.
+
+Inspect actual pilot rewards (including valid-only variance, per-dimension scores and severity/cap counts):
+
+    bash train_maestro_8b/run/pipeline.sh audit-pilot
+    python -m train_maestro_8b.data.audit_rewards --input /path/to/checkpoint

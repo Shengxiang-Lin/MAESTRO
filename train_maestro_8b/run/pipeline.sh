@@ -307,7 +307,7 @@ case "${1:-help}" in
   pilot) stage2_da_pilot ;;
   grpo) stage2_da_grpo ;;
   judge) stage2_da_judge ;;
-  audit-pilot) tail -n "$GRPO_GENERATIONS" "$DA_PILOT_CKPT"/reward_diagnostics*.jsonl ;;
+  audit-pilot) python -m train_maestro_8b.data.audit_rewards --input "$DA_PILOT_CKPT" ;;
   status) status ;;
   help|-h|--help) usage ;;
   *) usage >&2; die "Unknown pipeline command: $1" ;;

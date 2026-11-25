@@ -227,6 +227,24 @@ class GlobalJudgeTests(unittest.TestCase):
         self.assertEqual(ctx["observed_evidence"]["claim_nodes"][0]["evidence_origin_ids"],
                          ["origin:A", "origin:B"])
 
+    def test_reward_audit_distinguishes_format_and_semantic_variance(self):
+        from train_maestro_8b.data.audit_rewards import audit_diagnostics
+        score = parse_global_judge_response(response())
+        valid = {
+            "rubric_version": RUBRIC_VERSION, "batch_id": "a", "group_index": 0,
+            "valid": True, "reward": score["reward"], "uncapped_reward": score["uncapped_reward"],
+            "severity": "none", "judge_dimensions": score["dimensions"],
+        }
+        invalid = {**valid, "valid": False, "reward": -1, "reason": "invalid_json"}
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "reward_diagnostics.jsonl"
+            path.write_text("\n".join(map(json.dumps, [valid, valid, invalid])) + "\n")
+            audit = audit_diagnostics(root)
+            self.assertEqual(audit["valid_actions"], 2)
+            self.assertEqual(audit["zero_variance_groups"], 0)
+            self.assertEqual(audit["zero_variance_valid_only_groups"], 1)
+            self.assertEqual(audit["invalid_reasons"], {"invalid_json": 1})
+
     def test_o1_optional_fields_not_hard_rejected(self):
         concise = {
             "action": "delegate_task", "params": {"tasks": [
