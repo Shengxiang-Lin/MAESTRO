@@ -76,3 +76,19 @@ an unrelated optimizer or reuse the old report-level checkpoint. Actual
 ## Evidence v3
 
 Attach the frozen private evidence products (see environment/data_export/README.md), then re-run belief-export into a fresh directory. All original decision pairs are retained even when one side lacks grounded claims. Entirely unsupervised rows are excluded by the trainer; missing labels do not create artificial facts. Grounded candidates are checked against actual public text; untrusted structured reports take precedence over execution products. Slot changes are audit metadata, not an additional loss. The State, Relation and Counterfactual objectives and Stage2 adapter contract are unchanged.
+
+## Grounding and focused state supervision
+
+Cited event Summary claims reuse the source-local evidence parser and exact
+character offsets. Re-export Stage1 from frozen data; the summary now reports
+state alignment rates, mask reason codes and absent state support per split.
+For realized I1–II3 coverage, re-export the unified data from the matching
+existing Environment generation journals (no LLM calls). Older frozen Cases
+without realized scenario metadata remain `unknown`; no target label is guessed.
+Scene split and pair membership are unchanged. State loss preserves all
+non-unverified claims, positive relation endpoints and matched content/state
+changes at full weight, and weights other claims at 0.25 within each history.
+Set `BELIEF_BACKGROUND_WEIGHT=1` for the unweighted relevance ablation.
+No claims, context tokens, relation or counterfactual labels are deleted.
+Class weights remain train-only; inspect minority validation/test support before
+interpreting macro-F1. This does not add a constraint-violation objective.
