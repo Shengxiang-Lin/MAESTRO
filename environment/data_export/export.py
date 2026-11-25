@@ -79,20 +79,14 @@ def _check_clean(clean: dict, scene_id: str, scene: dict):
     return ref
 
 
-def _stage4_scene_input_path(
-    stage1_path: Path, stage3_turns_path: Path,
+def _accepted_scene_input_path(
+    clean_turns_path: Path,
     scenes: dict[str, dict], clean: dict[str, dict],
 ) -> Path:
-    """Validate Stage-3 accepted Scene bank used by current Stage 4.
-
-    Stage 3 may reject entire trajectories. Stage 4 therefore consumes
-    accepted_scenes.jsonl, which can be a strict subset of Stage-1 input.
-    Older exports without the accepted-scene file remain supported only
-    when the Stage-4 manifest matches the original Stage-1 input.
-    """
-    accepted_path = Path(stage3_turns_path).parent / "accepted_scenes.jsonl"
+    """Require the exact Trusted accepted Scene bank used by Untrusted."""
+    accepted_path = Path(clean_turns_path).parent / "accepted_scenes.jsonl"
     if not accepted_path.is_file():
-        return Path(stage1_path)
+        raise FileNotFoundError("trusted_accepted_scenes_missing:" + str(accepted_path))
     accepted = _index(read_jsonl(accepted_path), "task_id",
                       "stage3_accepted_scene")
     if (set(accepted) != set(clean)
@@ -197,13 +191,13 @@ def _case_for_branch(
     }
 
 
-def _stage4_cases(stage4_dir: Path, scenes: dict, clean: dict,
+def _stage4_cases(untrusted_dir: Path, scenes: dict, clean: dict,
                   *, progress: bool = False):
-    index_path = stage4_dir / "round_index.jsonl"
+    index_path = untrusted_dir / "round_index.jsonl"
     if not index_path.is_file():
         raise FileNotFoundError("stage4_round_index_missing:" + str(index_path))
     published = _index(
-        read_jsonl(stage4_dir / "episodes.jsonl", progress=progress,
+        read_jsonl(untrusted_dir / "episodes.jsonl", progress=progress,
                    desc="Read Stage4 episodes"),
         "round_sample_id", "stage4_published_episode",
     )
@@ -228,7 +222,7 @@ def _stage4_cases(stage4_dir: Path, scenes: dict, clean: dict,
         if case_id in seen:
             raise ValueError("duplicate_stage4_round_index_case")
         seen.add(case_id)
-        journal_path = stage4_dir / "journal" / f"{number:06d}.json"
+        journal_path = untrusted_dir / "journal" / f"{number:06d}.json"
         if not journal_path.is_file():
             status_counts["missing_final_journal"] += 1
             update_counts(number)
@@ -362,18 +356,21 @@ def _build_decisions(
 
 def export_dataset(
     *, scenes_path: Path, clean_episodes_path: Path,
-    clean_turns_path: Path, stage4_dir: Path, output_dir: Path,
+    clean_turns_path: Path, untrusted_dir: Path, output_dir: Path,
     overwrite: bool = False, strict_conflicts: bool = False,
     progress: bool = False,
-    trusted_reports_path: Path | None = None,
+    trusted_reports_path: Path,
 ) -> dict:
     paths = [Path(p) for p in (
         scenes_path, clean_episodes_path, clean_turns_path,
     )]
-    stage4_dir, output_dir = Path(stage4_dir), Path(output_dir)
+    untrusted_dir, output_dir = Path(untrusted_dir), Path(output_dir)
+    trusted_reports_path = Path(trusted_reports_path)
+    if not trusted_reports_path.is_file():
+        raise FileNotFoundError("trusted_reports_missing:" + str(trusted_reports_path))
     if any(not p.is_file() for p in paths):
         raise FileNotFoundError("missing_stage1_or_stage3_export_input")
-    if not (stage4_dir / "manifest.json").is_file():
+    if not (untrusted_dir / "manifest.json").is_file():
         raise FileNotFoundError("missing_stage4_generation_manifest")
     source_settings = {
         "stage3": settings_for(paths[2], paths[0], "stage3"),
@@ -389,11 +386,11 @@ def export_dataset(
         _check_clean(episode, scene_id, scenes[scene_id])
     if not clean:
         raise ValueError("empty_clean_episode_collection")
-    stage4_scenes_path = _stage4_scene_input_path(
-        paths[0], paths[2], scenes, clean,
+    stage4_scenes_path = _accepted_scene_input_path(
+        paths[2], scenes, clean,
     )
     source_settings["stage4"] = settings_for(
-        stage4_dir / "main_turns.jsonl", stage4_scenes_path, "stage4",
+        untrusted_dir / "main_turns.jsonl", stage4_scenes_path, "stage4",
     )
     cases = [
         _case_for_clean(scenes[scene_id], episode)
@@ -402,7 +399,7 @@ def export_dataset(
                                       leave=False)
     ]
     branches, status_counts = _stage4_cases(
-        stage4_dir, scenes, clean, progress=progress,
+        untrusted_dir, scenes, clean, progress=progress,
     )
     cases.extend(branches)
     accepted = {
@@ -410,7 +407,7 @@ def export_dataset(
         if item["recovery"]["decision_accepted"]
     }
     states = {}
-    path = stage4_dir / "private" / "decision_reward_states.jsonl"
+    path = untrusted_dir / "private" / "decision_reward_states.jsonl"
     if path.is_file():
         for state in read_jsonl(path, progress=progress,
                                 desc="Read reward snapshots"):
@@ -424,7 +421,7 @@ def export_dataset(
         raise ValueError("stage3_turn_without_accepted_clean_case")
     decisions, labels = _build_decisions([
         ("stage3", clean_turns, source_settings["stage3"]),
-        ("stage4", read_jsonl(stage4_dir / "main_turns.jsonl",
+        ("stage4", read_jsonl(untrusted_dir / "main_turns.jsonl",
                               progress=progress, desc="Read Stage4 turns"),
          source_settings["stage4"]),
     ], scenes, accepted, states, progress=progress)
@@ -464,9 +461,9 @@ def export_dataset(
             "stage4_scenes": digest(stage4_scenes_path),
             "clean_episodes": digest(paths[1]),
             "clean_turns": digest(paths[2]),
-            "stage4_manifest": digest(stage4_dir / "manifest.json"),
-            "stage4_published_episodes": digest(stage4_dir / "episodes.jsonl"),
-            "stage4_main_turns": digest(stage4_dir / "main_turns.jsonl"),
+            "stage4_manifest": digest(untrusted_dir / "manifest.json"),
+            "stage4_published_episodes": digest(untrusted_dir / "episodes.jsonl"),
+            "stage4_main_turns": digest(untrusted_dir / "main_turns.jsonl"),
         },
         "base_file_sha256": {
             "cases.jsonl": digest(output_dir / "cases.jsonl"),
@@ -507,13 +504,12 @@ def export_dataset(
     # Baseline-independent; never store these objects in policy decisions.
     publish_private_context(
         output_dir, scenes=scenes, decisions=decisions,
-        claim_path=stage4_dir / "private/claim_state_supervision.jsonl",
+        claim_path=untrusted_dir / "private/claim_state_supervision.jsonl",
         manifest=result,
     )
-    if trusted_reports_path is not None:
-        from .evidence_context import publish
-        publish(output_dir, scenes=scenes, cases=cases, decisions=decisions,
-                reports_path=trusted_reports_path, stage4_dir=stage4_dir, manifest=result)
+    from .evidence_context import publish
+    publish(output_dir, scenes=scenes, cases=cases, decisions=decisions,
+            reports_path=trusted_reports_path, untrusted_dir=untrusted_dir, manifest=result)
     _write_json(output_dir / "manifest.json", result)
     # Verify persisted private context together with immutable base files.
     audit_output(output_dir, verify_manifest=True, progress=False)
@@ -528,7 +524,7 @@ def main(argv=None):
              "default <batch-dir>/unified output.",
     )
     for name in ("scenes", "clean-episodes", "clean-turns",
-                 "stage4-dir", "output-dir"):
+                 "untrusted-dir", "output-dir"):
         parser.add_argument("--" + name, type=Path)
     parser.add_argument("--trusted-reports", type=Path)
     parser.add_argument("--strict-conflicts", action="store_true")
@@ -538,7 +534,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.batch_dir is not None:
         if any(getattr(args, name) is not None for name in (
-            "scenes", "clean_episodes", "clean_turns", "stage4_dir",
+            "scenes", "clean_episodes", "clean_turns", "untrusted_dir",
         )):
             parser.error(
                 "--batch-dir cannot be combined with explicit input paths"
@@ -547,22 +543,22 @@ def main(argv=None):
         args.scenes = batch / "stage1" / "questions" / "scenes.jsonl"
         args.clean_episodes = batch / "trusted" / "main" / "episodes.jsonl"
         args.clean_turns = batch / "trusted" / "main" / "main_turns.jsonl"
-        args.stage4_dir = batch / "untrusted"
+        args.untrusted_dir = batch / "untrusted"
         if args.trusted_reports is None:
             args.trusted_reports = batch / "trusted/subagent/subtasks.jsonl"
         if args.output_dir is None:
             args.output_dir = batch / "unified"
     elif any(getattr(args, name) is None for name in (
-        "scenes", "clean_episodes", "clean_turns", "stage4_dir",
-        "output_dir",
+        "scenes", "clean_episodes", "clean_turns", "untrusted_dir",
+        "trusted_reports", "output_dir",
     )):
         parser.error(
             "Without --batch-dir, --scenes, --clean-episodes, "
-            "--clean-turns, --stage4-dir, and --output-dir are required"
+            "--clean-turns, --untrusted-dir, --trusted-reports, and --output-dir are required"
         )
     result = export_dataset(
         scenes_path=args.scenes, clean_episodes_path=args.clean_episodes,
-        clean_turns_path=args.clean_turns, stage4_dir=args.stage4_dir,
+        clean_turns_path=args.clean_turns, untrusted_dir=args.untrusted_dir,
         output_dir=args.output_dir, overwrite=args.overwrite,
         strict_conflicts=args.strict_conflicts,
         progress=not args.no_progress, trusted_reports_path=args.trusted_reports,

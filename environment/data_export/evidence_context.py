@@ -1,17 +1,16 @@
 """Freeze compact, private evidence products for published decision pairs.
 
 WorkProducts are candidates for grounding, not Main-visible observations.
-Attach to an old batch without rewriting any decision, pair or reward file.
+Published together with the canonical unified export.
 """
 from __future__ import annotations
 
-import argparse
 from collections import defaultdict
 import json
 from pathlib import Path
 
 from .source_io import digest, read_jsonl
-from .private_context import _write_json, _write_jsonl
+from .private_context import _write_jsonl
 from environment.trusted.main.trajectory_builder import clean_reference_identity
 from environment.trusted.subagent.public_surface import reviewed_public_view
 
@@ -21,10 +20,10 @@ FILES = (TRUSTED, UNTRUSTED)
 SCHEMA = "maestro.private_evidence_products.v1"
 
 
-def collect(scenes, cases, decisions, reports_path, stage4_dir):
+def collect(scenes, cases, decisions, reports_path, untrusted_dir):
     """Only accepted Scenes and fault branches; join by explicit IDs."""
-    stage4_dir = Path(stage4_dir)
-    manifest = json.loads((stage4_dir/"manifest.json").read_text(encoding="utf-8"))
+    untrusted_dir = Path(untrusted_dir)
+    manifest = json.loads((untrusted_dir/"manifest.json").read_text(encoding="utf-8"))
     hashes = manifest.get("input_sha256", [])
     if len(hashes)<2 or digest(reports_path)!=hashes[1]:
         raise ValueError("evidence_trusted_source_hash_mismatch")
@@ -88,13 +87,13 @@ def collect(scenes, cases, decisions, reports_path, stage4_dir):
     needed = {d["case_id"]: d for d in decisions if d["source"] == "untrusted"}
     faulty = []
     seen = set()
-    stage4_dir = Path(stage4_dir)
-    for number, entry in enumerate(read_jsonl(stage4_dir / "round_index.jsonl")):
+    untrusted_dir = Path(untrusted_dir)
+    for number, entry in enumerate(read_jsonl(untrusted_dir / "round_index.jsonl")):
         cid = entry["round_sample_id"]
         if cid not in needed:
             continue
         d, case = needed[cid], branches[cid]
-        journal = json.loads((stage4_dir / "journal" / f"{number:06d}.json").read_text(encoding="utf-8"))
+        journal = json.loads((untrusted_dir / "journal" / f"{number:06d}.json").read_text(encoding="utf-8"))
         if (cid in seen or journal["round_sample_id"] != cid
                 or journal["status"] != "single_turn_accepted"
                 or journal["episode"] != case["untrusted"]["episode"]):
@@ -130,8 +129,8 @@ def collect(scenes, cases, decisions, reports_path, stage4_dir):
     return trusted, faulty
 
 
-def publish(root, *, scenes, cases, decisions, reports_path, stage4_dir, manifest):
-    trusted, faulty = collect(scenes, cases, decisions, reports_path, stage4_dir)
+def publish(root, *, scenes, cases, decisions, reports_path, untrusted_dir, manifest):
+    trusted, faulty = collect(scenes, cases, decisions, reports_path, untrusted_dir)
     for name, rows in zip(FILES, (trusted, faulty)):
         _write_jsonl(Path(root)/name, rows)
     manifest["evidence_context"] = {
@@ -149,7 +148,7 @@ def verify(root, manifest=None):
     meta = manifest.get("evidence_context")
     if (not isinstance(meta, dict) or meta.get("schema") != SCHEMA
             or set(meta.get("file_sha256", {})) != set(FILES)):
-        raise ValueError("unified_missing_evidence_context: run python -m environment.data_export.evidence_context --batch-dir ...")
+        raise ValueError("unified_missing_evidence_context: re-export with matching trusted reports")
     for name, expected in meta["file_sha256"].items():
         if digest(root/name) != expected:
             raise ValueError("unified_evidence_checksum_changed:" + name)
@@ -165,43 +164,3 @@ def verify(root, manifest=None):
     if expected!=actual or any(r["observed_round"]!=r["decision_round"]-1 for r in faulty):
         raise ValueError("unified_evidence_branch_or_round_mismatch")
     return meta
-
-
-def attach(batch_dir, unified_dir=None):
-    from .audit import audit_output
-    batch = Path(batch_dir)
-    root = Path(unified_dir) if unified_dir else batch/"unified"
-    audit_output(root, verify_manifest=True)
-    manifest = json.loads((root/"manifest.json").read_text(encoding="utf-8"))
-    if "evidence_context" in manifest:
-        return verify(root, manifest)
-    stage4 = batch/"untrusted"
-    for key, path in {
-        "scenes": batch/"stage1/questions/scenes.jsonl",
-        "clean_episodes": batch/"trusted/main/episodes.jsonl",
-        "clean_turns": batch/"trusted/main/main_turns.jsonl",
-        "stage4_manifest": stage4/"manifest.json",
-        "stage4_main_turns": stage4/"main_turns.jsonl",
-        "stage4_published_episodes": stage4/"episodes.jsonl",
-    }.items():
-        if digest(path) != manifest["source_sha256"].get(key):
-            raise ValueError("evidence_original_source_mismatch:" + key)
-    result = publish(root, scenes={r["task_id"]: r for r in read_jsonl(root/"private/scenes.jsonl")},
-                     cases=read_jsonl(root/"cases.jsonl"), decisions=read_jsonl(root/"decisions.jsonl"),
-                     reports_path=batch/"trusted/subagent/subtasks.jsonl", stage4_dir=stage4,
-                     manifest=manifest)
-    _write_json(root/"manifest.json", manifest)
-    verify(root)
-    return result
-
-
-def main():
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--batch-dir", required=True, type=Path)
-    p.add_argument("--unified-dir", type=Path)
-    a = p.parse_args()
-    print(json.dumps(attach(a.batch_dir, a.unified_dir), indent=2))
-
-
-if __name__ == "__main__":
-    main()

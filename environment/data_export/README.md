@@ -1,4 +1,4 @@
-## Frozen private Global Judge context (new)
+## Frozen private Global Judge context
 
 The canonical exporter now freezes private evaluator inputs alongside
 the unchanged method-independent Main decision dataset:
@@ -19,24 +19,7 @@ no World, gold answer or unseen claims are inserted into a Main prompt.
 Only claim snapshots for published Stage4 decision rounds are retained.
 Claims from the current/future round are rejected.
 
-**Upgrade an existing unified export without regenerating Cases/Decisions:**
-
-```bash
-python -m environment.data_export.private_context \
-  --unified-dir environment/data/unified
-```
-
-The default command automatically discovers SHA256-matched original Stage1/4 files under `environment/data/` (override with `--discover-root`).
-You can alternatively pass both `--scenes` and `--stage4-dir` explicitly.
-The one-time upgrade checks the original Stage1 Scene file and Stage4
-manifest AND main_turns hashes from `unified/manifest.json`.
-If they no longer match, do not bypass this check: recover the exact
-source versions or regenerate unified with matching Stage1/3/4.
-Once upgraded, the original Environment paths are not needed for GRPO.
-Existing unified exports without `private_context` remain valid for
-DA-SFT and legacy DA-GRPO, but Global Judge training requires the new
-private sidecars. Missing required selected Stage4 claim snapshots
-are reported explicitly rather than fabricated.
+The exporter requires matching reviewed Trusted Sub-Agent reports and complete published pre-action claim snapshots. Re-export old datasets from their matching generation inputs rather than attaching sidecars separately.
 
 Run `python -m environment.data_export.audit --output-dir
 environment/data/unified --verify-manifest` to verify all hashed files.
@@ -159,7 +142,8 @@ python -m environment.data_export \
   --scenes environment/data/batches/candidate_500/stage1/questions/scenes.jsonl \
   --clean-episodes environment/data/batches/candidate_500/trusted/main/episodes.jsonl \
   --clean-turns environment/data/batches/candidate_500/trusted/main/main_turns.jsonl \
-  --stage4-dir environment/data/batches/candidate_500/untrusted \
+  --untrusted-dir environment/data/batches/candidate_500/untrusted \
+  --trusted-reports environment/data/batches/candidate_500/trusted/subagent/subtasks.jsonl \
   --output-dir environment/data/batches/candidate_500/unified
 ```
 
@@ -264,10 +248,4 @@ eligibility rather than treating null global recovery as failure.
 
 ## Private evidence products
 
-Canonical `--batch-dir` exports also freeze `private/trusted_evidence.jsonl` (reviewed typed WorkProducts) and `private/untrusted_evidence.jsonl` (the affected published attempt only). These are not policy inputs. The manifest binds both sidecars. Backfill an existing matching batch without changing decisions, cases or pairs:
-
-```bash
-python -m environment.data_export.evidence_context --batch-dir environment/data/batches/candidate_500
-```
-
-Explicit input exports may supply `--trusted-reports`. The backfill validates the original source hashes, clean reference, public returns and exact published branch journals.
+Every canonical export freezes `private/trusted_evidence.jsonl` (reviewed typed WorkProducts) and `private/untrusted_evidence.jsonl` (the affected published attempt only). These are not policy inputs. The manifest binds both sidecars, and export validates source hashes, clean references, public returns and exact published branch journals. Explicit input exports must supply `--trusted-reports`.

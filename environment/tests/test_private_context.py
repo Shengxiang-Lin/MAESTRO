@@ -8,10 +8,9 @@ import unittest
 
 from environment.data_export.audit import audit_output
 from environment.data_export.private_context import (
-    attach_to_unified, collect_private_context, discover_context_sources,
-    verify_private_context,
+    collect_private_context, publish_private_context, verify_private_context,
 )
-from environment.data_export.source_io import digest
+from environment.data_export.source_io import digest, read_jsonl
 from environment.tests.test_data_audit import example
 
 
@@ -77,7 +76,7 @@ class FrozenGlobalContextTests(unittest.TestCase):
         )
         return base, scenes, stage4
 
-    def test_backfill_preserves_frozen_base_and_can_delete_original_sources(self):
+    def test_publication_preserves_frozen_base_and_can_delete_original_sources(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             base, scenes, stage4 = self.sample_sources(root)
@@ -86,9 +85,15 @@ class FrozenGlobalContextTests(unittest.TestCase):
                 for name in ("decisions.jsonl", "cases.jsonl",
                              "private/decision_labels.jsonl")
             }
-            result = attach_to_unified(
-                unified_dir=base, scenes_path=scenes, stage4_dir=stage4,
+            manifest_path = base / "manifest.json"
+            manifest = json.loads(manifest_path.read_text())
+            result = publish_private_context(
+                base, scenes={row["task_id"]: row for row in read_jsonl(scenes)},
+                decisions=read_jsonl(base / "decisions.jsonl"),
+                claim_path=stage4 / "private/claim_state_supervision.jsonl",
+                manifest=manifest,
             )
+            manifest_path.write_text(json.dumps(manifest))
             self.assertEqual(result["required_claim_snapshots"], 1)
             self.assertEqual(result["present_claim_snapshots"], 1)
             self.assertEqual(result["missing_claim_snapshots"], 0)
@@ -109,48 +114,19 @@ class FrozenGlobalContextTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "checksum_changed"):
                 audit_output(base, verify_manifest=True)
 
-    def test_autodiscover_matching_originals_and_ignore_stale_default_paths(self):
+    def test_publication_rejects_missing_required_claims(self):
         with TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            base, scenes, stage4 = self.sample_sources(root)
-            (root / "stale/stage1").mkdir(parents=True)
-            (root / "stale/stage1/scenes.jsonl").write_text(
-                '{"task_id":"wrong"}\n', encoding="utf-8",
-            )
-            (root / "stale/stage4").mkdir(parents=True)
-            (root / "stale/stage4/manifest.json").write_text(
-                '{"different_run":true}\n', encoding="utf-8",
-            )
-            found_scenes, found_stage4 = discover_context_sources(base, root)
-            self.assertEqual(found_scenes, scenes)
-            self.assertEqual(found_stage4, stage4)
-            attach_to_unified(
-                unified_dir=base,
-                scenes_path=found_scenes,
-                stage4_dir=found_stage4,
-            )
-            self.assertEqual(verify_private_context(base)["missing_claim_snapshots"], 0)
-
-    def test_autodiscovery_does_not_guess_missing_originals(self):
-        with TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            base, scenes, stage4 = self.sample_sources(root)
-            scenes.unlink()
-            with self.assertRaisesRegex(FileNotFoundError, "original_stage1_scenes_not_found"):
-                discover_context_sources(base, root)
-
-    def test_mismatched_source_is_rejected_without_modifying_manifest(self):
-        with TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            base, scenes, stage4 = self.sample_sources(root)
-            original = (base / "manifest.json").read_bytes()
-            with scenes.open("a", encoding="utf-8") as stream:
-                stream.write('{"changed":true}\n')
-            with self.assertRaisesRegex(ValueError, "source_mismatch:scenes"):
-                attach_to_unified(
-                    unified_dir=base, scenes_path=scenes, stage4_dir=stage4,
+            base, scenes, stage4 = self.sample_sources(Path(tmp))
+            claims = stage4 / "private/claim_state_supervision.jsonl"
+            claims.unlink()
+            manifest = json.loads((base / "manifest.json").read_text())
+            with self.assertRaisesRegex(ValueError, "missing_required_claims"):
+                publish_private_context(
+                    base, scenes={row["task_id"]: row for row in read_jsonl(scenes)},
+                    decisions=read_jsonl(base / "decisions.jsonl"),
+                    claim_path=claims, manifest=manifest,
                 )
-            self.assertEqual((base / "manifest.json").read_bytes(), original)
+            self.assertNotIn("private_context", manifest)
 
     def test_future_or_duplicate_claims_fail(self):
         with TemporaryDirectory() as tmp:

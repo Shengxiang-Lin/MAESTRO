@@ -1,8 +1,4 @@
-"""Canonical MAESTRO paired-case and grouped-split dataset exporter.
-
-Lazy public re-export avoids loading the private-context CLI before
-`python -m environment.data_export.private_context` executes it.
-"""
+"""Canonical paired-case dataset exporter."""
 
 __all__ = ["export_dataset"]
 

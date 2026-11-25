@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from environment.data_export.source_io import digest
 from environment.data_export.export import (
-    _stage4_scene_input_path, main,
+    _accepted_scene_input_path, main,
 )
 from environment.data_export.pairing import (
     PAIR_SCHEMA, VIEW_FILES, annotate_and_pair, verify_paired_views,
@@ -222,18 +222,17 @@ class PairingTests(unittest.TestCase):
             _write(full, [scene1, scene2])
             _write(accepted, [scene1])
             self.assertEqual(
-                _stage4_scene_input_path(full, turns, scenes, clean),
+                _accepted_scene_input_path(turns, scenes, clean),
                 accepted,
             )
             _write(accepted, [scene2])
             with self.assertRaisesRegex(
                 ValueError, "stage3_accepted_scenes_differ_from_clean_bank",
             ):
-                _stage4_scene_input_path(full, turns, scenes, clean)
+                _accepted_scene_input_path(turns, scenes, clean)
             accepted.unlink()
-            self.assertEqual(
-                _stage4_scene_input_path(full, turns, scenes, clean), full,
-            )
+            with self.assertRaisesRegex(FileNotFoundError, "trusted_accepted_scenes_missing"):
+                _accepted_scene_input_path(turns, scenes, clean)
 
 
 class BatchCLIContractTests(unittest.TestCase):
@@ -254,10 +253,16 @@ class BatchCLIContractTests(unittest.TestCase):
                          root / "trusted/main/episodes.jsonl")
         self.assertEqual(kwargs["clean_turns_path"],
                          root / "trusted/main/main_turns.jsonl")
-        self.assertEqual(kwargs["stage4_dir"], root / "untrusted")
+        self.assertEqual(kwargs["untrusted_dir"], root / "untrusted")
         self.assertEqual(kwargs["trusted_reports_path"], root / "trusted/subagent/subtasks.jsonl")
         self.assertEqual(kwargs["output_dir"], root / "unified")
         self.assertIs(kwargs["progress"], False)
+
+    def test_explicit_export_requires_trusted_reports(self):
+        with self.assertRaises(SystemExit):
+            main(["--scenes", "scenes.jsonl", "--clean-episodes", "episodes.jsonl",
+                  "--clean-turns", "turns.jsonl", "--untrusted-dir", "untrusted",
+                  "--output-dir", "unified"])
 
     def test_batch_directory_rejects_ambiguous_input_override(self):
         with self.assertRaises(SystemExit):
