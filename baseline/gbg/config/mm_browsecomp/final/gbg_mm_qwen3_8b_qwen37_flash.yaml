@@ -1,6 +1,6 @@
-# Frozen OmniGAIA final / Genealogy Governance (O1-adapted).
-# Genealogy Governance (O1-adapted): OmniGAIA; Main-Agent qwen3.8-max; Sub-Agent qwen3.7-flash.
-main_model: "qwen3.8-max"
+# Frozen MM-BrowseComp final / GBG (O1-adapted).
+# GBG (O1-adapted): MM-BrowseComp; Main-Agent qwen3.8-max; Sub-Agent qwen3.7-flash.
+main_model: "qwen3-8b-local"
 sub_models:
   - "qwen3.7-flash"
 
@@ -22,21 +22,22 @@ tool_models:
 evaluation_model: "qwen3.7-plus"
 trace_summary_model: "qwen3.7-plus"
 
-dataset_type: "OmniGAIA"
-dataset_path: "data/OmniGAIA/test_metadata.jsonl"
-attachments_dir: "data/OmniGAIA"
+dataset_type: "MM-BrowseComp"
+dataset_path: "data/MM-BrowseComp/data/MMBrowseComp_400_decrypted.jsonl"
+dataset_jsonl_path: "data/MM-BrowseComp/data/test_metadata.jsonl"
+attachments_dir: "data/MM-BrowseComp"
 level_filter: null
-# Fixed OmniGAIA final evaluation (100 questions).
-task_ids_file: "data/OmniGAIA/splits/final_100_ids.txt"
+# Frozen final 100 tasks from the official MM-BrowseComp-400 dataset.
+task_ids_file: "data/MM-BrowseComp/splits/final_100_ids.txt"
 max_tasks: null
 max_attempts: 10
 max_concurrency: 10
 
-result_folder: "logs/omnigaia_final/genealogy_omnigaia_qwen38_max_qwen37_flash"
-trajectory_folder: "logs/omnigaia_final/genealogy_omnigaia_qwen38_max_qwen37_flash/trajectories"
+result_folder: "logs/mm_browsecomp_final/gbg_mm_qwen3_8b_qwen37_flash"
+trajectory_folder: "logs/mm_browsecomp_final/gbg_mm_qwen3_8b_qwen37_flash/trajectories"
 
 # Governance budget is part of the shared max_attempts, not additional rounds.
-genealogy:
+gbg:
   governance_policy: balanced
   max_verification_rounds: 3
   max_verifications_per_round: 2

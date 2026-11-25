@@ -1,4 +1,4 @@
-"""Run the genealogy message governance baseline with the shared O1 runner."""
+"""Run the gbg message governance baseline with the shared O1 runner."""
 from __future__ import annotations
 
 import argparse
@@ -16,9 +16,9 @@ for path in (ROOT, BASELINE, BASELINE / "orchestra-o1", HERE):
         sys.path.insert(0, str(path))
 
 from bench_orchestra_o1_omnigaia import main as run_o1
-from main_agent import GenealogyMainAgent
+from main_agent import GBGMainAgent
 
-DEFAULT = HERE / "config/omnigaia/final/genealogy_omnigaia_qwen3_8b_qwen37_flash.yaml"
+DEFAULT = HERE / "config/omnigaia/final/gbg_omnigaia_qwen3_8b_qwen37_flash.yaml"
 
 
 async def main(argv=None):
@@ -31,18 +31,18 @@ async def main(argv=None):
         options = {}
     else:
         with Path(args.config).open(encoding="utf-8") as fh:
-            options = (yaml.safe_load(fh) or {}).get("genealogy", {})
+            options = (yaml.safe_load(fh) or {}).get("gbg", {})
         if not isinstance(options, dict):
-            raise ValueError("genealogy must be a mapping")
+            raise ValueError("gbg must be a mapping")
         allowed = {"governance_policy", "max_verification_rounds",
                    "max_verifications_per_round", "max_atom_retries"}
         if set(options) - allowed:
-            raise ValueError("unknown genealogy options")
+            raise ValueError("unknown gbg options")
         if options.get("governance_policy", "balanced") not in ("speed", "balanced", "strict"):
             raise ValueError("unknown governance policy")
     return await run_o1(
-        argv, main_agent_cls=GenealogyMainAgent, default_config_path=DEFAULT,
-        method_name="genealogy_governance", log_prefix="Genealogy-Governance",
+        argv, main_agent_cls=GBGMainAgent, default_config_path=DEFAULT,
+        method_name="gbg", log_prefix="GBG",
         main_agent_kwargs=options)
 
 

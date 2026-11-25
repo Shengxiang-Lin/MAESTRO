@@ -1,4 +1,4 @@
-# Frozen MM-BrowseComp final / Genealogy Governance (O1-adapted).
+# Frozen MM-BrowseComp final / GBG (O1-adapted).
 # MM-BrowseComp configuration; model roles can match your existing experiment.
 main_model: "qwen3.7-plus"
 sub_models:
@@ -66,11 +66,11 @@ max_tasks: null
 max_attempts: 10
 max_concurrency: 10
 
-result_folder: "logs/mm_browsecomp_final/genealogy_mm_browsecomp"
-trajectory_folder: "logs/mm_browsecomp_final/genealogy_mm_browsecomp/trajectories"
+result_folder: "logs/mm_browsecomp_final/gbg_mm_browsecomp"
+trajectory_folder: "logs/mm_browsecomp_final/gbg_mm_browsecomp/trajectories"
 
 # Governance budget is part of the shared max_attempts, not additional rounds.
-genealogy:
+gbg:
   governance_policy: balanced
   max_verification_rounds: 3
   max_verifications_per_round: 2

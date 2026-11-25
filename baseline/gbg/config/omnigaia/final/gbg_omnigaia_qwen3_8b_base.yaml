@@ -1,5 +1,5 @@
-# Frozen OmniGAIA final / Genealogy Governance (O1-adapted).
-# OmniGAIA baseline with Genealogy Governance (O1-adapted) and a local Qwen3-8B MainAgent.
+# Frozen OmniGAIA final / GBG (O1-adapted).
+# OmniGAIA baseline with GBG (O1-adapted) and a local Qwen3-8B MainAgent.
 # Deployment details are defined in config/model_config.yaml.
 # Before running:
 #   export QWEN3_8B_MODEL_PATH=/path/to/Qwen3-8B
@@ -35,11 +35,11 @@ max_tasks: null
 max_attempts: 10
 max_concurrency: 5
 
-result_folder: "logs/omnigaia_final/genealogy_omnigaia_qwen3_8b_base"
-trajectory_folder: "logs/omnigaia_final/genealogy_omnigaia_qwen3_8b_base/trajectories"
+result_folder: "logs/omnigaia_final/gbg_omnigaia_qwen3_8b_base"
+trajectory_folder: "logs/omnigaia_final/gbg_omnigaia_qwen3_8b_base/trajectories"
 
 # Governance budget is part of the shared max_attempts, not additional rounds.
-genealogy:
+gbg:
   governance_policy: balanced
   max_verification_rounds: 3
   max_verifications_per_round: 2
