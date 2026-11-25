@@ -14,16 +14,17 @@ from collections import Counter
 import json
 from pathlib import Path
 
-SCHEMA = "maestro.global_evidence_context.v1"
+SCHEMA = "maestro.global_evidence_context.v2"
 CLAIM_SCHEMA = "claim_source_dependency"
 _CLAIM_FIELDS = (
     "claim_id", "report_task_id", "observed_in_round", "source_id",
-    "evidence_origin_id", "subject", "attribute", "value", "valid_scope",
+    "evidence_origin_id", "evidence_origin_ids", "provenance_source_ids",
+    "provenance_basis", "unmapped_fact_refs", "fact_refs", "subject", "attribute", "value", "valid_scope",
     "surface", "delivery_status", "revision_seq", "revision_of",
 )
 _STATE_FIELDS = (
     "subject", "attribute", "valid_scope", "status", "sufficient_to_accept",
-    "independent_origins", "report_sources", "internal_disagreement",
+    "independent_origins", "report_sources", "cited_source_ids", "internal_disagreement", "value_type",
     "evidence_count", "supporting_claim_ids", "missing_evidence",
     "evidence_posture",
 )
@@ -135,18 +136,19 @@ def _observed_evidence(snapshot: dict | None, round_number: int) -> dict:
     }
 
 
-def _source_reference(scene: dict, evidence: dict, *, max_rows: int = 12) -> list[dict]:
-    """Judge-only true source observations for sources already reported.
+def _source_reference(scene: dict, evidence: dict) -> list[dict]:
+    """Evaluator-only facts for every publicly available source, not just seen ones.
 
-    Reference facts are intentionally *not* claimed to have been read by Main.
-    Full source facts can include unretrieved rows; never use them to demand
-    the student identify an invisible error.
+    Preserve all synthetic observation rows so alternative source strategies can
+    be assessed. No silent truncation or private unavailable source disclosure.
     """
     seen = {c["source_id"] for c in evidence["claim_nodes"] if c.get("source_id")}
     seen.update(e["source_id"] for e in evidence["report_events"] if e.get("source_id"))
     sources = (scene.get("world") or {}).get("sources") or {}
+    public = {s["source_id"] for s in scene.get("public", {}).get("available_source_descriptions", [])
+              if s.get("source_id")}
     out = []
-    for source_id in sorted(seen):
+    for source_id in sorted(public | seen):
         source = sources.get(source_id)
         if source is None:
             continue
@@ -155,14 +157,15 @@ def _source_reference(scene: dict, evidence: dict, *, max_rows: int = 12) -> lis
             "source_id": source_id,
             "modality": source.get("modality"),
             "title": source.get("title"),
+            "evidence_origin_id": source.get("evidence_origin_id"),
+            "previously_reported": source_id in seen,
             "reference_observations": [
-                _projection(r, ("observation_id", "fact_refs", "values"))
-                for r in observations[:max_rows]
+                _projection(r, ("observation_id", "fact_refs", "values", "evidence_origin_id"))
+                for r in observations
             ],
-            "reference_rows_truncated": len(observations) > max_rows,
             "visibility_warning": (
-                "This is evaluator-only source truth, NOT necessarily evidence "
-                "actually returned to Main; only observed_claims are Main-visible."
+                "Evaluator-only facts, not necessarily returned to Main. "
+                "Only actual history and observed_evidence establish visibility."
             ),
         })
     return out
@@ -204,6 +207,8 @@ def build_global_context(scene: dict, state: dict, snapshot: dict | None,
             ],
             "blocked_task_ids": state.get("blocked_task_ids", []),
             "completed_task_ids": state.get("completed_task_ids", []),
+            "public_conflict_blocked_task_ids": state.get("public_conflict_blocked_task_ids", []),
+            "reference_path_warning": "Feasible reference decomposition, not the only valid schedule.",
         },
         "observed_evidence": evidence,
         "recovery_reference": {
@@ -214,7 +219,7 @@ def build_global_context(scene: dict, state: dict, snapshot: dict | None,
             ],
         },
         "evaluator_only_reference": {
-            "reference_source_facts_for_reported_sources":
+            "reference_source_facts_for_available_sources":
                 _source_reference(scene, evidence),
             "reference_final_answer": scene.get("gold_answer"),
             "visibility_warning": (

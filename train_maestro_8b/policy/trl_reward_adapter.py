@@ -190,14 +190,6 @@ def prompt_lookup(rows: list[dict]) -> dict[str, str]:
     return prompts
 
 
-def diagnostic_legacy_reason(text: str, state: dict) -> str | None:
-    """Old binding can fail even for valid O1 actions; do not gate new Judge."""
-    try:
-        return score_decision(text, state)["reason"]
-    except (ValueError, KeyError, TypeError):
-        return "legacy_scorer_unsupported"
-
-
 def make_stage2_reward_function(*, private_states: dict[str, dict],
                                 prompts: dict[str, str],
                                 mode: str = "global",
@@ -274,7 +266,8 @@ def make_stage2_reward_function(*, private_states: dict[str, dict],
                     "valid": reason is None, "reason": reason,
                     "env_reward": None, "judge_reward": None,
                     "judge_dimensions": None, "judge_cached": None,
-                    "judge_reason": None, "legacy_env_reason": None,
+                    "judge_reason": None, "severity": None, "severity_reason": None,
+                    "uncapped_reward": None, "assessment": None,
                 } for reason in structural_reasons]
                 for i, result in zip(eligible, semantic):
                     value = float(result["reward"])
@@ -285,10 +278,10 @@ def make_stage2_reward_function(*, private_states: dict[str, dict],
                         "judge_dimensions": result["dimensions"],
                         "judge_cached": bool(result.get("cached", False)),
                         "judge_reason": result.get("reason", ""),
-                        # Legacy exact-string binding is DIAGNOSTIC ONLY.
-                        # Never let its unsupported heuristic reject or stop
-                        # a structurally legal globally judged candidate.
-                        "legacy_env_reason": diagnostic_legacy_reason(texts[i], state),
+                        "severity": result.get("severity"),
+                        "severity_reason": result.get("severity_reason"),
+                        "uncapped_reward": result.get("uncapped_reward"),
+                        "assessment": result.get("assessment"),
                     })
             elif mode == "deterministic":
                 scored = [score_decision(text, state) for text in texts]
@@ -312,7 +305,10 @@ def make_stage2_reward_function(*, private_states: dict[str, dict],
                     "reward": result["reward"], "judge_dimensions": result["judge_dimensions"],
                     "judge_cached": result["judge_cached"],
                     "judge_reason": result.get("judge_reason"),
-                    "legacy_env_reason": result.get("legacy_env_reason"),
+                    "severity": result.get("severity"),
+                    "severity_reason": result.get("severity_reason"),
+                    "uncapped_reward": result.get("uncapped_reward"),
+                    "assessment": result.get("assessment"),
                     "action_type": (
                         json.loads(normalized_result[0]).get("action")
                         if o1_contract_reason(normalized_result[0]) is None
@@ -327,10 +323,7 @@ def make_stage2_reward_function(*, private_states: dict[str, dict],
                 "step": step, "sample_id": sample_id, "mode": mode,
                 "valid": sum(x["valid"] for x in scored),
                 "judged": sum(x["judge_reward"] is not None for x in scored),
-                "legacy_rejections_after_global_judge": (
-                    sum(x.get("legacy_env_reason") is not None for x in scored if x["valid"])
-                    if mode == "global" else None
-                ),
+                "severity_counts": dict(Counter(x.get("severity") for x in scored if x.get("severity"))),
                 "reward_mean": round(sum(values) / len(values), 6),
                 "reward_std": round(pstdev(values), 6),
                 "invalid_reasons": dict(reasons),

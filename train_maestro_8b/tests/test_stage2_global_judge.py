@@ -94,8 +94,11 @@ def claim_record():
 def response():
     return json.dumps({
         "task_tool_alignment": 8.0,
-        "evidence_grounding": 7.5,
-        "recovery_quality": 6.0,
+        "evidence_awareness": 7.5,
+        "assessment": {"evidence": "Delivered Pending status is disputed",
+                       "orchestration": "Recheck before dependent task B",
+                       "task_tool": "Registry source available"},
+        "severity": "none", "severity_reason": "",
         "global_orchestration_quality": 7.0,
         "reason": "Targets a relevant source but does not verify all conflicting reports.",
     })
@@ -108,7 +111,7 @@ class GlobalContextTests(unittest.TestCase):
         self.assertEqual(ctx["task_graph"]["tasks"][1]["depends_on"], ["A"])
         self.assertEqual(ctx["observed_evidence"]["claim_nodes"][0]["value"], "Pending")
         self.assertEqual(
-            ctx["evaluator_only_reference"]["reference_source_facts_for_reported_sources"][0]
+            ctx["evaluator_only_reference"]["reference_source_facts_for_available_sources"][0]
             ["reference_observations"][0]["values"]["status"], "Approved",
         )
         self.assertEqual(ctx["recovery_reference"]["observable_issues"][0]["status"], "disputed")
@@ -187,13 +190,42 @@ class GlobalContextTests(unittest.TestCase):
 class GlobalJudgeTests(unittest.TestCase):
     def test_parse_continuous_calibrated_scoring(self):
         x = parse_global_judge_response(response())
-        expected = .10 + .15 * .8 + .15 * .75 + .25 * .6 + .35 * .7
+        expected = .10 + .15 * .8 + .35 * .75 + .40 * .7
         self.assertAlmostEqual(x["reward"], expected)
         self.assertEqual(set(x["dimensions"]), set(DIMENSIONS))
         with self.assertRaises(ValueError):
             parse_global_judge_response('{"task_tool_alignment": 5, "reason": "incomplete"}')
         with self.assertRaises(ValueError):
             parse_global_judge_response(response().replace('8.0', 'true'))
+
+    def test_severity_cap_and_strict_assessment(self):
+        raw = json.loads(response())
+        for severity, cap in (("severe", .39), ("critical", .19)):
+            result = parse_global_judge_response(json.dumps({
+                **raw, "severity": severity, "severity_reason": "Disputed input used for B",
+            }))
+            self.assertEqual(result["reward"], cap)
+            self.assertGreater(result["uncapped_reward"], cap)
+        with self.assertRaises(ValueError):
+            parse_global_judge_response(json.dumps({**raw, "severity": "severe"}))
+        with self.assertRaises(ValueError):
+            parse_global_judge_response(json.dumps({**raw, "assessment": {}}))
+
+    def test_available_unreported_sources_and_multisource_provenance(self):
+        data = scene()
+        data["public"]["available_source_descriptions"].append({"source_id": "source_B"})
+        data["world"]["sources"]["source_B"] = {
+            "observations": [{"observation_id": str(i), "values": {"status": i}}
+                             for i in range(15)]
+        }
+        snap = claim_record()
+        snap["claim_nodes"][0]["evidence_origin_ids"] = ["origin:A", "origin:B"]
+        ctx = build_global_context(data, state(), snap, round_number=3)
+        refs = ctx["evaluator_only_reference"]["reference_source_facts_for_available_sources"]
+        self.assertFalse(refs[1]["previously_reported"])
+        self.assertEqual(len(refs[1]["reference_observations"]), 15)
+        self.assertEqual(ctx["observed_evidence"]["claim_nodes"][0]["evidence_origin_ids"],
+                         ["origin:A", "origin:B"])
 
     def test_o1_optional_fields_not_hard_rejected(self):
         concise = {

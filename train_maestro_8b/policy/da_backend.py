@@ -268,7 +268,7 @@ def make_global_judge_instance(args, cfg):
     """Version-separated reward-only full graph / factual evidence Judge."""
     from train_maestro_8b.policy.global_judge import make_global_judge
     cache = args.judge_cache_jsonl or str(
-        cfg["paths"]["output_dir"] / "global_judge_cache.jsonl"
+        cfg["paths"]["output_dir"] / "global_judge_v2_cache.jsonl"
     )
     cache = str(runtime.ranked_path(cache))
     return make_global_judge(

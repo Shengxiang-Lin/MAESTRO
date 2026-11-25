@@ -153,7 +153,7 @@ class SemanticJudge:
                 )},
             ],
             "temperature": 0.0,
-            "max_tokens": 512,
+            "max_tokens": 1536,
             "enable_thinking": self.enable_thinking,
         }
         last_error = None
