@@ -110,7 +110,7 @@ def compact_event_clause(claim: dict) -> str:
             + " (source record " + claim["fact_refs"][0] + ").")
 
 
-def visible_event_claims(summary, source_id):
+def visible_event_claims(summary, source_id, *, with_spans=False):
     """Parse literal cited event assertions; never supply missing values."""
     if source_id not in {"event_ledger", "event_ref"} or not isinstance(summary, str):
         return []
@@ -127,5 +127,7 @@ def visible_event_claims(summary, source_id):
             "valid_scope": EVENT_CLAIM_SCOPE, "value": value,
             "surface": "summary", "source_id": sid,
             "fact_refs": [sid + ":" + ref], "declared_output_field": False,
+            **({"grounded_span": list(match.span()),
+                "grounded_text": match.group(0)} if with_spans else {}),
         })
     return found
