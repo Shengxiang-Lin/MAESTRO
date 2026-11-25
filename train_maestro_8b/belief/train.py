@@ -297,6 +297,7 @@ def main(argv=None):
     p.add_argument("--lora_alpha",type=int,default=64)
     p.add_argument("--relation_weight",type=float,default=.5)
     p.add_argument("--cf_weight",type=float,default=.3)
+    p.add_argument("--background_weight",type=float,default=.25)
     p.add_argument("--head_size",type=int,default=256)
     precision=p.add_mutually_exclusive_group()
     precision.add_argument("--bf16_full",action="store_true",default=True)
@@ -305,6 +306,8 @@ def main(argv=None):
     args=p.parse_args(argv)
     if min(args.epochs,args.grad_accum,args.max_length,args.lora_rank,args.lora_alpha,args.head_size,args.batch_size,args.eval_batch_size)<1 or args.max_steps==0 or min(args.lr,args.head_lr)<=0 or min(args.relation_weight,args.cf_weight)<0:
         raise ValueError("invalid training config")
+    if not 0 < args.background_weight <= 1:
+        raise ValueError("background_weight must be in (0, 1]")
     if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
         raise RuntimeError("BF16-capable CUDA GPU required")
     if torch.cuda.device_count()!=1 or int(os.environ.get("WORLD_SIZE","1"))!=1:
@@ -346,7 +349,8 @@ def main(argv=None):
                for k in ("invariant","revision")]
     kwargs=dict(state_weight=weights,semantic_weight=semantic_weights,
                 relation_weight=args.relation_weight,cf_weight=args.cf_weight,
-                cf_scales=cf_scales,history_scale=train.history_mass/len(train))
+                cf_scales=cf_scales,history_scale=train.history_mass/len(train),
+                background_weight=args.background_weight)
     print(json.dumps({"active_states":[name for i,name in enumerate(STATES) if train.counts[i]>0],
                       "state_weights":weights.tolist(),"semantic_weights":semantic_weights.tolist(),
                       "cf_scales":cf_scales}),flush=True)

@@ -40,6 +40,21 @@ class EvidenceDataTests(unittest.TestCase):
         self.assertEqual(text[a:b],"active: yes")
         self.assertIsNone(claim_span(text,slot,{**c,"value":2}))
 
+    def test_cited_event_summary_alignment(self):
+        from environment.trusted.subagent.visible_evidence import visible_event_claims
+        text = ('Event "Alpha": event_year = 2020 (source record event_ledger:F1). '
+                'Event "Beta": event_year = 2020 (source record event_ledger:F2).')
+        claims = visible_event_claims(text, "event_ledger")
+        slot = (0,len(text),{"summary":(0,len(text))})
+        self.assertEqual(len(claims),2)
+        for c in claims:
+            a,b = claim_span(text,slot,c)
+            self.assertIn(c["subject"],text[a:b])
+            self.assertIn(c["fact_refs"][0],text[a:b])
+        self.assertIsNone(claim_span(text,slot,{**claims[0],"fact_refs":["event_ledger:F2"]}))
+        duplicate = text+" "+text
+        self.assertIsNone(claim_span(duplicate,(0,len(duplicate),{"summary":(0,len(duplicate))}),claims[0]))
+
     def test_agreement_and_density(self):
         from train_maestro_8b.belief.data import encode
         from collections import Counter
@@ -68,6 +83,17 @@ class EvidenceDataTests(unittest.TestCase):
 
 
 class EvidenceGradientTests(unittest.TestCase):
+    def test_background_weight_preserves_context_and_focus(self):
+        import torch
+        from train_maestro_8b.belief.model import claim_focus, evidence_loss
+        h={"claims":[{"state":0},{"state":0},{"state":2}],"relations":[]}
+        row={"histories":[h],"weights":[1.],"matches":[]}
+        self.assertEqual(claim_focus(row),[{2}])
+        logits=torch.zeros(3,4,requires_grad=True)
+        evidence_loss([(logits,torch.empty(0,3))],row,background_weight=.25)["loss"].backward()
+        self.assertTrue(torch.allclose(logits.grad[0].abs().sum()*4,logits.grad[2].abs().sum()))
+        self.assertEqual(len(h["claims"]),3)
+
     def test_all_losses_backpropagate(self):
         import torch
         from train_maestro_8b.belief.model import EvidenceHead,evidence_loss
