@@ -91,7 +91,7 @@ def make_lora_backbone(model_name: str, *, load_in_4bit: bool,
 def span_to_tokens(offsets, start, end):
     ids = [i for i,(a,b) in enumerate(offsets) if b>a and b>start and a<end]
     if not ids:
-        raise ValueError("claim has no aligned token")
+        raise ValueError("evidence span has no aligned token")
     return ids[0],ids[-1]+1
 
 
@@ -147,6 +147,9 @@ class EvidenceDataset(Dataset):
                 for match in row["matches"]:
                     if len(row["histories"]) != 2:
                         raise ValueError("contrastive match requires two histories")
+                    if (not 0 <= match["clean"] < len(row["histories"][0]["units"])
+                            or not 0 <= match["faulty"] < len(row["histories"][1]["units"])):
+                        raise ValueError("contrastive index outside history")
                     x = row["histories"][0]["units"][match["clean"]]
                     y = row["histories"][1]["units"][match["faulty"]]
                     if x["key"] != y["key"] or match["changed"] != (x["label"] != y["label"]):
@@ -162,8 +165,8 @@ class EvidenceDataset(Dataset):
 def collate_evidence(items, *, pad_token_id=0):
     """Flatten singleton/pair rows, right-pad histories to the batch maximum.
 
-    Pair membership and all claim/edge indices remain row-local. Padding
-    never changes original token offsets or participates in a claim span.
+    Pair membership and all unit indices remain row-local. Padding
+    never changes original token offsets or participates in an evidence span.
     """
     if not items:
         raise ValueError("empty evidence batch")
@@ -248,9 +251,12 @@ def evaluate(backbone,head,dataset,device,kwargs,*,batch_size=1,pad_token_id=0,s
     def metrics(c):
         n=c["positive"]+c["negative"]
         den=2*c["tp"]+c["fp"]+c["fn"]
+        neg_den=2*c["tn"]+c["fp"]+c["fn"]
         return {"positive":c["positive"],"negative":c["negative"],
                 "accuracy":(c["tp"]+c["tn"])/n if n else None,
-                "positive_f1":2*c["tp"]/den if den else None}
+                "positive_f1":2*c["tp"]/den if den else None,
+                "negative_f1":2*c["tn"]/neg_den if neg_den else None,
+                "balanced_accuracy":.5*(c["tp"]/c["positive"]+c["tn"]/c["negative"]) if c["positive"] and c["negative"] else None}
     aggregate=Counter()
     for c in counts.values():
         aggregate.update(c)

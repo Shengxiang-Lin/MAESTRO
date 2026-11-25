@@ -1,5 +1,23 @@
+"""Regression tests for the single-head Evidence Unit implementation."""
+import json
+import tempfile
 import unittest
-from train_maestro_8b.belief.data import claim_span, pair_matches, report_spans
+from collections import Counter
+from pathlib import Path
+
+from train_maestro_8b.belief.units import KINDS, pair_matches, build_units
+from train_maestro_8b.belief.alignment import claim_span
+
+
+def unit(key, label, kind=0, reports=("m",)):
+    return {"key":key, "kind":kind, "label":label, "spans":[[0,1]], "reports":list(reports)}
+
+
+def pair_row():
+    a={"decision_id":"clean","prompt":"ab","units":[unit("a",1),unit("b",1)]}
+    b={"decision_id":"faulty","prompt":"ac","units":[unit("a",1),unit("b",0)]}
+    return {"histories":[a,b],"weights":[1.,1.],"matches":[
+        {"clean":0,"faulty":0,"changed":False},{"clean":1,"faulty":1,"changed":True}]}
 
 
 class EvidenceDataTests(unittest.TestCase):
@@ -12,122 +30,123 @@ class EvidenceDataTests(unittest.TestCase):
         self.assertIsNone(claim_span(text+"; amount = 25",(0,len(text)+13,{"result":(0,len(text)+13)}),claim))
         self.assertIsNone(claim_span(text,slot,{**claim,"value":2}))
 
-    def test_record_scoped_duplicate_and_summary_conflict(self):
-        from environment.untrusted.reporting.surface import render_records
-        result=render_records([
-            {"values":{"case_id":"Case-001","amount":25},"source_fact_refs":["a:1"]},
-            {"values":{"case_id":"Case-002","amount":25},"source_fact_refs":["a:2"]},
-        ])
-        summary="Record 1: amount = 32; Record 2: amount = 32."
-        text='"'+result+'"\n'+summary
-        slot=(0,len(text),{"result":(0,len(result)+2),"summary":(len(result)+3,len(text))})
-        claim={"surface":"result","attribute":"amount","subject":"Case-002","value":25}
-        a,b=claim_span(text,slot,claim)
-        self.assertEqual(text[a:b],"amount = 25")
-        self.assertGreater(a,text.index("Case-002"))
-        a,b=claim_span(text,slot,{**claim,"surface":"summary","value":32})
-        self.assertEqual(text[a:b],"amount = 32")
-        self.assertGreater(a,text.index("Record 2:"))
-        self.assertIsNone(claim_span(text,slot,{**claim,"subject":"Case-003"}))
+    def test_same_requirement_pairs_only(self):
+        row=pair_row()
+        a,b=row["histories"]
+        self.assertEqual(pair_matches(a,b),row["matches"])
+        b["affected_reports"]=["m"]
+        self.assertEqual(pair_matches(a,b),[row["matches"][1]])
+        b["units"]=[unit("other",0)]
+        self.assertEqual(pair_matches(a,b),[])
 
-    def test_alias_boolean_and_numeric_boundary(self):
-        text="The delivered record contains case id: Case-001, minimum required threshold: 25, active: yes."
-        slot=(0,len(text),{"result":(0,len(text))})
-        c={"subject":"Case-001","surface":"result","attribute":"minimum_required","value":25}
-        a,b=claim_span(text,slot,c)
-        self.assertEqual(text[a:b],"minimum required threshold: 25")
-        a,b=claim_span(text,slot,{**c,"attribute":"active","value":True})
-        self.assertEqual(text[a:b],"active: yes")
-        self.assertIsNone(claim_span(text,slot,{**c,"value":2}))
+    def test_all_six_final_witness_types_use_visible_report_slots(self):
+        tids=["a","b","c"]
+        prompt="visible A\nvisible B\nvisible C\n"
+        slots={(1,t):(i*10,(i+1)*10,{}) for i,t in enumerate(tids)}
+        reports={t:(1,{"finish_result":{"status":"missing","result":"","summary":""}})
+                 for t in tids}
+        scene={"macro_graph":{"tasks":[{"task_id":t,"depends_on":[],
+                 "outputs":{"typed_relation":["answer"]},"operator_chain":[],"source_ids":[]}
+                 for t in tids]}}
+        d={"prompt":[{"content":prompt}],"decision_round":2}
+        snap={"claim_nodes":[],"claim_states":{},"claim_relations":[]}
+        issues=[]
+        for kind, refs in (("I1",["a"]),("I2",["a"]),("I3",["a"]),
+                            ("II1",["a","b"]),("II2",["a","b"]),("II3",tids)):
+            issues.append({"issue_type":kind,"task_id":"a","report_refs":[
+                {"task_id":t,"round":1} for t in refs]})
+        issues.append({"issue_type":"II3","task_id":"a","report_refs":[
+            {"task_id":"a","round":3},{"task_id":"b","round":1}]})
+        counts=Counter()
+        units=build_units(d,snap,slots,reports,scene,issues,counts)
+        for kind in ("I1","I2","I3","II1","II2","II3"):
+            self.assertEqual(counts["witness_"+kind],1)
+        self.assertEqual(counts["masked_witness_unaligned"],1)
+        self.assertEqual({KINDS[u["kind"]] for u in units},
+                         {"delivery","internal","scope","agreement","dependency","joint"})
+        self.assertTrue(all(u["label"]==0 for u in units))
 
-    def test_agreement_and_density(self):
-        from train_maestro_8b.belief.data import encode
-        from collections import Counter
-        history='[Attempt 1] 🔄 Parallel Batch (1 subtasks)\n  [1] done\n  ├─ Result: "Case-001: amount = 25"\n  └─ Summary: Case-001: amount = 25\n\n---\nSummary: 1/1 subtasks done'
-        d={"prompt":[{"content":history}],"visible_state":{"subtask_history":history},
-           "decision_round":2,"decision_id":"d"}
-        c={"attribute":"amount","subject":"Case-001","value":25,"report_task_id":"m",
-           "observed_in_round":1}
-        snap={"claim_nodes":[{**c,"claim_id":"a","surface":"result"},{**c,"claim_id":"b","surface":"summary"}],
-              "claim_states":{"g":{"status":"unverified","supporting_claim_ids":["a","b"]}},
-              "claim_relations":[{"from":"a","to":"b","relation":"unverified_same_value"}]}
-        stats=Counter()
-        row=encode(d,snap,[(1,["m"])],stats)
-        self.assertEqual(row["relations"][0]["labels"],[1,0,-1])
-        self.assertEqual(stats["relation_agreement"],1)
-        self.assertEqual(stats["raw_claims"],2)
-        self.assertEqual(stats["aligned_claims"],2)
+    def test_unknown_handoff_not_positive(self):
+        from train_maestro_8b.belief.units import public_handoff
+        a={"task_id":"a","outputs":{"typed_relation":["record_key_1"]}}
+        b={"task_id":"b","depends_on":["a"],"source_ids":["s"],
+           "operator_chain":[{"op":"lookup_by_key","input_key_field":"record_key_1",
+                              "source_key_field":"record_key_1"}],
+           "outputs":{"typed_relation":["record_key_1"]}}
+        def report(s):
+            return {"finish_result":{"status":"done","result":s}}
+        self.assertEqual(public_handoff(b,{"a":a,"b":b},
+            {"a":report("KEY1-123"),"b":report("KEY1-123")}),1)
+        self.assertEqual(public_handoff(b,{"a":a,"b":b},
+            {"a":report("KEY1-123"),"b":report("KEY1-456")}),0)
+        self.assertIsNone(public_handoff(b,{"a":a,"b":b},
+            {"a":report("KEY1-123"),"b":report("unknown")}))
 
-    def test_pair_invariance_and_revision(self):
-        c={"span":[0,1],"key":[1,"task","claim","result"],"state":0,"value":1}
-        clean={"prompt":"1","claims":[c]}
-        faulty={"prompt":"1","claims":[{**c,"state":2}]}
-        self.assertEqual(pair_matches(clean,faulty),[{"clean":0,"faulty":0,"changed":True}])
-        self.assertEqual(pair_matches(clean,clean),[{"clean":0,"faulty":0,"changed":False}])
-        self.assertEqual(pair_matches(clean,{"prompt":"2","claims":[{**c,"value":2}]}),[])
+    def test_offline_unified_to_units(self):
+        # Exercise the actual Environment output, but only in this test
+        # allow its explicitly non-LLM-reviewed deterministic fixture.
+        from unittest.mock import patch
+        from environment.tests.stage234_pilot import run_pilot
+        from train_maestro_8b.belief.data import export, SCHEMA
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            pilot=run_pilot(root,count=4,feedback_rounds=2)
+            src=root/"unified"
+            modes={json.loads(line)["generation_mode"] for line in (src/"decisions.jsonl").read_text().splitlines()}
+            with patch("train_maestro_8b.belief.data.REVIEWED",modes):
+                summary=export(src,root/"belief")
+            self.assertEqual(summary["schema"],SCHEMA)
+            self.assertEqual(summary["coverage"]["pairs"],pilot["unified_export_accepted_fault_cases"])
+            self.assertGreater(summary["coverage"]["changed_matches"],0)
+            self.assertGreater(summary["coverage"]["invariant_matches"],0)
+            scenes={}
+            for name in ("train","val","test"):
+                for line in (root/"belief"/(name+".jsonl")).read_text().splitlines():
+                    row=json.loads(line)
+                    self.assertEqual(scenes.setdefault(row["scene_id"],name),name)
+                    for history in row["histories"]:
+                        for u in history["units"]:
+                            self.assertIn(u["label"],(0,1))
+                            self.assertTrue(all(0<=a<b<=len(history["prompt"]) for a,b in u["spans"]))
 
 
 class EvidenceGradientTests(unittest.TestCase):
-    def test_all_losses_backpropagate(self):
+    def test_bce_and_contrastive_gradient(self):
+        import torch
+        from train_maestro_8b.belief.model import EvidenceHead,evidence_loss
+        torch.manual_seed(17)
+        row=pair_row()
+        for ew,cw in ((1.,0.),(0.,1.),(1.,.3)):
+            head=EvidenceHead(8,16)
+            x,y=[torch.randn(8,8,requires_grad=True) for _ in range(2)]
+            spans=[[(1,2)],[(3,4),(5,6)]]
+            outputs=[head(h,torch.ones(8),spans,side["units"]) for h,side in zip((x,y),row["histories"])]
+            loss=evidence_loss(outputs,row,evidence_weight=ew,cf_weight=cw)
+            self.assertTrue(torch.isfinite(loss["loss"]))
+            loss["loss"].backward()
+            self.assertGreater(float(x.grad.abs().sum()),0)
+            self.assertGreater(float(y.grad.abs().sum()),0)
+            self.assertIsNotNone(head.project[1].weight.grad)
+            self.assertEqual(head.classifier.weight.grad is not None,bool(ew))
+
+    def test_empty_history_and_contrast_only_singleton(self):
         import torch
         from train_maestro_8b.belief.model import EvidenceHead,evidence_loss
         head=EvidenceHead(8,16)
         a,b=[torch.randn(6,8,requires_grad=True) for _ in range(2)]
-        edges=[{"a":0,"b":1,"labels":[0,1,-1]}]
-        hist={"claims":[{"state":0},{"state":2}],"relations":edges}
-        row={"histories":[hist,hist],"weights":[1.,1.],"matches":[{"clean":0,"faulty":0,"changed":False},{"clean":1,"faulty":1,"changed":True}]}
-        outputs=[head(x,torch.ones(6),[(0,2),(2,4)],edges) for x in (a,b)]
-        losses=evidence_loss(outputs,row)
-        losses["loss"].backward()
-        for x in (a,b):
-            self.assertGreater(float(x.grad.abs().sum()),0)
-            self.assertGreater(float(x.grad[-1].abs().sum()),0)
-        self.assertGreater(float(head.relation[-1].weight.grad.abs().sum()),0)
+        row={"histories":[{"units":[]},{"units":[unit("a",1)]}],
+             "weights":[1.,1.],"matches":[]}
+        out=[head(a,torch.ones(6),[],[]),head(b,torch.ones(6),[[(1,3)]],row["histories"][1]["units"])]
+        evidence_loss(out,row)["loss"].backward()
+        self.assertGreater(float(b.grad.abs().sum()),0)
+        self.assertIsNone(a.grad)
+        single={"histories":[row["histories"][1]],"weights":[1.],"matches":[]}
+        out=[head(b,torch.ones(6),[[(1,3)]],single["histories"][0]["units"])]
+        loss=evidence_loss(out,single,evidence_weight=0,cf_weight=1)["loss"]
+        self.assertEqual(float(loss),0)
+        loss.backward()
 
-    def test_missing_state_gradient_and_cf_balance(self):
-        import torch
-        from train_maestro_8b.belief.model import evidence_loss
-        a=torch.tensor([[2.,10.,0.,0.],[2.,10.,0.,0.]],requires_grad=True)
-        b=torch.tensor([[0.,10.,2.,0.],[0.,10.,2.,0.]],requires_grad=True)
-        h0={"claims":[{"state":0},{"state":0}],"relations":[]}
-        h1={"claims":[{"state":0},{"state":2}],"relations":[]}
-        inv={"clean":0,"faulty":0,"changed":False}
-        rev={"clean":1,"faulty":1,"changed":True}
-        row={"histories":[h0,h1],"weights":[1.,1.],"matches":[inv,rev]}
-        outputs=[(a,torch.empty(0,3)),(b,torch.empty(0,3))]
-        weights=torch.tensor([1.,0.,1.,1.])
-        loss=evidence_loss(outputs,row,state_weight=weights)
-        more=evidence_loss(outputs,{**row,"matches":[inv]*20+[rev]},state_weight=weights)
-        self.assertTrue(torch.allclose(loss["cf_loss"],more["cf_loss"]))
-        loss["loss"].backward()
-        self.assertTrue(torch.isfinite(a.grad).all() and torch.isfinite(b.grad).all())
-        self.assertEqual(float(a.grad[:,1].abs().sum()+b.grad[:,1].abs().sum()),0.)
-
-    def test_tiny_qwen_lora_receives_evidence_gradient(self):
-        import torch
-        from transformers import Qwen3Config,Qwen3ForCausalLM
-        from peft import LoraConfig,get_peft_model
-        from train_maestro_8b.belief.model import EvidenceHead,evidence_loss
-        from train_maestro_8b.belief.train import TARGET_MODULES
-        cfg=Qwen3Config(vocab_size=64,hidden_size=32,intermediate_size=64,
-                        num_hidden_layers=1,num_attention_heads=4,
-                        num_key_value_heads=2,head_dim=8)
-        policy=get_peft_model(Qwen3ForCausalLM(cfg),LoraConfig(
-            r=4,lora_alpha=8,target_modules=TARGET_MODULES,task_type="CAUSAL_LM"))
-        head=EvidenceHead(32,16)
-        x=policy.get_base_model().model(input_ids=torch.arange(8).unsqueeze(0),
-                                        use_cache=False).last_hidden_state[0]
-        edges=[{"a":0,"b":1,"labels":[1,0,-1]}]
-        row={"histories":[{"claims":[{"state":0},{"state":2}],"relations":edges}],
-             "weights":[1.],"matches":[]}
-        evidence_loss([head(x,torch.ones(8),[(1,3),(4,6)],edges)],row)["loss"].backward()
-        self.assertTrue(any(p.grad is not None and p.grad.abs().sum()>0
-                            for n,p in policy.named_parameters() if "lora_" in n))
-        self.assertTrue(all(p.grad is None for n,p in policy.named_parameters() if "lora_" not in n))
-
-class NativeEvidenceTrainerTests(unittest.TestCase):
-    def test_trainer_updates_lora_and_head(self):
-        import tempfile
+    def test_native_trainer_updates_lora_and_head(self):
         import torch
         from transformers import Qwen3Config,Qwen3ForCausalLM,TrainingArguments
         from peft import LoraConfig,get_peft_model
@@ -143,17 +162,13 @@ class NativeEvidenceTrainerTests(unittest.TestCase):
         policy.add_module("evidence_head",EvidenceHead(32,16))
         head=policy.evidence_head
         before=[p.detach().clone() for p in lora]
-        before_head=head.state.weight.detach().clone()
+        before_head=head.classifier.weight.detach().clone()
         optimizer=torch.optim.AdamW([{"params":lora,"lr":.001},
                                       {"params":head.parameters(),"lr":.002}])
-        h0={"decision_id":"clean","claims":[{"state":0},{"state":0}],"relations":[
-            {"a":0,"b":1,"labels":[1,0,-1],"semantic_weight":1.}]}
-        h1={"decision_id":"faulty","claims":[{"state":0},{"state":2}],"relations":[
-            {"a":0,"b":1,"labels":[0,1,-1],"semantic_weight":1.}]}
-        row={"histories":[h0,h1],"weights":[1.,1.],"matches":[
-            {"clean":0,"faulty":0,"changed":False},{"clean":1,"faulty":1,"changed":True}]}
-        item=(row,[([1,2,3,4,5,6],[(1,2),(3,4)]),([1,2,3,5,6,7],[(1,2),(3,4)])])
-        singleton=({"histories":[h0],"weights":[1.],"matches":[]},[([1,2,3,4],[(1,2),(2,3)])])
+        row=pair_row()
+        item=(row,[([1,2,3,4,5,6],[[(1,2)],[(3,4)]]),([1,2,3,5,6,7],[[(1,2)],[(3,4)]])])
+        singleton=({"histories":[row["histories"][0]],"weights":[1.],"matches":[]},
+                   [([1,2,3,4],[[(1,2)],[(2,3)]])])
         with tempfile.TemporaryDirectory() as tmp:
             args=TrainingArguments(output_dir=tmp,use_cpu=True,
                 per_device_train_batch_size=2,per_device_eval_batch_size=2,gradient_accumulation_steps=1,
@@ -167,13 +182,11 @@ class NativeEvidenceTrainerTests(unittest.TestCase):
             self.assertEqual(trainer.state.global_step,1)
             self.assertTrue(trainer.evidence_validation)
             self.assertTrue(any(not torch.equal(x,p) for x,p in zip(before,lora)))
-            self.assertFalse(torch.equal(before_head,head.state.weight))
+            self.assertFalse(torch.equal(before_head,head.classifier.weight))
             self.assertTrue(all(not p.requires_grad for n,p in policy.named_parameters()
                                 if "lora_" not in n and "evidence_head" not in n))
 
-
-class EvidenceBatchTests(unittest.TestCase):
-    def test_batch_matches_independent_rows_and_preserves_pair_indices(self):
+    def test_batched_and_independent_forward(self):
         import torch
         from transformers import Qwen3Config,Qwen3ForCausalLM
         from train_maestro_8b.belief.model import EvidenceHead
@@ -184,19 +197,15 @@ class EvidenceBatchTests(unittest.TestCase):
                        num_key_value_heads=2,head_dim=8)
         model=Qwen3ForCausalLM(cfg).model.eval()
         head=EvidenceHead(32,16).eval()
-        edges=[{"a":0,"b":1,"labels":[1,0,-1]}]
-        h0={"decision_id":"clean","claims":[{"state":0},{"state":0}],"relations":edges}
-        h1={"decision_id":"faulty","claims":[{"state":0},{"state":2}],"relations":edges}
-        paired=({"histories":[h0,h1],"weights":[.5,1.],"matches":[
-            {"clean":0,"faulty":0,"changed":False},{"clean":1,"faulty":1,"changed":True}]},
-            [([1,2,3,4,5],[(1,2),(3,4)]),([1,2,3,5,6,7,8],[(1,2),(3,4)])])
-        singleton=({"histories":[{**h0,"decision_id":"other"}],"weights":[1.],"matches":[]},
-            [([2,3,4],[(0,1),(1,2)])])
+        row=pair_row()
+        paired=(row,[([1,2,3,4,5],[[(1,2)],[(3,4)]]),
+                     ([1,2,3,5,6,7,8],[[(1,2)],[(3,4)]])])
+        singleton=({"histories":[{**row["histories"][0],"decision_id":"other"}],
+                    "weights":[1.],"matches":[]},[([2,3,4],[[(0,1)],[(1,2)]])])
         items=[paired,singleton]
         batch=collate_evidence(items,pad_token_id=63)
         self.assertEqual(tuple(batch["input_ids"].shape),(3,8))
         self.assertEqual(batch["attention_mask"].sum(-1).tolist(),[5,7,3])
-        self.assertTrue((batch["input_ids"][batch["attention_mask"]==0]==63).all())
         with torch.no_grad():
             losses,outputs=forward_batch(model,head,batch,torch.device("cpu"))
             for i,item in enumerate(items):

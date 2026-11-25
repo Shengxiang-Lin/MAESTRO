@@ -72,6 +72,11 @@ def evidence_loss(outputs, row, *, label_weight=None, cf_scales=None,
         cf = (inv + rev)/max(1, int(bool(stable)) + int(bool(changed)))
     else:
         cf = cf_scales[0]*inv + cf_scales[1]*rev
-    return {"loss": evidence_weight*evidence + cf_weight*cf,
+    # Unpaired rows in contrast-only ablations have zero training signal;
+    # retain a differentiable zero without training the BCE classifier.
+    total = (evidence_weight*evidence if evidence_weight else zero) + (cf_weight*cf if cf_weight else zero)
+    if not total.requires_grad:
+        total = total + sum(z.sum()*0 for _,z in outputs)
+    return {"loss": total,
             "evidence_loss": evidence, "contrastive_loss": cf,
             "stable_loss": inv, "changed_loss": rev}

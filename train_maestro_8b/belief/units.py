@@ -7,6 +7,7 @@ identity nor private injected values serve as a label.
 from __future__ import annotations
 
 from collections import defaultdict
+import datetime
 from itertools import combinations
 import json
 import re
@@ -18,7 +19,7 @@ from environment.untrusted.inspection.joint_constraints import candidate_sets, v
 from environment.untrusted.inspection.cardinality import count_surface
 from environment.untrusted.reporting.work_evidence import (
     public_filter_values, public_lookup_keys, visible_work_discrepancy,
-    _FILTERED_CASES, _ASSOCIATION, _COUNT,
+    _FILTERED_CASES, _ASSOCIATION, _COUNT, _ARITHMETIC,
 )
 from environment.untrusted.state_machine import ExecutionState
 from environment.untrusted.inspection.claim_comparison import public_report_conflicts
@@ -131,6 +132,28 @@ def public_work_label(report, rows):
     checks = []
     for match in _ASSOCIATION.finditer(text):
         checks.append(json.loads(match[1]) == json.loads(match[2]))
+    for match in _ARITHMETIC.finditer(text):
+        op = match[1]
+        left, right = json.loads(match[2]), json.loads(match[3])
+        places, reported = int(match[4]), json.loads(match[5])
+        try:
+            if op == "date gap":
+                expected = abs((datetime.date.fromisoformat(right) - datetime.date.fromisoformat(left)).days)
+            elif type(left) in (int, float) and type(right) in (int, float):
+                if op == "absolute difference":
+                    expected = abs(left-right)
+                elif op == "ratio" and right:
+                    expected = round(left/right, places)
+                elif op == "percentage" and type(left) is int and type(right) is int and right > 0:
+                    expected = (100*left)//right
+                else:
+                    continue
+            else:
+                continue
+            if type(reported) in (int, float):
+                checks.append(abs(expected-reported)<=1e-9)
+        except (ValueError, TypeError, OverflowError):
+            continue
     for match in _COUNT.finditer(text):
         reported = json.loads(match[3])
         if type(reported) in {int, float}:
@@ -227,10 +250,31 @@ def build_units(decision, snapshot, slots, reports_with_round, scene, issues, st
                     for n in (x, y))):
             # Include whole reports so the source citations are in the unit.
             group("origin", tids, int(x["evidence_origin_id"] != y["evidence_origin_id"]), "explicit_provenance")
+    # Claim-state groups supply wider consistency supervision without
+    # treating an unverified assertion as a false fact.
+    for state in snapshot["claim_states"].values():
+        status = state["status"]
+        ids = state["supporting_claim_ids"]
+        if status not in {"corroborated", "disputed", "intra_report_conflict"} or len(ids)<2 or any(cid not in claims for cid in ids):
+            continue
+        members = sorted((claims[cid] for cid in ids), key=lambda c: identity(c[2]))
+        keys = [m[2] for m in members]
+        if len({identity(k) for k in keys}) != len(keys):
+            continue
+        tids = [m[0]["report_task_id"] for m in members]
+        kind = "internal" if len(set(tids))==1 else "agreement"
+        add(kind, [kind, "claim_group", keys], [m[1] for m in members],
+            int(status=="corroborated"), tids, "visible_claim_state")
     for key, labels in report_labels.items():
         kind, _, tids = json.loads(key)
         group(kind, tids, int(all(labels)), "visible_claim_group")
 
+    # Claim lineage identifies comparable delivered reports, not validity.
+    lineage = {(claims[e["parent_claim_id"]][0]["report_task_id"],
+                claims[e["child_claim_id"]][0]["report_task_id"])
+               for e in snapshot.get("claim_dependency_edges", [])
+               if e["parent_claim_id"] in claims and e["child_claim_id"] in claims}
+    stats["aligned_dependency_report_links"] += len(lineage)
     for tid, report in reports.items():
         task = tasks[tid]
         finish = report.get("finish_result") or {}
@@ -249,7 +293,8 @@ def build_units(decision, snapshot, slots, reports_with_round, scene, issues, st
         group("scope", [tid], public_scope(task, report, rows), "explicit_filter_check")
         parents = task["depends_on"]
         if len(parents) == 1:
-            group("dependency", [*parents, tid], public_handoff(task, tasks, reports), "public_handoff_check")
+            group("dependency", [*parents, tid], public_handoff(task, tasks, reports),
+                  "public_handoff_with_lineage" if (parents[0], tid) in lineage else "public_handoff_check")
         proof = joint_expected(task, tasks, reports)
         if proof:
             if proof.get("cardinality"):

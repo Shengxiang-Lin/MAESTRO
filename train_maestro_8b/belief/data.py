@@ -1,8 +1,9 @@
-"""Claim-level supervision derived from the frozen unified Environment export."""
+"""Evidence Unit supervision derived from the frozen Unified Dataset."""
 from __future__ import annotations
 
 import argparse
 from collections import Counter, defaultdict
+from tqdm.auto import tqdm
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -97,7 +98,22 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
     audit_output(source, verify_manifest=True)
     decisions = read_jsonl(source/"decisions.jsonl")
     verify_private_context(source,decisions=decisions)
-    cases = {r["case_id"]:r for r in read_jsonl(source/"cases.jsonl")}
+    # Ignore rejected cases; share the already matched clean reference
+    # across its variants instead of retaining a second full trajectory.
+    needed = {d["case_id"] for d in decisions}
+    cases, clean_by_ref = {}, {}
+    with (source/"cases.jsonl").open(encoding="utf-8") as handle:
+        for line in handle:
+            if not line.strip():
+                continue
+            case = json.loads(line)
+            if case["case_id"] not in needed:
+                continue
+            key = (case["scene_id"], case["clean_reference_id"])
+            case["clean"] = clean_by_ref.setdefault(key, case["clean"])
+            cases[case["case_id"]] = case
+    if set(cases) != needed:
+        raise ValueError("missing decision cases")
     labels = {r["decision_id"]: r for r in read_jsonl(source/"private/decision_labels.jsonl")}
     if set(labels) != {d["decision_id"] for d in decisions}:
         raise ValueError("private label identity mismatch")
@@ -117,7 +133,7 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
     clean_cache = {}
     by_source = defaultdict(Counter)
     by_split = defaultdict(Counter)
-    for d in decisions:
+    for d in tqdm(decisions, desc="Ground evidence units", unit="decision"):
         if d["decision_round"] <= 1 or d["generation_mode"] not in REVIEWED:
             stats["excluded_decisions"] += 1
             if d["decision_id"] in pair_ids:
@@ -183,6 +199,8 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
             stats["invariant_matches"] += sum(not m["changed"] for m in matches)
             stats["pairs_with_matches"] += bool(matches)
             stats["pairs_with_revision"] += any(m["changed"] for m in matches)
+            if not matches:
+                stats["pairs_without_aligned_units"] += 1
             for name, count in (("pairs", 1), ("changed_matches", sum(m["changed"] for m in matches)),
                                 ("invariant_matches", sum(not m["changed"] for m in matches))):
                 by_split[mapping[sid]][name] += count
