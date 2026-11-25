@@ -1,39 +1,31 @@
 # Reliability baselines for online Orchestra-o1
 
-Independent implementations under baseline/:
-- a-trust: attention-based message trust (small trained classifiers)
-- omni-decision: training-free persistent Evidence Ledger planner
-- supervisor-agent: adaptive runtime supervision (training-free)
-- gbg: training-free atomic claim-level message governance
+The three inference-only, paper-inspired online adaptations each have an
+independent Main class, runner entrypoint and final configurations. All reuse
+the original O1 execution shell, task budgets, tools and evaluation.
 
-These are paper-inspired online adaptations, not full reproductions.
+| Method | Focus | Entrypoint |
+| --- | --- | --- |
+| Omni-Decision | Persistent evidence-state planning and finish gate | baseline/omni-decision/bench_omni_decision_omnigaia.py |
+| GBG | Atomic claim-level message governance | baseline/gbg/bench_gbg_omnigaia.py |
+| SupervisorAgent | Adaptive runtime supervision | baseline/supervisor-agent/bench_supervisor_omnigaia.py |
 
-Omni-Decision uses its own Main class, with the original O1 tools, runner,
-action schema and evaluation. Use its dedicated entrypoint and final configs:
+See each method's README for its paper, adaptation differences, smoke-test
+commands and final configs for OmniGAIA and MM-BrowseComp. For example:
 
     python baseline/omni-decision/bench_omni_decision_omnigaia.py \
       --config baseline/omni-decision/config/omnigaia/final/omni_decision_omnigaia_qwen3_8b_qwen37_flash.yaml \
       --max-tasks 3 --max-concurrency 1
 
-The old advisory risk-score implementation has been removed. The legacy
-`reliability_benchmark.py --method omni-decision` entrypoint forwards to
-the dedicated planner when given an Omni-Decision config explicitly.
-See baseline/omni-decision/README.md for tests, output and limitations.
+The shared reliability_core.py exposes only public_reports(), the common
+Main-visible feedback extraction contract. All extra LLM calls are metered;
+verification actions use the original O1 round budget. Do not expose private
+oracle labels. Report task success, recovery, unnecessary verifications,
+total tokens, cost and latency.
 
-GBG uses its own message governance Main class. See baseline/gbg/README.md for its dedicated runner and final configs.
+CPU tests:
 
-SupervisorAgent uses its own Main class and final configurations. See baseline/supervisor-agent/README.md.
-
-A-Trust retains the advisory review interface:
-
-    python baseline/reliability_benchmark.py --method a-trust \
-      --config baseline/orchestra-o1/config/omnigaia/pretest/orchestra_o1_omnigaia.yaml \
-      --max-tasks 3 --max-concurrency 1 \
-      --options '{"attention_model":"/models/Qwen3-8B","classifier_dir":"/path/a_trust_head"}'
-
-    python -m unittest discover -s baseline -p 'test_reliability_baselines.py'
-
-Method options are a JSON object. A-Trust requires actual white-box weights
-and trained classifiers. All extra LLM calls are metered. Review inputs are only
-Main-delivered feedback; do not expose private oracle labels. Report task
-success, recovery, unnecessary verifications, total tokens, cost and latency.
+    python -m unittest discover -s baseline -p 'test_reliability_baselines.py' -v
+    python -m unittest discover -s baseline/omni-decision -p 'test_*.py' -v
+    python -m unittest discover -s baseline/gbg -p 'test_*.py' -v
+    python -m unittest discover -s baseline/supervisor-agent -p 'test_*.py' -v

@@ -1,13 +1,12 @@
-"""CPU/offline contract checks for the advisory module (no API and no model weights)."""
+"""CPU/offline contract checks for shared visible report extraction (no API and no model weights)."""
 from __future__ import annotations
 
-import asyncio
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from reliability_core import load_reviewer, normalize_review, public_reports
+from reliability_core import public_reports
 
 
 class BaselineTests(unittest.TestCase):
@@ -22,21 +21,24 @@ class BaselineTests(unittest.TestCase):
                  "model": "worker", "result": "-", "summary": "No source"}]},
         ])
 
-    def test_public_history_and_normalizer(self):
+    def test_public_history(self):
         self.assertEqual([x["id"] for x in self.reports],
                          ["r1.1", "r2.1", "r2.2"])
         self.assertEqual(self.reports[0]["result"], "April 2")
-        result = normalize_review({"evidence": [
-            {"report_id": "r1.1", "risk": 2, "reason": "high"},
-            {"report_id": "oracle", "risk": 0, "reason": "bad"}],
-            "suggestions": []}, self.reports)
-        self.assertEqual(len(result["evidence"]), 1)
-        self.assertEqual(result["evidence"][0]["risk"], 1.0)
+        self.assertEqual(self.reports[1]["attempt"], 2)
+        self.assertEqual(self.reports[2]["status"], "partial")
+        self.assertEqual(self.reports[2]["task"], "Find source")
 
-    def test_a_trust_fails_without_whitebox(self):
-        with self.assertRaises(ValueError):
-            asyncio.run(load_reviewer("a-trust")(
-                reports=self.reports, llm=None, options={}))
+    def test_empty_history(self):
+        self.assertEqual(public_reports([]), [])
+
+    def test_only_public_fields(self):
+        report = public_reports([{"attempt": 1, "status": "done",
+                                  "result": "visible", "oracle": "hidden",
+                                  "private_trace": "hidden"}])[0]
+        self.assertNotIn("oracle", report)
+        self.assertNotIn("private_trace", report)
+        self.assertEqual(report["result"], "visible")
 
 
 if __name__ == "__main__":
