@@ -41,12 +41,33 @@ def active_logits(logits, state_weight=None):
     return logits.masked_fill(state_weight<=0, -1e4)
 
 
+def claim_focus(row):
+    """Pair-local priorities; never alter inputs or state labels."""
+    focus = [{i for i,c in enumerate(h["claims"]) if c["state"] != 0}
+             for h in row["histories"]]
+    for selected,h in zip(focus,row["histories"]):
+        for e in h["relations"]:
+            if any(v==1 for v in e["labels"]):
+                selected.update((e["a"],e["b"]))
+    for m in row["matches"]:
+        if m["changed"]:
+            focus[0].add(m["clean"]); focus[1].add(m["faulty"])
+    for change in row.get("slot_changes", []):
+        if change["kind"] in ("modified","missing","added"):
+            for side,key in enumerate(("clean","faulty")):
+                if change[key] is not None:
+                    focus[side].add(change[key])
+    return focus
+
+
 def evidence_loss(outputs, row, *, state_weight=None, semantic_weight=None,
                   relation_weight=0.5, cf_weight=0.3, cf_scales=None,
-                  history_scale=1.0):
+                  history_scale=1.0, background_weight=0.25):
     state_loss = outputs[0][0].new_zeros(())
     relation_loss = state_loss.clone()
-    for (states,relations),history,w in zip(outputs,row["histories"],row["weights"]):
+    if not 0 < background_weight <= 1:
+        raise ValueError("background_weight must be in (0, 1]")
+    for (states,relations),history,w,focus in zip(outputs,row["histories"],row["weights"],claim_focus(row)):
         y = torch.tensor([c["state"] for c in history["claims"]],device=states.device,dtype=torch.long)
         logits = active_logits(states,state_weight)
         active = torch.ones_like(y,dtype=torch.bool) if state_weight is None else state_weight[y]>0
@@ -56,7 +77,10 @@ def evidence_loss(outputs, row, *, state_weight=None, semantic_weight=None,
             loss=F.cross_entropy(logits[active],y[active],reduction="none")
             if state_weight is not None:
                 loss=loss*state_weight[y[active]]
-            state_loss = state_loss + w*loss.mean()/history_scale
+            # Normalize relevance, not class weights, within each history.
+            relevance = states.new_tensor([1. if i in focus else background_weight
+                                           for i in range(len(y))])[active]
+            state_loss = state_loss + w*(loss*relevance).sum()/relevance.sum()/history_scale
         if len(relations):
             labels = torch.tensor([e["labels"] for e in history["relations"]],
                                   device=states.device,dtype=relations.dtype)
