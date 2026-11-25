@@ -11,9 +11,7 @@ from unittest.mock import patch
 from environment.streaming import StreamingError
 
 from environment.tests.current_stage1 import current_scene
-from environment.trusted.subagent.config import (
-    DEFAULT_CONFIG, load_reporting_config,
-)
+from environment.trusted.config import DEFAULT_CONFIG, load_config
 from environment.trusted.subagent.realize import realize_scene
 from environment.trusted.subagent.naturalize import naturalize_subtasks
 from environment.trusted.subagent.reporting import author_critic_report, trace_narrative, code_owned_result
@@ -1364,10 +1362,10 @@ class ReportingUnitTests(unittest.TestCase):
                       critic.calls[0]["candidate_finish"])
 
     def test_config_has_model_roles_and_does_not_break_oracle_mode(self):
-        cfg = load_reporting_config(DEFAULT_CONFIG)
-        self.assertEqual(cfg["model"], "local-qwen3.5-9b")
-        self.assertEqual(cfg["max_revisions"], 2)
-        self.assertTrue(str(cfg["source_subtasks"]).endswith("subtasks.jsonl"))
+        cfg = load_config(DEFAULT_CONFIG)
+        self.assertEqual(cfg["author_model"], "local-qwen3.5-9b")
+        self.assertEqual(cfg["subagent_max_revisions"], 2)
+        self.assertEqual(cfg["critic_model"], "local-qwen3.5-9b")
 
 
 class ReportingBatchTests(unittest.TestCase):

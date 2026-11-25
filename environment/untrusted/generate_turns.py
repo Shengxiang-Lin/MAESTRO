@@ -22,11 +22,11 @@ from tqdm.auto import tqdm
 from environment.untrusted.runtime.faults import FaultUnsupported
 from environment.untrusted.runtime.atomic_faults import ATOM_TO_MODE
 from .scenario.scenario_generator import make_scenario
-from .trajectory_builder import build_branch
+from .trajectory_builder import build_faulted_decision
 from environment.trusted.main.trajectory_builder import (
     _strict_reports, clean_reference_identity,
 )
-from .offline_pipeline import author_branch_reports, author_branch_main
+from .review_pipeline import author_branch_reports, author_branch_main
 from .trusted_prefix import compile_trusted_prefixes
 from .publication import _publish
 from .inspection.publication_guard import review_turn_surface
@@ -73,7 +73,7 @@ def _execute_evidence_candidate(plan: dict) -> str:
         result.update(status="skipped_unsupported", error=plan["skip_reason"])
     else:
         try:
-            episode, _, audit = build_branch(
+            episode, _, audit = build_faulted_decision(
                 scene, ctx["reports"][scene["task_id"]],
                 ctx["base"][scene["task_id"]],
                 branch_round=plan["branch_round"], faults=plan["faults"],
@@ -134,7 +134,7 @@ def _signature(inputs: tuple[Path, Path], settings: dict) -> dict:
         "trusted_prefix.py",
         "trajectory_builder.py", "generate_turns.py",
         "publication.py", "storage.py",
-        "offline_pipeline.py", "decision_reward_replay.py",
+        "review_pipeline.py", "decision_reward_replay.py",
         "runtime/evidence_operators.py",
         "../generate_question/execution/compiler.py",
         "../generate_question/execution/program_ir.py",
@@ -159,7 +159,7 @@ def _signature(inputs: tuple[Path, Path], settings: dict) -> dict:
 
 
 
-def _plan_branches(
+def _plan_fault_candidates(
     scenes: list[dict], base: dict[str, dict], *,
     branches_per_scene: int | None = None, seed: int = 17,
     round_sampling_strategy: str = "chronological",
@@ -379,7 +379,7 @@ def generate_turns(
             del base[tid]
             continue
         validated_references[tid] = (reviewed, identity)
-    planned, no_base, no_eligible = _plan_branches(
+    planned, no_base, no_eligible = _plan_fault_candidates(
         scenes, base, branches_per_scene=branches_per_scene,
         round_sampling_strategy=round_sampling_strategy, seed=seed,
     )
@@ -943,7 +943,7 @@ def generate_turns(
         }
         pools = defaultdict(list)
         for row in selection_rows:
-            if (row.get("recovery_rank") is not None
+            if (row.get("candidate_rank") is not None
                     and row["candidate_index"] not in attempted):
                 key = (
                     row["question_id"], row["feedback_round"],
@@ -951,7 +951,7 @@ def generate_turns(
                 )
                 pools[key].append(row)
         for pool in pools.values():
-            pool.sort(key=lambda row: row["recovery_rank"])
+            pool.sort(key=lambda row: row["candidate_rank"])
         accepted_by_round = Counter(
             (row["question_id"], row["feedback_round"])
             for row in selection_rows
@@ -1027,7 +1027,7 @@ def generate_turns(
             if row["selection_reason"] == "no_legal_current_decision_or_no_visible_issue"
             else "duplicate"
             if row["selection_reason"] == "duplicate_public_issue_and_action"
-            else "budget_reserve" if row["recovery_rank"] is not None
+            else "budget_reserve" if row["candidate_rank"] is not None
             else "other_unselected"
             for row in selection_rows
         ).items()
@@ -1049,7 +1049,7 @@ def generate_turns(
         Counter(
             row["realized_scenario"] for row in selection_rows
             if not row["selected_for_language_review"]
-            and row["recovery_rank"] is not None
+            and row["candidate_rank"] is not None
         ).items()
     ))
     selection_stats["candidates_selected_for_language_review"] = len(attempted)
@@ -1078,14 +1078,6 @@ def generate_turns(
         if row.get("candidate_index") in attempted
         and published_decision(row["candidate_index"])
     ]
-    selection_stats["published_answer_impact_distribution"] = dict(sorted(
-        Counter(row.get("answer_impact") or "not_evaluated"
-                for row in published_rows).items()
-    ))
-    selection_stats["published_recovery_effect_distribution"] = dict(sorted(
-        Counter(row.get("recovery_effect") or "unknown"
-                for row in published_rows).items()
-    ))
     selection_stats["published_by_perturbation"] = dict(sorted(Counter(
         describe(row.get("atom_kind"))["operation"] for row in published_rows
     ).items()))

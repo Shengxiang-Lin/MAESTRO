@@ -45,14 +45,16 @@ fault or Gold value never establishes an observable witness.
 - `runtime/`: actual atomic faults, evidence requests and replay
 - `inspection/`, `state_machine.py`: Main-visible claim/source/dependency
   state and independent contradictions
-- `reporting/`, `offline_pipeline.py`: Sub-Agent feedback naturalization,
+- `reporting/`, `review_pipeline.py`: Sub-Agent feedback naturalization,
   Main Author/Critic and guarded next action
 - `publication.py`: separate positive turns, failed trials and private
   audit/supervision labels
 - `generate_turns.py`: bounded candidate orchestration and resumable
   untrusted 4A/4B/4C journals
 
-The only execution unit is `single_turn`, not multi-round recovery. The
+The only execution unit is `single_turn`, not multi-round recovery.
+Candidate diagnostics use `candidate_rank` within each distinct policy pool;
+no placeholder global recovery or future answer-impact statistics are emitted. The
 internal `scenario_mode` label also uses `single_turn`. A positive sample
 means a legal reviewed Main decision based on the **currently visible**
 feedback; it does not establish eventual answer correctness or global task

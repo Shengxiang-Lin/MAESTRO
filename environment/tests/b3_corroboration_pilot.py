@@ -17,7 +17,7 @@ from environment.trusted.subagent.realize import realize_scene
 from environment.trusted.subagent.reporting import code_owned_result
 from environment.trusted.main.trajectory_builder import build_episode
 from environment.untrusted.runtime.faults import Fault
-from environment.untrusted.trajectory_builder import build_branch
+from environment.untrusted.trajectory_builder import build_faulted_decision
 from environment.untrusted.scenario.single_turn_selection import (
     current_public_witness,
 )
@@ -115,7 +115,7 @@ def run_pilot(*, target_scenes: int = 2, max_scene_scan: int = 50,
         for target in incoming:
             for variant in range(max_fault_variants):
                 try:
-                    _, turns, audit = build_branch(
+                    _, turns, audit = build_faulted_decision(
                         scene, reports, base,
                         branch_round=round_number,
                         faults=[Fault(

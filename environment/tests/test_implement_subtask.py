@@ -9,7 +9,7 @@ from pathlib import Path
 
 from environment.__main__ import parser
 from environment.tests.current_stage1 import current_scene
-from environment.trusted.subagent.config import (
+from environment.trusted.config import (
     DEFAULT_CONFIG, load_config,
 )
 from environment.trusted.subagent.realize import realize_scene

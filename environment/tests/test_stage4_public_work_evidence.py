@@ -15,7 +15,7 @@ from environment.untrusted.runtime.faults import Fault, FaultUnsupported
 from environment.untrusted.runtime.atomic_faults import (
     AtomicFault, probe_atoms,
 )
-from environment.untrusted.trajectory_builder import build_branch
+from environment.untrusted.trajectory_builder import build_faulted_decision
 from environment.untrusted.state_machine import (
     ExecutionState, deterministic_report,
 )
