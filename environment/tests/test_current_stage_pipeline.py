@@ -13,7 +13,7 @@ from environment.generate_question.planning.spec import spec_issues
 from environment.generate_question.auditing.quality import validate_replay
 from environment.trusted.subagent.realize import realize_scene
 from environment.trusted.main.trajectory_builder import build_episode
-from environment.untrusted.trajectory_builder import build_branch
+from environment.untrusted.trajectory_builder import build_faulted_decision
 from environment.untrusted.runtime.faults import Fault
 
 
@@ -146,7 +146,7 @@ class CurrentStagePipelineTests(unittest.TestCase):
         self.assertTrue(private)
         self.assertEqual(episode["trajectory"][-1]["action"], "complete")
         target = scene["macro_graph"]["reference_waves"][0][0]
-        pending, damaged_turns, audit = build_branch(
+        pending, damaged_turns, audit = build_faulted_decision(
             scene, reports, episode, branch_round=2,
             faults=[Fault(target, "missing")],
         )

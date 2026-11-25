@@ -71,3 +71,5 @@ difficulty buckets; the two YAGO hop bounds are independent.
 obligation sampling, not a quota on accepted Scenes. Use a fresh output
 directory for a new structural batch. Historical frozen Scenes remain
 replayable; old generation YAML difficulty keys are intentionally rejected.
+
+For a custom batch root, `generate-untrusted-turns` accepts explicit `--scenes`, `--reports`, `--clean-episodes` and `--output-dir`. All must match the same Trusted reference. For exploratory joint-candidate settings, override `joint_candidate_probability` in a copy of `questions.yaml` rather than maintaining a separate historical pilot config.

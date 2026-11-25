@@ -179,12 +179,12 @@ class DeterministicRewardTests(unittest.TestCase):
         # Real deterministic Stage4 branch, without any LLM calls.
         from environment.tests.stage4_fixtures import sample
         from environment.untrusted.runtime.faults import Fault
-        from environment.untrusted.trajectory_builder import build_branch
+        from environment.untrusted.trajectory_builder import build_faulted_decision
         from train_maestro_8b.data.backfill_rewards import replay_reward_states
 
         scene, reports, base = sample(0)
         target = scene["macro_graph"]["reference_waves"][0][0]
-        episode, turns, audit = build_branch(
+        episode, turns, audit = build_faulted_decision(
             scene, reports, base, branch_round=2,
             faults=[Fault(target, "missing")],
         )

@@ -96,6 +96,20 @@ class CanonicalStagePathsTests(TestCase):
             Path("environment/data/pilots/trusted"),
         )
 
+    def test_untrusted_cli_accepts_explicit_matching_clean_episodes(self):
+        with patch("environment.__main__.generate_untrusted_from_config",
+                   return_value={"status": "done"}) as generate:
+            result = main([
+                "generate-untrusted-turns", "--config", str(UNTRUSTED),
+                "--scenes", "batch/trusted/main/accepted_scenes.jsonl",
+                "--reports", "batch/trusted/subagent/subtasks.jsonl",
+                "--clean-episodes", "batch/trusted/main/episodes.jsonl",
+                "--output-dir", "batch/untrusted",
+            ])
+        self.assertEqual(result, 0)
+        self.assertEqual(generate.call_args.kwargs["clean_episodes_path"],
+                         Path("batch/trusted/main/episodes.jsonl"))
+
     def test_batched_evidence_is_private_not_in_public_sft(self):
         from environment.untrusted.inspection.visible_claim_state import (
             audit_visible_claim_states,

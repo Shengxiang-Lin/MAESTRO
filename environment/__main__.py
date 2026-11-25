@@ -53,6 +53,8 @@ def parser() -> argparse.ArgumentParser:
     untrusted.add_argument("--config", type=Path, default=UNTRUSTED_CONFIG)
     untrusted.add_argument("--scenes", type=Path)
     untrusted.add_argument("--reports", type=Path)
+    untrusted.add_argument("--clean-episodes", type=Path,
+                           help="Matching reviewed Trusted Main episodes")
     untrusted.add_argument("--output-dir", type=Path)
     untrusted.add_argument("--max-scenes", type=int)
     untrusted.add_argument("--branches-per-scene", type=int)
@@ -92,6 +94,7 @@ def main(argv: list[str] | None = None) -> int:
     if cli.command == "generate-untrusted-turns":
         overrides = _cli_overrides(cli, (
             ("scenes", "scenes_path"), ("reports", "reports_path"),
+            ("clean_episodes", "clean_episodes_path"),
             ("output_dir", "output_dir"), ("max_scenes", "max_scenes"),
             ("branches_per_scene", "branches_per_scene"),
             ("workers", "workers"), ("mode", "mode"),

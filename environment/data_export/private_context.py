@@ -28,13 +28,6 @@ def _write_jsonl(path: Path, rows: list[dict]) -> None:
     temp.replace(path)
 
 
-def _write_json(path: Path, obj: dict) -> None:
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n",
-                    encoding="utf-8")
-    temp.replace(path)
-
-
 def collect_private_context(
     scenes: dict[str, dict], decisions: list[dict], claim_path: Path,
 ) -> tuple[list[dict], list[dict], dict]:
