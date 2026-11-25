@@ -30,8 +30,9 @@ def _write_jsonl(path: Path, rows: list[dict]) -> None:
 
 def collect_private_context(
     scenes: dict[str, dict], decisions: list[dict], claim_path: Path,
+    *, trusted_claims=(),
 ) -> tuple[list[dict], list[dict], dict]:
-    """Keep only selected Scenes and exact published Stage4 pre-action claims."""
+    """Keep only selected Scenes and exact Trusted/Untrusted pre-action claims."""
     selected_scene_ids = {row["scene_id"] for row in decisions}
     if not selected_scene_ids <= scenes.keys():
         raise ValueError("private_context_unknown_scene")
@@ -45,34 +46,35 @@ def collect_private_context(
     required = {
         (row["case_id"], row["decision_round"])
         for row in decisions
-        if row["source"] == "untrusted" and row["decision_round"] > 1
+        if row["decision_round"] > 1
     }
     scene_for_case = {
         row["case_id"]: row["scene_id"] for row in decisions
-        if row["source"] == "untrusted"
     }
     claims = []
     found = set()
+    records = list(trusted_claims)
     if claim_path.is_file():
-        for record in read_jsonl(claim_path):
-            case, rnd = record.get("round_sample_id"), record.get("main_can_act_from_round")
-            if (not isinstance(case, str) or type(rnd) is not int
-                    or rnd < 2 or record.get("schema") != CLAIM_SCHEMA
-                    or record.get("private_only") is not True):
-                raise ValueError("private_context_invalid_claim_snapshot")
-            key = (case, rnd)
-            if key not in required:
-                continue
-            if key in found:
-                raise ValueError("private_context_duplicate_claim_snapshot")
-            if record.get("task_id") != scene_for_case[case]:
-                raise ValueError("private_context_claim_scene_mismatch")
-            for claim in record.get("claim_nodes", []):
-                observed = claim.get("observed_in_round")
-                if type(observed) is not int or not 1 <= observed < rnd:
-                    raise ValueError("private_context_future_claim")
-            found.add(key)
-            claims.append(record)
+        records.extend(read_jsonl(claim_path))
+    for record in records:
+        case, rnd = record.get("round_sample_id"), record.get("main_can_act_from_round")
+        if (not isinstance(case, str) or type(rnd) is not int
+                or rnd < 2 or record.get("schema") != CLAIM_SCHEMA
+                or record.get("private_only") is not True):
+            raise ValueError("private_context_invalid_claim_snapshot")
+        key = (case, rnd)
+        if key not in required:
+            continue
+        if key in found:
+            raise ValueError("private_context_duplicate_claim_snapshot")
+        if record.get("task_id") != scene_for_case[case]:
+            raise ValueError("private_context_claim_scene_mismatch")
+        for claim in record.get("claim_nodes", []):
+            observed = claim.get("observed_in_round")
+            if type(observed) is not int or not 1 <= observed < rnd:
+                raise ValueError("private_context_future_claim")
+        found.add(key)
+        claims.append(record)
     claims.sort(key=lambda x: (x["round_sample_id"], x["main_can_act_from_round"]))
     return scene_rows, claims, {
         "scene_count": len(scene_rows),
@@ -85,12 +87,12 @@ def collect_private_context(
 
 def publish_private_context(
     output_dir: Path, *, scenes: dict[str, dict], decisions: list[dict],
-    claim_path: Path, manifest: dict,
+    claim_path: Path, manifest: dict, trusted_claims=(),
 ) -> dict:
     """Write private evaluator inputs and bind them to the base manifest."""
     root = Path(output_dir)
     scene_rows, claim_rows, counts = collect_private_context(
-        scenes, decisions, Path(claim_path)
+        scenes, decisions, Path(claim_path), trusted_claims=trusted_claims
     )
     if counts["missing_claim_snapshots"]:
         raise ValueError("private_context_missing_required_claims:"
@@ -147,12 +149,14 @@ def verify_private_context(
     expected_claims = {
         (row["case_id"], row["decision_round"])
         for row in decisions
-        if row["source"] == "untrusted" and row["decision_round"] > 1
+        if row["decision_round"] > 1
     }
+    scene_for_case = {row["case_id"]: row["scene_id"] for row in decisions}
     seen = set()
     for claim in claims:
         key = (claim.get("round_sample_id"), claim.get("main_can_act_from_round"))
-        if key not in expected_claims or key in seen:
+        if (key not in expected_claims or key in seen
+                or claim.get("task_id") != scene_for_case[key[0]]):
             raise ValueError("unified_private_claim_identity_mismatch")
         if claim.get("schema") != CLAIM_SCHEMA or claim.get("private_only") is not True:
             raise ValueError("unified_private_claim_schema_mismatch")

@@ -181,6 +181,12 @@ def run_pilot(output_dir: Path, *, count: int = 4,
     if (unified["evidence_context"]["trusted_reports"] != len(reports)
             or unified["evidence_context"]["untrusted_attempts"] != len(public)):
         raise RuntimeError("stage234_pilot_evidence_context_mismatch")
+    if (unified["decision_reward_states_by_source"] != {
+            "clean": len(turns), "untrusted": len(public)}
+            or unified["missing_decision_reward_states"] != 0
+            or unified["private_context"]["required_claim_snapshots"]
+            != len(turns) - len(episodes) + len(public)):
+        raise RuntimeError("paired_pilot_shared_reward_coverage_mismatch")
     if (unified["accepted_fault_cases"] != len(public)
             or unified["decision_sources"].get("untrusted") != len(public)):
         raise RuntimeError("stage234_pilot_single_turn_export_mismatch")
