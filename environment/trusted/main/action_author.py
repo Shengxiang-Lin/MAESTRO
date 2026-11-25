@@ -138,9 +138,10 @@ Parallel investigations need distinct source-specific instructions, not
 a shared generic sentence. Do not copy reference instructions verbatim.
 Do not write tool names, models or internal task identifiers.
 
-For each context, write ONE natural handoff of 25–700 characters: explain
-why the investigation is needed, using available user clues or ALREADY
-returned Sub-Agent results. On the first round, do not imply a previous
+For each context, include only the relevant handoff information needed
+for the investigation, using available user clues or ALREADY returned
+Sub-Agent results. Prefer concise prose; an empty string is acceptable
+if the instruction already provides all necessary context. On the first round, do not imply a previous
 Sub-Agent retrieval. Previously returned result strings are attached
 separately after generation; there is no need to copy them in full.
 Do not invent source content, outcomes, errors, retries or future facts.
@@ -640,12 +641,8 @@ def _stage3_task_prose_issues(
             continue
         if not isinstance(context, str):
             issues.append(f"task_{i}_authored_context_invalid")
-            continue
-        if not 25 <= len(context.strip()) <= 700:
-            # Still check the instruction for other independent errors
-            # (e.g. generic templates): a single revision should repair
-            # both issues instead of burning two model retries.
-            issues.append(f"task_{i}_authored_context_invalid")
+            # Continue checking independent instruction errors as well.
+            context = ""
         if instruction.strip() == expected["target_instruction"].strip():
             if not expected.get("semantic_contract"):
                 issues.append(f"task_{i}_instruction_not_naturalized")
@@ -704,11 +701,10 @@ def _stage3_task_prose_repair_guidance(
             label = f"Task {index + 1}: "
             if kind == "authored_context_invalid":
                 guidance.append(
-                    label + "Return context as a string of 25–700 "
-                    "characters. Write one sentence explaining the "
-                    "specific clue/source and WHY this task follows; "
-                    "do not paste the full earlier result because the "
-                    "application appends the evidence separately."
+                    label + "Return context as a string. Include relevant "
+                    "visible clues or earlier findings when needed; "
+                    "an empty string is acceptable if the instruction "
+                    "is self-contained. Avoid unnecessary duplication."
                 )
             elif kind.startswith("condition_missing:"):
                 step_number = int(kind.split(":", 1)[1])
@@ -825,12 +821,10 @@ def _stage3_compile_task_prose(
         context = item["context"].strip()
         if expected["needs_upstream"]:
             evidence = expected["context"]
-            # _prior_context has a 3200-character bound; the O1 action
-            # contract permits 3500 characters in total.
-            available = 3500 - len(evidence) - 2
-            # Evidence is appended exactly once, even if the author copied it.
+            # Preserve the authored handoff without a character quota.
+            # Append the existing upstream evidence exactly once.
             context = context.replace(evidence, "").strip()
-            context = (context[:available].rstrip() + "\n\n" if context else "") + evidence
+            context = (context + "\n\n" if context else "") + evidence
         tasks[i]["task_instruction"] = instruction
         tasks[i]["context"] = context
     return {
@@ -903,7 +897,7 @@ def action_issues(action: dict, assignments: list[dict],
         tools = task.get("tools")
         if not isinstance(instruction, str) or not 35 <= len(instruction) <= (4500 if expected.get("semantic_contract") else 1500):
             errors.append(f"task_{i}_invalid_instruction")
-        if not isinstance(context, str) or not 10 <= len(context) <= 3500:
+        if not isinstance(context, str):
             errors.append(f"task_{i}_invalid_context")
         if model != expected["model"]:
             errors.append(f"task_{i}_model_mismatch")
@@ -1506,7 +1500,6 @@ def author_delegate_action(
                         upstream = expected["context"]
                         if "Previously returned result:" not in context:
                             context = upstream + " " + context
-                        context = context[:3500]
                     compiled_tasks.append({
                         "task_instruction": instruction,
                         "context": context,

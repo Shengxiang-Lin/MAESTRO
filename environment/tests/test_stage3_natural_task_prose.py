@@ -199,7 +199,8 @@ class CriticDispatchBoundaryTests(unittest.TestCase):
         self.assertIn("which specific clue/identifier/date/relationship", prompt)
         self.assertIn("Mention each permitted source ID literally", prompt)
         self.assertIn("Parallel investigations need distinct", prompt)
-        self.assertIn("ONE natural handoff of 25–700 characters", prompt)
+        self.assertIn("include only the relevant handoff information", prompt)
+        self.assertNotIn("25–700", prompt)
         self.assertIn("Do not write tool names, models or internal task identifiers", prompt)
         self.assertIn("An earlier successful intermediate lookup is not a failed task", prompt)
         self.assertNotIn("ALREADY ASSIGNED", prompt)
@@ -429,7 +430,7 @@ class FrozenTaskProseTests(unittest.TestCase):
         self.assertEqual(action["params"]["tasks"][0]["tools"],
                          template["params"]["tasks"][0]["tools"])
 
-    def test_retry_hints_target_context_length_and_generic_prose(self):
+    def test_retry_hints_target_context_type_and_generic_prose(self):
         scene = current_scene(0)
         target = next(
             t for t in scene["macro_graph"]["tasks"]
@@ -447,7 +448,8 @@ class FrozenTaskProseTests(unittest.TestCase):
             failures, [assignment],
         )
         self.assertEqual(len(guidance), 2)
-        self.assertTrue(any("25–700" in item for item in guidance))
+        self.assertTrue(any("Return context as a string" in item for item in guidance))
+        self.assertFalse(any("25–700" in item for item in guidance))
         self.assertTrue(any(
             assignment["source_ids"][0] in item for item in guidance
         ))
@@ -456,9 +458,7 @@ class FrozenTaskProseTests(unittest.TestCase):
         ))
         self.assertFalse(any("work_M" in item for item in guidance))
 
-        # Both errors must be collected from a single invalid draft.
-        # Previously the too-short context caused an early continue,
-        # hiding the generic instruction until a later LLM retry.
+        # Invalid context type must not hide an independent instruction error.
         simultaneous = _stage3_task_prose_issues({
             "reasoning": (
                 "The current source investigation can establish "
@@ -470,7 +470,7 @@ class FrozenTaskProseTests(unittest.TestCase):
                     "described in the user question for the assigned "
                     "investigation, without checking later sources."
                 ),
-                "context": "Follow up.",
+                "context": None,
             }],
         }, [assignment], prompt=scene["question"])
         self.assertIn("task_0_authored_context_invalid", simultaneous)
@@ -495,7 +495,7 @@ class FrozenTaskProseTests(unittest.TestCase):
                                 "described in the user question for the assigned "
                                 "investigation, without checking later sources."
                             ),
-                            "context": "Follow up.",
+                            "context": None,
                         }],
                     }
                 slot = request["pending_investigations"][0]
@@ -519,7 +519,7 @@ class FrozenTaskProseTests(unittest.TestCase):
         self.assertEqual(status["attempts"], 2)
         self.assertEqual(len(author.requests), 2)
         self.assertTrue(any(
-            "25–700" in text
+            "Return context as a string" in text
             for text in author.requests[1]["repair_guidance"]
         ))
         self.assertTrue(any(
@@ -530,6 +530,29 @@ class FrozenTaskProseTests(unittest.TestCase):
                          assignment["model"])
         self.assertEqual(action["params"]["tasks"][0]["tools"],
                          assignment["tools"])
+
+    def test_context_length_is_not_a_prose_rejection(self):
+        scene = current_scene(0)
+        task = next(t for t in scene["macro_graph"]["tasks"]
+                    if t["source_ids"] and not t["depends_on"])
+        assignment = _assignment(task, source_catalog(scene), {})
+        for context in ("", "Use these clues.", "Visible clues. " * 100,
+                        "Visible clues. " * 300):
+            draft = {
+                "reasoning": "Inspect the available evidence.",
+                "tasks": [{
+                    "task_instruction": assignment["target_instruction"],
+                    "context": context,
+                }],
+            }
+            errors = _stage3_task_prose_issues(
+                draft, [assignment], prompt=scene["question"],
+            )
+            self.assertNotIn("task_0_authored_context_invalid", errors)
+        draft["tasks"][0]["context"] = None
+        self.assertIn("task_0_authored_context_invalid",
+                      _stage3_task_prose_issues(
+                          draft, [assignment], prompt=scene["question"]))
 
     def test_guard_blocks_invented_identifiers_or_missing_sources(self):
         scene = current_scene(0)
