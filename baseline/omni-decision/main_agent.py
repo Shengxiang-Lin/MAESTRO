@@ -4,10 +4,11 @@ import json
 from copy import deepcopy
 from pydantic import PrivateAttr
 from orchestra.base_main_agent import BaseMainAgent
-from orchestra.common.utils import parse_json_response
 from reliability_core import public_reports
-from critic import initialize, review, check_answer
+from critic import (initialize, review, check_answer, recheck_pending,
+                    ask_json, CriticOutputError)
 from ledger import EvidenceLedger
+from evidence_reports import tool_observations, review_windows, planner_report
 
 
 class OmniDecisionMainAgent(BaseMainAgent):
@@ -17,6 +18,7 @@ class OmniDecisionMainAgent(BaseMainAgent):
     _latest: list = PrivateAttr(default_factory=list)
     _gate: dict = PrivateAttr(default_factory=dict)
     _feedback: str = PrivateAttr(default="")
+    _observations: dict = PrivateAttr(default_factory=dict)
 
     def reset(self, env_info):
         super().reset(env_info)
@@ -26,6 +28,15 @@ class OmniDecisionMainAgent(BaseMainAgent):
         self._latest = []
         self._gate = {}
         self._feedback = ""
+        self._observations = {}
+
+    def _update_context(self, action, params, result):
+        super()._update_context(action, params, result)
+        if action == "delegate_task":
+            members = result.get("subtask_results") or [result]
+            for index, member in enumerate(members, 1):
+                rid = f"r{self.attempt}.{index}"
+                self._observations[rid] = tool_observations(member, rid)
 
     async def _refresh(self):
         if not self._initialized:
@@ -38,16 +49,24 @@ class OmniDecisionMainAgent(BaseMainAgent):
         self._latest = [r for r in public_reports(self.task_entries)
                         if r["id"] not in self._seen]
         for report in self._latest:
+            report["observations"] = self._observations.pop(report["id"], [])
             if self.mask_model_names:
                 report["agent"] = self.model_to_alias.get(report["agent"], report["agent"])
         if self._latest:
-            verdict = await review(self.llm, self.instruction,
-                                   self._ledger.view(), self._latest)
-            self._ledger.apply(verdict, self._latest)
+            for reports in review_windows(self._latest):
+                verdict = await review(self.llm, self.instruction,
+                                       self._ledger.view(), reports)
+                self._ledger.apply(verdict, reports)
             self._seen.update(r["id"] for r in self._latest)
+        # Dependencies can close in another report/window/round. Revalidate retained
+        # atoms against the now-known entities; never blindly promote stale evidence.
+        while self._ledger.pending_candidates():
+            verdict = await recheck_pending(self.llm, self.instruction, self._ledger)
+            self._ledger.recheck(verdict)
+        self._latest = [planner_report(r) for r in self._latest]
 
     def _build_prompt(self, *, context, subtask_history, attempt_index):
-        state = {"ledger": self._ledger.view(), "latest_reports": self._latest,
+        state = {"ledger": self._ledger.control_view(), "latest_reports": self._latest,
                  "delivered_report_count": len(self._seen),
                  "finish_feedback": self._feedback}
         prompt = super()._build_prompt(
@@ -59,7 +78,11 @@ class OmniDecisionMainAgent(BaseMainAgent):
                 "DECISION PROCESS:\nUse the persistent Evidence Ledger and latest "
                 "reports. Only currently usable facts may be treated as established "
                 "premises. A done status alone does not establish truth. Resolve "
-                "conflicts or open blocking needs with targeted delegation. Never "
+                "conflicts or required_open needs with targeted delegation. Every "
+                "required fact and computation slot must be filled, including slots "
+                "mistakenly marked blocking=false. Supplementary background alone "
+                "may remain open. Do not repeatedly request a modality that cannot "
+                "contain the fact; use the source required by the question. Never "
                 "reuse facts whose prerequisites changed or are unresolved. Complete "
                 "only when the ledger is ready and supports the answer. On the last "
                 "attempt give the best supported answer if further delegation is "
@@ -72,9 +95,14 @@ class OmniDecisionMainAgent(BaseMainAgent):
         if not isinstance(answer, str) or not answer.strip():
             return False, "Missing nonempty answer"
         if not self._ledger.ready():
-            return False, "Evidence closure incomplete"
+            diagnosis = {"required_open": self._ledger.required_open(),
+                         "conflicts": self._ledger.control_view()["conflicts"],
+                         "gaps": {k: self._ledger.needs[k]
+                                  for k in self._ledger.required_open()},
+                         "recent_issues": self._ledger.issues[-5:]}
+            return False, "Evidence closure incomplete: " + json.dumps(diagnosis, ensure_ascii=False)
         verdict = await check_answer(self.llm, self.instruction,
-                                     self._ledger.view(), answer)
+                                     self._ledger.control_view(), answer)
         if verdict.get("verdict") == "PASS":
             return True, str(verdict.get("reason", ""))
         if verdict.get("verdict") != "BLOCK":
@@ -105,13 +133,32 @@ class OmniDecisionMainAgent(BaseMainAgent):
         self._gate["blocked_response"] = response
         prompt = self._build_prompt(context="", subtask_history="",
                                     attempt_index=self.attempt)
-        response = await self.llm(prompt + "\nCompletion blocked. "
-                                  "Return a targeted delegate_task action now.")
-        revised = parse_json_response(response)
-        if isinstance(revised, dict) and revised.get("action") == "delegate_task":
-            return revised, response
-        self._gate["replan_failed"] = True
-        return {"action": "error", "params": {}}, response
+        def validate_replan(revised):
+            if revised.get("action") != "delegate_task":
+                raise ValueError("completion is blocked; allowed action is delegate_task")
+            tasks = (revised.get("params") or {}).get("tasks")
+            if (not isinstance(tasks, list) or not tasks
+                    or any(not isinstance(t, dict)
+                           or not isinstance(t.get("task_instruction"), str)
+                           or not t["task_instruction"].strip() for t in tasks)):
+                raise ValueError("delegate_task requires nonempty targeted tasks")
+
+        try:
+            revised = await ask_json(self.llm, prompt + "\nCompletion blocked. "
+                "Use the gap diagnosis and usable prerequisite values to return "
+                "a targeted delegate_task. Include those values and source constraints "
+                "in each task's context. A complete action is not permitted here.",
+                phase="replan", validate=validate_replan)
+            return revised, json.dumps(revised, ensure_ascii=False)
+        except CriticOutputError as exc:
+            # Paper's bounded finalization revision exit, explicitly distinguished
+            # from verified completion; do not spend remaining rounds on error loops.
+            self._gate.update(replan_failed=True, forced_answer=True,
+                              stop_reason="revision_budget_exhausted", revision_error=str(exc))
+            answer = (decision.get("params") or {}).get("answer")
+            if not isinstance(answer, str) or not answer.strip():
+                decision = {"action": "complete", "params": {"answer": "Insufficient evidence."}}
+            return decision, response
 
     async def step(self, observation, history, **kwargs):
         await self._refresh()
@@ -119,7 +166,7 @@ class OmniDecisionMainAgent(BaseMainAgent):
         before = self._ledger.view()
         action, response = await super().step(observation, history, **kwargs)
         action["decision_record"] = {
-            "method": "omni-decision-tf", "ledger_before": before,
+            "method": "omni-decision-tf-v2", "ledger_before": before,
             "ledger_after_gate": self._ledger.view(),
             "new_report_ids": [r["id"] for r in self._latest],
             "finish_gate": deepcopy(self._gate),

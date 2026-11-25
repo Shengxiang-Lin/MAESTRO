@@ -22,12 +22,14 @@ class EvidenceLedger:
         for item in entries:
             key, desc = item.get("id"), item.get("description")
             deps, blocking = item.get("depends_on", []), item.get("blocking", True)
+            kind = item.get("kind", "fact")
             if (not isinstance(key, str) or not key.strip() or key in self.needs
                     or not isinstance(desc, str) or not desc.strip()
                     or not isinstance(deps, list) or any(d not in self.needs for d in deps)
-                    or not isinstance(blocking, bool)):
+                    or not isinstance(blocking, bool)
+                    or kind not in ("fact", "computation", "supplementary")):
                 raise ValueError(f"invalid need: {item}")
-            self.needs[key] = {"description": desc, "blocking": blocking,
+            self.needs[key] = {"description": desc, "blocking": blocking, "kind": kind,
                                "depends_on": list(dict.fromkeys(deps))}
 
     def usable(self, key):
@@ -40,7 +42,31 @@ class EvidenceLedger:
     def ready(self):
         return (any(n["blocking"] for n in self.needs.values())
                 and not self.conflicts
-                and all(self.usable(k) for k, n in self.needs.items() if n["blocking"]))
+                and all(self.usable(k) for k, n in self.needs.items()
+                        if n["blocking"] or n.get("kind", "fact") != "supplementary"))
+
+    def required_open(self):
+        return [k for k, n in self.needs.items() if not self.usable(k)
+                and (n["blocking"] or n.get("kind", "fact") != "supplementary")]
+
+    def control_view(self):
+        """Current control state, not the append-only audit/event history."""
+        usable = {k: deepcopy(v) for k, v in self.facts.items() if self.usable(k)}
+        support = {v["evidence_id"] for v in usable.values()}
+        support.update(e for ids in self.conflicts.values() for e in ids)
+        return {"needs": deepcopy(self.needs), "facts": usable,
+                "evidence": [{k: deepcopy(v) for k, v in e.items() if k != "source_context"}
+                             for e in self.evidence if e["id"] in support],
+                "conflicts": deepcopy(self.conflicts),
+                "open_needs": [k for k in self.needs if not self.usable(k)],
+                "required_open": self.required_open(), "ready": self.ready(),
+                "pending": [{k: e[k] for k in ("id", "need_id", "value", "source")}
+                            for e in self.pending_candidates()], "issues": self.issues[-5:]}
+
+    def pending_candidates(self):
+        """Only never-committed atoms whose prerequisites now permit rechecking."""
+        return [deepcopy(e) for e in self.evidence if e.get("state") == "pending"
+                and all(self.usable(d) for d in self.needs[e["need_id"]]["depends_on"])]
 
     def view(self):
         state = deepcopy(asdict(self))
@@ -53,6 +79,10 @@ class EvidenceLedger:
             raise ValueError("invalid reopen IDs")
         for key in ids:
             self.facts.pop(key, None)
+            # Explicitly reopened evidence must not silently re-close the need.
+            for atom in self.evidence:
+                if atom["need_id"] == key:
+                    atom["state"] = "reopened"
         self.issues.append(reason)
 
     def apply(self, verdict, reports):
@@ -67,6 +97,32 @@ class EvidenceLedger:
             staged._apply_update(update, by_id)
         self.__dict__.update(staged.__dict__)
 
+    def recheck(self, verdict):
+        """Commit a fresh critic judgment of an existing, provenance-bound atom."""
+        staged = deepcopy(self)
+        candidates = {e["id"] for e in staged.pending_candidates()}
+        updates = verdict.get("rechecks")
+        if not isinstance(updates, list):
+            raise ValueError("rechecks must be a list")
+        seen = set()
+        for update in updates:
+            eid, label, reason = (update.get(k) for k in ("evidence_id", "verdict", "reason"))
+            if (eid not in candidates or eid in seen
+                    or label not in ("sufficient", "partial", "conflicting", "resolve")
+                    or not isinstance(reason, str) or not reason.strip()):
+                raise ValueError("invalid pending-evidence recheck")
+            seen.add(eid)
+            atom = next(e for e in staged.evidence if e["id"] == eid)
+            atom["verdict"], atom["reason"] = label, reason
+            atom["state"] = "partial" if label == "partial" else "reviewed"
+            if label != "partial":
+                staged._commit(atom)
+            else:
+                atom.pop("source_context", None)
+        if seen != candidates:
+            raise ValueError("recheck must judge each eligible pending atom")
+        self.__dict__.update(staged.__dict__)
+
     def _apply_update(self, update, reports):
         key, rid = update.get("need_id"), update.get("report_id")
         label = update.get("verdict")
@@ -75,30 +131,56 @@ class EvidenceLedger:
                 or label not in ("sufficient", "partial", "conflicting", "resolve")
                 or not all(isinstance(x, str) for x in (value, quote, reason))):
             raise ValueError(f"invalid update: {update}")
-        observed = " ".join(str(reports[rid].get(k, "")) for k in
-                            ("result", "summary", "trace_summary"))
+        report = reports[rid]
+        source_id = update.get("source_id")
+        observations = report.get("observations", [])
+        if observations:
+            source = next((o for o in observations if o["id"] == source_id), None)
+            if source is None:
+                raise ValueError("updates with tool observations require a valid source_id")
+            observed = source["text"] if source.get("success") else ""
+            provenance = {k: deepcopy(v) for k, v in source.items() if k != "text"}
+        else:
+            # Historical/report-only callers remain readable, explicitly labeled.
+            observed = " ".join(str(report.get(k, "")) for k in ("result", "summary"))
+            provenance = {"id": rid, "kind": "report_claim"}
         if not quote.strip() or norm(quote) not in norm(observed):
             self.issues.append(f"{key}: unsupported quote from {rid}")
             return
         if label != "partial" and not value.strip():
             raise ValueError("non-partial update requires a value")
         eid = f"e{len(self.evidence)+1}"
-        self.evidence.append({"id": eid, "need_id": key, "report_id": rid,
-                              "value": value, "quote": quote,
-                              "verdict": label, "reason": reason})
+        atom = {"id": eid, "need_id": key, "report_id": rid,
+                "value": value, "quote": quote, "verdict": label, "reason": reason,
+                "source": provenance, "task": report.get("task", ""), "state": "reviewed"}
+        if label != "partial" and not all(self.usable(d) for d in self.needs[key]["depends_on"]):
+            # Retain the complete delivered source fragment only until revalidation.
+            # A bare number quote cannot establish which entity it describes.
+            atom["source_context"] = observed
+        self.evidence.append(atom)
         if label == "partial":
+            atom["state"] = "partial"
             return
+        self._commit(atom)
+
+    def _commit(self, atom):
+        key, label, value = (atom[k] for k in ("need_id", "verdict", "value"))
+        eid, reason = atom["id"], atom["reason"]
         deps = self.needs[key]["depends_on"]
         if not all(self.usable(d) for d in deps):
+            atom["state"] = "pending"
             self.issues.append(f"{key}: prerequisite unresolved")
             return
         bindings = {d: norm(self.facts[d]["value"]) for d in deps}
+        atom["dependencies"] = bindings
         old = self.facts.get(key)
         conflict = self.conflicts.get(key)
         different = (old and old["dependencies"] == bindings
                      and norm(old["value"]) != norm(value))
         if label == "resolve":
             if not conflict or not reason.strip():
+                atom["state"] = "rejected"
+                atom.pop("source_context", None)
                 self.issues.append(f"{key}: resolution lacks conflict or rationale")
                 return
             self.conflicts.pop(key)
@@ -108,6 +190,28 @@ class EvidenceLedger:
                 candidates.append(old["evidence_id"])
             candidates.append(eid)
             self.conflicts[key] = list(dict.fromkeys(candidates))
+            atom["state"] = "conflicting"
+            atom.pop("source_context", None)
             return
+        atom["state"] = "committed"
+        atom.pop("source_context", None)
         self.facts[key] = {"value": value, "evidence_id": eid,
                            "dependencies": bindings}
+        self._retire_stale_conflicts()
+
+    def _retire_stale_conflicts(self):
+        """A conflict about a former entity must not constrain its replacement."""
+        by_id = {e["id"]: e for e in self.evidence}
+        for key, ids in list(self.conflicts.items()):
+            deps = self.needs[key]["depends_on"]
+            if not deps or not all(self.usable(d) for d in deps):
+                continue
+            bindings = {d: norm(self.facts[d]["value"]) for d in deps}
+            atoms = [by_id[eid] for eid in ids]
+            if atoms and all("dependencies" in e and e["dependencies"] != bindings for e in atoms):
+                self.conflicts.pop(key)
+                # Its value was disputed, not verified. Retaining it would revive
+                # that disputed value if the prerequisite later changed back.
+                self.facts.pop(key, None)
+                for atom in atoms:
+                    atom["state"] = "superseded"

@@ -1,5 +1,42 @@
 # Omni-Decision (training-free, O1-adapted)
 
+## Migration fixes (v2)
+
+The method remains an inference-only adaptation of the paper's U/F/E/C ledger,
+critic and deterministic reducer; model roles, tools and task budgets are unchanged.
+No voting, confidence thresholds, extra model roles or training are introduced.
+
+- `ready` checks both blocking needs and required fact/computation slots, as in
+  `empty(U_blocking) && complete(F) && empty(C)`. Only explicitly supplementary
+  needs may remain open. Initialization must cover all requested answer fields.
+- Evidence delivered before its prerequisites is retained as pending. When those
+  prerequisites become usable, the critic revalidates the original source and
+  entity bindings before the reducer commits it. It is never blindly promoted.
+  Explicitly reopened evidence cannot automatically close its need again.
+- The adapter reads actual tool observations from delivered SubAgent traces, with
+  stable source IDs and tool parameters. Supported updates cite those observations;
+  generated trace summaries cannot count as evidence. Long observations are split
+  into transient review windows without discarding text (8,000 characters per
+  fragment; 16,000 source characters per window). These are transport bounds, not
+  evidence acceptance thresholds. The critic still has to check entailment,
+  requested sources, units and contradictions; a matching quote is not truth.
+- Planner/finalizer context uses current usable facts and their evidence, open
+  needs and conflicts, not the append-only audit history or report conclusions.
+  Full ledger snapshots remain in trajectory records.
+- Blocked completion includes a concrete gap diagnosis. Replanning uses the
+  existing bounded JSON/schema retry budget. Exhausted finalization revisions
+  return the current candidate marked forced with `revision_budget_exhausted`,
+  rather than looping through generic errors. Forced answers are not PASS.
+
+Review still occurs at the delivered SubAgent-batch boundary: this preserves O1's
+executor and parallelism, but does not intervene inside a running SubAgent.
+The planner projection scales with the live needs/current evidence, rather than
+being a fixed token cap. Text-only critics can still accept incorrect tool output.
+These fixes do not establish an accuracy improvement without new matched runs.
+
+Use the `*_v2.yaml` configs for fresh results; existing final logs are not reused.
+Trajectory `decision_record.method` is `omni-decision-tf-v2`.
+
 Paper: [Omni-Decision: Evidence-Ledger Planning for Omni-Modal Agents](https://arxiv.org/abs/2607.11433).
 Independent inference-only adaptation, not the full State-SFT / Decision-RL model.
 

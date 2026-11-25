@@ -91,6 +91,18 @@ class CriticTests(unittest.TestCase):
                 asyncio.run(initialize(llm, "date?", []))
         self.assertEqual(len(llm.prompts), 3)
 
+    def test_review_retry_explains_report_and_source_ids_separately(self):
+        wrong = {"updates":[{"need_id":"n1","report_id":"r1.1:o1:1",
+                             "value":"2024","quote":"2024","verdict":"sufficient"}]}
+        correct = {"updates":[{**wrong["updates"][0],"report_id":"r1.1",
+                                "source_id":"r1.1:o1:1"}]}
+        llm = FakeLLM(json.dumps(wrong), json.dumps(correct))
+        with self.assertLogs("critic", level="WARNING"):
+            result = asyncio.run(review(llm,"date?",self.state(),[{
+                "id":"r1.1","observations":[{"id":"r1.1:o1:1","text":"2024","success":True}]}]))
+        self.assertEqual(result, correct)
+        self.assertIn("report_id='r1.1' AND source_id='r1.1:o1:1'", llm.prompts[1])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -65,6 +65,12 @@ async def initialize(llm, question, assets):
         "Identify minimal evidence and fact/computation needs from the question. "
         "Use unique IDs in topological order; dependencies refer to earlier IDs. "
         "Mark necessary needs blocking=true. Include at least one blocking need. "
+        "For every answer field include its external fact and final computation slots. "
+        "Do not create evidence needs for facts already explicitly supplied in the question. "
+        "Use kind=fact or kind=computation for all slots needed by the answer, even "
+        "if blocking is false. Only genuinely optional background may have "
+        "kind=supplementary. Do not require facts to come from a particular modality "
+        "unless the question requires that source; do not invent ordering dependencies. "
         "Do not fill facts or answer.\n"
         'Example output (illustrative only): {"needs":['
         '{"id":"n1","description":"Identify the event","blocking":true,"depends_on":[]},'
@@ -78,6 +84,19 @@ async def review(llm, question, state, reports):
         # The reducer is the schema authority. Validate on a copy; commit once
         # in Main only after a valid result. Unsupported quotes remain rejected
         # by the reducer, not grounds for semantic retries.
+        by_report = {r["id"]: r for r in reports}
+        sources = {o["id"]: r["id"] for r in reports for o in r.get("observations", [])}
+        for item in result.get("updates", []):
+            rid, sid = item.get("report_id"), item.get("source_id")
+            if rid in sources:
+                raise ValueError(f"Use report_id={sources[rid]!r} AND source_id={rid!r}; "
+                                 "these are different JSON fields")
+            if rid not in by_report:
+                raise ValueError(f"report_id must be one of {list(by_report)}; "
+                                 "put the observation ID in source_id")
+            if by_report[rid].get("observations") and sid not in sources:
+                allowed = [o["id"] for o in by_report[rid]["observations"]]
+                raise ValueError(f"Keep report_id={rid!r} and add source_id from {allowed}")
         staged = ledger_from_state(state)
         staged.apply(result, reports)
         for item in result["updates"]:
@@ -92,18 +111,54 @@ async def review(llm, question, state, reports):
         "the same fact; normalize equivalent values; process prerequisites first. "
         "sufficient = supports value; partial = insufficient; conflicting = contradicts "
         "existing evidence; resolve = new evidence settles an open conflict (explain why). "
-        "A done status is not sufficient. Quote a nonempty exact substring of a new "
-        "report's result, summary or trace_summary. Do not cite instructions or old "
-        "reports as new evidence. Acceptance is not proof of truth.\n"
+        "A done status is not sufficient. When observations are present, cite source_id "
+        "and quote a nonempty exact substring of that successful tool observation's text. "
+        "Check that the quote actually entails the value for the right entity, attribute, "
+        "unit, date and question-required source. Compare observations to existing facts: "
+        "FIRST compare the delivered observations with each other for each need. "
+        "If they give incompatible values (including approximate versus exact widths), "
+        "emit conflicting updates with both source quotes rather than silently choosing "
+        "one. A tool-generated answer citing a URL is not necessarily a quotation from "
+        "that page; inspect fallback/source_preview text and preserve source uncertainty. "
+        "contradictory numbers or units must remain conflicts, not a chosen conclusion. "
+        "Generated web answers and source previews can disagree: record that discrepancy. "
+        "Report results and summaries are claims to check, not independent evidence. "
+        "Never use trace_summary as evidence. If no observations are available, report "
+        "text alone cannot confirm external facts without explicit supporting provenance; "
+        "otherwise mark partial. Known facts in the question need no redundant perception. "
+        "Process prerequisite needs first. If a supported value arrives before its "
+        "prerequisites, still emit the evidence: the reducer holds it pending for later "
+        "entity/dependency revalidation. Use resolve only for an actual open conflict, "
+        "not merely to reconfirm a fact. Do not cite instructions as evidence.\n"
         'Example output (illustrative IDs and values only): {"new_needs":[],"updates":['
-        '{"need_id":"n1","report_id":"r1.1","verdict":"sufficient",'
+        '{"need_id":"n1","report_id":"r1.1","source_id":"r1.1:o1:1","verdict":"sufficient",'
         '"value":"2024","quote":"Recorded in 2024","reason":"Explicit year"},'
-        '{"need_id":"n2","report_id":"r1.2","verdict":"partial",'
+        '{"need_id":"n2","report_id":"r1.2","source_id":"r1.2:o1:1","verdict":"partial",'
         '"value":"","quote":"Date unclear","reason":"Date is missing"}]}\n'
         'If no updates are supported, return {"new_needs":[],"updates":[]}. '
         "Use only IDs and evidence from this input:\n" +
-        data(question=question, ledger=state, new_reports=reports),
+        data(question=question, ledger=ledger_from_state(state).control_view(), new_reports=reports),
         phase="review", validate=validate)
+
+
+async def recheck_pending(llm, question, ledger):
+    state = ledger.view()
+    candidates = ledger.pending_candidates()
+
+    def validate(result):
+        ledger_from_state(state).recheck(result)
+
+    return await ask_json(llm, RULE +
+        "Revalidate retained evidence whose prerequisites have just become usable. "
+        "This is not a new observation. For EACH candidate evidence_id judge whether "
+        "its original quote, source, assigned task and value match the NOW confirmed "
+        "entities and prerequisite values. sufficient means supported for these bindings; "
+        "partial means insufficient or bound to a different entity. conflicting records "
+        "a contradiction; resolve is allowed only for an existing conflict with a reason. "
+        "Do not change values or invent facts. Return {\"rechecks\":[{\"evidence_id\":\"e1\","
+        "\"verdict\":\"sufficient\",\"reason\":\"The source refers to the confirmed entity\"}]}.\n" +
+        data(question=question, ledger=ledger.control_view(), candidates=candidates),
+        phase="pending", validate=validate)
 
 
 async def check_answer(llm, question, state, answer):
@@ -122,6 +177,9 @@ async def check_answer(llm, question, state, answer):
 
     return await ask_json(llm, RULE +
         "Check whether the answer follows from usable ledger facts and answers the question. "
+        "Only facts contains usable premises; evidence atoms marked pending, partial, "
+        "reopened or rejected are NOT established facts. Check every requested answer "
+        "field and required computation, including units and source restrictions. "
         "BLOCK unsupported or inconsistent answers. Reopen existing needs only if their "
         "evidence is insufficient; add missing blocking needs if necessary. Do not supply facts.\n"
         'PASS example: {"verdict":"PASS","reason":"Supported by the ledger",'
