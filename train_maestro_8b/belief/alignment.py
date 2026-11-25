@@ -6,7 +6,7 @@ import re
 from environment.generate_question.authoring.surface_quality import SCHEMA_LABELS
 from environment.untrusted.inspection.visible_claim_extraction import SUBJECT_FIELDS
 from environment.untrusted.reporting.surface import delivered_records
-from environment.trusted.subagent.visible_evidence import YEAR_FIELDS
+from environment.trusted.subagent.visible_evidence import YEAR_FIELDS, visible_event_claims, EVENT_CLAIM_SCOPE
 
 _RECORD = re.compile(r"(?m)^Record (\d+) contains ")
 _SUMMARY = re.compile(r"\bRecord\s+(\d+)\s*:\s*",re.I)
@@ -173,6 +173,14 @@ def claim_span(prompt,span,claim):
                     matches.extend((base+a+m.start(),base+a+m.end()) for m in _hits(record,claim))
             return list(matches[0]) if len(matches)==1 else None
     elif claim["surface"]=="summary":
+        # Reuse the source-scoped parser, including exact citation identity.
+        if claim.get("valid_scope") == EVENT_CLAIM_SCOPE:
+            matches = [n["grounded_span"] for n in visible_event_claims(
+                text, claim.get("source_id"), with_spans=True)
+                if n["subject"] == claim["subject"] and n["attribute"] == claim["attribute"]
+                and _same(n["value"], claim["value"])
+                and n["fact_refs"] == claim.get("fact_refs", [])]
+            return [base+matches[0][0],base+matches[0][1]] if len(matches)==1 else None
         # Record-index assertions may disagree with the Result. Use Result
         # ONLY to resolve the entity identity, never to replace the summary value.
         result_region=span[2].get("result")
@@ -232,3 +240,21 @@ def claim_span(prompt,span,claim):
             if subjects-{claim["subject"]}:
                 return None
     return [base+hits[0].start(),base+hits[0].end()] if len(hits)==1 else None
+
+
+def alignment_failure(prompt, slot, claim):
+    """Conservative reason codes, not new supervision labels."""
+    region = slot[2].get(claim["surface"])
+    if region is None:
+        return "missing_surface"
+    text, _ = _content(prompt, region, quoted=claim["surface"]=="result")
+    if "grounded_span" in claim:
+        return "grounded_span_mismatch"
+    if claim.get("valid_scope") == EVENT_CLAIM_SCOPE:
+        return "event_scope_or_reference_mismatch"
+    hits = _hits(text, claim)
+    if len(hits)>1:
+        return "repeated_literal"
+    if not hits:
+        return "unsupported_or_absent_literal"
+    return "unresolved_subject_or_record_scope"
