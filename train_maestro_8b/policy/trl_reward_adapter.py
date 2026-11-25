@@ -104,19 +104,22 @@ def private_sample_id(entry: dict) -> str:
     candidate = entry.get("round_sample_id")
     decision_round = entry.get("decision_round")
     if (not isinstance(task, str) or not isinstance(candidate, str)
-            or not candidate.startswith(task + "-") or type(decision_round) is not int
-            or decision_round < 1):
-        raise ValueError("Invalid private Stage4 reward-state identity")
+            or type(decision_round) is not int or decision_round < 1):
+        raise ValueError("Invalid private reward-state identity")
+    if candidate == "clean:" + task:
+        return f"stage3:{task}-round-{decision_round:02d}"
+    if not candidate.startswith(task + "-"):
+        raise ValueError("Invalid private reward-state identity")
     return f"{candidate}-decision-round-{decision_round:02d}"
 
 
 def load_private_states(path: str | Path) -> dict[str, dict]:
-    """Load *only* Stage4 pre-action snapshots, rejecting mismatched schemas."""
+    """Load Trusted and Untrusted pre-action snapshots with exact identities."""
     location = Path(path)
     if not location.is_file():
         raise FileNotFoundError(
-            f"Missing Stage4 private decision reward states: {location}. "
-            "Rebuild/backfill the Stage4 reward states before hybrid training."
+            f"Missing private decision reward states: {location}. "
+            "Re-export and prepare the unified dataset before training."
         )
     mapping = {}
     with location.open(encoding="utf-8") as f:

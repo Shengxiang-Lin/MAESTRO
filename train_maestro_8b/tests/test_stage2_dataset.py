@@ -65,7 +65,7 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
         self.assertEqual(quality["selected_counts"], {
             "train": 1, "val": 0, "test": 1,
         })
-        self.assertEqual(quality["excluded"]["clean_without_stage4_reward_state"], 1)
+        self.assertEqual(quality["excluded"]["missing_private_reward_state"], 1)
         self.assertEqual(quality["excluded"]["non_reviewed:contract_frozen"], 1)
         row = rows["train"][0]
         self.assertEqual(row["prompt"], self.fault["prompt"])
@@ -77,6 +77,24 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
                          self.teachers[self.fault["decision_id"]]["reward_state"])
         self.assertNotIn("SECRET_GOLD", str(row["prompt"]))
         self.assertNotIn("reward_state", str(row["prompt"]))
+
+    def test_shared_reward_modes_include_trusted_with_state(self):
+        from train_maestro_8b.policy.trl_reward_adapter import private_sample_id
+        teachers = dict(self.teachers)
+        teachers[self.clean["decision_id"]] = {
+            **teachers[self.clean["decision_id"]],
+            "reward_state": {"schema": "maestro.decision_reward_state.v1",
+                             "scorable": True, "decision_round": 1},
+        }
+        for mode in ("global", "deterministic", "hybrid", "judge_only"):
+            with self.subTest(mode=mode):
+                rows, private, quality = convert(
+                    self.decisions, teachers, self.splits, reward_mode=mode,
+                )
+                self.assertEqual(quality["selected_by_source"], {"clean": 1, "untrusted": 2})
+                self.assertEqual(rows["train"][0]["prompt"], self.clean["prompt"])
+                self.assertEqual(private_sample_id(private[0]), sample_id(self.clean))
+                self.assertNotIn("reward_state", str(rows["train"][0]["prompt"]))
 
     def test_da_four_dimensional_mode_accepts_stage3_and_stage4(self):
         rows, private, quality = convert(

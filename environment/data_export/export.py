@@ -21,6 +21,8 @@ from environment.trusted.main.trajectory_builder import _answer_text
 from .source_io import digest, read_jsonl, settings_for
 from .audit import audit_dataset, audit_output
 from .private_context import publish_private_context
+from .trusted_reward_replay import collect_trusted_rewards
+from environment.untrusted.rewards.decision_reward_state import SCHEMA as REWARD_SCHEMA
 from .pairing import annotate_and_pair, VIEW_FILES, PAIR_SCHEMA
 
 CASE_SCHEMA = "maestro.paired_case.v1"
@@ -349,7 +351,7 @@ def _build_decisions(
                 "reference_action": deepcopy(ref),
                 "reward_state": deepcopy(
                     private_states.get((case_id, number))
-                ) if stage == "stage4" else None,
+                ),
             })
     return decisions, teacher
 
@@ -419,6 +421,17 @@ def export_dataset(
                             desc="Read Stage3 turns")
     if any(item.get("task_id") not in clean for item in clean_turns):
         raise ValueError("stage3_turn_without_accepted_clean_case")
+    untrusted_manifest = json.loads((untrusted_dir / "manifest.json").read_text(encoding="utf-8"))
+    parallel_cap = untrusted_manifest["settings"]["max_parallel_tasks"]
+    if type(parallel_cap) is not int or parallel_cap < 1:
+        raise ValueError("invalid_shared_reward_parallel_cap")
+    trusted_states, trusted_claims = collect_trusted_rewards(
+        scenes, clean, clean_turns, trusted_reports_path,
+        model_alias=source_settings["stage3"]["model_alias"],
+    )
+    if set(states) & set(trusted_states):
+        raise ValueError("duplicate_clean_fault_reward_identity")
+    states.update(trusted_states)
     decisions, labels = _build_decisions([
         ("stage3", clean_turns, source_settings["stage3"]),
         ("stage4", read_jsonl(untrusted_dir / "main_turns.jsonl",
@@ -427,6 +440,16 @@ def export_dataset(
     ], scenes, accepted, states, progress=progress)
     if not decisions:
         raise ValueError("no_main_decisions")
+    expected_states = {(d["case_id"], d["decision_round"]) for d in decisions}
+    if set(states) != expected_states:
+        raise ValueError("unified_reward_state_identity_mismatch")
+    for decision, label in zip(decisions, labels):
+        state = label["reward_state"]
+        if (not isinstance(state, dict) or state.get("schema") != REWARD_SCHEMA
+                or state.get("private_only") is not True
+                or state.get("scorable") is not True
+                or state.get("decision_round") != decision["decision_round"]):
+            raise ValueError("unified_invalid_reward_state:" + decision["decision_id"])
     # Metadata only: never modify policy prompts or expert reference actions.
     pairs = annotate_and_pair(cases, decisions)
     quality = audit_dataset(cases, decisions, labels, progress=progress)
@@ -461,6 +484,8 @@ def export_dataset(
             "stage4_scenes": digest(stage4_scenes_path),
             "clean_episodes": digest(paths[1]),
             "clean_turns": digest(paths[2]),
+            "trusted_reports": digest(trusted_reports_path),
+            "untrusted_reward_states": digest(path),
             "stage4_manifest": digest(untrusted_dir / "manifest.json"),
             "stage4_published_episodes": digest(untrusted_dir / "episodes.jsonl"),
             "stage4_main_turns": digest(untrusted_dir / "main_turns.jsonl"),
@@ -489,10 +514,17 @@ def export_dataset(
         "stage4_journal_outcomes": dict(sorted(status_counts.items())),
         "accepted_fault_cases": len(accepted),
         "missing_decision_reward_states": sum(
-            decisions[i]["source"] == "untrusted" and
             labels[i]["reward_state"] is None
             for i in range(len(decisions))
         ),
+        "decision_reward_states_by_source": dict(sorted(Counter(
+            d["source"] for d, label in zip(decisions, labels)
+            if label["reward_state"] is not None
+        ).items())),
+        "decision_reward_parallel_policy": {
+            "clean": "all_dependency_ready_goals",
+            "untrusted": {"max_parallel_tasks": parallel_cap},
+        },
         "quality_report": "quality_report.json",
         "label_policy": (
             "Cases and private teacher state are offline supervision only; "
@@ -505,7 +537,7 @@ def export_dataset(
     publish_private_context(
         output_dir, scenes=scenes, decisions=decisions,
         claim_path=untrusted_dir / "private/claim_state_supervision.jsonl",
-        manifest=result,
+        manifest=result, trusted_claims=trusted_claims,
     )
     from .evidence_context import publish
     publish(output_dir, scenes=scenes, cases=cases, decisions=decisions,

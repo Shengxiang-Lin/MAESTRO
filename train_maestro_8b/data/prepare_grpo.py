@@ -72,20 +72,19 @@ def validate_selected_claims(root: Path, rows: dict[str, list[dict]]) -> None:
     selected = {
         (row["extra_info"]["case_id"], row["extra_info"]["step_index"])
         for subset in rows.values() for row in subset
-        if row["data_source"] == "maestro_stage4"
-        and row["extra_info"]["step_index"] > 1
+        if row["extra_info"]["step_index"] > 1
     }
     missing = selected - available
     if missing:
         raise ValueError(
             f"unified_selected_global_decisions_missing_claims:{len(missing)}; "
-            f"examples={sorted(missing)[:3]}. Re-export or attach original "
-            "Stage4 claim snapshots to the unified dataset."
+            f"examples={sorted(missing)[:3]}. Re-export the matching "
+            "Trusted and Untrusted data."
         )
 
 
 def sample_id(decision: dict) -> str:
-    """Restore the original Stage4 reward-state join key, not decision_id."""
+    """Use stable decision identities for both private-state joins."""
     did = decision["decision_id"]
     case = decision["case_id"]
     scene = decision["scene_id"]
@@ -131,13 +130,9 @@ def convert(decisions: list[dict], teachers: dict[str, dict],
         if not include_fallback and mode not in REVIEWED_MODES:
             skipped["non_reviewed:" + str(mode)] += 1
             continue
-        # The current private Environment/Global Judges require Stage4
-        # pre-action snapshots. Legacy DA four-dimensional Judge can also
-        # evaluate Stage3 clean turns using its expert reference.
-        if reward_mode != "da" and source != "untrusted":
-            skipped["clean_without_stage4_reward_state"] += 1
-            continue
-        state = label.get("reward_state") if source == "untrusted" else None
+        # Both sources use the same private pre-action state contract.
+        # DA remains able to use its expert reference without a state.
+        state = label.get("reward_state")
         if reward_mode != "da":
             if not isinstance(state, dict):
                 skipped["missing_private_reward_state"] += 1
@@ -196,7 +191,7 @@ def convert(decisions: list[dict], teachers: dict[str, dict],
         prompt_groups[ph]["actions"].add(ah)
         prompt_groups[ph]["ids"].append(did)
         exact[(ph, ah)] += 1
-        if source == "untrusted" and isinstance(state, dict):
+        if isinstance(state, dict):
             private_states.append({
                 "task_id": scene,
                 "round_sample_id": decision["case_id"],

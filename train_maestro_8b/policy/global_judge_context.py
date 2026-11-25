@@ -76,16 +76,27 @@ def index_claim_snapshots(path: str | Path) -> dict[tuple[str, int], dict]:
 
 
 def _branch_and_round(sample_id: str) -> tuple[str, int]:
-    if not isinstance(sample_id, str) or "-decision-round-" not in sample_id:
-        raise ValueError("Invalid Stage4 global-context sample_id")
-    branch, digit = sample_id.rsplit("-decision-round-", 1)
+    if not isinstance(sample_id, str):
+        raise ValueError("Invalid global-context sample_id")
+    if sample_id.startswith("stage3:"):
+        scene, separator, digit = sample_id[len("stage3:"):].rpartition("-round-")
+        if not scene or not separator:
+            raise ValueError("Invalid Trusted global-context sample_id")
+        branch = "clean:" + scene
+    elif "-decision-round-" in sample_id:
+        branch, digit = sample_id.rsplit("-decision-round-", 1)
+    else:
+        raise ValueError("Invalid global-context sample_id")
     if not digit.isdigit() or int(digit) < 1:
         raise ValueError("Invalid Stage4 global-context decision round")
     return branch, int(digit)
 
 
 def _scene_for(branch: str, scenes: dict[str, dict]) -> dict:
-    names = [task_id for task_id in scenes if branch.startswith(task_id + "-")]
+    if branch.startswith("clean:"):
+        names = [branch[len("clean:"):]] if branch[len("clean:"):] in scenes else []
+    else:
+        names = [task_id for task_id in scenes if branch.startswith(task_id + "-")]
     if len(names) != 1:
         raise ValueError("Missing or ambiguous global task Scene for " + branch)
     return scenes[names[0]]
@@ -229,11 +240,14 @@ def load_global_contexts(*, scenes_path: str | Path,
         meta = json.loads(row["extra_info_json"])
         sample = meta["sample_id"]
         branch, rnd = _branch_and_round(sample)
-        if meta.get("step_index") != rnd:
+        if (meta.get("step_index") != rnd
+                or ("case_id" in meta and meta["case_id"] != branch)):
             raise ValueError("Global Judge Step ID does not match Stage4 round")
         if sample not in private_states:
             raise ValueError("Global Judge missing pre-action decision state")
         scene = _scene_for(branch, scenes)
+        if "scene_id" in meta and meta["scene_id"] != scene["task_id"]:
+            raise ValueError("Global Judge sample Scene mismatch")
         snap = snapshots.get((branch, rnd))
         if rnd > 1 and snap is None:
             raise ValueError("Missing pre-decision visible claim snapshot for " + sample)

@@ -249,3 +249,7 @@ eligibility rather than treating null global recovery as failure.
 ## Private evidence products
 
 Every canonical export freezes `private/trusted_evidence.jsonl` (reviewed typed WorkProducts) and `private/untrusted_evidence.jsonl` (the affected published attempt only). These are not policy inputs. The manifest binds both sidecars, and export validates source hashes, clean references, public returns and exact published branch journals. Explicit input exports must supply `--trusted-reports`.
+
+## Shared Trusted / Untrusted decision rewards
+
+The canonical exporter deterministically replays each accepted Trusted history from its reviewed Sub-Agent reports, capturing all legal ready goals before each action, including verified Main-local completion. It also freezes Trusted visible claim snapshots for every decision after round one. Untrusted reward snapshots continue to come from the final feedback replay. Both use the same private reward state schema and scoring function. Trusted has no explicit batch cap; its current dependency-ready goals define the feasible width. Untrusted retains its configured parallel cap. Public prompts, reference actions, and existing case/decision identities are unchanged. The manifest reports `decision_reward_states_by_source` and missing-state counts across both sources. Re-export an existing matching batch into a new directory; no LLM regeneration is needed. All MAESTRO reward modes can use both sources with valid states.
