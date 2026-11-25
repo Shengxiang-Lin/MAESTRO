@@ -8,6 +8,7 @@ on:
       - "environment/trusted/subagent/**"
       - "environment/trusted/main/**"
       - "environment/untrusted/**"
+      - "environment/data_export/**"
   workflow_dispatch:
 
 permissions:

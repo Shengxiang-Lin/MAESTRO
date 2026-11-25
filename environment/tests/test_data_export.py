@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from environment.data_export.source_io import digest
+from environment.data_export.source_io import digest, verify_renderer_hash
 from environment.data_export.export import (
     _accepted_scene_input_path, main,
 )
@@ -18,6 +18,18 @@ from environment.data_export.pairing import (
 from environment.data_export.splits import (
     load_splits, make_splits, verify_splits,
 )
+
+
+class RendererProvenanceTests(unittest.TestCase):
+    def test_renderer_hash_is_required_and_exact(self):
+        with TemporaryDirectory() as tmp:
+            renderer = Path(tmp) / "renderer.py"
+            renderer.write_text("current renderer")
+            verify_renderer_hash(digest(renderer), renderer, "trusted")
+            with self.assertRaisesRegex(ValueError, "renderer_hash_missing"):
+                verify_renderer_hash(None, renderer, "trusted")
+            with self.assertRaisesRegex(ValueError, "renderer_drift"):
+                verify_renderer_hash("not-the-current-hash", renderer, "trusted")
 
 
 class FrozenSplitTests(unittest.TestCase):
