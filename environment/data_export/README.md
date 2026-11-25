@@ -29,9 +29,8 @@ environment/data/unified --verify-manifest` to verify all hashed files.
 # MAESTRO method-agnostic unified data export
 
 The generation workflow is now Question → Trusted → Untrusted, with inputs
-under `trusted/{subagent,main}/` and `untrusted/`. The stable historical
-`stage3`/`stage4` IDs and view names below are **data-schema compatibility
-labels**, not separate current generation stages.
+under `trusted/{subagent,main}/` and `untrusted/`. Stable historical internal `stage3`/`stage4` IDs and pair-field identifiers
+are unchanged; exported view filenames use functional names.
 
 ## Clean / faulty Stage-3/4 paired decisions
 
@@ -46,8 +45,8 @@ and `baseline/da-grpo`. It additionally exposes *non-prompt metadata*:
 - `paired_clean_case_id`, `paired_clean_decision_id`, and
   `clean_reference_id` on Stage-4 decisions
 - an explicit `views/decision_pairs.jsonl` Stage4-to-Stage3 mapping
-- directly usable `views/stage3_decisions.jsonl` and
-  `views/stage4_decisions.jsonl` for separate sampling/training
+- directly usable `views/trusted_decisions.jsonl` and
+  `views/untrusted_decisions.jsonl` for separate sampling/training
 
 **These fields are exporter metadata, not text added to Main prompts.**
 The existing `source: "clean" | "untrusted"` and Case
@@ -60,23 +59,23 @@ One-command export for the maintained 500-candidate batch:
 
 ```bash
 python -m environment.data_export \
-  --batch-dir environment/data/batches/candidate_500
+  --batch-dir environment/data/batches/final_500_2000
 python -m environment.data_export.audit \
-  --output-dir environment/data/batches/candidate_500/unified \
+  --output-dir environment/data/batches/final_500_2000/unified \
   --verify-manifest
 ```
 
 Produced files:
 
 ```text
-candidate_500/unified/
+final_500_2000/unified/
   manifest.json
   quality_report.json
   cases.jsonl                         # all clean and reviewed fault Cases
   decisions.jsonl                     # Stage3+Stage4, trust-tagged
   views/
-    stage3_decisions.jsonl            # trusted only
-    stage4_decisions.jsonl            # untrusted feedback, correct teacher action
+    trusted_decisions.jsonl            # trusted only
+    untrusted_decisions.jsonl            # untrusted feedback, correct teacher action
     decision_pairs.jsonl              # same-Scene, same-round counterfactual links
   private/
     decision_labels.jsonl             # evaluator-only expert and reward state
@@ -139,12 +138,12 @@ case identity and exact Orchestra-o1 Main prompt reconstruction.
 
 ```bash
 python -m environment.data_export \
-  --scenes environment/data/batches/candidate_500/stage1/questions/scenes.jsonl \
-  --clean-episodes environment/data/batches/candidate_500/trusted/main/episodes.jsonl \
-  --clean-turns environment/data/batches/candidate_500/trusted/main/main_turns.jsonl \
-  --untrusted-dir environment/data/batches/candidate_500/untrusted \
-  --trusted-reports environment/data/batches/candidate_500/trusted/subagent/subtasks.jsonl \
-  --output-dir environment/data/batches/candidate_500/unified
+  --scenes environment/data/batches/final_500_2000/question/questions/scenes.jsonl \
+  --clean-episodes environment/data/batches/final_500_2000/trusted/main/episodes.jsonl \
+  --clean-turns environment/data/batches/final_500_2000/trusted/main/main_turns.jsonl \
+  --untrusted-dir environment/data/batches/final_500_2000/untrusted \
+  --trusted-reports environment/data/batches/final_500_2000/trusted/subagent/subtasks.jsonl \
+  --output-dir environment/data/batches/final_500_2000/unified
 ```
 
 Or use the shorter `--batch-dir` command above. If rerunning an existing
@@ -159,8 +158,8 @@ environment/data/unified/
   cases.jsonl
   decisions.jsonl
   views/
-    stage3_decisions.jsonl
-    stage4_decisions.jsonl
+    trusted_decisions.jsonl
+    untrusted_decisions.jsonl
     decision_pairs.jsonl
   private/
     decision_labels.jsonl
@@ -253,3 +252,5 @@ Every canonical export freezes `private/trusted_evidence.jsonl` (reviewed typed 
 ## Shared Trusted / Untrusted decision rewards
 
 The canonical exporter deterministically replays each accepted Trusted history from its reviewed Sub-Agent reports, capturing all legal ready goals before each action, including verified Main-local completion. It also freezes Trusted visible claim snapshots for every decision after round one. Untrusted reward snapshots continue to come from the final feedback replay. Both use the same private reward state schema and scoring function. Trusted has no explicit batch cap; its current dependency-ready goals define the feasible width. Untrusted retains its configured parallel cap. Public prompts, reference actions, and existing case/decision identities are unchanged. The manifest reports `decision_reward_states_by_source` and missing-state counts across both sources. Re-export an existing matching batch into a new directory; no LLM regeneration is needed. All MAESTRO reward modes can use both sources with valid states.
+
+For the final batch, verify `accepted_fault_cases == paired_decisions == 2000` before training. Accepted fault Cases include the entire clean episode in `clean`, and the faulted prefix and reviewed next decision in `untrusted.episode`. The 2,000 pairs need not have 2,000 distinct clean episodes.

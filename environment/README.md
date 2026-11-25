@@ -4,11 +4,11 @@ The maintained data workflow has **three logical stages and three YAMLs**:
 
 | Stage | Command | Canonical YAML | Output |
 | --- | --- | --- | --- |
-| 1. Question | `generate-questions` | `questions.yaml` | `stage1/` |
-| 2. Trusted | `generate-trusted` | `trusted.yaml` | `trusted/` |
-| 3. Untrusted | `generate-untrusted-turns` | `untrusted.yaml` | `untrusted/` |
+| Question | `generate-questions` | `questions.yaml` | `question/` |
+| Trusted | `generate-trusted` | `trusted.yaml` | `trusted/` |
+| Untrusted | `generate-untrusted-turns` | `untrusted.yaml` | `untrusted/` |
 
-Stage 1 builds an executable Scene, World and Macro DAG. **One trusted
+Question generation builds an executable Scene, World and Macro DAG. **One trusted
 stage** then runs the deterministic Macro Oracle, generates independently
 reviewed Sub-Agent feedback and builds fully reviewed, dependency-safe clean
 Main trajectories. The untrusted stage changes only the newest feedback batch
@@ -26,10 +26,10 @@ python -m environment generate-questions
 python -m environment quality
 python -m environment generate-trusted
 python -m environment generate-untrusted-turns
-python -m environment.data_export --batch-dir environment/data/batches/candidate_500
+python -m environment.data_export --batch-dir environment/data/batches/final_500_2000
 ```
 
-`quality` is a read-only Stage-1 audit, not a fourth generation stage.
+`quality` is a read-only Question audit, not a fourth generation stage.
 Inspect each `summary.json` and accepted counts before proceeding.
 A target of 500 is the candidate-ProblemSpec cap, not a guaranteed number
 of accepted reviewed Scenes. Untrusted `target_main_turns` is a positive
@@ -53,7 +53,7 @@ environment/
 `trusted/subagent/` and `trusted/main/` are **internal steps of the same
 trusted stage**, not separately configured public workflow stages. Their
 private journals stay separate for checkpoint/resume and strict rejection
-diagnostics. Under `candidate_500/trusted/` they publish
+diagnostics. Under `final_500_2000/trusted/` they publish
 `subagent/subtasks.jsonl` and `main/{episodes,main_turns,accepted_scenes}.jsonl`.
 The untrusted stage requires these exact reviewed outputs, and independently
 replays deterministic evidence to verify the clean reference.
@@ -78,10 +78,10 @@ Both trusted internal steps retain their independent Author/Critic logs.
 Do not resume old code-signature journals after this refactor; use a fresh
 output directory.
 
-The canonical data exporter still writes historical `stage3`/`stage4`
-decision IDs and view filenames to preserve existing training adapters and
-paired Clean Reference identities. Those **dataset schema labels** should
-not be mistaken for current generation stage numbering. Training/evaluation
+The canonical data exporter writes `views/trusted_decisions.jsonl`,
+`views/untrusted_decisions.jsonl` and `views/decision_pairs.jsonl`. Stable
+historical internal decision IDs and pair-field identifiers are unchanged
+for existing training adapters; output paths use functional names. Training/evaluation
 splits must be disjoint by Scene.
 
 The unified exporter requires the matching accepted Trusted Scene bank and reviewed
@@ -90,3 +90,7 @@ rejects mismatched renderer hashes. Historical sidecar-attachment commands and
 the standalone DA-GRPO converter are retired. Use new output directories for new runs.
 
 For all default settings, see [configs/README.md](configs/README.md).
+
+## Final dataset target
+
+The default batch root is `environment/data/batches/final_500_2000/`. The question candidate budget is 500, Trusted consumes up to 500 accepted Scenes, and Untrusted targets exactly 2,000 accepted next decisions (not 2,000 full recovery trajectories). Check `main_training_turns` and `global_target_main_turns` before exporting. Each accepted fault Case stores the full clean reference in `clean` and the faulty prefix plus next action in `untrusted.episode`; the decision pair view links the same Scene and round. Several fault Cases may share one clean episode. Use a fresh batch root; numbered legacy generation paths are not resumed under the new layout.

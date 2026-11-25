@@ -487,8 +487,8 @@ def generate_turns(
     #     evidence requests and ordered task attempts.
     # 4B: only Sub-Agent Author/Guard/Critic calls.
     # 4C: only Main Author/Guard/Critic calls, based on FINAL 4B reports.
-    stage_a = output / "stage4a" / "journal"
-    stage_b = output / "stage4b" / "journal"
+    stage_a = output / "evidence" / "journal"
+    stage_b = output / "feedback" / "journal"
     journal = output / "journal"
     for directory in (stage_a, stage_b, journal):
         directory.mkdir(parents=True, exist_ok=True)
@@ -1200,8 +1200,8 @@ def generate_turns(
         ),
         "scenes_without_eligible_fault": no_eligible,
         **counts_summary,
-        "stage4a_evidence_plans": str(output / "stage4a" / "journal"),
-        "stage4b_reviewed_reports": str(output / "stage4b" / "journal"),
+        "evidence_plans": str(output / "evidence" / "journal"),
+        "reviewed_feedback": str(output / "feedback" / "journal"),
         "public_turns": str(output / "main_turns.jsonl"),
         "public_episodes": str(output / "episodes.jsonl"),
         "private_fault_alignment": str(
@@ -1215,7 +1215,7 @@ def generate_turns(
             f"{summary['completed_branches']}/{summary['candidate_trials']} "
             f"| feedback rounds={summary['rounds_extracted_from_base']} "
             f"| selected={summary['candidates_selected_for_language_review']} "
-            f"| 4A actionable={summary['single_turn_actionable']} "
+            f"| actionable plans={summary['single_turn_actionable']} "
             f"| accepted decisions={summary['single_turn_accepted']} "
             f"| reviewed turns={summary['main_training_turns']}"
         )

@@ -35,10 +35,10 @@ task dependencies.
 
 ## Outputs and acceptance
 
-`stage1/constructed/scenes.jsonl` is the deterministic frozen corpus.
-`stage1/questions/scenes.jsonl` contains **only accepted LLM-reviewed**
+`question/constructed/scenes.jsonl` is the deterministic frozen corpus.
+`question/questions/scenes.jsonl` contains **only accepted LLM-reviewed**
 questions. Downstream Stages 2–4 must consume the latter. Check
-`stage1/summary.json` and `stage1/quality_report.json` for acceptance,
+`question/summary.json` and `question/quality_report.json` for acceptance,
 rejection reasons, replay correctness and structural diversity.
 
 The defaults use the local `local-qwen3.5-9b` OpenAI-compatible server at

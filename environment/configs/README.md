@@ -1,7 +1,7 @@
 # Canonical three-stage generation (500 candidate Scenes)
 
 Three maintained YAML files share the batch root
-`environment/data/batches/candidate_500/`:
+`environment/data/batches/final_500_2000/`:
 
 | Stage | YAML | Purpose |
 | --- | --- | --- |
@@ -20,8 +20,8 @@ After trusted generation, inspect its aggregated summary and internal
 diagnostics before starting the untrusted stage:
 
 ```bash
-ROOT=environment/data/batches/candidate_500
-jq '{status,generated,rejected,final_scenes}' "$ROOT/stage1/summary.json"
+ROOT=environment/data/batches/final_500_2000
+jq '{status,generated,rejected,final_scenes}' "$ROOT/question/summary.json"
 jq '{status,subagent_status,subagent_accepted_scenes,main_status,main_accepted_scenes}' "$ROOT/trusted/summary.json"
 jq '{status,accepted_scenes,rejected_scenes,fully_llm_reviewed_scenes}' "$ROOT/trusted/main/summary.json"
 jq '{status,available_scenarios,published_scenario_types,main_training_turns}' "$ROOT/untrusted/summary.json"

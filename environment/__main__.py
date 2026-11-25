@@ -40,7 +40,7 @@ def parser() -> argparse.ArgumentParser:
                        help="Default: <generation.output_dir>/quality_recheck.json")
     trusted = sub.add_parser(
         "generate-trusted",
-        help="One Stage: Oracle -> independently reviewed Sub-Agent reports -> clean Main trajectories",
+        help="Trusted evidence execution, reviewed Sub-Agent feedback and Main trajectories",
     )
     trusted.add_argument("--config", type=Path, default=TRUSTED_CONFIG)
     trusted.add_argument("--scenes", type=Path)
@@ -61,7 +61,7 @@ def parser() -> argparse.ArgumentParser:
     untrusted.add_argument("--workers", type=int)
     untrusted.add_argument(
         "--target-main-turns", type=int,
-        help="Global budget of publishable Main decisions; 4A remains exhaustive",
+        help="Global budget of publishable Main decisions; evidence simulation remains exhaustive",
     )
     untrusted.add_argument("--mode", choices=("template", "llm"))
     return root

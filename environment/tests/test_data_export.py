@@ -254,13 +254,13 @@ class BatchCLIContractTests(unittest.TestCase):
             return_value={"paired_decisions": 2},
         ) as exported:
             self.assertEqual(main([
-                "--batch-dir", "environment/data/batches/candidate_500",
+                "--batch-dir", "environment/data/batches/final_500_2000",
                 "--no-progress",
             ]), 0)
-        root = Path("environment/data/batches/candidate_500")
+        root = Path("environment/data/batches/final_500_2000")
         kwargs = exported.call_args.kwargs
         self.assertEqual(kwargs["scenes_path"],
-                         root / "stage1/questions/scenes.jsonl")
+                         root / "question/questions/scenes.jsonl")
         self.assertEqual(kwargs["clean_episodes_path"],
                          root / "trusted/main/episodes.jsonl")
         self.assertEqual(kwargs["clean_turns_path"],

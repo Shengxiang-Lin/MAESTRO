@@ -1,10 +1,10 @@
 # One trusted trajectory stage: Oracle -> reviewed Sub-Agent feedback -> reviewed Main episodes.
 # Author/Critic model backend is shared; each role has its own prose and Guard.
 input:
-  scenes: environment/data/batches/candidate_500/stage1/questions/scenes.jsonl
+  scenes: environment/data/batches/final_500_2000/question/questions/scenes.jsonl
 
 generation:
-  output_dir: environment/data/batches/candidate_500/trusted
+  output_dir: environment/data/batches/final_500_2000/trusted
   max_scenes: 500
   evidence_limit: 12
   max_attempts: 16

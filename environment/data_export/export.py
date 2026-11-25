@@ -200,13 +200,13 @@ def _stage4_cases(untrusted_dir: Path, scenes: dict, clean: dict,
         raise FileNotFoundError("stage4_round_index_missing:" + str(index_path))
     published = _index(
         read_jsonl(untrusted_dir / "episodes.jsonl", progress=progress,
-                   desc="Read Stage4 episodes"),
+                   desc="Read Untrusted episodes"),
         "round_sample_id", "stage4_published_episode",
     )
     cases, seen = [], set()
     status_counts = Counter()
-    entries = read_jsonl(index_path, progress=progress, desc="Read Stage4 index")
-    bar = tqdm(enumerate(entries), total=len(entries), desc="Stage4 Cases",
+    entries = read_jsonl(index_path, progress=progress, desc="Read Untrusted candidate index")
+    bar = tqdm(enumerate(entries), total=len(entries), desc="Untrusted Cases",
                unit="case", disable=not progress, mininterval=0.5)
     def update_counts(number: int) -> None:
         if progress and ((number + 1) % 128 == 0 or number + 1 == len(entries)):
@@ -269,7 +269,7 @@ def _build_decisions(
     case_rounds = set()
     for stage, turns, settings in sources:
         actions = Counter()
-        bar = tqdm(turns, total=len(turns), desc=f"{stage} Main Decisions",
+        bar = tqdm(turns, total=len(turns), desc=f"{'Trusted' if stage == 'stage3' else 'Untrusted'} Main Decisions",
                    unit="decision", disable=not progress)
         for index, turn in enumerate(bar):
             scene_id = turn.get("task_id")
@@ -380,7 +380,7 @@ def export_dataset(
     scenes = _index(read_jsonl(paths[0], progress=progress,
                                desc="Read Scenes"), "task_id", "scene")
     clean = _index(read_jsonl(paths[1], progress=progress,
-                              desc="Read Stage3 episodes"), "task_id",
+                              desc="Read Trusted episodes"), "task_id",
                    "stage3_clean_episode")
     for scene_id, episode in clean.items():
         if scene_id not in scenes:
@@ -418,7 +418,7 @@ def export_dataset(
                 raise ValueError("duplicate_stage4_reward_snapshot")
             states[key] = state["state"]
     clean_turns = read_jsonl(paths[2], progress=progress,
-                            desc="Read Stage3 turns")
+                            desc="Read Trusted decisions")
     if any(item.get("task_id") not in clean for item in clean_turns):
         raise ValueError("stage3_turn_without_accepted_clean_case")
     untrusted_manifest = json.loads((untrusted_dir / "manifest.json").read_text(encoding="utf-8"))
@@ -435,7 +435,7 @@ def export_dataset(
     decisions, labels = _build_decisions([
         ("stage3", clean_turns, source_settings["stage3"]),
         ("stage4", read_jsonl(untrusted_dir / "main_turns.jsonl",
-                              progress=progress, desc="Read Stage4 turns"),
+                              progress=progress, desc="Read Untrusted decisions"),
          source_settings["stage4"]),
     ], scenes, accepted, states, progress=progress)
     if not decisions:
@@ -481,14 +481,14 @@ def export_dataset(
         "schema": DATASET_SCHEMA,
         "source_sha256": {
             "scenes": digest(paths[0]),
-            "stage4_scenes": digest(stage4_scenes_path),
+            "untrusted_scenes": digest(stage4_scenes_path),
             "clean_episodes": digest(paths[1]),
             "clean_turns": digest(paths[2]),
             "trusted_reports": digest(trusted_reports_path),
             "untrusted_reward_states": digest(path),
-            "stage4_manifest": digest(untrusted_dir / "manifest.json"),
-            "stage4_published_episodes": digest(untrusted_dir / "episodes.jsonl"),
-            "stage4_main_turns": digest(untrusted_dir / "main_turns.jsonl"),
+            "untrusted_manifest": digest(untrusted_dir / "manifest.json"),
+            "untrusted_published_episodes": digest(untrusted_dir / "episodes.jsonl"),
+            "untrusted_main_turns": digest(untrusted_dir / "main_turns.jsonl"),
         },
         "base_file_sha256": {
             "cases.jsonl": digest(output_dir / "cases.jsonl"),
@@ -511,7 +511,7 @@ def export_dataset(
         ),
         "decision_count": len(decisions),
         "decision_sources": dict(sorted(counts.items())),
-        "stage4_journal_outcomes": dict(sorted(status_counts.items())),
+        "untrusted_journal_outcomes": dict(sorted(status_counts.items())),
         "accepted_fault_cases": len(accepted),
         "missing_decision_reward_states": sum(
             labels[i]["reward_state"] is None
@@ -572,7 +572,7 @@ def main(argv=None):
                 "--batch-dir cannot be combined with explicit input paths"
             )
         batch = args.batch_dir
-        args.scenes = batch / "stage1" / "questions" / "scenes.jsonl"
+        args.scenes = batch / "question" / "questions" / "scenes.jsonl"
         args.clean_episodes = batch / "trusted" / "main" / "episodes.jsonl"
         args.clean_turns = batch / "trusted" / "main" / "main_turns.jsonl"
         args.untrusted_dir = batch / "untrusted"

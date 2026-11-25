@@ -4,12 +4,12 @@
 # independently reviewed trusted Main Clean Reference and trusted Sub-Agent reports.
 
 input:
-  scenes: environment/data/batches/candidate_500/trusted/main/accepted_scenes.jsonl
-  reports: environment/data/batches/candidate_500/trusted/subagent/subtasks.jsonl
-  clean_episodes: environment/data/batches/candidate_500/trusted/main/episodes.jsonl
+  scenes: environment/data/batches/final_500_2000/trusted/main/accepted_scenes.jsonl
+  reports: environment/data/batches/final_500_2000/trusted/subagent/subtasks.jsonl
+  clean_episodes: environment/data/batches/final_500_2000/trusted/main/episodes.jsonl
 
 generation:
-  output_dir: environment/data/batches/candidate_500/untrusted
+  output_dir: environment/data/batches/final_500_2000/untrusted
   max_scenes: 500
   branches_per_scene: null
   seed: 17
