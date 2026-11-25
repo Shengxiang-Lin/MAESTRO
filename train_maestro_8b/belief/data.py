@@ -13,7 +13,7 @@ from environment.data_export.private_context import verify_private_context
 from environment.data_export.source_io import read_jsonl
 from environment.data_export.splits import make_splits, load_splits
 from environment.untrusted.inspection.visible_claim_state import audit_visible_claim_states
-from train_maestro_8b.belief.alignment import claim_span
+from train_maestro_8b.belief.alignment import claim_span, alignment_failure
 from train_maestro_8b.belief.grounding import extract, grounded_span
 from environment.data_export.evidence_context import TRUSTED, UNTRUSTED, verify as verify_evidence_context
 
@@ -101,6 +101,10 @@ def encode(decision, snapshot, rounds, stats, *, keep_empty=False):
             stats["masked_claims"] += 1
             stats["masked_state_"+raw_state] += 1
             stats["masked_surface_"+node["surface"]] += 1
+            reason = ("unknown_state" if not label or label[1] is None else
+                      alignment_failure(prompt, slot, node))
+            stats["masked_reason_"+reason] += 1
+            stats["masked_"+node["surface"]+"_"+raw_state+"_"+reason] += 1
             continue
         stats["aligned_claims"] += 1
         index[cid] = len(claims)
@@ -282,6 +286,13 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
     clean_cache = {}
     by_source = defaultdict(Counter)
     by_split = defaultdict(Counter)
+    by_scenario = defaultdict(Counter)
+    scenario_by_decision = {}
+    for d in decisions:
+        if d["source"] == "untrusted":
+            scenario = cases[d["case_id"]]["untrusted"].get("observable_scenario") or {}
+            key = scenario.get("scenario_id")
+            scenario_by_decision[d["decision_id"]] = key if key in ("I1","I2","I3","II1","II2","II3") else "unknown"
     for d in decisions:
         if d["decision_round"] <= 1 or d["generation_mode"] not in REVIEWED:
             stats["excluded_decisions"] += 1
@@ -321,6 +332,8 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
         stats.update(local)
         by_source[d["source"]].update(local)
         by_split[mapping[sid]].update(local)
+        if d["source"] == "untrusted":
+            by_scenario[scenario_by_decision[d["decision_id"]]].update(local)
         if row:
             row["reports"] = report_metadata(d,visible,rounds)
             rows[d["decision_id"]] = (sid,row)
@@ -342,6 +355,16 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
             matches = pair_matches(clean,faulty)
             changes = slot_changes(clean,faulty)
             reports = report_changes(clean,faulty)
+            scenario = scenario_by_decision[b]
+            sc = by_scenario[scenario]
+            sc["pairs"] += 1
+            sc["pairs_with_matches"] += bool(matches)
+            sc["pairs_with_revision"] += any(m["changed"] for m in matches)
+            sc["changed_matches"] += sum(m["changed"] for m in matches)
+            sc["invariant_matches"] += sum(not m["changed"] for m in matches)
+            sc["pairs_without_supervision"] += not bool(clean["claims"] or faulty["claims"])
+            for item in changes:
+                sc["slot_"+item["kind"]] += 1
             for item in changes:
                 stats["slot_"+item["kind"]] += 1
             for item in reports:
@@ -359,7 +382,8 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
                 by_split[mapping[sid]][name] += count
             out[mapping[sid]].append({"schema":SCHEMA,"scene_id":sid,
                 "histories":[clean,faulty],"weights":[1/len(bs),1.0],"matches":matches,
-                "pair_id":pair_by_fault[b]["pair_id"],"slot_changes":changes,"report_changes":reports})
+                "pair_id":pair_by_fault[b]["pair_id"],"observable_scenario":scenario,
+                "slot_changes":changes,"report_changes":reports})
     for did,(sid,row) in rows.items():
         if did not in paired:
             out[mapping[sid]].append({"schema":SCHEMA,"scene_id":sid,
@@ -378,6 +402,11 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
                "counts":{k:len(v) for k,v in out.items()},"coverage":dict(stats),
                "coverage_by_source":{k:dict(v) for k,v in by_source.items()},
                "coverage_by_split":{k:dict(v) for k,v in by_split.items()},
+               "coverage_by_scenario":{k:dict(v) for k,v in sorted(by_scenario.items())},
+               "state_alignment_rates":{s: (stats["raw_state_"+s]-stats["masked_state_"+s])/stats["raw_state_"+s]
+                   if stats["raw_state_"+s] else None for s in STATES},
+               "missing_state_support_by_split":{k:[s for s in STATES if not v["state_"+s]]
+                   for k,v in by_split.items()},
                "claim_alignment_rate":stats["aligned_claims"]/max(1,stats["raw_claims"])}
     for name,obj in (("splits.json",split),("summary.json",summary)):
         (output/name).write_text(json.dumps(obj,indent=2)+"\n",encoding="utf-8")
