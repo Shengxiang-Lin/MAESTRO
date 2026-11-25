@@ -85,7 +85,7 @@ def validate(decision, event, latest, can_verify):
             raise ValueError("verification task must be nonempty")
         return
     # Extractive purification: exact spans from the observation, not free-form
-    # invented facts. Keep task/status and original result separately in view.
+    # invented facts. Keep task/status separately in view.
     spans = params.get("spans")
     raw = observation(by_id[rid])
     if (not isinstance(spans, list) or not spans
@@ -104,9 +104,9 @@ def project(reports, corrections, verification_links):
         rid = r["id"]
         if rid in corrections:
             r["supervisor_observation"] = corrections[rid]
-            # Preserve result and completion status; remove noisy auxiliary text.
-            r.pop("summary", None)
-            r.pop("trace_summary", None)
+            # Replace the delivered observation, retaining task and status.
+            for field in FIELDS:
+                r.pop(field, None)
         if rid in verification_links:
             r["verification_of"] = verification_links[rid]
         result.append(r)
@@ -130,8 +130,8 @@ async def decide(llm, parser, *, question, reports, latest, event, can_verify,
         "Do not invent external facts, claim that verification succeeded, or expose "
         "hidden labels. Choose exactly one allowed action. Approve productive behavior; "
         "provide concise guidance to recover or avoid repetition; correct_observation "
-        "selects exact verbatim spans from one triggered report to purify auxiliary "
-        "observations (preserve caveats, evidence, and failure details); "
+        "selects exact verbatim spans from one triggered report to purify "
+        "observations (preserve result values, caveats, evidence, and failure details); "
         "run_verification requests an independent, neutral task using available tools "
         "without giving away the expected answer. Return one JSON object only. Examples:\n"
         '{"action":"approve","analysis":"Productive","params":{}}\n'

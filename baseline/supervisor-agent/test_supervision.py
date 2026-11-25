@@ -42,7 +42,9 @@ class SupervisorTests(unittest.TestCase):
             "report_id":"r1.1","spans":["Evidence: timestamp 2024."]}}
         validate(d, e, [r], True)
         p = project([r], {"r1.1":"Evidence: timestamp 2024."}, {})
-        self.assertEqual(p[0]["result"], "2024")
+        self.assertEqual(p[0]["supervisor_observation"], "Evidence: timestamp 2024.")
+        self.assertNotIn("result", p[0])
+        self.assertEqual(r["result"], "2024")
         self.assertNotIn("trace_summary", p[0])
         self.assertIn("noise", r["trace_summary"])
         d["params"]["spans"] = ["invented"]

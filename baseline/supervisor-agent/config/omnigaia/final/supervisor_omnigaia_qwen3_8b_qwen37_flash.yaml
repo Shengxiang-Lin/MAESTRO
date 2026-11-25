@@ -1,5 +1,5 @@
 # Frozen OmniGAIA final / SupervisorAgent (O1-adapted).
-# SupervisorAgent (O1-adapted): OmniGAIA; Main-Agent qwen3.8-max; Sub-Agent qwen3.7-plus.
+# SupervisorAgent (O1-adapted): OmniGAIA; Main-Agent qwen3-8b-local; Sub-Agent qwen3.7-flash.
 main_model: "qwen3-8b-local"
 sub_models:
   - "qwen3.7-flash"
