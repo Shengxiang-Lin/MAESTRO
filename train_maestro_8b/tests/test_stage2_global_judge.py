@@ -253,7 +253,7 @@ class GlobalJudgeTests(unittest.TestCase):
         fn = make_stage2_reward_function(
             private_states={SAMPLE: state()}, prompts={SAMPLE: VISIBLE},
             global_contexts={SAMPLE: global_ctx},
-            mode="global", judge=judge, num_generations=2,
+            judge=judge, num_generations=2,
         )
         # Syntax valid, wrong evidence field: the old exact binder fails.
         candidate = json.dumps({"action": "delegate_task",

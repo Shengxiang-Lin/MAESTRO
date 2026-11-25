@@ -1,11 +1,4 @@
-"""TRL reward bridge for the original MAESTRO Environment + Semantic Judge.
-
-Only the reward changes. Policy rollout, Qwen3 chat template, TRL/DAPO loss,
-8-completion grouping and Unsloth/vLLM remain the working Stage2 DA backend.
-Private decision states are loaded from a SIDE-CAR keyed by the Stage4
-candidate+decision round. Never concatenate them into the student prompt or
-send them to the semantic API.
-"""
+"""TRL bridge for the single environment-grounded Global Judge reward."""
 from __future__ import annotations
 
 from collections import Counter
@@ -18,8 +11,6 @@ from typing import Any
 from uuid import uuid4
 
 from environment.untrusted.rewards.decision_reward_state import SCHEMA
-from environment.untrusted.rewards.orchestration_reward import score_decision
-from train_maestro_8b.policy.hybrid_reward import HybridReward
 
 # Conservative normalization of Qwen3's reasoning envelope, *not* baseline's
 # permissive "find the first brace anywhere" parser. Multiple JSON objects or
@@ -58,7 +49,7 @@ def normalize_action(text: str) -> tuple[str, bool]:
         return raw, False
     if not isinstance(obj, dict):
         return raw, False
-    # No schema change: original score_decision still makes the final decision.
+    # Structural normalization only; the Judge evaluates semantics.
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":")), wrapper_removed
 
 
@@ -190,29 +181,34 @@ def prompt_lookup(rows: list[dict]) -> dict[str, str]:
     return prompts
 
 
+def completion_text(completion: Any) -> str:
+    """TRL conversational completions are assistant-message lists."""
+    if isinstance(completion, str):
+        return completion
+    if isinstance(completion, list):
+        chunks = []
+        for item in completion:
+            if not isinstance(item, dict) or item.get("role") != "assistant":
+                raise ValueError("Expected assistant message(s) from TRL")
+            value = item.get("content")
+            if not isinstance(value, str):
+                raise ValueError("Nontext GRPO completion unsupported")
+            chunks.append(value)
+        if chunks:
+            return "\n".join(chunks)
+    raise ValueError(f"Unsupported completion type: {type(completion).__name__}")
+
+
 def make_stage2_reward_function(*, private_states: dict[str, dict],
-                                prompts: dict[str, str],
-                                mode: str = "global",
-                                judge=None, judge_weight: float = 0.4,
+                                prompts: dict[str, str], judge,
                                 num_generations: int = 8,
                                 diagnostics_path: str | Path | None = None,
-                                global_contexts: dict[str, dict] | None = None):
-    """Return one scalar for each TRL completion without changing trainer math.
-
-    Hard illegal Action: -1. For valid hybrid Action: (1-w)*R_env+w*R_llm.
-    In judge_only mode the Environment legality gate is still mandatory.
-    """
-    if mode not in ("global", "hybrid", "deterministic", "judge_only"):
-        raise ValueError("Expected global/hybrid/deterministic/judge_only Stage2 reward")
-    if (type(num_generations) is not int or num_generations < 2
-            or not 0 <= judge_weight <= 1):
-        raise ValueError("Invalid Stage2 GRPO group size / semantic weight")
-    if mode != "deterministic" and judge is None:
-        raise ValueError("Stage2 LLM reward requires a configured Judge")
-    if mode == "global" and not global_contexts:
-        raise ValueError("Global Judge requires decision-aligned evidence contexts")
-    hybrid = (HybridReward(judge, mode=mode, judge_weight=judge_weight)
-              if mode in ("hybrid", "judge_only") else None)
+                                global_contexts: dict[str, dict]):
+    """One scalar per candidate; no exact evidence binding or teacher imitation."""
+    if type(num_generations) is not int or num_generations < 2:
+        raise ValueError("Invalid Stage2 GRPO group size")
+    if judge is None or not global_contexts:
+        raise ValueError("Global Judge requires a Judge and decision-aligned contexts")
     path = Path(diagnostics_path) if diagnostics_path else None
     if path:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -225,7 +221,6 @@ def make_stage2_reward_function(*, private_states: dict[str, dict],
         trainer_state: Any = None,
         **_: Any,
     ) -> list[float]:
-        from train_maestro_8b.policy.da_reward_adapter import completion_text
         n = len(completions)
         if not (n and n % num_generations == 0 and
                 len(data_source) == len(ground_truth) == len(extra_info_json) == n):
@@ -247,61 +242,50 @@ def make_stage2_reward_function(*, private_states: dict[str, dict],
             raw_texts = [completion_text(item) for item in completions[lo:lo + num_generations]]
             normalized = [normalize_action(text) for text in raw_texts]
             texts = [item[0] for item in normalized]
-            if mode == "global":
-                from train_maestro_8b.policy.global_judge import build_global_judge_prompt
-                if sample_id not in global_contexts:
-                    raise ValueError("Missing exact global Judge context: " + sample_id)
-                reference_prompt = build_global_judge_prompt(
-                    prompts[sample_id], global_contexts[sample_id],
-                )
-                structural_reasons = [o1_contract_reason(text) for text in texts]
-                eligible = [i for i, reason in enumerate(structural_reasons) if reason is None]
-                semantic = judge.score_many(
-                    reference_prompt, [texts[i] for i in eligible],
-                ) if eligible else []
-                if len(semantic) != len(eligible):
-                    raise RuntimeError("Global Judge returned misaligned rewards")
-                scored = [{
-                    "reward": -1.0 if reason else None,
-                    "valid": reason is None, "reason": reason,
-                    "env_reward": None, "judge_reward": None,
-                    "judge_dimensions": None, "judge_cached": None,
-                    "judge_reason": None, "severity": None, "severity_reason": None,
-                    "uncapped_reward": None, "assessment": None,
-                } for reason in structural_reasons]
-                for i, result in zip(eligible, semantic):
-                    value = float(result["reward"])
-                    if not 0 <= value <= 1:
-                        raise ValueError("Global Judge reward outside [0,1]")
-                    scored[i].update({
-                        "reward": value, "judge_reward": value,
-                        "judge_dimensions": result["dimensions"],
-                        "judge_cached": bool(result.get("cached", False)),
-                        "judge_reason": result.get("reason", ""),
-                        "severity": result.get("severity"),
-                        "severity_reason": result.get("severity_reason"),
-                        "uncapped_reward": result.get("uncapped_reward"),
-                        "assessment": result.get("assessment"),
-                    })
-            elif mode == "deterministic":
-                scored = [score_decision(text, state) for text in texts]
-                for value in scored:
-                    value.update({
-                        "env_reward": value["reward"], "judge_reward": None,
-                        "judge_dimensions": None, "judge_cached": None,
-                    })
-            else:
-                scored = hybrid.score_group(texts, {
-                    "prompt": prompts[sample_id], "decision_state": state,
+            from train_maestro_8b.policy.global_judge import build_global_judge_prompt
+            if sample_id not in global_contexts:
+                raise ValueError("Missing exact global Judge context: " + sample_id)
+            reference_prompt = build_global_judge_prompt(
+                prompts[sample_id], global_contexts[sample_id],
+            )
+            structural_reasons = [o1_contract_reason(text) for text in texts]
+            eligible = [i for i, reason in enumerate(structural_reasons) if reason is None]
+            semantic = judge.score_many(
+                reference_prompt, [texts[i] for i in eligible],
+            ) if eligible else []
+            if len(semantic) != len(eligible):
+                raise RuntimeError("Global Judge returned misaligned rewards")
+            scored = [{
+                "reward": -1.0 if reason else None,
+                "valid": reason is None, "reason": reason,
+                "judge_reward": None,
+                "judge_dimensions": None, "judge_cached": None,
+                "judge_reason": None, "severity": None, "severity_reason": None,
+                "uncapped_reward": None, "assessment": None,
+            } for reason in structural_reasons]
+            for i, result in zip(eligible, semantic):
+                value = float(result["reward"])
+                if not 0 <= value <= 1:
+                    raise ValueError("Global Judge reward outside [0,1]")
+                scored[i].update({
+                    "reward": value, "judge_reward": value,
+                    "judge_dimensions": result["dimensions"],
+                    "judge_cached": bool(result.get("cached", False)),
+                    "judge_reason": result.get("reason", ""),
+                    "severity": result.get("severity"),
+                    "severity_reason": result.get("severity_reason"),
+                    "uncapped_reward": result.get("uncapped_reward"),
+                    "assessment": result.get("assessment"),
                 })
             for offset, (result, raw, normalized_result) in enumerate(zip(scored, raw_texts, normalized)):
                 rewards.append(float(result["reward"]))
                 logs.append({
                     "batch_id": batch_id, "trainer_step": step,
                     "group_index": lo // num_generations, "candidate_index": offset,
-                    "sample_id": sample_id, "reward_mode": mode,
+                    "sample_id": sample_id, "reward_mode": "global",
+                    "rubric_version": "maestro.global_evidence_orchestration_judge.v2",
                     "valid": bool(result["valid"]), "reason": result.get("reason"),
-                    "env_reward": result["env_reward"], "judge_reward": result["judge_reward"],
+                    "format_reward": float(result["valid"]), "judge_reward": result["judge_reward"],
                     "reward": result["reward"], "judge_dimensions": result["judge_dimensions"],
                     "judge_cached": result["judge_cached"],
                     "judge_reason": result.get("judge_reason"),
@@ -320,7 +304,7 @@ def make_stage2_reward_function(*, private_states: dict[str, dict],
             values = [x["reward"] for x in scored]
             reasons = Counter(x["reason"] for x in scored if not x["valid"])
             print("[MAESTRO/Stage2 reward] " + json.dumps({
-                "step": step, "sample_id": sample_id, "mode": mode,
+                "step": step, "sample_id": sample_id, "mode": "global",
                 "valid": sum(x["valid"] for x in scored),
                 "judged": sum(x["judge_reward"] is not None for x in scored),
                 "severity_counts": dict(Counter(x.get("severity") for x in scored if x.get("severity"))),

@@ -5,7 +5,7 @@ training mechanics. No baseline/da-grpo source is imported:
 - Unsloth FastLanguageModel BF16 LoRA + TRL external vLLM Server Mode
 - Qwen3 Chat Template and TRL GRPOTrainer, DAPO + 0.01 KL
 - Global Evidence & Recovery LLM Judge (default): graph+visible facts+recovery
-- Legacy MAESTRO hybrid 0.6/0.4 and DA 4D Judge kept as explicit ablations.
+- One maintained four-component environment-grounded reward.
 Private decision states are loaded by the reward only, never by the policy.
 """
 from __future__ import annotations
@@ -108,8 +108,7 @@ def build_stage2_config(args):
 def train_stage2(cfg: dict, *, resume: str | None, args):
     """Native Stage2 GRPO. Keep DA's trainer mechanics; replace only reward.
 
-    Constructs and trains the policy here. The original DA reward is an
-    explicit ablation; hybrid uses private Environment + semantic Judge.
+    Constructs and trains the policy with the environment-grounded Global Judge.
     """
     runtime.configure_runtime(cfg)
     print("[MAESTRO/Stage2] native DA GRPO; no Stage1 Risk Head/KV steering", flush=True)
@@ -136,19 +135,16 @@ def train_stage2(cfg: dict, *, resume: str | None, args):
         runtime.disable_vllm_flashinfer_autotune()
     from trl import GRPOConfig, GRPOTrainer
     from datasets import Dataset
-    from train_maestro_8b.policy.da_reward_adapter import make_reward_function as make_da_reference_reward
 
     rows = runtime.load_dataset_rows(cfg["paths"]["train_parquet"])
-    private_states = None
-    if args.reward_mode != "da":
-        from train_maestro_8b.policy.trl_reward_adapter import (
-            load_private_states, select_scorable_rows, prompt_lookup,
-            make_stage2_reward_function,
-        )
-        private_states = load_private_states(args.decision_states)
-        rows, selected_report = select_scorable_rows(rows, private_states)
-        print("[MAESTRO/Stage2] state-aligned rows: " +
-              json.dumps(selected_report, ensure_ascii=False), flush=True)
+    from train_maestro_8b.policy.trl_reward_adapter import (
+        load_private_states, select_scorable_rows, prompt_lookup,
+        make_stage2_reward_function,
+    )
+    private_states = load_private_states(args.decision_states)
+    rows, selected_report = select_scorable_rows(rows, private_states)
+    print("[MAESTRO/Stage2] state-aligned rows: " +
+          json.dumps(selected_report, ensure_ascii=False), flush=True)
     if args.max_train_rows:
         if args.max_train_rows > len(rows):
             raise ValueError(
@@ -158,36 +154,20 @@ def train_stage2(cfg: dict, *, resume: str | None, args):
         rows = rows[:args.max_train_rows]
     if not rows:
         raise ValueError("Empty Stage2 training set")
-    if args.reward_mode == "da":
-        reward_function = make_da_reference_reward(
-            cfg["judge"]["workers"],
-            diagnostics_path=runtime.ranked_path(cfg["paths"]["output_dir"] / "reward_diagnostics.jsonl"),
-            num_generations=cfg["rollout"]["num_generations"],
-        )
-    else:
-        global_contexts = None
-        if args.reward_mode == "global":
-            from train_maestro_8b.policy.global_judge_context import load_global_contexts
-            global_contexts, audit = load_global_contexts(
-                scenes_path=args.scenes_file,
-                claim_states_path=args.claim_states,
-                private_states=private_states, rows=rows,
-            )
-            print("[MAESTRO/Stage2] global evidence context: " +
-                  json.dumps(audit, ensure_ascii=False), flush=True)
-        judge = (
-            make_global_judge_instance(args, cfg)
-            if args.reward_mode == "global" else
-            make_semantic_judge(args, cfg)
-            if args.reward_mode != "deterministic" else None
-        )
-        reward_function = make_stage2_reward_function(
-            private_states=private_states, prompts=prompt_lookup(rows),
-            mode=args.reward_mode, judge=judge, judge_weight=args.judge_weight,
-            num_generations=cfg["rollout"]["num_generations"],
-            diagnostics_path=runtime.ranked_path(cfg["paths"]["output_dir"] / "reward_diagnostics.jsonl"),
-            global_contexts=global_contexts,
-        )
+    from train_maestro_8b.policy.global_judge_context import load_global_contexts
+    global_contexts, audit = load_global_contexts(
+        scenes_path=args.scenes_file, claim_states_path=args.claim_states,
+        private_states=private_states, rows=rows,
+    )
+    print("[MAESTRO/Stage2] global evidence context: " +
+          json.dumps(audit, ensure_ascii=False), flush=True)
+    reward_function = make_stage2_reward_function(
+        private_states=private_states, prompts=prompt_lookup(rows),
+        judge=make_global_judge_instance(args, cfg),
+        num_generations=cfg["rollout"]["num_generations"],
+        diagnostics_path=runtime.ranked_path(cfg["paths"]["output_dir"] / "reward_diagnostics.jsonl"),
+        global_contexts=global_contexts,
+    )
     if rank == 0:
         print(f"[MAESTRO/Stage2] {len(rows)} reward-compatible Main decisions; "
               f"batch_plan={runtime.batch_plan(cfg)}", flush=True)
@@ -247,23 +227,6 @@ def train_stage2(cfg: dict, *, resume: str | None, args):
         tokenizer.save_pretrained(str(dest))
 
 
-def make_semantic_judge(args, cfg):
-    """Create the previously defined semantic Judge without DA/O1 prompt changes."""
-    from train_maestro_8b.policy.semantic_judge import SemanticJudge
-    cache = args.judge_cache_jsonl or str(
-        cfg["paths"]["output_dir"] / "semantic_judge_cache.jsonl"
-    )
-    cache = str(runtime.ranked_path(cache))
-    return SemanticJudge.from_registry(
-        registry_path=cfg["judge"]["registry"],
-        model=cfg["judge"]["model"],
-        api_key_env=cfg["judge"]["api_key_env"],
-        workers=cfg["judge"]["workers"],
-        timeout=args.judge_timeout, retries=args.judge_retries,
-        cache_path=cache, enable_thinking=False,
-    )
-
-
 def make_global_judge_instance(args, cfg):
     """Version-separated reward-only full graph / factual evidence Judge."""
     from train_maestro_8b.policy.global_judge import make_global_judge
@@ -290,75 +253,62 @@ def verify_private_reward_data(args, cfg):
     rows, summary = select_scorable_rows(rows, states)
     print("[MAESTRO/Stage2] private reward alignment: " +
           json.dumps(summary, ensure_ascii=False), flush=True)
-    if args.reward_mode == "global":
-        from train_maestro_8b.policy.global_judge_context import load_global_contexts
-        _, audit = load_global_contexts(
-            scenes_path=args.scenes_file, claim_states_path=args.claim_states,
-            private_states=states, rows=rows,
-        )
-        print("[MAESTRO/Stage2] global preflight: " +
-              json.dumps(audit, ensure_ascii=False), flush=True)
+    from train_maestro_8b.policy.global_judge_context import load_global_contexts
+    _, audit = load_global_contexts(
+        scenes_path=args.scenes_file, claim_states_path=args.claim_states,
+        private_states=states, rows=rows,
+    )
+    print("[MAESTRO/Stage2] global preflight: " +
+          json.dumps(audit, ensure_ascii=False), flush=True)
 
 
 def run(args):
     cfg = build_stage2_config(args)
-    if args.max_train_rows < 0 or not 0 <= args.judge_weight <= 1:
-        raise ValueError("Invalid pilot size / semantic Judge weight")
+    if args.max_train_rows < 0:
+        raise ValueError("Invalid pilot size")
     if args.judge_timeout <= 0 or args.judge_retries < 0:
         raise ValueError("Invalid semantic Judge timeout/retries")
     if args.dry_run:
         runtime.show_config(cfg)
-        print("[MAESTRO/Stage2] reward_mode=" + args.reward_mode +
+        print("[MAESTRO/Stage2] reward=global-v2" +
               " decision_states=" + str(args.decision_states))
         return
     checks = runtime.environment_checks(cfg)
-    if args.reward_mode == "global" and not args.dry_run and not args.test_judge:
+    if not args.test_judge:
         runtime.verify_prepared_global_context(cfg["paths"]["train_parquet"])
     if args.check:
         runtime.show_config(cfg)
         if not all(checks.values()):
             raise RuntimeError("Stage2 missing requirements: " + str(checks))
-        if args.reward_mode != "da":
-            verify_private_reward_data(args, cfg)
+        verify_private_reward_data(args, cfg)
         return
     if not args.test_judge and not all(checks.values()):
         raise RuntimeError("Stage2 preflight failed: " + str(checks))
-    if args.reward_mode == "da":
-        key = runtime.judge_key(cfg["judge"]["api_key_env"])
-        runtime.setup_judge(cfg, key)
-        runtime.probe_judge(cfg, key)
-    elif args.reward_mode in ("global", "hybrid", "judge_only"):
-        judge = (make_global_judge_instance(args, cfg)
-                 if args.reward_mode == "global" else make_semantic_judge(args, cfg))
-        if args.test_judge:
-            # Probe exact rubric and schema without GPU, not a training rollout.
-            visible_prompt = "User asks for project status. No reports have returned yet."
-            if args.reward_mode == "global":
-                from train_maestro_8b.policy.global_judge import build_global_judge_prompt
-                from train_maestro_8b.policy.global_judge_context import SCHEMA
-                visible_prompt = build_global_judge_prompt(visible_prompt, {
-                    "schema": SCHEMA, "decision_round": 1,
-                    "task_graph": {"tasks": [{"task_id": "A", "depends_on": []}]},
-                    "scheduling_reference": {"max_parallel_tasks": 2,
-                                             "currently_feasible_goals": [{"task_id": "A"}]},
-                    "observed_evidence": {"claim_nodes": [], "claim_states": []},
-                    "recovery_reference": {"observable_issues": []},
-                    "evaluator_only_reference": {},
-                })
-            result = judge._request(
-                visible_prompt,
-                '{"action":"delegate_task","reasoning":"Find missing evidence",'
-                '"params":{"tasks":[{"task_instruction":"Verify missing'
-                ' evidence","model":"model_1","tools":["GoogleSearchAction"]}]}}',
-            )
-            print("[MAESTRO/Stage2] " + args.reward_mode + " Judge HTTP OK: " +
-                  json.dumps(result, ensure_ascii=False), flush=True)
-    elif args.test_judge:
-        print("[MAESTRO/Stage2] deterministic reward requires no LLM Judge")
     if args.test_judge:
+        judge = make_global_judge_instance(args, cfg)
+        from train_maestro_8b.policy.global_judge import build_global_judge_prompt
+        from train_maestro_8b.policy.global_judge_context import SCHEMA
+        visible_prompt = build_global_judge_prompt(
+            "User asks for project status. No reports have returned yet.", {
+                "schema": SCHEMA, "decision_round": 1,
+                "task_graph": {"tasks": [{"task_id": "A", "depends_on": []}]},
+                "scheduling_reference": {"max_parallel_tasks": 2,
+                                         "currently_feasible_goals": [{"task_id": "A"}]},
+                "observed_evidence": {"claim_nodes": [], "claim_states": []},
+                "recovery_reference": {"observable_issues": []},
+                "evaluator_only_reference": {},
+            })
+        result = judge._request(
+            visible_prompt,
+            '{"action":"delegate_task","reasoning":"Find missing evidence",'
+            '"params":{"tasks":[{"task_instruction":"Verify missing evidence",'
+            '"model":"model_1","tools":["GoogleSearchAction"]}]}}',
+        )
+        print("[MAESTRO/Stage2] global-v2 Judge HTTP OK: " +
+              json.dumps(result, ensure_ascii=False), flush=True)
         return
     print("[MAESTRO/Stage2] backend=Unsloth+TRL/vLLM; risk_head=off; "
-          f"reward={args.reward_mode}; formatter=Qwen3_chat_template", flush=True)
+          "reward=global-v2; formatter=Qwen3_chat_template", flush=True)
     train_stage2(
         cfg, resume=args.resume_from_checkpoint, args=args,
     )
@@ -374,14 +324,12 @@ def run(args):
         "stage1_risk_head": False,
         "riskkv": False,
         "stage1_belief_adapter": str(args.stage1_belief_adapter) if args.stage1_belief_adapter else None,
-        "reward": args.reward_mode,
-        "reward_formula": ("0.6*environment+0.4*semantic" if
-                           args.reward_mode == "hybrid" and args.judge_weight == 0.4
-                           else f"environment_weight={1-args.judge_weight};semantic_weight={args.judge_weight}" if args.reward_mode == "hybrid"
-                           else args.reward_mode),
-        "decision_states": str(args.decision_states) if args.reward_mode != "da" else None,
-        "global_scene_file": str(args.scenes_file) if args.reward_mode == "global" else None,
-        "global_claim_states": str(args.claim_states) if args.reward_mode == "global" else None,
+        "reward": "global",
+        "rubric_version": "maestro.global_evidence_orchestration_judge.v2",
+        "reward_formula": "0.10*format+0.15*task_tool+0.35*evidence_awareness+0.40*global_orchestration",
+        "decision_states": str(args.decision_states),
+        "global_scene_file": str(args.scenes_file),
+        "global_claim_states": str(args.claim_states),
         "data_source": str(cfg["paths"]["train_parquet"]),
         "num_generations": cfg["rollout"]["num_generations"],
         "max_prompt_tokens": cfg["rollout"]["max_prompt_tokens"],
@@ -426,17 +374,12 @@ def main(argv=None):
     p.add_argument("--judge_model", default="deepseek-v4.1-flash-1017")
     p.add_argument("--judge_api_key_env", default="DASHSCOPE_API_KEY")
     p.add_argument("--judge_workers", type=int, default=4)
-    p.add_argument("--reward_mode",
-                   choices=("global", "hybrid", "deterministic", "judge_only", "da"),
-                   default="global",
-                   help="global=full evidence+recovery LLM Judge; hybrid=old strict local gate")
     p.add_argument("--scenes_file", default=None,
                    help="Prepared private Scene path, inferred from train_file")
     p.add_argument("--claim_states", default=None,
                    help="Prepared claim snapshot path, inferred from train_file")
     p.add_argument("--decision_states", default=None,
                    help="Local private pre-action state sidecar, never sent to policy/Judge")
-    p.add_argument("--judge_weight", type=float, default=0.4)
     p.add_argument("--judge_timeout", type=float, default=90.0)
     p.add_argument("--judge_retries", type=int, default=2)
     p.add_argument("--judge_cache_jsonl", default=None)

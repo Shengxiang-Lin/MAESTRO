@@ -1,4 +1,4 @@
-"""CPU-only contract tests for native TRL Stage2 hybrid reward and state join."""
+"""CPU-only contract tests for native TRL Stage2 global reward and state join."""
 from __future__ import annotations
 
 import json
@@ -10,7 +10,42 @@ from train_maestro_8b.policy.trl_reward_adapter import (
     load_private_states, make_stage2_reward_function, normalize_action,
     private_sample_id, prompt_lookup, select_scorable_rows,
 )
-from train_maestro_8b.tests.test_hybrid_reward import action, record, FakeJudge
+from environment.untrusted.rewards.decision_reward_state import SCHEMA
+
+def action():
+    return json.dumps({
+        "action": "delegate_task",
+        "reasoning": "Collect the required documented evidence.",
+        "params": {"tasks": [{
+            "task_instruction": "Retrieve project_id from source_A.",
+            "context": "Needed for the user question.",
+            "model": "model_1", "tools": ["GoogleSearchAction"],
+        }]},
+    })
+
+
+def record():
+    return {
+        "prompt": "Question and visible Sub-Agent evidence ONLY.",
+        "reference_action": {"private_teacher": "DO NOT SEND"},
+        "decision_state": {
+            "schema": SCHEMA, "scorable": True, "can_complete": False,
+            "max_parallel_tasks": 4,
+            "secret_oracle": "DO NOT SEND",
+            "actionable": [{
+                "task_id": "A", "operation": "retrieve_required_evidence",
+                "kind": "new", "target_fields": ["project_id"],
+                "source_ids": ["source_A"], "known_identifiers": [],
+                "required_parent_fields": {}, "depends_on": [],
+                "descendants": [], "tools": ["GoogleSearchAction"],
+                "model": "model_1", "priority": 0.67,
+                "evidence_units": ["A::project_id"],
+            }],
+        },
+    }
+
+
+
 
 
 SAMPLE = "scene_A-fork-round-02-decision-round-03"
@@ -124,93 +159,48 @@ class Stage2JSONNormalizationTests(unittest.TestCase):
 
 
 class Stage2TRLRewardTests(unittest.TestCase):
-    def setUp(self):
-        self.states = {SAMPLE: state()}
-        self.prompts = {SAMPLE: VISIBLE}
-
-    def score(self, candidate_actions, mode="hybrid", judge=None, generations=2, path=None):
-        fn = make_stage2_reward_function(
-            private_states=self.states, prompts=self.prompts,
-            mode=mode, judge=judge, num_generations=generations,
-            diagnostics_path=path,
-        )
-        n = len(candidate_actions)
-        return fn(
-            completions=[[{"role": "assistant", "content": t}] for t in candidate_actions],
-            data_source=["maestro_stage4"] * n,
-            ground_truth=["secret gold answer"] * n,
-            extra_info_json=[row()["extra_info_json"]] * n,
-        )
-
-    def test_hard_invalid_gate_and_weighted_judge(self):
-        fake = FakeJudge(0.25)
-        scores = self.score([
-            "this is not JSON",
-            "<think>Find status</think>\n" + action(),
-        ], judge=fake)
-        self.assertEqual(scores, [-1, 0.7])
-        self.assertEqual(fake.calls, [(VISIBLE, [json.dumps(
-            json.loads(action()), ensure_ascii=False, separators=(",", ":"),
-        )])])
-        self.assertNotIn(PRIVATE_SECRET, fake.calls[0][0])
-        self.assertNotIn("secret gold answer", str(fake.calls))
-
-    def test_deterministic_mode_never_invokes_external_judge(self):
-        rewards = self.score(["bad", action()], mode="deterministic")
-        self.assertEqual(rewards, [-1, 1.0])
-
-    def test_judge_only_still_local_gate(self):
-        rewards = self.score(["bad", action()], mode="judge_only", judge=FakeJudge(.6))
-        self.assertEqual(rewards, [-1, .6])
-
-    def test_all_invalid_skips_judge_and_records_reasons(self):
-        fake = FakeJudge()
-        with TemporaryDirectory() as tmp:
-            path = Path(tmp) / "reward_diagnostics.jsonl"
-            scores = self.score(["bad", "{}"], judge=fake, path=path)
-            self.assertEqual(scores, [-1, -1])
-            self.assertEqual(fake.calls, [])
-            logs = [json.loads(line) for line in path.read_text().splitlines()]
-            self.assertEqual(len(logs), 2)
-            self.assertEqual(logs[0]["reason"], "invalid_json")
-            self.assertEqual(logs[1]["reason"], "invalid_action_type")
-            self.assertIsNone(logs[0]["judge_reward"])
-            self.assertNotIn(PRIVATE_SECRET, path.read_text())
-            self.assertNotIn("secret gold answer", path.read_text())
-
-    def test_reward_order_and_group_identity_are_enforced(self):
-        fake = FakeJudge(0.25)
+    def test_invalid_actions_skip_judge_and_preserve_order(self):
+        from train_maestro_8b.policy.global_judge_context import SCHEMA as CONTEXT_SCHEMA
+        class FakeJudge:
+            def __init__(self):
+                self.calls = []
+            def score_many(self, prompt, candidates):
+                self.calls.append((prompt, candidates))
+                return [{"reward": .7, "dimensions": {}, "severity": "none"} for _ in candidates]
+        judge = FakeJudge()
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "rewards.jsonl"
-            rewards = self.score(
-                ["bad", action(), action(), "invalid"], judge=fake,
-                generations=2, path=path,
+            fn = make_stage2_reward_function(
+                private_states={SAMPLE: state()}, prompts={SAMPLE: VISIBLE},
+                global_contexts={SAMPLE: {"schema": CONTEXT_SCHEMA}},
+                judge=judge, num_generations=2, diagnostics_path=path,
             )
-            self.assertEqual(rewards, [-1, .7, .7, -1])
+            scores = fn(completions=["bad", action(), action(), "{}"],
+                        data_source=["maestro"]*4, ground_truth=["PRIVATE GOLD"]*4,
+                        extra_info_json=[row()["extra_info_json"]]*4)
+            self.assertEqual(scores, [-1, .7, .7, -1])
             records = [json.loads(line) for line in path.read_text().splitlines()]
-            self.assertEqual([r["group_index"] for r in records], [0, 0, 1, 1])
             self.assertEqual([r["candidate_index"] for r in records], [0, 1, 0, 1])
-        fn = make_stage2_reward_function(
-            private_states=self.states, prompts=self.prompts,
-            mode="deterministic", num_generations=2,
-        )
-        with self.assertRaisesRegex(ValueError, "Mixed Stage4"):
-            fn(
-                completions=[action(), action()],
-                data_source=["maestro_stage4"] * 2,
-                ground_truth=["a"] * 2,
-                extra_info_json=[
-                    row()["extra_info_json"],
-                    row("other-id")["extra_info_json"],
-                ],
-            )
+            self.assertEqual([r["format_reward"] for r in records], [0, 1, 1, 0])
+            self.assertNotIn(PRIVATE_SECRET, str(judge.calls))
+            self.assertNotIn("PRIVATE GOLD", str(judge.calls))
+            with self.assertRaisesRegex(ValueError, "Mixed Stage4"):
+                fn(completions=[action(), action()], data_source=["maestro"]*2,
+                   ground_truth=["x"]*2, extra_info_json=[
+                       row()["extra_info_json"], row("other")["extra_info_json"]])
 
-    def test_judge_error_bubbles_up_instead_of_fake_reward(self):
+    def test_judge_failure_does_not_invent_reward(self):
+        from train_maestro_8b.policy.global_judge_context import SCHEMA as CONTEXT_SCHEMA
         class FailingJudge:
             def score_many(self, prompt, candidates):
                 raise RuntimeError("provider unavailable")
+        fn = make_stage2_reward_function(
+            private_states={SAMPLE: state()}, prompts={SAMPLE: VISIBLE},
+            global_contexts={SAMPLE: {"schema": CONTEXT_SCHEMA}},
+            judge=FailingJudge(), num_generations=2)
         with self.assertRaisesRegex(RuntimeError, "provider unavailable"):
-            self.score([action(), "bad"], judge=FailingJudge())
+            fn(completions=[action(), "bad"], data_source=["maestro"]*2,
+               ground_truth=["x"]*2, extra_info_json=[row()["extra_info_json"]]*2)
 
 
 if __name__ == "__main__":
