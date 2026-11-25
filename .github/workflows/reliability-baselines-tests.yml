@@ -3,7 +3,7 @@ name: Reliability Baselines CPU checks
 on:
   pull_request:
     paths:
-      - "baseline/a-trust/**"
+      - "baseline/gbg/**"
       - "baseline/omni-decision/**"
       - "baseline/supervisor-agent/**"
       - "baseline/reliability_*.py"
@@ -26,9 +26,12 @@ jobs:
       - name: Install test dependencies
         run: python -m pip install "pydantic>=2,<3" "openai>=1,<4" "PyYAML>=6" "loguru>=0.7" "numpy>=1.26"
       - name: Compile new baseline sources
-        run: python -m compileall -q baseline/reliability_core.py baseline/reliability_benchmark.py baseline/a-trust baseline/omni-decision baseline/supervisor-agent
-      - name: CPU contract tests
+        run: python -m compileall -q baseline/reliability_core.py baseline/gbg baseline/omni-decision baseline/supervisor-agent
+      - name: Shared report contract tests
         run: python -m unittest discover -s baseline -p 'test_reliability_baselines.py' -v
+
+      - name: GBG CPU tests
+        run: python -m unittest discover -s baseline/gbg -p 'test_*.py' -v
 
       - name: SupervisorAgent CPU tests
         run: python -m unittest discover -s baseline/supervisor-agent -p 'test_*.py' -v
