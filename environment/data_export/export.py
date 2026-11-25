@@ -145,6 +145,10 @@ def _case_for_branch(
         raise ValueError("stage4_published_case_not_accepted")
     if published and audit.get("parallel_batches_verified") is not True:
         raise ValueError("stage4_published_case_not_dependency_safe")
+    from environment.untrusted.scenario.single_turn_selection import current_public_witness
+    from environment.untrusted.scenario.observable_scenarios import classify_observable_scenario
+    issues, conflicts = current_public_witness(audit, entry["main_decision_round"])
+    observable_scenario = classify_observable_scenario(issues, conflicts)
     invalidations = (audit.get("runtime") or {}).get("invalidations") or []
     return {
         "schema": CASE_SCHEMA,
@@ -158,6 +162,7 @@ def _case_for_branch(
             "episode": deepcopy(ep),
             "fork_round": entry["main_decision_round"],
             "scenario_blueprint": entry.get("scenario_blueprint"),
+            "observable_scenario": observable_scenario,
             "publication_status": journal.get("status"),
         },
         # All of this belongs in the private paired Case, not in prompts.
