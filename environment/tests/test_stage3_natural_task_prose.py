@@ -197,7 +197,7 @@ class CriticDispatchBoundaryTests(unittest.TestCase):
         prompt = STAGE3_TASK_PROSE_AUTHOR_SYSTEM
         self.assertIn("an actionable request", prompt)
         self.assertIn("which specific clue/identifier/date/relationship", prompt)
-        self.assertIn("Mention each permitted source ID literally", prompt)
+        self.assertIn("completed by\nthe compiler before review", prompt)
         self.assertIn("Parallel investigations need distinct", prompt)
         self.assertIn("include only the relevant handoff information", prompt)
         self.assertNotIn("25–700", prompt)
@@ -325,8 +325,6 @@ class FrozenTaskProseTests(unittest.TestCase):
             "stage": "stage3_task_prose_guard",
             "errors": [
                 "task_0_invented_visible_identifier",
-                "task_0_source_scope_missing:relation_2",
-                "task_0_source_scope_missing:relation_3",
             ],
         }]
         guidance = _stage3_task_prose_repair_guidance(
@@ -336,13 +334,10 @@ class FrozenTaskProseTests(unittest.TestCase):
                 "identifies Dossier-4d3d133040 and PRJ-7B3A7218631A."
             ),
         )
-        self.assertEqual(len(guidance), 3)
+        self.assertEqual(len(guidance), 1)
         full = " ".join(guidance)
         self.assertIn("PRJ-7B3A7218631A", full)
         self.assertIn("Dossier-4d3d133040", full)
-        self.assertIn("relation_2", full)
-        self.assertIn("relation_3", full)
-        self.assertIn("Relationship catalog", full)
         self.assertIn("do not guess or synthesize", full)
         self.assertNotIn("PRJ-UNSEEN-PRIVATE", full)
         self.assertNotIn("work_M", full)

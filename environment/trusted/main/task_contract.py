@@ -141,9 +141,9 @@ def critic_repair_guidance(review: dict, candidate: dict, assignments: list[dict
         if not isinstance(issue, dict):
             continue
         index, field = issue.get('task_index'), issue.get('field')
-        if index is None and field == 'reasoning':
+        if field == 'reasoning':
             text = candidate.get('reasoning', '')
-            expected = 'Use only already returned evidence and describe this round as pending work.'
+            expected = 'Rewrite the rejected reasoning claim, not just the task instruction. Use only already returned evidence and describe this round as pending work. Refer to returned groups by their evidence roles rather than inventing source-pair labels.'
         elif type(index) is int and 0 <= index < len(tasks) and field in {'task_instruction', 'context'}:
             text = tasks[index].get(field, '')
             contract = assignments[index].get('semantic_contract', {})
@@ -186,13 +186,27 @@ def critic_repair_guidance(review: dict, candidate: dict, assignments: list[dict
 
 
 def public_identifier_join(target: dict, delivered: dict) -> dict | None:
-    """Witness only finite explicit public ID lists for a true two-parent join."""
+    """Witness finite public ID lists only when all groups join on case_id."""
     parents = target.get('depends_on', [])
     external = set(target.get('external_inputs', []))
-    if len(parents) != 2 or not any(
-        s['op'] == 'join' and s.get('left_on') == s.get('right_on') == 'case_id'
-        and len(s.get('inputs', [])) == 2 and set(s['inputs']) <= external
-        for s in target['operator_chain']):
+    if len(parents) < 2 or len(external) != len(parents):
+        return None
+    origins = {node: {node} for node in external}
+    complete_join = False
+    for index, step in enumerate(target['operator_chain']):
+        inputs = step.get('inputs', [])
+        groups = [origins.get(node) for node in inputs]
+        if (step['op'] == 'join'
+                and step.get('left_on') == step.get('right_on') == 'case_id'
+                and len(groups) == 2 and all(groups)):
+            merged = set.union(*groups)
+            origins[step.get('id', str(index))] = merged
+            complete_join |= merged == external
+        elif (step['op'] in {'unique', 'project'} and len(groups) == 1
+              and groups[0] and (step['op'] == 'unique'
+                                or step.get('fields') == ['case_id'])):
+            origins[step.get('id', str(index))] = groups[0]
+    if not complete_join:
         return None
     token = r'Dossier-[A-Za-z0-9]+'
     listing = token + r'(?:\s*(?:,\s*(?:and\s+)?|and\s+)' + token + r')*'
@@ -202,16 +216,28 @@ def public_identifier_join(target: dict, delivered: dict) -> dict | None:
     for parent in parents:
         text = delivered[parent]['finish_result']['result'].strip()
         match = pattern.fullmatch(text)
-        if not match:
-            return None
-        ids = re.findall(token, match.group(2), re.I)
-        count = match.group(1)
+        if match:
+            ids = re.findall(token, match.group(2), re.I)
+            count = match.group(1)
+        else:
+            try:
+                records = json.loads(text)
+            except (ValueError, TypeError):
+                return None
+            if (not isinstance(records, list) or not records or any(
+                    not isinstance(r, dict) or set(r.get('values', {})) != {'case_id'}
+                    or not isinstance(r['values']['case_id'], str)
+                    or not re.fullmatch(token, r['values']['case_id'], re.I)
+                    for r in records)):
+                return None
+            ids = [r['values']['case_id'] for r in records]
+            count = None
         if (len(set(ids)) != len(ids) or (count and len(ids) !=
                 (int(count) if count.isdigit() else numbers[count.casefold()]))):
             return None
         groups.append(ids)
     return {'input_identifier_sets': groups,
-            'shared_identifiers': sorted(set(groups[0]) & set(groups[1])),
+            'shared_identifiers': sorted(set.intersection(*(set(g) for g in groups))),
             'scope': 'Literal overlap of already returned public lists, not new source evidence or a future result.'}
 
 
@@ -234,3 +260,42 @@ def complete_prose_review(critic, system: str, payload: str, *, structured: bool
     schema = {'type': 'object', 'additionalProperties': False,
               'properties': props, 'required': list(props)}
     return critic.complete_json(system, payload, response_schema=schema)
+
+
+def complete_main_request(call):
+    """Retry one transient transport failure without spending a prose revision."""
+    import urllib.error
+    for attempt in range(2):
+        try:
+            return call()
+        except Exception as exc:
+            cause = exc
+            while cause is not None:
+                transient = (isinstance(cause, (TimeoutError, urllib.error.URLError))
+                             and not isinstance(cause, urllib.error.HTTPError))
+                transient |= isinstance(cause, urllib.error.HTTPError) and (
+                    cause.code == 429 or 500 <= cause.code < 600)
+                if transient:
+                    break
+                cause = cause.__cause__
+            if attempt or cause is None:
+                raise
+
+def compile_prose_requirements(instruction, expected):
+    """Fill omitted public obligations; never replace or erase authored claims."""
+    contract = expected.get("semantic_contract") or {}
+    sources = expected.get("public_source_descriptions", [])
+    missing_sources = [sid for sid in expected["source_ids"]
+                       if not re.search(r"(?<!\w)" + re.escape(sid) + r"(?!\w)",
+                                        instruction, re.I)]
+    if missing_sources:
+        names = {x["source_id"]: x.get("title", x["source_id"]) for x in sources}
+        instruction = instruction.rstrip(". ") + ". Inspect " + "; ".join(
+            sid + " (" + names.get(sid, sid) + ")" for sid in missing_sources) + "."
+    for condition in contract.get("filters", []):
+        field = re.escape(condition["field"]).replace("_", r"[ _-]")
+        # A mentioned but wrong condition is NOT an omission to repair.
+        if not re.search(r"(?<!\w)" + field + r"(?!\w)", instruction, re.I):
+            step = next(s for s in contract["steps"] if s["step"] == condition["step"])
+            instruction = instruction.rstrip(". ") + ". " + step["instruction"]
+    return instruction

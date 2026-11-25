@@ -63,7 +63,7 @@ _SOURCE_RETURN = re.compile(
     re.I,
 )
 _FUTURE_CLAUSE = re.compile(
-    r"\s*(?:,|\band\s+then\b|\bthen\b|\bbefore\b|"
+    r"\s*(?:,|\bassociated\s+with\b|\bcorresponding\s+to\b|\bneeded\s+(?:for|to)\b|\brequired\s+(?:for|to)\b|\blater\b|\bsubsequently\b|\beventually\b|\band\s+then\b|\bthen\b|\bbefore\b|"
     r"\bso\s+that\b|\bin\s+order\s+to\b|\bto\s+enable\b|"
     r"\bto\s+(?:(?:later|subsequently)\s+)?"
     r"(?:retrieve|look\s+up|obtain|calculate|compute|verify)\b|"

@@ -16,7 +16,8 @@ from environment.generate_question.execution.evidence_tools import (
 from .generation_meta import GENERATION_PROCESS_RE
 from .task_contract import (compile_task_contract, contract_prose_issues,
                             critic_repair_guidance,
-                            public_identifier_join, complete_prose_review)
+                            public_identifier_join, complete_prose_review,
+                            compile_prose_requirements, complete_main_request)
 
 _AUTHOR_SYSTEM = """Write one realistic Orchestra-o1 Main-Agent decision.
 The action MUST delegate exactly the supplied independent tasks in this round,
@@ -133,7 +134,9 @@ Return EXACTLY:
 For each task_instruction, give an actionable request: which public source
 to inspect, which specific clue/identifier/date/relationship from the
 question or earlier Sub-Agent feedback to use, and which values to return.
-Mention each permitted source ID literally and retain its public name.
+Source handles, required outputs and omitted scoped conditions are completed by
+the compiler before review. Express the investigation faithfully; do not switch
+sources or reinterpret any filter. Follow the supplied slot order exactly.
 Parallel investigations need distinct source-specific instructions, not
 a shared generic sentence. Do not copy reference instructions verbatim.
 Do not write tool names, models or internal task identifiers.
@@ -145,6 +148,13 @@ if the instruction already provides all necessary context. On the first round, d
 Sub-Agent retrieval. Previously returned result strings are attached
 separately after generation; there is no need to copy them in full.
 Do not invent source content, outcomes, errors, retries or future facts.
+
+Avoid copying opaque IDs or entire measurement tables into reasoning.
+Use natural references such as "the previously identified event". Query keys
+and verbatim earlier evidence are supplied by code in Context. When an ID is
+essential, copy it exactly. Do not invent source-pair names such as M1/M3.
+A rejected previous draft is NOT a reasoning template: revise its
+reasoning as well as its instructions when feedback concerns factual claims.
 
 For reasoning, speak as the investigator: explain the evidence currently
 available, why these particular inquiries can proceed now, and what they
@@ -189,7 +199,8 @@ source-to-key bindings, scoped filters, joins and computations, not a guessed
 plan inferred from the final question. A filter on event_year is NOT a filter
 on date_a/date_b. Keep intermediate lookup values distinct from final output
 fields. Do not claim that an upstream source already returned a later value.
-Keep filter field names (for example event_year or cue) and literal thresholds explicit in task_instruction.
+Use the exact local conditions. The compiler can fill an omitted clause;
+it will not repair a condition you contradict.
 Write concise instructions, normally 2-5 sentences. Context is a short handoff,
 not a copy of earlier Result or Summary. Those are attached once by code.
 """
@@ -199,6 +210,17 @@ Check ALL local conditions and lookup/join bindings, not just sources/outputs.
 In particular an event_year filter selects the earlier event/entity record;
 it does not require independent metric dates to be in the same year range.
 A retained entity_final field can be the key used to associate observation rows.
+Future purpose is allowed: "after this lookup we can compare the measurements"
+does not claim the current task returns both measurements. Reject only an
+actual current-scope misstatement or a claimed completed future result.
+A source-free task may refer to returned records by their original source names.
+Distinguish inspecting those records from asking for new acquisition; reject
+an actual new retrieval outside the current source scope.
+A grounded project-key filter may be equivalent to joining that singleton key;
+do not reject an equivalent filter ordering by itself. Still reject omitted
+joins or entity bindings. A public question can define what an intermediate
+entity represents; judge that interpretation against the question and source
+descriptions, not field spelling alone.
 For a failed review also return issues, a list of objects with task_index
 (zero-based, or null for reasoning), field (reasoning/task_instruction/context),
 kind (missing_condition/wrong_condition/wrong_lookup/extra_output/
@@ -530,9 +552,10 @@ def _assignment(target: dict, catalog: dict[str, dict],
     }
 
 
+# Hyphenated typed fields are ordinary prose, not legacy Entity IDs.
 _STAGE3_IDENTIFIER = re.compile(
     r"\b(?:Case-\d+|Dossier-[A-Za-z0-9]+|PRJ-[A-Za-z0-9]+|"
-    r"(?:Entity|ENT)-[A-Za-z0-9]+|MK-\d+|RK-\d+|Entry-\d+)\b", re.I,
+    r"(?:Entity-(?!final\b|route\b)[A-Za-z0-9]+|ENT-[A-Za-z0-9]+)|MK-\d+|RK-\d+|Entry-\d+)\b", re.I,
 )
 
 
@@ -656,6 +679,16 @@ def _stage3_task_prose_issues(
                 instruction, expected["semantic_contract"]))
         if _STAGE3_ORCHESTRATION_META.search(instruction + " " + context):
             issues.append(f"task_{i}_internal_orchestration_language")
+        known_sources = set().union(*(set(a["source_ids"]) for a in assignments))
+        known_sources.update(re.findall(r"(?m)^- ([\w.-]+) \[", prompt))
+        # Source-free tasks can name the origin of records already in Context.
+        # New acquisition versus reused records is semantic; defer to Critic.
+        if expected["source_ids"]:
+            for access in re.finditer(r"\b(?:inspect|read|query|open|access)\b([^.!?;\n]*)", instruction, re.I):
+                scope = re.split(r"\b(?:using|with|by|previously|earlier)\b", access[1], maxsplit=1, flags=re.I)[0]
+                for sid in known_sources - set(expected["source_ids"]):
+                    if re.search(r"(?<!\w)" + re.escape(sid) + r"(?!\w)", scope, re.I):
+                        issues.append(f"task_{i}_source_scope_unapproved:{sid}")
         for sid in expected["source_ids"]:
             if not re.search(
                 r"(?<![\w])" + re.escape(sid) + r"(?![\w])",
@@ -686,6 +719,11 @@ def _stage3_task_prose_repair_guidance(
     private DAG IDs, future results or verbatim Critic dialogue are exposed.
     """
     guidance = []
+    if any("stage3_task_prose_slot_count" in f.get("errors", []) for f in failures[-2:]):
+        guidance.append("Return exactly " + str(len(assignments)) +
+                        " task objects in the supplied order. Do not combine slots, even "
+                        "when two sources serve the same later goal. Slot sources: " +
+                        json.dumps([a["source_ids"] for a in assignments]) + ".")
     for failure in failures[-2:]:
         if failure.get("stage") != "stage3_task_prose_guard":
             continue
@@ -759,22 +797,13 @@ def _stage3_task_prose_repair_guidance(
                         "Sub-Agent feedback. Remove any invented ID and "
                         "refer to the known clue or evidence source instead."
                     )
-            elif kind.startswith("source_scope_missing:"):
-                missing_id = kind.split(":", 1)[1]
-                sources = ", ".join(task["source_ids"])
-                titles = ", ".join(
-                    s["source_id"] + " (" + s.get("title", "") + ")"
-                    for s in task.get("public_source_descriptions", [])
-                    if s.get("source_id") in task["source_ids"]
-                )
-                guidance.append(
-                    label + "The task instruction or context omits "
-                    "the required public source handle " + missing_id +
-                    ". Include these EXACT current-task source IDs: " +
-                    sources + ". " +
-                    ("Source titles: " + titles + ". " if titles else "") +
-                    "Do not substitute an unrelated or future source."
-                )
+            elif kind.startswith("source_scope_unapproved:"):
+                guidance.append(label + "Do not swap or merge slots. This slot permits only "
+                                + ", ".join(task["source_ids"]) + ". Revise the instruction, "
+                                "not just its source label; retain this slot's output fields "
+                                + ", ".join(task["output_fields"]) + ". Rewrite reasoning if it "
+                                "describes another investigation. The current requirement is: "
+                                + task["target_instruction"])
             elif kind in {"generic_template_repeated",
                           "instruction_not_naturalized"}:
                 names = ", ".join(
@@ -807,7 +836,7 @@ def _stage3_compile_task_prose(
     """
     tasks = deepcopy(template["params"]["tasks"])
     for i, (item, expected) in enumerate(zip(draft["tasks"], assignments)):
-        instruction = item["task_instruction"].strip()
+        instruction = compile_prose_requirements(item["task_instruction"].strip(), expected)
         missing = [
             field.replace("_", " ")
             for field in expected["output_fields"]
@@ -1200,8 +1229,9 @@ def author_delegate_action(
     # validating identifier reuse against the original exact O1 prompt.
     validation_prompt = prompt if validation_prompt is None else validation_prompt
     def review_json(system, payload):
-        return complete_prose_review(critic, system, payload, structured=
+        call = lambda: complete_prose_review(critic, system, payload, structured=
             naturalize_assignment_prose and all(a.get("semantic_contract") for a in assignments))
+        return complete_main_request(call) if naturalize_assignment_prose else call()
 
     def review_passes(review):
         if (naturalize_assignment_prose and all(a.get("semantic_contract") for a in assignments)
@@ -1407,9 +1437,9 @@ def author_delegate_action(
                     ),
                 }
         try:
-            candidate = author.complete_json(
-                author_system, json.dumps(request, ensure_ascii=False)
-            )
+            call = lambda: author.complete_json(
+                author_system, json.dumps(request, ensure_ascii=False))
+            candidate = complete_main_request(call) if naturalize_assignment_prose else call()
         except Exception as exc:
             failures.append({"stage": "author", "reason": str(exc)[:200]})
             continue
@@ -1424,8 +1454,21 @@ def author_delegate_action(
             candidate = {**candidate, "action": "delegate_task"}
         if (freeze_assignment_prose and reasoning_only_stage3
                 and naturalize_assignment_prose):
+            compiled = None
+            if (isinstance(candidate, dict) and set(candidate) == {"reasoning", "tasks"}
+                    and isinstance(candidate["tasks"], list)
+                    and len(candidate["tasks"]) == len(assignments)
+                    and all(isinstance(t, dict) and set(t) == {"task_instruction", "context"}
+                            and isinstance(t["task_instruction"], str)
+                            and isinstance(t["context"], str) for t in candidate["tasks"])):
+                compiled = _stage3_compile_task_prose(candidate, assignments, template)
+                guarded = {"reasoning": compiled["reasoning"], "tasks": [
+                    {k: t[k] for k in ("task_instruction", "context")}
+                    for t in compiled["params"]["tasks"]]}
+            else:
+                guarded = candidate
             task_prose_errors = _stage3_task_prose_issues(
-                candidate, assignments, prompt=validation_prompt,
+                guarded, assignments, prompt=validation_prompt,
             )
             if task_prose_errors:
                 authored_tasks = (
@@ -1452,9 +1495,7 @@ def author_delegate_action(
                        if isinstance(item, dict)],
                 })
                 continue
-            candidate = _stage3_compile_task_prose(
-                candidate, assignments, template,
-            )
+            candidate = compiled
         # Stage-4C can explicitly freeze the entire evidence dispatch
         # contract. The Author writes *reasoning*, while all task language,
         # handoff context, tool routing and parallelism come from the
@@ -1520,6 +1561,7 @@ def author_delegate_action(
             if semantic_errors:
                 failures.append({
                     "stage": "evidence_reasoning_guard",
+                    "candidate": deepcopy(candidate),
                     "errors": semantic_errors,
                 })
                 continue
@@ -1660,9 +1702,11 @@ def author_delegate_action(
         if (freeze_assignment_prose and reasoning_only_stage3
                 and round_evidence_contract is not None
                 and not review_passes(review)
-                and round_evidence_contract["public"].get(
+                and (round_evidence_contract["public"].get(
                     "observed_identifier_set_relations"
-                )):
+                ) or (naturalize_assignment_prose and any(
+                    item.get("semantic_contract", {}).get("observed_identifier_join")
+                    for item in assignments)))):
             critique = (
                 str(review.get("reason", "")) + " "
                 + str(review.get("repair_hint", ""))
@@ -1678,11 +1722,11 @@ def author_delegate_action(
                     review = review_json(
                         critic_system + (
                             "\nSECOND INDEPENDENT REVIEW: The provided "
-                            "observed_identifier_set_relations were "
-                            "computed deterministically from TWO literal "
+                            "public identifier-set witnesses were "
+                            "computed deterministically from complete literal "
                             "Main-visible Sub-Agent Result lists. Check "
                             "whether the disputed identifier is actually "
-                            "in both lists before alleging faulty "
+                            "in every participating list before alleging faulty "
                             "arithmetic. The witness is NOT proof of "
                             "source truth or the downstream final answer. "
                             "Reject any other unsupported factual claim "
