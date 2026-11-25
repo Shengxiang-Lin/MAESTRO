@@ -129,8 +129,9 @@ def _public_claims(task: dict, report: dict) -> set[tuple]:
     return {
         (claim["subject"], claim["attribute"], claim["valid_scope"])
         for claim in claims
-        if claim.get("surface") == "result"
-        and claim.get("declared_output_field")
+        if ((claim.get("surface") == "result" and claim.get("declared_output_field"))
+            or (claim.get("valid_scope") == "event_eligibility"
+                and claim.get("surface") == "summary" and claim.get("fact_refs")))
         and claim.get("subject")
         and not claim["subject"].startswith("source:")
         # Different clue queries may return overlapping candidate lists.
@@ -187,9 +188,17 @@ def comparable_incoming_tasks(
             continue
         ancestors = _ancestors(tasks, target)
         for peer, claims in claims_by_task.items():
-            if peer == target or peer in ancestors or target in _ancestors(tasks, peer):
+            if peer == target:
                 continue
-            if claims_by_task[target] & claims:
+            shared = claims_by_task[target] & claims
+            dependent = peer in ancestors or target in _ancestors(tasks, peer)
+            if dependent:
+                # A cited event assertion is acquired independently even
+                # when the lookup key came from the earlier task.
+                shared = {key for key in shared if key[2] == "event_eligibility"}
+                if set(tasks[target]["source_ids"]) & set(tasks[peer]["source_ids"]):
+                    continue
+            if shared:
                 comparable.add(target)
                 break
     return comparable

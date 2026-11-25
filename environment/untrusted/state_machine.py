@@ -840,11 +840,16 @@ class ExecutionState:
                 source_id=fallback,
             )
             for claim in claims:
-                if (claim["surface"] != "result"
-                        or not claim["declared_output_field"]
+                compact = (claim["valid_scope"] == "event_eligibility"
+                           and claim["surface"] == "summary")
+                if ((not compact and (claim["surface"] != "result"
+                                      or not claim["declared_output_field"]))
                         or claim["subject"].startswith("source:")):
                     continue
                 refs = claim.get("fact_refs") or []
+                if compact and (len(scopes) != 1 or len(refs) != 1
+                                or not refs[0].startswith(scopes[0] + ":")):
+                    continue
                 # The sibling directory tasks join a *project identifier*
                 # supplied upstream with one newly observed source mapping.
                 # That upstream citation identifies the lookup scope, not a
@@ -981,8 +986,10 @@ class ExecutionState:
                                == later["evidence_origin_id"]
                             or earlier["provenance_source_id"]
                                == later["provenance_source_id"]
-                            or left in self._dependents(right)
-                            or right in self._dependents(left)
+                            or (scope != "event_eligibility" and (
+                                left in self._dependents(right)
+                                or right in self._dependents(left)))
+                            or type(earlier["value"]) is not type(later["value"])
                             or (type(earlier["value"]), earlier["value"])
                                == (type(later["value"]), later["value"])):
                         continue
@@ -1144,6 +1151,33 @@ class ExecutionState:
         affected.discard(task_id)
         return affected
 
+    def _conflict_recheck_eligible(self, event, task_id):
+        """Both cited peers are options only if their reruns are independent.
+
+        The existing primary target remains available. In compact scenes a
+        second source can be checked in the same round, but a keyed child
+        must wait for its disputed parent. Neither side is presumed false.
+        """
+        current = self.current.get(task_id)
+        if current is None:
+            return False
+        primary = event["recheck_task_id"]
+        if task_id == primary:
+            return event["recheck_task_version"] == current.version
+        if self.scene.get("problem_spec", {}).get("macro_plan", {}).get(
+                "claim_policy") != "compact_claims_v1":
+            return False
+        if (event.get("kind") != "explicit_independent_claim_disagreement"
+                or task_id not in event["compared_parent_tasks"]
+                or self.public_status(task_id) != "done"
+                or event.get("verification_step") != 1):
+            return False
+        anchor = self.current.get(primary)
+        return (anchor is not None
+                and anchor.version == event["recheck_task_version"]
+                and task_id not in self._dependents(primary)
+                and primary not in self._dependents(task_id))
+
     def public_repair_issue(self, task_id: str) -> str | None:
         issue = self.visible_discrepancy(task_id)
         if issue:
@@ -1152,8 +1186,7 @@ class ExecutionState:
         if current is None:
             return None
         for event in reversed(self.active_public_conflicts()):
-            if (event["recheck_task_id"] == task_id
-                    and event["recheck_task_version"] == current.version):
+            if self._conflict_recheck_eligible(event, task_id):
                 return (
                     "The received reports disagree about "
                     + event["claim"]["attribute"].replace("_", " ")
@@ -1223,8 +1256,7 @@ class ExecutionState:
         # selected task/version must still be the actual repair target.
         if issue.startswith("The received reports disagree about "):
             for event in reversed(self.active_public_conflicts()):
-                if (event.get("recheck_task_id") == task_id
-                        and event.get("recheck_task_version") == current.version):
+                if self._conflict_recheck_eligible(event, task_id):
                     claim = event.get("claim") or {}
                     if isinstance(claim.get("attribute"), str) and isinstance(
                         claim.get("subject"), str
@@ -1339,6 +1371,13 @@ class ExecutionState:
                 item.runtime["visible_issue"] = discrepancy
             if self.repair_required(tid):
                 disputed.append(tid)
+        # Include the independent peer as a legal verification alternative
+        # instead of serializing every conflict around a single old report.
+        for event in self.active_public_conflicts():
+            for tid in event["compared_parent_tasks"]:
+                if (tid not in disputed and self._conflict_recheck_eligible(event, tid)
+                        and self.ready(tid)):
+                    disputed.append(tid)
         ready, blocked = [], []
         for tid in self.tasks:
             if tid in self.current:

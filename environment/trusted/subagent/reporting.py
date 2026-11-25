@@ -1069,11 +1069,16 @@ def author_critic_report(
                 # the LLM's natural-language prose has been independently
                 # reviewed. They are taken from THIS Macro's delivered answer
                 # rows, never from an unseen Source or downstream Gold.
-                from .visible_evidence import witnessed_source_summary
+                from .visible_evidence import (
+                    witnessed_source_summary, compact_event_clause,
+                )
                 witnessed = (
                     witnessed_source_summary(teacher_record)
                     if teacher_record.get("evidence_trust_version") else ""
                 )
+                compact = teacher_record.get("compact_event_claim")
+                if compact:
+                    witnessed = (witnessed + " " + compact_event_clause(compact)).strip()
                 # For independently corroborated reference Macros the
                 # route -> entity mapping must be independently observable
                 # by Main. Free-form LLM answers can preserve every literal

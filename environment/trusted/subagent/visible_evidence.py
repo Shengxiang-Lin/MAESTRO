@@ -93,3 +93,39 @@ def visible_year_claims(report: dict, source_id: str) -> list[dict]:
         claims.append({"subject": case, "value": year,
                        "surface": surface, "source_id": source_id})
     return sorted(claims, key=lambda x: (x["subject"], x["value"], x["surface"]))
+
+
+# A compact claim is a source-local assertion, not an extra handoff field.
+EVENT_CLAIM_SCOPE = "event_eligibility"
+_EVENT_CLAUSE = re.compile(
+    r'(?<!\S)Event ("[^"\r\n]+"): (event_status|event_year) = '
+    r'("[^"\r\n]+"|-?\d+) \(source record (event_ledger|event_ref):(F\d+)\)\.'
+)
+
+
+def compact_event_clause(claim: dict) -> str:
+    return ("Event " + json.dumps(claim["subject"], ensure_ascii=False)
+            + ": " + claim["attribute"] + " = "
+            + json.dumps(claim["value"], ensure_ascii=False)
+            + " (source record " + claim["fact_refs"][0] + ").")
+
+
+def visible_event_claims(summary, source_id):
+    """Parse literal cited event assertions; never supply missing values."""
+    if source_id not in {"event_ledger", "event_ref"} or not isinstance(summary, str):
+        return []
+    found = []
+    for match in _EVENT_CLAUSE.finditer(summary):
+        subject, field, literal, sid, ref = match.groups()
+        if sid != source_id:
+            continue
+        subject, value = json.loads(subject), json.loads(literal)
+        if not subject or type(value) is not (str if field == "event_status" else int):
+            continue
+        found.append({
+            "subject": subject, "attribute": field, "original_field": field,
+            "valid_scope": EVENT_CLAIM_SCOPE, "value": value,
+            "surface": "summary", "source_id": sid,
+            "fact_refs": [sid + ":" + ref], "declared_output_field": False,
+        })
+    return found

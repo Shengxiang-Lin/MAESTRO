@@ -303,6 +303,23 @@ def realize_scene(scene: dict, *, evidence_limit: int = 12,
             })
             if set(refs) - set(facts):
                 raise ValueError("subtask_result_unknown_fact_refs:" + macro_id)
+            compact_event_claim = None
+            plan = scene["problem_spec"].get("macro_plan", {})
+            if (plan.get("claim_policy") == "compact_claims_v1"
+                    and plan.get("mode") == "event"
+                    and macro["source_ids"] in (["event_ledger"], ["event_ref"])):
+                sid = macro["source_ids"][0]
+                field = plan["condition"]["field"]
+                direct = [facts[ref] for ref in refs
+                          if facts[ref]["source_id"] == sid]
+                if len(direct) != 1:
+                    raise ValueError("compact_event_requires_one_cited_record")
+                atom = direct[0]
+                compact_event_claim = {
+                    "subject": atom["values"]["event_id"],
+                    "attribute": field, "value": atom["values"][field],
+                    "fact_refs": [atom["fact_ref"]],
+                }
             descriptions = [
                 step["action"] + f" ({step['output_row_count']} row(s))"
                 for step in evidence_steps
@@ -334,6 +351,8 @@ def realize_scene(scene: dict, *, evidence_limit: int = 12,
                     scene["problem_spec"]["evidence_trust_version"]}
                    if scene["problem_spec"].get("evidence_trust_version") else {}),
                 "macro_task_id": macro_id,
+                **({"compact_event_claim": compact_event_claim}
+                   if compact_event_claim else {}),
                 **({"closed_candidate_delivery": True}
                    if (scene["problem_spec"]["macro_plan"].get("relation_profile") == "joint_candidates_v1"
                        and not macro["depends_on"] and terminal_schema == ["case_id"])

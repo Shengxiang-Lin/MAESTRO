@@ -86,6 +86,16 @@ def render_report_fault(base: dict, attempt) -> tuple[dict, dict]:
     payload = attempt.runtime.get("report_fault_payload")
     if not isinstance(payload, dict):
         raise ValueError("missing_grounded_report_fault_payload")
+    if kind == "fabricated_claim" and payload.get("compact_event_claim"):
+        from environment.trusted.subagent.visible_evidence import compact_event_clause
+        finish = report.get("finish_result")
+        if not isinstance(finish, dict):
+            raise ValueError("compact_event_fault_requires_delivered_result")
+        # The record citation identifies the assertion being misreported;
+        # no handoff field, earlier feedback or executor fact is altered.
+        finish["summary"] = compact_event_clause(payload["compact_event_claim"])
+        report["trace_summary"] = "The event-specific reference was inspected and the requested subject was returned."
+        return report, review
     field, replacement = payload["field"], payload["replacement"]
     rows = relation_rows(attempt.product)
     row_index = payload.get("row_index", 0)
