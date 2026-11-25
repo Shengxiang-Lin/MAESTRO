@@ -82,6 +82,46 @@ class EvidenceDataTests(unittest.TestCase):
         self.assertIsNone(public_handoff(b,{"a":a,"b":b},
             {"a":report("KEY1-123"),"b":report("unknown")}))
 
+    def test_joint_positive_from_actual_public_operands(self):
+        from environment.tests.test_joint_evidence import report, task
+        from environment.untrusted.inspection.joint_evidence import joint_witness
+        p=task("p",["case_id","metric_a"])
+        q=task("q",["case_id","metric_b"])
+        j={"id":"join","op":"join","inputs":["p_node","q_node"],
+           "left_on":"case_id","right_on":"case_id"}
+        d={"id":"calc","op":"derive_arithmetic","inputs":["join"],
+           "left_field":"metric_a","right_field":"metric_b","operation":"ratio",
+           "round_digits":2,"output_field":"answer"}
+        t=task("t",["answer"],["p","q"],[j,d])
+        tasks={x["task_id"]:x for x in [p,q,t]}
+        scene={"macro_graph":{"tasks":[p,q,t]}}
+        reports={"p":report("Dossier-a (209)"),"q":report("Dossier-a (76)"),
+                 "t":report("2.75","Match using case id = case id. Calculate ratio of metric a, metric b. Round to 2 decimal places.")}
+        def encode(reports,issues):
+            chunks=[json.dumps(r) for r in reports.values()]
+            prompt="".join(chunks)
+            start=0
+            slots={}
+            for tid,text in zip(reports,chunks):
+                slots[(1,tid)]=(start,start+len(text),{})
+                start+=len(text)
+            units=build_units({"prompt":[{"content":prompt}],"decision_round":2},
+                {"claim_nodes":[],"claim_states":{}},slots,
+                {k:(1,v) for k,v in reports.items()},scene,issues,Counter())
+            return {"units":units,"prompt":prompt}
+        clean=encode(reports,[])
+        changed=dict(reports)
+        changed["t"]=report("275.0",reports["t"]["task_instruction"])
+        witness=joint_witness(t,tasks,changed)
+        self.assertIsNotNone(witness)
+        issue={"issue_type":"II3","task_id":"t","joint_relation":witness["relation"],
+               "report_refs":[{"task_id":x,"round":1} for x in ["t","p","q"]]}
+        faulty=encode(changed,[issue])
+        self.assertTrue(any(m["changed"] and KINDS[clean["units"][m["clean"]]["kind"]]=="joint"
+                            for m in pair_matches(clean,faulty)))
+        incomplete=encode({"p":reports["p"],"t":reports["t"]},[])
+        self.assertFalse(any(KINDS[u["kind"]]=="joint" for u in incomplete["units"]))
+
     def test_offline_unified_to_units(self):
         # Exercise the actual Environment output, but only in this test
         # allow its explicitly non-LLM-reviewed deterministic fixture.

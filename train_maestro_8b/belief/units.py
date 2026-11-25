@@ -50,9 +50,18 @@ def report_key(kind, tids):
 
 def visible_reports(visible, rounds):
     by_round = dict(rounds)
-    return {tid: (step["attempt"], report)
-            for step in visible
-            for tid, report in zip(by_round[step["attempt"]], step["result"]["subtask_results"])}
+    result = {}
+    for step in visible:
+        rnd = step["attempt"]
+        tids = by_round[rnd]
+        returned = step["result"]["subtask_results"]
+        if len(tids) != len(returned):
+            raise ValueError("visible evidence batch cardinality mismatch")
+        for tid, report in zip(tids, returned):
+            if tid in result:
+                raise ValueError("repeated task in single-turn evidence prefix")
+            result[tid] = (rnd, report)
+    return result
 
 
 def field_values(report, task, field):

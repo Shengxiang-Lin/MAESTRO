@@ -96,10 +96,11 @@ def span_to_tokens(offsets, start, end):
 
 
 class EvidenceDataset(Dataset):
-    def __init__(self, path, tokenizer, max_length):
+    def __init__(self, path, tokenizer, max_length, *, paired_only=False):
         self.rows = []
         self.overlong = 0
         self.unsupervised = 0
+        self.unpaired = 0
         self.counts = Counter()
         self.cf_rows = Counter()
         self.history_mass = 0.0
@@ -114,6 +115,9 @@ class EvidenceDataset(Dataset):
                     raise ValueError("invalid history weights")
                 if not any(h["units"] for h in row["histories"]):
                     self.unsupervised += 1
+                    continue
+                if paired_only and not row["matches"]:
+                    self.unpaired += 1
                     continue
                 encoded = []
                 for history in row["histories"]:
@@ -319,13 +323,13 @@ def main(argv=None):
     from train_maestro_8b.belief.trainer import make_evidence_trainer
     if not tokenizer.is_fast:
         raise ValueError("fast tokenizer required")
-    train=EvidenceDataset(args.train_file,tokenizer,args.max_length)
+    train=EvidenceDataset(args.train_file,tokenizer,args.max_length,paired_only=not args.evidence_weight)
     val=EvidenceDataset(args.val_file,tokenizer,args.max_length)
     if not len(train) or not len(val):
         raise ValueError("empty train/val after token-length filtering")
     print(json.dumps({"train":len(train),"val":len(val),"train_overlong":train.overlong,
         "val_overlong":val.overlong,"train_unsupervised":train.unsupervised,
-        "val_unsupervised":val.unsupervised,"label_counts":dict(train.counts),"cf_rows":dict(train.cf_rows)}),flush=True)
+        "val_unsupervised":val.unsupervised,"train_unpaired_excluded":train.unpaired,"label_counts":dict(train.counts),"cf_rows":dict(train.cf_rows)}),flush=True)
     device=next(backbone.parameters()).device
     head=EvidenceHead(policy.config.hidden_size,args.head_size).to(device)
     params=[v for k,v in policy.named_parameters() if v.requires_grad]
@@ -381,7 +385,8 @@ def main(argv=None):
         "lora_rank":args.lora_rank,"lora_alpha":args.lora_alpha,
         "lora_target_modules":TARGET_MODULES,"steps":step,"validation":metrics,
         "config":vars(args),"train_samples":len(train),"val_samples":len(val),
-        "requirements":list(KINDS),"label_weights":weights.tolist(),"cf_scales":cf_scales}
+        "requirements":list(KINDS),"label_weights":weights.tolist(),"cf_scales":cf_scales,
+        "train_unpaired_excluded":train.unpaired,"train_overlong":train.overlong,"val_overlong":val.overlong}
     (output/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n",encoding="utf-8")
 
 

@@ -49,3 +49,5 @@ truncation, use one visible GPU. For ablation set BELIEF_CF_WEIGHT=0 (BCE only)
 or BELIEF_EVIDENCE_WEIGHT=0 (contrast only); pure GRPO has no warm-start.
 Native Transformers Trainer + Unsloth; actual GPU memory and final policy
 benefit require empirical validation. Old v3 rows/checkpoints must be rebuilt.
+
+Contrast-only ablation samples only rows with aligned contrastive matches (the validation split remains unchanged); the excluded unpaired count is recorded in the checkpoint manifest.
