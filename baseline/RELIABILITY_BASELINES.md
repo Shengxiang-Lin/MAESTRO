@@ -3,7 +3,7 @@
 Independent implementations under baseline/:
 - a-trust: attention-based message trust (small trained classifiers)
 - omni-decision: training-free persistent Evidence Ledger planner
-- propuq-mas: propagation-aware UQ
+- supervisor-agent: adaptive runtime supervision (training-free)
 - gbg: training-free atomic claim-level message governance
 
 These are paper-inspired online adaptations, not full reproductions.
@@ -22,11 +22,14 @@ See baseline/omni-decision/README.md for tests, output and limitations.
 
 GBG uses its own message governance Main class. See baseline/gbg/README.md for its dedicated runner and final configs.
 
-A-Trust and PropUQ-MAS retain the advisory review interface:
+SupervisorAgent uses its own Main class and final configurations. See baseline/supervisor-agent/README.md.
 
-    python baseline/reliability_benchmark.py --method propuq-mas \
+A-Trust retains the advisory review interface:
+
+    python baseline/reliability_benchmark.py --method a-trust \
       --config baseline/orchestra-o1/config/omnigaia/pretest/orchestra_o1_omnigaia.yaml \
-      --max-tasks 3 --max-concurrency 1
+      --max-tasks 3 --max-concurrency 1 \
+      --options '{"attention_model":"/models/Qwen3-8B","classifier_dir":"/path/a_trust_head"}'
 
     python -m unittest discover -s baseline -p 'test_reliability_baselines.py'
 

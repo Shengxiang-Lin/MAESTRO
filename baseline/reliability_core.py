@@ -14,7 +14,7 @@ from pydantic import Field, PrivateAttr
 from orchestra.base_main_agent import BaseMainAgent
 
 HERE = Path(__file__).resolve().parent
-METHODS = ("a-trust", "propuq-mas")
+METHODS = ("a-trust",)
 
 
 def public_reports(task_entries: list[dict]) -> list[dict]:
@@ -129,7 +129,7 @@ def load_reviewer(method: str):
 class ReliabilityMainAgent(BaseMainAgent):
     """Thin plugin hook preserving original Main-Agent decision and tools."""
 
-    baseline_method: str = Field(default="propuq-mas")
+    baseline_method: str = Field(default="a-trust")
     baseline_options: dict = Field(default_factory=dict)
     review_audit_dir: str = Field(default="")
     _review_note: str = PrivateAttr(default="")

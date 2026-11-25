@@ -1,4 +1,4 @@
-"""CPU/offline contract checks for two advisory modules (no API and no model weights)."""
+"""CPU/offline contract checks for the advisory module (no API and no model weights)."""
 from __future__ import annotations
 
 import asyncio
@@ -32,16 +32,6 @@ class BaselineTests(unittest.TestCase):
             "suggestions": []}, self.reports)
         self.assertEqual(len(result["evidence"]), 1)
         self.assertEqual(result["evidence"][0]["risk"], 1.0)
-
-    def test_propagation(self):
-        meth = load_reviewer("propuq-mas")
-        result = asyncio.run(meth(
-            reports=self.reports, llm=None, options={
-                "local_uncertainty": {"r1.1": 0.5, "r2.1": 0.2, "r2.2": 0.1},
-                "edges": [{"parent": "r1.1", "child": "r2.1", "uptake": 0.5}]}))
-        values = {x["report_id"]: x["risk"] for x in result["evidence"]}
-        self.assertAlmostEqual(values["r2.1"], 0.4)
-        self.assertEqual(result["details"]["estimator"], "provided")
 
     def test_a_trust_fails_without_whitebox(self):
         with self.assertRaises(ValueError):
