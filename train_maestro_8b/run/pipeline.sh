@@ -14,7 +14,8 @@ MODEL="${MODEL:-$ROOT/base_models/Qwen3-8B}"
 RUN_ROOT="${RUN_ROOT:-$ROOT/workspace/maestro_8b}"
 [[ "${STAGE2_TRAINER:-da}" == "da" ]] || { echo "Legacy RiskKV route retired" >&2; exit 1; }
 STAGE2_TRAINER=da
-DA_REWARD_MODE="${DA_REWARD_MODE:-global}"  # global | hybrid | deterministic | judge_only | da
+[[ "${DA_REWARD_MODE:-global}" == "global" ]] || { echo "Legacy reward modes retired; use the global v2 Judge" >&2; exit 1; }
+DA_REWARD_MODE=global
 DA_GRPO_CONFIG="${DA_GRPO_CONFIG:-$ROOT/train_maestro_8b/policy/grpo_config.yaml}"
 DA_MICRO_BATCH="${DA_MICRO_BATCH:-}"
 DA_GRAD_ACCUM="${DA_GRAD_ACCUM:-}"
@@ -23,8 +24,8 @@ DA_UNIFIED_DIR="${DA_UNIFIED_DIR:-$ROOT/environment/data/unified}"
 DA_INCLUDE_FALLBACK="${DA_INCLUDE_FALLBACK:-0}"
 DA_SPLIT_SEED="${DA_SPLIT_SEED:-17}"
 DA_SPLIT_MAP="${DA_SPLIT_MAP:-}"
-DA_GRPO_CKPT="${DA_GRPO_CKPT:-$RUN_ROOT/checkpoints/stage2-${DA_REWARD_MODE}-grpo}"
-DA_PILOT_CKPT="${DA_PILOT_CKPT:-$RUN_ROOT/checkpoints/stage2-${DA_REWARD_MODE}-pilot}"
+DA_GRPO_CKPT="${DA_GRPO_CKPT:-$RUN_ROOT/checkpoints/stage2-${DA_REWARD_MODE}-v2-grpo}"
+DA_PILOT_CKPT="${DA_PILOT_CKPT:-$RUN_ROOT/checkpoints/stage2-${DA_REWARD_MODE}-v2-pilot}"
 DA_PILOT_STEPS="${DA_PILOT_STEPS:-3}"
 DA_PILOT_ROWS="${DA_PILOT_ROWS:-16}"
 DA_PILOT_NEW_TOKENS="${DA_PILOT_NEW_TOKENS:-1536}"
@@ -65,8 +66,7 @@ GRPO_JUDGE_API_KEY_ENV="${GRPO_JUDGE_API_KEY_ENV:-DASHSCOPE_API_KEY}"
 GRPO_JUDGE_WORKERS="${GRPO_JUDGE_WORKERS:-4}"
 GRPO_JUDGE_TIMEOUT="${GRPO_JUDGE_TIMEOUT:-90}"
 GRPO_JUDGE_RETRIES="${GRPO_JUDGE_RETRIES:-2}"
-GRPO_JUDGE_WEIGHT="${GRPO_JUDGE_WEIGHT:-0.4}"
-GRPO_JUDGE_CACHE_JSONL="${GRPO_JUDGE_CACHE_JSONL:-$RUN_ROOT/judge_cache_${STAGE2_TRAINER}_${DA_REWARD_MODE}.jsonl}"
+GRPO_JUDGE_CACHE_JSONL="${GRPO_JUDGE_CACHE_JSONL:-$RUN_ROOT/judge_cache_${STAGE2_TRAINER}_${DA_REWARD_MODE}_v2.jsonl}"
 GRPO_VLLM_MEMORY_UTILIZATION="${GRPO_VLLM_MEMORY_UTILIZATION:-0.70}"
 SKIP_COMPLETED="${SKIP_COMPLETED:-1}"
 GRPO_RESUME_FROM="${GRPO_RESUME_FROM:-}"
@@ -169,11 +169,9 @@ init_stage2_da_args() {
     --judge_model "$GRPO_JUDGE_MODEL"
     --judge_api_key_env "$GRPO_JUDGE_API_KEY_ENV"
     --judge_workers "$GRPO_JUDGE_WORKERS"
-    --reward_mode "$DA_REWARD_MODE"
     --decision_states "$DA_DATA/private/decision_reward_states.jsonl"
     --scenes_file "$DA_DATA/private/scenes.jsonl"
     --claim_states "$DA_DATA/private/claim_state_supervision.jsonl"
-    --judge_weight "$GRPO_JUDGE_WEIGHT"
     --judge_timeout "$GRPO_JUDGE_TIMEOUT"
     --judge_retries "$GRPO_JUDGE_RETRIES"
     --judge_cache_jsonl "$GRPO_JUDGE_CACHE_JSONL"
@@ -258,7 +256,7 @@ if valid == 0 and judged == 0 and any(
     "valid" in json.loads(line)
     for line in (line for path in paths for line in path.open(encoding="utf-8"))
 ):
-    raise SystemExit("Stage2 Hybrid Pilot has no valid Action; stop before full GRPO")
+    raise SystemExit("Stage2 Global Judge Pilot has no valid Action; stop before full GRPO")
 PY
 }
 stage2_da_grpo() {
@@ -293,8 +291,8 @@ stage2_evidence() {
   STAGE1_BELIEF_ADAPTER="$BELIEF_CKPT/adapter"
   DA_SPLIT_MAP="$BELIEF_DATA/splits.json"
   DA_DATA="$RUN_ROOT/stage2_evidence"
-  DA_GRPO_CKPT="$RUN_ROOT/checkpoints/stage2-evidence-$DA_REWARD_MODE-grpo"
-  DA_PILOT_CKPT="$RUN_ROOT/checkpoints/stage2-evidence-$DA_REWARD_MODE-pilot"
+  DA_GRPO_CKPT="$RUN_ROOT/checkpoints/stage2-evidence-$DA_REWARD_MODE-v2-grpo"
+  DA_PILOT_CKPT="$RUN_ROOT/checkpoints/stage2-evidence-$DA_REWARD_MODE-v2-pilot"
   prepare_grpo; stage2_da_check; stage2_da_pilot; stage2_da_grpo; status
 }
 case "${1:-help}" in
@@ -309,7 +307,7 @@ case "${1:-help}" in
   pilot) stage2_da_pilot ;;
   grpo) stage2_da_grpo ;;
   judge) stage2_da_judge ;;
-  audit-pilot) tail -n "$GRPO_GENERATIONS" "$DA_PILOT_CKPT"/reward_diagnostics*.jsonl ;;
+  audit-pilot) python -m train_maestro_8b.data.audit_rewards --input "$DA_PILOT_CKPT" ;;
   status) status ;;
   help|-h|--help) usage ;;
   *) usage >&2; die "Unknown pipeline command: $1" ;;

@@ -86,7 +86,7 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
             "reward_state": {"schema": "maestro.decision_reward_state.v1",
                              "scorable": True, "decision_round": 1},
         }
-        for mode in ("global", "deterministic", "hybrid", "judge_only"):
+        for mode in ("global",):
             with self.subTest(mode=mode):
                 rows, private, quality = convert(
                     self.decisions, teachers, self.splits, reward_mode=mode,
@@ -96,16 +96,10 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
                 self.assertEqual(private_sample_id(private[0]), sample_id(self.clean))
                 self.assertNotIn("reward_state", str(rows["train"][0]["prompt"]))
 
-    def test_da_four_dimensional_mode_accepts_stage3_and_stage4(self):
-        rows, private, quality = convert(
-            self.decisions, self.teachers, self.splits, reward_mode="da",
-        )
-        self.assertEqual(quality["selected_by_source"], {
-            "clean": 1, "untrusted": 2,
-        })
-        self.assertEqual(len(rows["train"]), 2)
-        self.assertEqual(sample_id(self.clean), self.clean["decision_id"])
-        self.assertEqual(len(private), 2)
+    def test_legacy_reward_modes_are_retired(self):
+        for mode in ("da", "hybrid", "deterministic", "judge_only"):
+            with self.assertRaises(ValueError):
+                convert(self.decisions, self.teachers, self.splits, reward_mode=mode)
 
     def test_include_fallback_is_explicit(self):
         rows, _, _ = convert(

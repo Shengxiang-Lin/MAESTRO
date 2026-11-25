@@ -30,7 +30,7 @@ SPLITS = ("train", "val", "test")
 REVIEWED_MODES = frozenset({
     "llm_reviewed", "llm_reviewed_completion", "llm_reviewed_contract_frozen",
 })
-REWARD_MODES = ("global", "hybrid", "deterministic", "judge_only", "da")
+REWARD_MODES = ("global",)
 SCHEMA = "maestro.stage2_grpo_prepared.v2"
 
 
@@ -131,17 +131,15 @@ def convert(decisions: list[dict], teachers: dict[str, dict],
             skipped["non_reviewed:" + str(mode)] += 1
             continue
         # Both sources use the same private pre-action state contract.
-        # DA remains able to use its expert reference without a state.
         state = label.get("reward_state")
-        if reward_mode != "da":
-            if not isinstance(state, dict):
-                skipped["missing_private_reward_state"] += 1
-                continue
-            if state.get("scorable") is not True:
-                skipped["unscorable_private_reward_state"] += 1
-                continue
-            if state.get("decision_round") != decision["decision_round"]:
-                raise ValueError("Private decision round mismatch: " + did)
+        if not isinstance(state, dict):
+            skipped["missing_private_reward_state"] += 1
+            continue
+        if state.get("scorable") is not True:
+            skipped["unscorable_private_reward_state"] += 1
+            continue
+        if state.get("decision_round") != decision["decision_round"]:
+            raise ValueError("Private decision round mismatch: " + did)
         sid = sample_id(decision)
         if sid in seen:
             raise ValueError("Duplicate Stage2 GRPO sample identity: " + sid)

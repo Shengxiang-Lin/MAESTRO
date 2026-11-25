@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from train_maestro_8b.policy import grpo_runtime
-from train_maestro_8b.policy.da_reward_adapter import completion_text, make_reward_function
+from train_maestro_8b.policy.trl_reward_adapter import completion_text
 
 
 class StandaloneGRPOTests(unittest.TestCase):
@@ -39,8 +39,8 @@ class StandaloneGRPOTests(unittest.TestCase):
             "train_maestro_8b/policy/da_backend.py",
             "train_maestro_8b/policy/grpo_runtime.py",
             "train_maestro_8b/policy/trl_reward_adapter.py",
-            "train_maestro_8b/policy/da_reward_adapter.py",
-            "train_maestro_8b/policy/da_reward_fn.py",
+            "train_maestro_8b/policy/global_judge.py",
+            "train_maestro_8b/policy/semantic_judge.py",
         ):
             with self.subTest(module=module):
                 text = (root / module).read_text(encoding="utf-8")
@@ -74,21 +74,6 @@ class StandaloneGRPOTests(unittest.TestCase):
             '{"action":"complete"}')
         with self.assertRaises(ValueError):
             completion_text([{"role": "user", "content": "not a completion"}])
-
-    def test_legacy_da_reward_ablation_keeps_four_dimension_adapter(self):
-        metadata = json.dumps({"has_expert": True, "sample_id": "sample-1"})
-        scorer = make_reward_function(workers=2, num_generations=2)
-        with patch("train_maestro_8b.policy.da_reward_fn.compute_score",
-                   return_value={"score": 0.8}) as mocked:
-            rewards = scorer(
-                completions=['{"action":"complete"}', '{"action":"delegate_task"}'],
-                data_source=["maestro", "maestro"],
-                ground_truth=["answer", "answer"],
-                extra_info_json=[metadata, metadata],
-            )
-        self.assertEqual(rewards, [0.8, 0.8])
-        self.assertEqual(mocked.call_count, 2)
-
 
 if __name__ == "__main__":
     unittest.main()

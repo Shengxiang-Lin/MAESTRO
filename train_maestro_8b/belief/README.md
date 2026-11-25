@@ -62,8 +62,8 @@ separately after Stage1 to avoid competing for GPU memory):
 
     export STAGE1_BELIEF_ADAPTER=workspace/maestro_8b/checkpoints/stage1-evidence/adapter
     export DA_SPLIT_MAP=workspace/maestro_8b/stage1_evidence/splits.json
-    export DA_GRPO_CKPT=workspace/maestro_8b/checkpoints/stage2-evidence-global-grpo
-    export DA_PILOT_CKPT=workspace/maestro_8b/checkpoints/stage2-evidence-global-pilot
+    export DA_GRPO_CKPT=workspace/maestro_8b/checkpoints/stage2-evidence-global-v2-grpo
+    export DA_PILOT_CKPT=workspace/maestro_8b/checkpoints/stage2-evidence-global-v2-pilot
     bash train_maestro_8b/run/pipeline.sh prepare-grpo
     bash train_maestro_8b/run/pipeline.sh preflight
     bash train_maestro_8b/run/pipeline.sh pilot

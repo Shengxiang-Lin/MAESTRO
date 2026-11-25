@@ -27,7 +27,7 @@ In the training terminal, export DASHSCOPE_API_KEY securely, then:
 
     DA_PILOT_NEW_TOKENS=4096 bash train_maestro_8b/run/pipeline.sh stage2
 
-This checks the Stage1 adapter and shares its Scene split. Warm-start runs use workspace/maestro_8b/stage2_evidence and stage2-evidence-global-{pilot,grpo} checkpoints, isolated from pure GRPO. Stage2's underlying native TRL implementation is unchanged. The all command runs both stages sequentially, but the external vLLM server must be available for Stage2; for limited GPU memory use the separate commands above.
+This checks the Stage1 adapter and shares its Scene split. Warm-start runs use workspace/maestro_8b/stage2_evidence and stage2-evidence-global-v2-{pilot,grpo} checkpoints, isolated from pure GRPO. Stage2's underlying native TRL implementation is unchanged. The all command runs both stages sequentially, but the external vLLM server must be available for Stage2; for limited GPU memory use the separate commands above.
 
 ## Pure GRPO control (no warm-start)
 
@@ -39,3 +39,10 @@ This checks the Stage1 adapter and shares its Scene split. Warm-start runs use w
     bash train_maestro_8b/run/pipeline.sh grpo
 
 Default: BF16 LoRA rank 32 alpha 64, 8 generations per prompt, DAPO loss, KL 0.01, DeepSeek v4.1 Flash Judge. See policy/grpo_config.yaml for GPU placement and batch settings. Don't resume checkpoints across different initialization or reward objectives. Pilot must produce valid actions and nonzero within-group reward variance before full training.
+
+The v2 Judge uses fresh default cache/checkpoint names. Existing unified exports and Scene split maps can be reused. Do not resume a v1 optimizer or use its cache. Review evidence findings, severity, uncapped reward and group variance in reward_diagnostics.jsonl before full training.
+
+Inspect actual pilot rewards (including valid-only variance, per-dimension scores and severity/cap counts):
+
+    bash train_maestro_8b/run/pipeline.sh audit-pilot
+    python -m train_maestro_8b.data.audit_rewards --input /path/to/checkpoint
