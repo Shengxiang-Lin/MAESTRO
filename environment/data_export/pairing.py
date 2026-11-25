@@ -15,8 +15,8 @@ from .source_io import digest, read_jsonl
 PAIR_SCHEMA = "maestro.clean_fault_decision_pair.v1"
 
 VIEW_FILES = (
-    "views/stage3_decisions.jsonl",
-    "views/stage4_decisions.jsonl",
+    "views/trusted_decisions.jsonl",
+    "views/untrusted_decisions.jsonl",
     "views/decision_pairs.jsonl",
 )
 

@@ -63,7 +63,7 @@ def materialize_subtasks(*, scenes_path: Path, output_dir: Path,
     with (temp_paths["subtasks"].open("w", encoding="utf-8") as tasks_file,
           temp_paths["scene_index"].open("w", encoding="utf-8") as index_file,
           temp_paths["failed"].open("w", encoding="utf-8") as failures_file):
-        with tqdm(rows, desc="Stage 2: Macro answers & traces",
+        with tqdm(rows, desc="Sub-Agent evidence execution",
                   unit="scene", disable=no_progress,
                   dynamic_ncols=True) as bar:
             for scene in bar:

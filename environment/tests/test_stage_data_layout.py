@@ -21,17 +21,17 @@ class CanonicalStagePathsTests(TestCase):
         cfg = load_trusted(TRUSTED)
         untrusted = load_untrusted(UNTRUSTED)
         root = Path(__file__).resolve().parents[1] / "data"
-        batch = root / "batches" / "candidate_500"
+        batch = root / "batches" / "final_500_2000"
         self.assertEqual(QUESTIONS.name, "questions.yaml")
         self.assertEqual(TRUSTED.name, "trusted.yaml")
         self.assertEqual(UNTRUSTED.name, "untrusted.yaml")
         self.assertEqual(stage1["generation"]["target"], 500)
         self.assertGreaterEqual(stage1["input"]["max_records"], 500)
         self.assertEqual(stage1["generation"]["output_dir"],
-                         "environment/data/batches/candidate_500/stage1")
+                         "environment/data/batches/final_500_2000/question")
         trusted = batch / "trusted"
         self.assertEqual(cfg["output_dir"], trusted)
-        self.assertEqual(cfg["scenes_path"], batch / "stage1/questions/scenes.jsonl")
+        self.assertEqual(cfg["scenes_path"], batch / "question/questions/scenes.jsonl")
         self.assertEqual(untrusted["scenes_path"],
                          trusted / "main/accepted_scenes.jsonl")
         self.assertEqual(untrusted["reports_path"],

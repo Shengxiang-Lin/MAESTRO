@@ -372,7 +372,7 @@ def generate_turns(
     completed_now = 0
     write_live_summary()
     with tqdm(total=len(scene_rows), initial=len(scene_rows) - len(pending),
-              desc="Base orchestration scenes", unit="scene", position=0,
+              desc="Trusted Main orchestration", unit="scene", position=0,
               dynamic_ncols=True, disable=no_progress) as outer:
         def update_progress() -> None:
             # Match Stage 2's live accepted/rejected/written counters.
