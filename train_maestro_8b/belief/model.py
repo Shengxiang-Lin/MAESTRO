@@ -1,111 +1,77 @@
-"""Lightweight contextual Claim state, relation, and paired revision learning."""
+"""One typed Evidence Head and two objectives: BCE plus paired margin contrast."""
 from __future__ import annotations
+
+from collections import defaultdict
 import torch
 from torch import nn
 from torch.nn import functional as F
+from .units import KINDS
+
+MARGIN = 0.5
 
 
 class EvidenceHead(nn.Module):
     def __init__(self, hidden_size, head_size=256):
         super().__init__()
-        self.project = nn.Sequential(nn.LayerNorm(3*hidden_size),
-            nn.Linear(3*hidden_size,head_size), nn.GELU())
-        self.state = nn.Linear(head_size,4)
-        self.relation = nn.Sequential(nn.Linear(4*head_size,head_size),
-            nn.GELU(),nn.Linear(head_size,3))
+        # First/last preserve ordered roles, mean supports arbitrary groups.
+        # A fixed one-hot query type disambiguates agreement vs independence.
+        self.project = nn.Sequential(
+            nn.LayerNorm(5*hidden_size + len(KINDS)),
+            nn.Linear(5*hidden_size + len(KINDS), head_size), nn.GELU(),
+        )
+        self.classifier = nn.Linear(head_size, 1)
 
-    def forward(self, hidden, attention, spans, edges):
-        # Older claim tokens cannot see later feedback; final token can.
-        end = int(attention.sum())-1
-        g = F.layer_norm(hidden[end].float(),(hidden.shape[-1],))
+    def forward(self, hidden, attention, spans, units):
+        if len(spans) != len(units):
+            raise ValueError("unit span count mismatch")
         if not spans:
-            return hidden.new_empty((0,4)), hidden.new_empty((0,3))
-        local = torch.stack([hidden[a:b].float().mean(0) for a,b in spans])
-        local = F.layer_norm(local,(hidden.shape[-1],))
-        g = g.expand_as(local)
-        z = self.project(torch.cat((local,g,local*g),dim=-1))
-        states = self.state(z)
-        if edges:
-            a,b = zip(*[(e["a"],e["b"]) for e in edges])
-            x,y = z[list(a)],z[list(b)]
-            relations = self.relation(torch.cat((x,y,x*y,(x-y).abs()),dim=-1))
+            return hidden.new_empty((0,), dtype=torch.float32), hidden.new_empty((0, self.classifier.in_features), dtype=torch.float32)
+        end = int(attention.sum())-1
+        g = F.layer_norm(hidden[end].float(), (hidden.shape[-1],))
+        # Reuse repeated report/claim spans within a history.
+        pooled = {s: F.layer_norm(hidden[s[0]:s[1]].float().mean(0), (hidden.shape[-1],))
+                  for s in {tuple(s) for group in spans for s in group}}
+        vectors = []
+        for group, unit in zip(spans, units):
+            local = torch.stack([pooled[tuple(s)] for s in group])
+            mean = local.mean(0)
+            kind = F.one_hot(torch.tensor(unit["kind"], device=hidden.device), len(KINDS)).float()
+            vectors.append(torch.cat((local[0], local[-1], mean, g, mean*g, kind)))
+        z = F.normalize(self.project(torch.stack(vectors)).float(), dim=-1)
+        return self.classifier(z).squeeze(-1).float(), z
+
+
+def evidence_loss(outputs, row, *, label_weight=None, cf_scales=None,
+                  history_scale=1., evidence_weight=1., cf_weight=.3):
+    zero = outputs[0][0].new_zeros(())
+    evidence = zero
+    for (logits, _), history, weight in zip(outputs, row["histories"], row["weights"]):
+        if not history["units"]:
+            continue
+        labels = torch.tensor([u["label"] for u in history["units"]], device=logits.device, dtype=logits.dtype)
+        losses = F.binary_cross_entropy_with_logits(logits, labels, reduction="none")
+        if label_weight is not None:
+            losses = losses * label_weight[labels.long()]
+        # Equal mass per present requirement family, rather than per clique edge.
+        groups = defaultdict(list)
+        for i, unit in enumerate(history["units"]):
+            groups[unit["kind"]].append(i)
+        evidence = evidence + weight * torch.stack([losses[ids].mean() for ids in groups.values()]).mean()/history_scale
+    stable, changed = [], []
+    for match in row["matches"]:
+        a = outputs[0][1][match["clean"]]
+        b = outputs[1][1][match["faulty"]]
+        distance = (1 - F.cosine_similarity(a, b, dim=0)).clamp(0, 2)
+        if match["changed"]:
+            changed.append(F.relu(MARGIN - distance).square())
         else:
-            relations = z.new_empty((0,3))
-        return states,relations
-
-
-def active_logits(logits, state_weight=None):
-    """Unsupported classes have no gradient, even as implicit negatives."""
-    if state_weight is None:
-        return logits
-    return logits.masked_fill(state_weight<=0, -1e4)
-
-
-def evidence_loss(outputs, row, *, state_weight=None, semantic_weight=None,
-                  relation_weight=0.5, cf_weight=0.3, cf_scales=None,
-                  history_scale=1.0):
-    state_loss = outputs[0][0].new_zeros(())
-    relation_loss = state_loss.clone()
-    for (states,relations),history,w in zip(outputs,row["histories"],row["weights"]):
-        y = torch.tensor([c["state"] for c in history["claims"]],device=states.device,dtype=torch.long)
-        logits = active_logits(states,state_weight)
-        active = torch.ones_like(y,dtype=torch.bool) if state_weight is None else state_weight[y]>0
-        if active.any():
-            # Do not renormalize per history by the observed class weights:
-            # that would cancel minority weighting in single-class histories.
-            loss=F.cross_entropy(logits[active],y[active],reduction="none")
-            if state_weight is not None:
-                loss=loss*state_weight[y[active]]
-            state_loss = state_loss + w*loss.mean()/history_scale
-        if len(relations):
-            labels = torch.tensor([e["labels"] for e in history["relations"]],
-                                  device=states.device,dtype=relations.dtype)
-            density = torch.tensor([e.get("semantic_weight",1.) for e in history["relations"]],
-                                   device=states.device,dtype=relations.dtype)
-            terms=[]
-            semantic=labels[:,0]>=0
-            if semantic.any():
-                target=labels[semantic,:2]
-                scores=relations[semantic,:2]
-                weights=density[semantic]
-                # A same-value relation is not a claim of provenance independence.
-                losses=F.binary_cross_entropy_with_logits(scores,target,reduction="none").mean(-1)
-                if semantic_weight is not None:
-                    losses=losses*semantic_weight[target[:,1].long()]
-                terms.append((losses*weights).sum()/weights.sum())
-            dependency=labels[:,2]>=0
-            if dependency.any():
-                terms.append(F.binary_cross_entropy_with_logits(
-                    relations[dependency,2],labels[dependency,2]))
-            if terms:
-                relation_loss = relation_loss + w*torch.stack(terms).mean()/history_scale
-    inv_loss=state_loss.new_zeros(())
-    rev_loss=state_loss.new_zeros(())
-    inv,rev=[],[]
-    if row["matches"]:
-        a,b=[active_logits(o[0],state_weight) for o in outputs]
-        for m in row["matches"]:
-            i,j=m["clean"],m["faulty"]
-            x=row["histories"][0]["claims"][i]["state"]
-            y=row["histories"][1]["claims"][j]["state"]
-            if state_weight is not None and (state_weight[x]<=0 or state_weight[y]<=0):
-                continue
-            if m["changed"]:
-                rev.append(-0.5*(a[i].log_softmax(-1)[x]+b[j].log_softmax(-1)[y]))
-            else:
-                lp,lq=a[i].log_softmax(-1),b[j].log_softmax(-1)
-                lm=torch.logaddexp(lp,lq)-0.6931471805599453
-                inv.append(0.5*((lp.exp()*(lp-lm)).sum()+(lq.exp()*(lq-lm)).sum()))
-    if inv:
-        inv_loss=torch.stack(inv).mean()
-    if rev:
-        rev_loss=torch.stack(rev).mean()
-    # Normalize within type AND compensate for rare revision-bearing rows
-    # across the entire training split, not just within a particular pair.
+            stable.append(distance.square())
+    inv = torch.stack(stable).mean() if stable else zero
+    rev = torch.stack(changed).mean() if changed else zero
     if cf_scales is None:
-        cf_loss=(inv_loss+rev_loss)/max(1,int(bool(inv))+int(bool(rev)))
+        cf = (inv + rev)/max(1, int(bool(stable)) + int(bool(changed)))
     else:
-        cf_loss=cf_scales[0]*inv_loss+cf_scales[1]*rev_loss
-    return {"loss":state_loss+relation_weight*relation_loss+cf_weight*cf_loss,
-            "state_loss":state_loss,"relation_loss":relation_loss,"cf_loss":cf_loss,
-            "cf_invariance_loss":inv_loss,"cf_revision_loss":rev_loss}
+        cf = cf_scales[0]*inv + cf_scales[1]*rev
+    return {"loss": evidence_weight*evidence + cf_weight*cf,
+            "evidence_loss": evidence, "contrastive_loss": cf,
+            "stable_loss": inv, "changed_loss": rev}

@@ -10,8 +10,9 @@ from pathlib import Path
 import random
 import torch
 from torch.utils.data import Dataset
-from train_maestro_8b.belief.data import SCHEMA, STATES, RELATIONS
-from train_maestro_8b.belief.model import EvidenceHead, evidence_loss, active_logits
+from train_maestro_8b.belief.data import SCHEMA
+from train_maestro_8b.belief.units import KINDS
+from train_maestro_8b.belief.model import EvidenceHead, evidence_loss, MARGIN
 
 TARGET_MODULES = ["q_proj","k_proj","v_proj","o_proj","gate_proj","up_proj","down_proj"]
 
@@ -100,7 +101,6 @@ class EvidenceDataset(Dataset):
         self.overlong = 0
         self.unsupervised = 0
         self.counts = Counter()
-        self.semantic_counts = Counter()
         self.cf_rows = Counter()
         self.history_mass = 0.0
         with Path(path).open(encoding="utf-8") as f:
@@ -109,10 +109,10 @@ class EvidenceDataset(Dataset):
                     continue
                 row = json.loads(line)
                 if row["schema"] != SCHEMA or not 1 <= len(row["histories"]) <= 2:
-                    raise ValueError("invalid evidence row; run belief-export again for v3")
+                    raise ValueError("invalid evidence row; run belief-export again for evidence units")
                 if len(row["weights"]) != len(row["histories"]) or any(w<=0 for w in row["weights"]):
                     raise ValueError("invalid history weights")
-                if not any(h["claims"] for h in row["histories"]):
+                if not any(h["units"] for h in row["histories"]):
                     self.unsupervised += 1
                     continue
                 encoded = []
@@ -123,27 +123,34 @@ class EvidenceDataset(Dataset):
                     if len(enc["input_ids"]) > max_length:
                         break
                     spans = []
-                    for c in history["claims"]:
-                        a,b = c["span"]
-                        if not 0<=a<b<=len(history["prompt"]) or not 0<=c["state"]<4:
-                            raise ValueError("invalid claim span or state")
-                        spans.append(span_to_tokens(enc["offset_mapping"],a+offset,b+offset))
+                    for unit in history["units"]:
+                        if (unit["label"] not in (0,1) or not 0<=unit["kind"]<len(KINDS)
+                                or not unit["spans"]):
+                            raise ValueError("invalid evidence unit")
+                        group = []
+                        for a,b in unit["spans"]:
+                            if not 0<=a<b<=len(history["prompt"]):
+                                raise ValueError("invalid evidence span")
+                            group.append(span_to_tokens(enc["offset_mapping"], a+offset,b+offset))
+                        spans.append(group)
                     encoded.append((enc["input_ids"],spans))
                 if len(encoded) != len(row["histories"]):
                     self.overlong += 1
                     continue
                 self.rows.append((row,encoded))
-                self.history_mass += sum(w for h,w in zip(row["histories"],row["weights"]) if h["claims"])
+                self.history_mass += sum(w for h,w in zip(row["histories"],row["weights"]) if h["units"])
                 self.cf_rows["invariant"] += any(not m["changed"] for m in row["matches"])
                 self.cf_rows["revision"] += any(m["changed"] for m in row["matches"])
                 for hist,w in zip(row["histories"],row["weights"]):
-                    for c in hist["claims"]:
-                        self.counts[c["state"]] += w
-                    for e in hist["relations"]:
-                        if len(e["labels"])!=len(RELATIONS):
-                            raise ValueError("wrong relation schema; re-export Stage1 v3")
-                        if e["labels"][0]>=0:
-                            self.semantic_counts[e["labels"][1]] += w*e["semantic_weight"]
+                    for unit in hist["units"]:
+                        self.counts[unit["label"]] += w
+                for match in row["matches"]:
+                    if len(row["histories"]) != 2:
+                        raise ValueError("contrastive match requires two histories")
+                    x = row["histories"][0]["units"][match["clean"]]
+                    y = row["histories"][1]["units"][match["faulty"]]
+                    if x["key"] != y["key"] or match["changed"] != (x["label"] != y["label"]):
+                        raise ValueError("contrastive label or identity mismatch")
 
     def __len__(self):
         return len(self.rows)
@@ -192,12 +199,11 @@ def forward_batch(backbone,head,batch,device,**loss_kwargs):
             # Right padding keeps spans and the last real token unchanged.
             length=len(tokens)
             outputs.append(head(hidden[cursor,:length],attention[cursor,:length],
-                                spans,hist["relations"]))
+                                spans,hist["units"]))
             cursor+=1
         loss=evidence_loss(outputs,row,**loss_kwargs)
         all_losses.append(loss)
-        all_outputs.append([(active_logits(s,loss_kwargs.get("state_weight")),r)
-                            for s,r in outputs])
+        all_outputs.append(outputs)
     if cursor!=hidden.shape[0]:
         raise ValueError("flattened history count mismatch")
     return all_losses,all_outputs
@@ -213,61 +219,47 @@ def evaluate(backbone,head,dataset,device,kwargs,*,batch_size=1,pad_token_id=0,s
     from tqdm.auto import tqdm
     backbone.eval()
     head.eval()
-    confusion=torch.zeros((4,4),dtype=torch.long)
-    relation=torch.zeros((len(RELATIONS),3),dtype=torch.long) # tp/fp/fn
-    changed=unchanged=changed_correct=invariant_correct=0
+    counts={kind:Counter() for kind in KINDS}
+    pairs=Counter()
     total=0.
     seen=set()
-    with tqdm(total=len(dataset),desc="Stage1 validation",unit="sample",
+    with tqdm(total=len(dataset),desc="Evidence validation",unit="sample",
               dynamic_ncols=True,disable=not show_progress) as progress:
         for start in range(0,len(dataset),batch_size):
             items=[dataset[i] for i in range(start,min(start+batch_size,len(dataset)))]
-            batch=collate_evidence(items,pad_token_id=pad_token_id)
-            losses,all_outputs=forward_batch(backbone,head,batch,device,**kwargs)
-            for item,loss,outputs in zip(items,losses,all_outputs):
-                row,_=item
+            losses,outputs=forward_batch(backbone,head,collate_evidence(items,pad_token_id=pad_token_id),device,**kwargs)
+            for (row,_),loss,out in zip(items,losses,outputs):
                 total+=float(loss["loss"])
-                for hist,(s,r) in zip(row["histories"],outputs):
+                for hist,(logits,_) in zip(row["histories"],out):
                     if hist["decision_id"] in seen:
                         continue
                     seen.add(hist["decision_id"])
-                    for c,p in zip(hist["claims"],s.argmax(-1).tolist()):
-                        confusion[c["state"],p]+=1
-                    for edge,p in zip(hist["relations"],(r>=0).tolist()):
-                        for k,(label,pred) in enumerate(zip(edge["labels"],p)):
-                            if label<0:
-                                continue
-                            relation[k,0]+=int(label==1 and pred)
-                            relation[k,1]+=int(label==0 and pred)
-                            relation[k,2]+=int(label==1 and not pred)
-                for m in row["matches"]:
-                    i,j=m["clean"],m["faulty"]
-                    a,b=outputs[0][0][i].argmax().item(),outputs[1][0][j].argmax().item()
-                    x,y=row["histories"][0]["claims"][i]["state"],row["histories"][1]["claims"][j]["state"]
-                    if m["changed"]:
-                        changed+=1
-                        changed_correct+=int(a==x and b==y)
-                    else:
-                        unchanged+=1
-                        invariant_correct+=int(a==x and b==y)
-            progress.update(len(items))
-            progress.set_postfix(loss=f"{total/(start+len(items)):.4f}",refresh=False)
-    per={}
-    for k,name in enumerate(STATES):
-        tp=int(confusion[k,k]); support=int(confusion[k].sum())
-        den=int(confusion[k].sum()+confusion[:,k].sum())
-        per[name]={"support":support,"recall":tp/support if support else None,
-                   "trained":bool(kwargs["state_weight"][k]>0) if kwargs.get("state_weight") is not None else True,
-                   "f1":2*tp/den if den else None}
-    rel={}
-    for name,(tp,fp,fn) in zip(RELATIONS,relation.tolist()):
-        rel[name]={"support":tp+fn,"f1":2*tp/(2*tp+fp+fn) if 2*tp+fp+fn else None}
+                    for unit,pred in zip(hist["units"],(logits>=0).tolist()):
+                        c=counts[KINDS[unit["kind"]]]
+                        c["positive" if unit["label"] else "negative"]+=1
+                        c["tp" if pred and unit["label"] else "fp" if pred else "fn" if unit["label"] else "tn"]+=1
+                for match in row["matches"]:
+                    i,j=match["clean"],match["faulty"]
+                    distance=float(1-torch.nn.functional.cosine_similarity(out[0][1][i],out[1][1][j],dim=0))
+                    key="changed" if match["changed"] else "stable"
+                    pairs[key]+=1
+                    pairs[key+"_correct"]+=int(distance>=MARGIN if match["changed"] else distance<MARGIN)
+                progress.update(1)
+    def metrics(c):
+        n=c["positive"]+c["negative"]
+        den=2*c["tp"]+c["fp"]+c["fn"]
+        return {"positive":c["positive"],"negative":c["negative"],
+                "accuracy":(c["tp"]+c["tn"])/n if n else None,
+                "positive_f1":2*c["tp"]/den if den else None}
+    aggregate=Counter()
+    for c in counts.values():
+        aggregate.update(c)
     backbone.train()
     head.train()
-    return {"loss":total/len(dataset),"state_accuracy":float(confusion.diag().sum()/confusion.sum()),
-            "state_per_class":per,"macro_f1":sum(x["f1"] for x in per.values() if x["support"])/max(1,sum(x["support"]>0 for x in per.values())),
-            "relation":rel,"changed_count":changed,"changed_accuracy":changed_correct/changed if changed else None,
-            "invariant_count":unchanged,"invariant_accuracy":invariant_correct/unchanged if unchanged else None}
+    return {"loss":total/len(dataset),"evidence_accuracy":metrics(aggregate)["accuracy"],
+            "by_requirement":{k:metrics(v) for k,v in counts.items()},
+            **{k+"_count":pairs[k] for k in ("stable","changed")},
+            **{k+"_accuracy":pairs[k+"_correct"]/pairs[k] if pairs[k] else None for k in ("stable","changed")}}
 
 
 def balanced_weights(counts,size,device):
@@ -295,7 +287,7 @@ def main(argv=None):
     p.add_argument("--head_lr",type=float,default=2e-4)
     p.add_argument("--lora_rank",type=int,default=32)
     p.add_argument("--lora_alpha",type=int,default=64)
-    p.add_argument("--relation_weight",type=float,default=.5)
+    p.add_argument("--evidence_weight",type=float,default=1.)
     p.add_argument("--cf_weight",type=float,default=.3)
     p.add_argument("--head_size",type=int,default=256)
     precision=p.add_mutually_exclusive_group()
@@ -303,7 +295,7 @@ def main(argv=None):
     precision.add_argument("--load_in_4bit",dest="bf16_full",action="store_false")
     p.add_argument("--seed",type=int,default=17)
     args=p.parse_args(argv)
-    if min(args.epochs,args.grad_accum,args.max_length,args.lora_rank,args.lora_alpha,args.head_size,args.batch_size,args.eval_batch_size)<1 or args.max_steps==0 or min(args.lr,args.head_lr)<=0 or min(args.relation_weight,args.cf_weight)<0:
+    if min(args.epochs,args.grad_accum,args.max_length,args.lora_rank,args.lora_alpha,args.head_size,args.batch_size,args.eval_batch_size)<1 or args.max_steps==0 or min(args.lr,args.head_lr)<=0 or min(args.evidence_weight,args.cf_weight)<0 or args.evidence_weight+args.cf_weight<=0:
         raise ValueError("invalid training config")
     if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
         raise RuntimeError("BF16-capable CUDA GPU required")
@@ -327,8 +319,7 @@ def main(argv=None):
         raise ValueError("empty train/val after token-length filtering")
     print(json.dumps({"train":len(train),"val":len(val),"train_overlong":train.overlong,
         "val_overlong":val.overlong,"train_unsupervised":train.unsupervised,
-        "val_unsupervised":val.unsupervised,"state_counts":dict(train.counts),
-        "semantic_counts":dict(train.semantic_counts),"cf_rows":dict(train.cf_rows)}),flush=True)
+        "val_unsupervised":val.unsupervised,"label_counts":dict(train.counts),"cf_rows":dict(train.cf_rows)}),flush=True)
     device=next(backbone.parameters()).device
     head=EvidenceHead(policy.config.hidden_size,args.head_size).to(device)
     params=[v for k,v in policy.named_parameters() if v.requires_grad]
@@ -337,19 +328,17 @@ def main(argv=None):
     total=math.ceil(math.ceil(len(train)/args.batch_size)/args.grad_accum)*args.epochs
     if args.max_steps>0:
         total=min(total,args.max_steps)
-    weights=balanced_weights(train.counts,len(STATES),device)
-    semantic_weights=balanced_weights(train.semantic_counts,2,device)
-    # A missing semantic class is still a valid negative target for the
-    # observed relation, unlike an unsupported categorical state output.
+    if args.evidence_weight and not all(train.counts[k] for k in (0,1)):
+        raise ValueError("both binary evidence labels required in train split")
+    if args.cf_weight and not all(train.cf_rows[k] for k in ("invariant","revision")):
+        raise ValueError("both stable and changed pair support required; inspect export")
+    weights=balanced_weights(train.counts,2,device)
     kinds=sum(train.cf_rows[k]>0 for k in ("invariant","revision"))
     cf_scales=[len(train)/(kinds*train.cf_rows[k]) if train.cf_rows[k] else 0.
                for k in ("invariant","revision")]
-    kwargs=dict(state_weight=weights,semantic_weight=semantic_weights,
-                relation_weight=args.relation_weight,cf_weight=args.cf_weight,
+    kwargs=dict(label_weight=weights,evidence_weight=args.evidence_weight,cf_weight=args.cf_weight,
                 cf_scales=cf_scales,history_scale=train.history_mass/len(train))
-    print(json.dumps({"active_states":[name for i,name in enumerate(STATES) if train.counts[i]>0],
-                      "state_weights":weights.tolist(),"semantic_weights":semantic_weights.tolist(),
-                      "cf_scales":cf_scales}),flush=True)
+    print(json.dumps({"label_weights":weights.tolist(),"cf_scales":cf_scales}),flush=True)
     output.mkdir(parents=True,exist_ok=True)
     policy.add_module("evidence_head",head)
     optimizer=torch.optim.AdamW([{"params":params,"lr":args.lr},
@@ -381,14 +370,12 @@ def main(argv=None):
     policy.save_pretrained(str(output/"adapter"))
     tokenizer.save_pretrained(str(output/"adapter"))
     torch.save(head.state_dict(),output/"evidence_head.pt")
-    manifest={"schema":"maestro.stage1_belief_checkpoint.v2","base_model":str(Path(args.model).resolve()),
+    manifest={"schema":"maestro.evidence_unit_checkpoint.v1","base_model":str(Path(args.model).resolve()),
         "data_schema":SCHEMA,"trainer":"unsloth+transformers.Trainer",
         "lora_rank":args.lora_rank,"lora_alpha":args.lora_alpha,
         "lora_target_modules":TARGET_MODULES,"steps":step,"validation":metrics,
         "config":vars(args),"train_samples":len(train),"val_samples":len(val),
-        "active_states":[name for i,name in enumerate(STATES) if train.counts[i]>0],
-        "relations":list(RELATIONS),"state_weights":weights.tolist(),
-        "semantic_weights":semantic_weights.tolist(),"cf_scales":cf_scales}
+        "requirements":list(KINDS),"label_weights":weights.tolist(),"cf_scales":cf_scales}
     (output/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n",encoding="utf-8")
 
 

@@ -1,78 +1,51 @@
-# Stage 1 — Counterfactual Evidence Representation Learning
+# Counterfactual Evidence Representation Learning
 
-The only maintained Stage1 training path. No expert Action imitation or
-risk-steered KV cache. Read the frozen unified Environment dataset, verify
-hashes, replay clean visible evidence with the Environment auditor and join
-published untrusted pre-action snapshots. State/relationship supervision
-comes from visible evidence, not oracle fault correctness. Unknown spans
-and relation labels are masked. Report-level missing deliveries are retained
-as partial evidence. Clean/faulty histories are matched by Scene and round;
-matched claims with unchanged state and text receive JS consistency, changed
-states receive paired cross entropy. This is not DPO or an action preference.
+The only maintained evidence pretraining route. Read the frozen Unified Dataset
+and verify its manifest and private evidence sidecars. No Environment export
+changes, LLM calls, Action imitation, oracle fault classification or KV changes.
 
-## V2 supervision
+A typed Evidence Unit references one or more exact spans in a received Main
+history. Requirements: delivery, internal consistency, scope, agreement, origin,
+dependency, joint compatibility. Binary labels answer the particular requirement,
+not factual truth. The fixed type condition disambiguates the shared classifier;
+it is never inserted into the Main prompt. Claim state and provenance guide
+comparison; use final replay witnesses for observable violations. Missing proof
+or ambiguous alignment is masked. Clean identity alone is not a positive label.
+Publicly grounded claim comparisons, explicit handoffs, filters and joint replay
+provide positive support. Private reward state only masks affected observed
+reports; future tasks, urgency and gold answers are never targets. Exact same
+requirement pairs align by report/claim slot and state, not the injected value.
 
-Re-export `maestro.claim_evidence.v2` from the existing frozen unified dataset
-(no Environment regeneration). The exporter retains exact visible text and
-aligns by public record slot, entity, field alias and typed value. Summary
-claims can disagree with the Result; Record N only resolves the subject.
-Agreement means a matching comparable assertion, never independent evidence
-or factual correctness. Relations are agreement, contradiction, directed
-dependency; unknown edges are masked. Semantic clique edges are weighted
-by inverse group size. The four possible states remain in the schema but
-classes absent from the training split are masked from the classifier loss
-and predictions. State/semantic weights are estimated only from train data.
-Counterfactual invariance/revision are averaged separately and scaled by
-train-row prevalence so rare revisions are not overwhelmed. Summary JSON
-reports raw/aligned/masked counts separately by source and split. No new
-labels are generated from hidden world values or unparsed prose.
+One shared projection and binary classifier: local first/last/mean plus final
+history hidden state and interaction; frozen Qwen3 base and LM head, train LoRA
+and Evidence Head. Two losses: type-balanced, class-weighted BCE (1.0) and
+local cosine-margin contrast (0.3, margin 0.5). Stable same-text units are pulled
+together; changed binary labels are pushed apart. Unknown/missing pairs are not
+negatives. Scene split and inverse repeated clean-history weights are retained.
+Head is discarded after training; only LoRA initializes GRPO.
 
+Run from repository root:
+```bash
+export DA_UNIFIED_DIR=environment/data/batches/final_500_2000/unified
+export RUN_ROOT=workspace/maestro_8b
+bash train_maestro_8b/run/pipeline.sh belief-export
+cat "$RUN_ROOT/stage1_evidence/summary.json"
+BELIEF_MAX_STEPS=20 BELIEF_BATCH_SIZE=1 BELIEF_EVAL_BATCH_SIZE=1 \
+  BELIEF_CKPT="$RUN_ROOT/checkpoints/evidence-smoke" \
+  bash train_maestro_8b/run/pipeline.sh belief-train
+```
 
-Train the same Qwen3-8B LoRA projections as Stage2 with a lightweight
-contextual evidence head. Loss: state CE + 0.5 masked relation BCE + 0.3
-counterfactual loss. Freeze the base and LM head. Only the adapter transfers;
-the evidence head is not needed during GRPO or inference.
+Inspect per-type positive/negative unit counts, final witness coverage, changed
+and stable matches per split, and overlength exclusions before full training.
+An accepted scenario need not yield a verifiable positive counterpart; do not
+invent one. All original pairs are preserved in export; rows without units
+are excluded in training. Train split must support both labels and, when
+contrast is enabled, both stable/changed matches.
 
-## Run
-
-    bash train_maestro_8b/run/pipeline.sh belief-export
-    cat workspace/maestro_8b/stage1_evidence/summary.json
-    BELIEF_MAX_STEPS=20 BELIEF_CKPT=workspace/maestro_8b/checkpoints/evidence-smoke \
-      bash train_maestro_8b/run/pipeline.sh belief-train
-
-Stage1 uses Unsloth FastLanguageModel + native Transformers Trainer with custom
-compute_loss and exact-span pair collation. No SFT token-label loss or packing.
-Trainer manages optimization, accumulation, scheduling, logging and epoch evaluation;
-only the final PEFT adapter and separate evidence head are saved. Single visible GPU.
-Ordinary decoder checkpointing is enabled; activation offload is not enabled. GPU behavior requires empirical validation.
-
-Use a new directory for full training; default one epoch, LoRA LR 1e-5,
-head LR 2e-4, BF16 frozen base, 12,288-token max prompt. Optional NF4: BELIEF_BF16_FULL=0 requires bitsandbytes>=0.46.1. Each row contains one or two histories. The collator flattens all histories
-in a microbatch, dynamically right-pads to its longest sequence, and runs
-one batched decoder forward. Span and pair indices stay local to each row;
-losses are averaged over rows. Train and eval batch sizes are independently
-configurable (both default 2 in pipeline.sh), with gradient accumulation 2.
-Validation displays a sample-level tqdm bar. The pipeline disables optional
-Unsloth statistics by default. Monitor CUDA peak memory and throughput. No prompt
-truncation. Review masked/empty claims and per-state/relation/pair support;
-a missing category cannot establish learning for that category.
-
-Stage2 warm-start (new checkpoint paths, same split map; start rollout server
-separately after Stage1 to avoid competing for GPU memory):
-
-    export STAGE1_BELIEF_ADAPTER=workspace/maestro_8b/checkpoints/stage1-evidence/adapter
-    export DA_SPLIT_MAP=workspace/maestro_8b/stage1_evidence/splits.json
-    export DA_GRPO_CKPT=workspace/maestro_8b/checkpoints/stage2-evidence-global-grpo
-    export DA_PILOT_CKPT=workspace/maestro_8b/checkpoints/stage2-evidence-global-pilot
-    bash train_maestro_8b/run/pipeline.sh prepare-grpo
-    bash train_maestro_8b/run/pipeline.sh preflight
-    bash train_maestro_8b/run/pipeline.sh pilot
-    bash train_maestro_8b/run/pipeline.sh grpo
-
-Unset STAGE1_BELIEF_ADAPTER for the pure Global GRPO control. Do not resume
-an unrelated optimizer or reuse the old report-level checkpoint. Actual
-8B GPU and end-to-end task success need empirical validation.
-
-## Evidence v3
-
-Attach the frozen private evidence products (see environment/data_export/README.md), then re-run belief-export into a fresh directory. All original decision pairs are retained even when one side lacks grounded claims. Entirely unsupervised rows are excluded by the trainer; missing labels do not create artificial facts. Grounded candidates are checked against actual public text; untrusted structured reports take precedence over execution products. Slot changes are audit metadata, not an additional loss. The State, Relation and Counterfactual objectives and Stage2 adapter contract are unchanged.
+Use a fresh checkpoint for full training. Default BF16 frozen base, LoRA rank
+32 alpha 64, 12,288 tokens, one epoch, LoRA LR 1e-5, head LR 2e-4, row batch
+size 2, gradient accumulation 2. A pair has two decoder histories; no
+truncation, use one visible GPU. For ablation set BELIEF_CF_WEIGHT=0 (BCE only)
+or BELIEF_EVIDENCE_WEIGHT=0 (contrast only); pure GRPO has no warm-start.
+Native Transformers Trainer + Unsloth; actual GPU memory and final policy
+benefit require empirical validation. Old v3 rows/checkpoints must be rebuilt.

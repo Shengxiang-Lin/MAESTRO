@@ -54,7 +54,7 @@ def load_stage1_belief_adapter(policy, adapter_directory, *,
     if not manifest_path.is_file() or not weights.is_file():
         raise FileNotFoundError("Stage1 pilot manifest/PEFT adapter missing")
     config = json.loads(manifest_path.read_text(encoding="utf-8"))
-    if config.get("schema") != "maestro.stage1_belief_checkpoint.v2":
+    if config.get("schema") != "maestro.evidence_unit_checkpoint.v1":
         raise ValueError("Not a Stage1 evidence-belief checkpoint")
     if (config.get("lora_rank") != rank or config.get("lora_alpha") != alpha
             or Path(config.get("base_model", "")).expanduser().resolve()

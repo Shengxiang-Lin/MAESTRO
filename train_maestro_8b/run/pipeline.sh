@@ -19,7 +19,7 @@ DA_GRPO_CONFIG="${DA_GRPO_CONFIG:-$ROOT/train_maestro_8b/policy/grpo_config.yaml
 DA_MICRO_BATCH="${DA_MICRO_BATCH:-}"
 DA_GRAD_ACCUM="${DA_GRAD_ACCUM:-}"
 DA_DATA="${DA_DATA:-$RUN_ROOT/stage2_da}"
-DA_UNIFIED_DIR="${DA_UNIFIED_DIR:-$ROOT/environment/data/unified}"
+DA_UNIFIED_DIR="${DA_UNIFIED_DIR:-$ROOT/environment/data/batches/final_500_2000/unified}"
 DA_INCLUDE_FALLBACK="${DA_INCLUDE_FALLBACK:-0}"
 DA_SPLIT_SEED="${DA_SPLIT_SEED:-17}"
 DA_SPLIT_MAP="${DA_SPLIT_MAP:-}"
@@ -39,7 +39,7 @@ BELIEF_BATCH_SIZE="${BELIEF_BATCH_SIZE:-2}"
 BELIEF_EVAL_BATCH_SIZE="${BELIEF_EVAL_BATCH_SIZE:-2}"
 BELIEF_LR="${BELIEF_LR:-1e-5}"
 BELIEF_HEAD_LR="${BELIEF_HEAD_LR:-2e-4}"
-BELIEF_RELATION_WEIGHT="${BELIEF_RELATION_WEIGHT:-0.5}"
+BELIEF_EVIDENCE_WEIGHT="${BELIEF_EVIDENCE_WEIGHT:-1.0}"
 BELIEF_CF_WEIGHT="${BELIEF_CF_WEIGHT:-0.3}"
 BELIEF_BF16_FULL="${BELIEF_BF16_FULL:-1}"
 STAGE1_BELIEF_ADAPTER="${STAGE1_BELIEF_ADAPTER:-}"
@@ -79,8 +79,8 @@ need_model() { [[ -d "$MODEL" ]] || die "Set MODEL to an existing Qwen3-8B direc
 usage() {
   cat <<'EOF'
 Usage: bash train_maestro_8b/run/pipeline.sh COMMAND
-  belief-export  Frozen unified data -> paired Claim supervision
-  belief-train   Train Qwen3 LoRA + evidence heads
+  belief-export  Frozen unified data -> paired Evidence Units
+  belief-train   Train Qwen3 LoRA + shared Evidence Head
   all            Stage1 export/train -> Stage2 preflight/pilot/GRPO (warm-start)
   stage2         Warm-start GRPO from existing Stage1 checkpoint
   prepare-grpo   Prepare Stage2 data
@@ -120,7 +120,7 @@ belief_train() {
     --batch_size "$BELIEF_BATCH_SIZE" --eval_batch_size "$BELIEF_EVAL_BATCH_SIZE" --grad_accum "$BELIEF_GRAD_ACCUM" \
     --lr "$BELIEF_LR" --head_lr "$BELIEF_HEAD_LR" \
     --lora_rank "$GRPO_LORA_RANK" --lora_alpha "$GRPO_LORA_ALPHA" \
-    --relation_weight "$BELIEF_RELATION_WEIGHT" --cf_weight "$BELIEF_CF_WEIGHT" "${extra[@]}"
+    --evidence_weight "$BELIEF_EVIDENCE_WEIGHT" --cf_weight "$BELIEF_CF_WEIGHT" "${extra[@]}"
 }
 prepare_grpo() {
     need "$DA_UNIFIED_DIR/manifest.json"
@@ -298,8 +298,8 @@ stage2_evidence() {
 case "${1:-help}" in
   all) belief_export; belief_train; stage2_evidence ;;
   stage2) stage2_evidence ;;
-  belief-export|stage1-export) belief_export ;;
-  belief-train|stage1-train) belief_train ;;
+  belief-export) belief_export ;;
+  belief-train) belief_train ;;
   prepare-grpo) prepare_grpo ;;
   serve-vllm) stage2_da_serve ;;
   plan-gpus) stage2_da_plan ;;
