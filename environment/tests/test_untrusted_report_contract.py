@@ -290,7 +290,7 @@ class PublicSurfaceTests(unittest.TestCase):
 
 
 class LanguageExceptionTests(unittest.TestCase):
-    def test_main_failure_keeps_true_4a_4b_evidence(self):
+    def test_main_failure_keeps_evidence_and_reviewed_feedback(self):
         scene, reports, base = sample(0)
         with TemporaryDirectory() as td:
             root = Path(td)
@@ -327,15 +327,15 @@ class LanguageExceptionTests(unittest.TestCase):
             ]
             self.assertEqual(len(choices), 1)
             chosen = choices[0]["candidate_index"]
-            stage4a = json.loads(
-                (root / "out/stage4a/journal" /
+            evidence_plan = json.loads(
+                (root / "out/evidence/journal" /
                  f"{chosen:06d}.json").read_text()
             )
             stage4c = json.loads(
                 (root / "out/journal" /
                  f"{chosen:06d}.json").read_text()
             )
-            self.assertEqual(stage4a["status"], "single_turn_planned")
+            self.assertEqual(evidence_plan["status"], "single_turn_planned")
             self.assertEqual(stage4c["status"], "rejected_validation")
             self.assertEqual(
                 stage4c["private_audit"]["execution_outcome"], "single_turn_planned"
