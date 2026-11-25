@@ -22,8 +22,7 @@ from environment.untrusted.rewards.decision_reward_state import capture_decision
 from environment.untrusted.inspection.visible_claim_state import audit_visible_claim_states
 
 
-def replay_trusted_decisions(scene, episode, turns, reports, *, max_parallel_tasks,
-                             model_alias):
+def replay_trusted_decisions(scene, episode, turns, reports, *, model_alias):
     """Return private pre-action reward states and claim snapshots for one Scene."""
     sid = scene["task_id"]
     case = "clean:" + sid
@@ -72,6 +71,10 @@ def replay_trusted_decisions(scene, episode, turns, reports, *, max_parallel_tas
         blocked = [tid for tid in state.tasks
                    if tid not in state.current and tid not in ready]
         can_complete = not ready and not blocked and state.effective_answer() is not None
+        # The Trusted runner has no fixed batch cap. Every ready clean
+        # task is independent of every other ready task; the DAG determines
+        # the feasible width. Do not impose the Untrusted simulator's cap.
+        max_parallel_tasks = max(1, len(ready))
         snapshot = capture_decision_state(
             state, round_number=rnd, repairs=[], ready=ready, blocked=blocked,
             max_parallel_tasks=max_parallel_tasks, catalog=catalog,
@@ -93,7 +96,10 @@ def replay_trusted_decisions(scene, episode, turns, reports, *, max_parallel_tas
         if (not wave or len(wave) > max_parallel_tasks or len(set(wave)) != len(wave)
                 or not set(wave) <= {x["task_id"] for x in snapshot["actionable"]}
                 or len(wave) != len(assignments) or len(wave) != len(returned)):
-            raise ValueError("trusted_reward_illegal_teacher_wave:" + sid)
+            raise ValueError(
+                f"trusted_reward_illegal_teacher_wave:{sid}:round={rnd}:"
+                f"wave={wave}:ready={ready}:cap={max_parallel_tasks}"
+            )
         bindings[rnd] = wave
         # Capture t first, then replay the actual t-th returned batch.
         for slot, (tid, assignment, report) in enumerate(zip(wave, assignments, returned)):
@@ -132,7 +138,7 @@ def replay_trusted_decisions(scene, episode, turns, reports, *, max_parallel_tas
 
 
 def collect_trusted_rewards(scenes, episodes, turns, reports_path: Path, *,
-                            max_parallel_tasks: int, model_alias: str):
+                            model_alias: str):
     """Replay existing artifacts; preserve their public bytes and identities."""
     reports, by_scene = defaultdict(list), defaultdict(list)
     with Path(reports_path).open(encoding="utf-8") as stream:
@@ -147,7 +153,7 @@ def collect_trusted_rewards(scenes, episodes, turns, reports_path: Path, *,
     for sid, episode in episodes.items():
         current, visible = replay_trusted_decisions(
             scenes[sid], episode, by_scene[sid], reports[sid],
-            max_parallel_tasks=max_parallel_tasks, model_alias=model_alias,
+            model_alias=model_alias,
         )
         states.update(current)
         claims.extend(visible)

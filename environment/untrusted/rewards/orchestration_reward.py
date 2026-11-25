@@ -53,7 +53,15 @@ def _legal_optima(options, max_parallel):
     explicit upper bound prevents silent exponential growth when a later
     generator increases task counts.
     """
-    if len(options) > 32 or max_parallel > 8:
+    if len(options) > 32:
+        raise ValueError("unsupported decision width; do not approximate oracle")
+    # A Trusted ready frontier has no internal dependency edges. If all
+    # options fit, the full batch is exactly optimal (nonnegative coverage
+    # and urgency), even for a wider frontier than the Untrusted cap.
+    if len(options) <= max_parallel and _safe_subset(options):
+        return (sum(len(x["evidence_units"]) for x in options),
+                sum(x["priority"] for x in options), len(options))
+    if max_parallel > 8:
         raise ValueError("unsupported decision width; do not approximate oracle")
     max_size = min(max_parallel, len(options))
     coverage = priority = 0.0

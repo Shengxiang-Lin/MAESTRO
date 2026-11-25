@@ -154,6 +154,36 @@ class GlobalContextTests(unittest.TestCase):
                 )
 
 
+    def test_trusted_context_uses_exact_clean_case_and_round(self):
+        with tempfile.TemporaryDirectory() as temp:
+            a, b = Path(temp) / "scenes.jsonl", Path(temp) / "claim.jsonl"
+            a.write_text(json.dumps(scene()) + "\n")
+            claim = claim_record()
+            claim["round_sample_id"] = "clean:scene_A"
+            b.write_text(json.dumps(claim) + "\n")
+            selected = row()
+            info = json.loads(selected["extra_info_json"])
+            sid = "stage3:scene_A-round-03"
+            info.update(sample_id=sid, step_index=3, scene_id="scene_A",
+                        case_id="clean:scene_A")
+            selected["extra_info_json"] = json.dumps(info)
+            contexts, summary = load_global_contexts(
+                scenes_path=a, claim_states_path=b,
+                private_states={sid: state()}, rows=[selected],
+            )
+            self.assertEqual(summary["with_observed_evidence"], 1)
+            self.assertEqual(contexts[sid]["decision_round"], 3)
+            first = "stage3:scene_A-round-01"
+            info.update(sample_id=first, step_index=1)
+            selected["extra_info_json"] = json.dumps(info)
+            contexts, summary = load_global_contexts(
+                scenes_path=a, claim_states_path=b,
+                private_states={first: {**state(), "decision_round": 1}}, rows=[selected],
+            )
+            self.assertEqual(summary["round_one_no_report"], 1)
+            self.assertEqual(contexts[first]["observed_evidence"]["claim_nodes"], [])
+
+
 class GlobalJudgeTests(unittest.TestCase):
     def test_parse_continuous_calibrated_scoring(self):
         x = parse_global_judge_response(response())

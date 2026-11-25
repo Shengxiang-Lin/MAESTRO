@@ -427,7 +427,7 @@ def export_dataset(
         raise ValueError("invalid_shared_reward_parallel_cap")
     trusted_states, trusted_claims = collect_trusted_rewards(
         scenes, clean, clean_turns, trusted_reports_path,
-        max_parallel_tasks=parallel_cap, model_alias=source_settings["stage3"]["model_alias"],
+        model_alias=source_settings["stage3"]["model_alias"],
     )
     if set(states) & set(trusted_states):
         raise ValueError("duplicate_clean_fault_reward_identity")
@@ -521,7 +521,10 @@ def export_dataset(
             d["source"] for d, label in zip(decisions, labels)
             if label["reward_state"] is not None
         ).items())),
-        "decision_reward_parallel_cap": parallel_cap,
+        "decision_reward_parallel_policy": {
+            "clean": "all_dependency_ready_goals",
+            "untrusted": {"max_parallel_tasks": parallel_cap},
+        },
         "quality_report": "quality_report.json",
         "label_policy": (
             "Cases and private teacher state are offline supervision only; "
