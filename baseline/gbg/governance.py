@@ -21,9 +21,9 @@ async def structured(llm, prompt, validate, phase):
             validate(result)
             return result
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
-            LOG.warning("genealogy %s format %s/3: %s; raw=%r", phase, i+1, exc, raw)
+            LOG.warning("gbg %s format %s/3: %s; raw=%r", phase, i+1, exc, raw)
             if i == 2:
-                raise ValueError(f"genealogy {phase}: invalid output after 3 attempts: {exc}") from exc
+                raise ValueError(f"gbg {phase}: invalid output after 3 attempts: {exc}") from exc
             correction = "\nFORMAT RETRY: " + str(exc)[:240] + ". Use valid IDs and the example schema."
 
 

@@ -1,5 +1,5 @@
-# Frozen OmniGAIA final / Genealogy Governance (O1-adapted).
-# OmniGAIA Benchmark Configuration (Genealogy Governance (O1-adapted) baseline)
+# Frozen OmniGAIA final / GBG (O1-adapted).
+# OmniGAIA Benchmark Configuration (GBG (O1-adapted) baseline)
 main_model: "qwen3.7-plus"
 sub_models:
   - "qwen3.7-plus"
@@ -34,11 +34,11 @@ max_tasks: null
 max_attempts: 10
 max_concurrency: 10
 
-result_folder: "logs/omnigaia_final/genealogy_omnigaia"
-trajectory_folder: "logs/omnigaia_final/genealogy_omnigaia/trajectories"
+result_folder: "logs/omnigaia_final/gbg_omnigaia"
+trajectory_folder: "logs/omnigaia_final/gbg_omnigaia/trajectories"
 
 # Governance budget is part of the shared max_attempts, not additional rounds.
-genealogy:
+gbg:
   governance_policy: balanced
   max_verification_rounds: 3
   max_verifications_per_round: 2

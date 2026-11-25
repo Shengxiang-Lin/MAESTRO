@@ -12,7 +12,7 @@ from lineage import LineageGraph
 from governance import atomize, screen, verify
 
 
-class GenealogyMainAgent(BaseMainAgent):
+class GBGMainAgent(BaseMainAgent):
     governance_policy: str = Field(default="balanced")
     max_verification_rounds: int = Field(default=3, ge=0)
     max_verifications_per_round: int = Field(default=2, ge=1)
@@ -105,7 +105,7 @@ class GenealogyMainAgent(BaseMainAgent):
         if self._selected:
             tasks = self._verification_tasks()
             decision = {"action": "delegate_task",
-                        "reasoning": "Genealogy message correction/verification",
+                        "reasoning": "GBG message correction/verification",
                         "params": {"tasks": tasks}}
             for index, cid in enumerate(self._selected, 1):
                 self._graph.nodes[cid]["attempts"] += 1
@@ -125,7 +125,7 @@ class GenealogyMainAgent(BaseMainAgent):
         self._audit = {}
         action, response = await super().step(observation, history, **kwargs)
         action["decision_record"] = {
-            "method": "genealogy-governance",
+            "method": "gbg",
             "policy": self.governance_policy,
             "lineage_before": before,
             "lineage_after_action": self._graph.view(),

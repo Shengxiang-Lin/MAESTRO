@@ -1,4 +1,4 @@
-# Genealogy Governance (O1-adapted, training-free)
+# GBG: Genealogy-Based Governance (O1-adapted, training-free)
 
 Paper: [From Spark to Fire: Modeling and Mitigating Error Cascades in LLM-Based Multi-Agent Collaboration](https://arxiv.org/abs/2603.04474), Sections VI–VII, v2.
 
@@ -35,10 +35,10 @@ observation is a fallible verification anchor, not certified ground truth.
 ## Configuration
 
 Final YAMLs inherit O1's model roles, tools, frozen 100-task splits, max_attempts,
-and concurrency, with independent result/trajectory paths. The genealogy block
+and concurrency, with independent result/trajectory paths. The gbg block
 sets these O1-specific adaptation controls (not paper-calibrated hyperparameters):
 
-    genealogy:
+    gbg:
       governance_policy: balanced
       max_verification_rounds: 3
       max_verifications_per_round: 2
@@ -53,16 +53,16 @@ does not extend the task's attempt budget; additional tool calls count in costs.
 
 ## Run from repository root
 
-    python baseline/genealogy-governance/bench_genealogy_omnigaia.py \
-      --config baseline/genealogy-governance/config/omnigaia/final/genealogy_omnigaia_qwen3_8b_qwen37_flash.yaml \
+    python baseline/gbg/bench_gbg_omnigaia.py \
+      --config baseline/gbg/config/omnigaia/final/gbg_omnigaia_qwen3_8b_qwen37_flash.yaml \
       --max-tasks 3 --max-concurrency 1
 
 MM-BrowseComp uses the same entrypoint with its final config.
 To test the deterministic reducer, no model weights or APIs are needed:
 
-    python -m unittest discover -s baseline/genealogy-governance -p 'test_*.py' -v
+    python -m unittest discover -s baseline/gbg -p 'test_*.py' -v
 
-Report the method as Genealogy Governance (O1-adapted), not an exact reproduction.
+Report the method as GBG (Genealogy-Based Governance; O1-adapted), not an exact reproduction.
 Compare clean/untrusted accuracy, intervention count, quarantined atoms,
 recovery, total calls, token/cost and latency. Live model evaluation is required
 to establish efficacy; the rule layer cannot guarantee true facts or eliminate
