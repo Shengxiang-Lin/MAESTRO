@@ -52,15 +52,17 @@ class LineageGraph:
 
     def usable(self, cid):
         node = self.nodes[cid]
-        return node["state"] != "red" and all(
+        return (node["state"] != "red" and all(
             self.usable(parent) for parent in node["depends_on"]
-        )
+        ) and (node.get("verified", False) or not node.get("anchors")
+               or any(self.usable(p) for p in node["anchors"])))
 
     def confirmed(self, cid):
         node = self.nodes[cid]
         return (self.usable(cid) and node["state"] == "green"
-                and (not node["supports"] or node.get("verified", False)
-                     or any(self.confirmed(p) for p in node["supports"])))
+                and all(self.confirmed(p) for p in node["depends_on"])
+                and (node.get("verified", False)
+                     or any(self.confirmed(p) for p in node.get("anchors", []))))
 
     def screen(self, ids, decisions):
         staged = deepcopy(self)
@@ -86,8 +88,15 @@ class LineageGraph:
                     refs.append(cid)
             if any(staged.confirmed(p) for p in node["contradicts"]):
                 node["state"] = "red"
-            elif any(staged.confirmed(p) for p in node["supports"]):
-                node["state"] = "green"
+            else:
+                anchors = [p for p in node["supports"] if staged.confirmed(p)]
+                if anchors:
+                    node["state"] = "green"
+                    node["anchors"] = anchors
+                    if staged.confirmed(cid):
+                        for other in node["contradicts"]:
+                            if not staged.confirmed(other):
+                                staged.nodes[other]["state"] = "red"
         self.__dict__.update(staged.__dict__)
 
     def candidates(self, policy, retries, limit):
@@ -165,7 +174,9 @@ class LineageGraph:
                     withheld += 1
                     continue
                 node = self.nodes[cid]
-                state = "confirmed" if self.confirmed(cid) else "unverified"
+                state = ("confirmed" if self.confirmed(cid) else
+                         "high-risk-unverified" if node["attempts"] or node["contradicts"]
+                         else "unverified")
                 atoms.append({"id": cid, "status": state, "text": node["text"]})
             rows.append({"report_id": rid, "worker_status": report["status"],
                          "atoms": atoms, "withheld_count": withheld})

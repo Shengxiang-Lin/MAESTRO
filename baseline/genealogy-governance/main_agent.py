@@ -43,8 +43,11 @@ class GenealogyMainAgent(BaseMainAgent):
             rid = report["id"]
             if rid in self._pending:
                 cid = self._pending.pop(rid)
-                result = await verify(self.llm, self._graph.nodes[cid], report)
-                self._graph.adjudicate(cid, report, result["verdict"], result["quote"])
+                if report["status"] != "done":
+                    self._graph.adjudicate(cid, report, "unresolved", "")
+                else:
+                    result = await verify(self.llm, self._graph.nodes[cid], report)
+                    self._graph.adjudicate(cid, report, result["verdict"], result["quote"])
             else:
                 ordinary.append(report)
         if ordinary:
@@ -72,7 +75,7 @@ class GenealogyMainAgent(BaseMainAgent):
         return prompt + (
             "\nMESSAGE GOVERNANCE: The subtask history contains only screened atomic "
             "messages. Confirmed means supported by governance, not guaranteed truth. "
-            "Unverified is tentative. Withheld claims are unavailable; do not invent "
+            "Unverified and high-risk-unverified are tentative. Withheld claims are unavailable; do not invent "
             "or rely on them. A worker done status alone is not sufficient. "
             "Continue normal O1 planning using available facts; request additional "
             "observations when necessary. No separate evidence-closure gate."

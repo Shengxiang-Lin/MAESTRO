@@ -60,7 +60,6 @@ async def atomize(llm, question, reports):
 
 
 async def screen(llm, graph, ids):
-    order = {cid: i for i, cid in enumerate(graph.nodes)}
     def validate(output):
         from copy import deepcopy
         deepcopy(graph).screen(ids, output["decisions"])
