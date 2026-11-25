@@ -41,6 +41,7 @@ class GenealogyMainAgent(BaseMainAgent):
         ordinary = []
         for report in reports:
             rid = report["id"]
+            report["dispatch_context"] = str(self._origin.get(rid, {}).get("context") or "")
             if rid in self._pending:
                 cid = self._pending.pop(rid)
                 if report["status"] != "done":

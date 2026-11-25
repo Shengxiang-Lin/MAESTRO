@@ -77,9 +77,15 @@ class LineageTests(unittest.TestCase):
 
     def test_unknown_quote_is_atomic_failure(self):
         with self.assertRaises(ValueError):
-            self.g.ingest([report("r1.1", "A")], [atom("r1.1", "B")])
+            self.g.ingest([report("r1.1", "A")], [atom("r1.1", "invented claim")])
         self.assertEqual(self.g.nodes, {})
         self.assertEqual(self.g.reports, {})
+
+    def test_same_batch_conflict_symmetric(self):
+        ids = self.g.ingest([report("r1.1", "A"), report("r1.2", "B")],
+                            [atom("r1.1", "A"), atom("r1.2", "B")])
+        self.g.screen(ids, [relations(ids[0], contradicts=[ids[1]]), relations(ids[1])])
+        self.assertEqual(self.g.nodes[ids[1]]["contradicts"], [ids[0]])
 
     def test_future_dependency_rejected(self):
         ids = self.g.ingest([report("r1.1", "A"), report("r1.2", "B")],

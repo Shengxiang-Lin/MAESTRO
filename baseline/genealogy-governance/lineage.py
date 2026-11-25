@@ -31,7 +31,9 @@ class LineageGraph:
         if any(rid in staged.reports for rid in by_id):
             raise ValueError("report already ingested")
         for rid, report in by_id.items():
-            staged.reports[rid] = {"status": report["status"], "atoms": []}
+            staged.reports[rid] = {"status": report["status"], "atoms": [],
+                                   "task": report.get("task", ""),
+                                   "dispatch_context": report.get("dispatch_context", "")}
         ids = []
         for atom in atoms:
             rid = atom["report_id"]
@@ -80,7 +82,8 @@ class LineageGraph:
                     or (name != "contradicts" and order[p] >= order[cid])
                     for p in refs)):
                     raise ValueError(f"invalid {name} references for {cid}")
-                node[name] = list(dict.fromkeys(refs))
+                node[name] = list(dict.fromkeys(
+                    (node[name] if name == "contradicts" else []) + refs))
             # Contradiction is symmetric; agreement alone never confirms a claim.
             for other in node["contradicts"]:
                 refs = staged.nodes[other]["contradicts"]

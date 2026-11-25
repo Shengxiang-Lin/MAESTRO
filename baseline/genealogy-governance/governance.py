@@ -68,13 +68,14 @@ async def screen(llm, graph, ids):
         "new atoms. supports: earlier atom entails this atom, not merely related or "
         "same source. contradicts: incompatible claims about the same entity/scope. "
         "depends_on: an earlier claim was actually used as a premise of this claim; "
+        "use the visible dispatch context and task only to establish reuse, not truth; "
         "do not infer reuse from agreement. Dependencies and supports must point "
         "backward; contradictions may refer to any other atom. Do not decide truth "
         "from majority agreement. Return one decision per new ID, with empty lists "
         "when no relation is supported. The program determines tri-state labels.\n"
         'Example: {"decisions":[{"id":"c3","supports":[],"contradicts":["c1"],'
         '"depends_on":[]}]}\n' +
-        payload(new_ids=ids, nodes=[{"id": cid, **node, "confirmed": graph.confirmed(cid)}
+        payload(new_ids=ids, report_provenance=graph.reports, nodes=[{"id": cid, **node, "confirmed": graph.confirmed(cid)}
                                   for cid, node in graph.nodes.items()]),
         validate, "screen")
     return output["decisions"]
