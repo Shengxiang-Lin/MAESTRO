@@ -155,7 +155,8 @@ class LineageGraph:
                 "important": node["important"], "question": "",
                 "state": "green", "verified": True, "supports": [],
                 "contradicts": [cid] if verdict == "refuted" else [],
-                "depends_on": list(node["depends_on"]), "attempts": 0,
+                "depends_on": ([cid] if verdict == "supported" else
+                               list(node["depends_on"])), "attempts": 0,
                 "exhausted": True,
             }
             self.reports.setdefault(report["id"], {"status": report["status"], "atoms": []})["atoms"].append(new)
