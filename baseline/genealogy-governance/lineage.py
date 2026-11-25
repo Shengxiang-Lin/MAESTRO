@@ -1,0 +1,172 @@
+"""Task-local atomic message provenance and deterministic enforcement."""
+from __future__ import annotations
+
+from copy import deepcopy
+from dataclasses import dataclass, field, asdict
+
+
+def norm(text):
+    return " ".join(str(text).casefold().split())
+
+
+def observed(report, quote):
+    return bool(isinstance(quote, str) and quote.strip() and any(
+        norm(quote) in norm(report.get(key, ""))
+        for key in ("result", "summary", "trace_summary")))
+
+
+@dataclass
+class LineageGraph:
+    nodes: dict = field(default_factory=dict)
+    reports: dict = field(default_factory=dict)
+    verification_events: list = field(default_factory=list)
+
+    def view(self):
+        return deepcopy(asdict(self))
+
+    def ingest(self, reports, atoms):
+        """Atomize only delivered feedback; stable IDs assigned by code."""
+        staged = deepcopy(self)
+        by_id = {r["id"]: r for r in reports}
+        if any(rid in staged.reports for rid in by_id):
+            raise ValueError("report already ingested")
+        for rid, report in by_id.items():
+            staged.reports[rid] = {"status": report["status"], "atoms": []}
+        ids = []
+        for atom in atoms:
+            rid = atom["report_id"]
+            if rid not in by_id or not observed(by_id[rid], atom["quote"]):
+                raise ValueError("atom must quote its delivered report")
+            cid = f"c{len(staged.nodes)+1}"
+            staged.nodes[cid] = {
+                "report_id": rid, "text": atom["quote"],
+                "kind": atom["kind"], "important": atom["important"],
+                "question": atom["question"], "state": "yellow",
+                "supports": [], "contradicts": [], "depends_on": [],
+                "attempts": 0, "exhausted": False,
+            }
+            staged.reports[rid]["atoms"].append(cid)
+            ids.append(cid)
+        self.__dict__.update(staged.__dict__)
+        return ids
+
+    def usable(self, cid):
+        node = self.nodes[cid]
+        return node["state"] != "red" and all(
+            self.usable(parent) for parent in node["depends_on"]
+        )
+
+    def confirmed(self, cid):
+        node = self.nodes[cid]
+        return (self.usable(cid) and node["state"] == "green"
+                and (not node["supports"] or node.get("verified", False)
+                     or any(self.confirmed(p) for p in node["supports"])))
+
+    def screen(self, ids, decisions):
+        staged = deepcopy(self)
+        order = {cid: i for i, cid in enumerate(staged.nodes)}
+        if len(decisions) != len(ids) or {d["id"] for d in decisions} != set(ids):
+            raise ValueError("screen every new atom exactly once")
+        by_id = {d["id"]: d for d in decisions}
+        for cid in ids:
+            d = by_id[cid]
+            node = staged.nodes[cid]
+            for name in ("supports", "depends_on", "contradicts"):
+                refs = d[name]
+                if (not isinstance(refs, list) or any(
+                    not isinstance(p, str) or p not in order or p == cid
+                    or (name != "contradicts" and order[p] >= order[cid])
+                    for p in refs)):
+                    raise ValueError(f"invalid {name} references for {cid}")
+                node[name] = list(dict.fromkeys(refs))
+            # Contradiction is symmetric; agreement alone never confirms a claim.
+            for other in node["contradicts"]:
+                refs = staged.nodes[other]["contradicts"]
+                if cid not in refs:
+                    refs.append(cid)
+            if any(staged.confirmed(p) for p in node["contradicts"]):
+                node["state"] = "red"
+            elif any(staged.confirmed(p) for p in node["supports"]):
+                node["state"] = "green"
+        self.__dict__.update(staged.__dict__)
+
+    def candidates(self, policy, retries, limit):
+        if policy not in ("speed", "balanced", "strict"):
+            raise ValueError("unknown policy")
+        selected = []
+        for cid, node in self.nodes.items():
+            if node["attempts"] >= retries or node["exhausted"]:
+                continue
+            # Resolve red atoms and conflicts first; no verification of descendants
+            # while an upstream premise has been rejected.
+            if any(not self.usable(p) for p in node["depends_on"]):
+                continue
+            if node["state"] == "red":
+                rank = 0
+            elif node["state"] == "yellow" and node["contradicts"] and policy != "speed":
+                rank = 1
+            elif node["state"] == "yellow" and (
+                    policy == "strict" or (policy == "balanced" and node["important"])):
+                rank = 2
+            else:
+                continue
+            if node["question"].strip():
+                selected.append((rank, cid))
+        return [cid for _, cid in sorted(selected, key=lambda x: x[0])[:limit]]
+
+    def adjudicate(self, cid, report, verdict, quote):
+        """A fresh worker observation is a fallible verification anchor."""
+        node = self.nodes[cid]
+        if verdict not in ("supported", "refuted", "unresolved"):
+            raise ValueError("invalid verification verdict")
+        if (verdict != "unresolved" and
+                (report["status"] != "done" or not observed(report, quote)
+                 or not str(report.get("trace_summary", "")).strip()
+                 or report.get("trace_summary") == "N/A")):
+            verdict = "unresolved"
+        event = {"claim_id": cid, "report_id": report["id"],
+                 "verdict": verdict, "quote": quote}
+        self.verification_events.append(event)
+        if verdict == "supported":
+            node["state"] = "green"
+            node["verified"] = True
+            node["exhausted"] = True
+            # A new discriminating observation can overturn a previous anchor.
+            for other in node["contradicts"]:
+                self.nodes[other]["state"] = "red"
+                self.nodes[other]["exhausted"] = True
+        elif verdict == "refuted":
+            node["state"] = "red"
+            node["exhausted"] = True
+        if verdict != "unresolved":
+            # Preserve the new source as a separately visible atomic observation.
+            new = f"c{len(self.nodes)+1}"
+            self.nodes[new] = {
+                "report_id": report["id"], "text": quote, "kind": node["kind"],
+                "important": node["important"], "question": "",
+                "state": "green", "verified": True, "supports": [],
+                "contradicts": [cid] if verdict == "refuted" else [],
+                "depends_on": list(node["depends_on"]), "attempts": 0,
+                "exhausted": True,
+            }
+            self.reports.setdefault(report["id"], {"status": report["status"], "atoms": []})["atoms"].append(new)
+            if verdict == "refuted":
+                node["contradicts"].append(new)
+        return verdict
+
+    def projection(self, held=()):
+        """Only screened atoms reach the planner. No original raw report text."""
+        held = set(held)
+        rows = []
+        for rid, report in self.reports.items():
+            atoms, withheld = [], 0
+            for cid in report["atoms"]:
+                if cid in held or not self.usable(cid):
+                    withheld += 1
+                    continue
+                node = self.nodes[cid]
+                state = "confirmed" if self.confirmed(cid) else "unverified"
+                atoms.append({"id": cid, "status": state, "text": node["text"]})
+            rows.append({"report_id": rid, "worker_status": report["status"],
+                         "atoms": atoms, "withheld_count": withheld})
+        return rows

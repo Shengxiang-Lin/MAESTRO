@@ -45,7 +45,8 @@ DEFAULT_CONFIG_PATH = (
 
 async def main(argv=None, *, main_agent_cls=O1MainAgent,
                default_config_path=DEFAULT_CONFIG_PATH,
-               method_name="orchestra_o1", log_prefix="Orchestra-o1") -> int:
+               method_name="orchestra_o1", log_prefix="Orchestra-o1",
+               main_agent_kwargs=None) -> int:
     parser = argparse.ArgumentParser(
         description=f"Run benchmark using {log_prefix} baseline."
     )
@@ -137,6 +138,7 @@ async def main(argv=None, *, main_agent_cls=O1MainAgent,
     cfg.trajectory_folder.mkdir(parents=True, exist_ok=True)
     model_manifest = {
         "method": method_name,
+        **({"method_options": main_agent_kwargs} if main_agent_kwargs else {}),
         "dataset_type": cfg.dataset_type,
         "dataset_source_path": str(cfg.dataset_source_path),
         "dataset_path": str(cfg.dataset_path),
@@ -169,6 +171,7 @@ async def main(argv=None, *, main_agent_cls=O1MainAgent,
         evaluation_model=cfg.evaluation_model,
         trace_summary_model=cfg.trace_summary_model,
         main_agent_cls=main_agent_cls,
+        main_agent_kwargs=main_agent_kwargs,
         prompt_builder=OmniGAIAMainAgentPrompt,
         log_prefix=log_prefix,
         summarize_trace=True,
