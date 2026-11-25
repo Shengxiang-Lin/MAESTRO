@@ -1,23 +1,13 @@
-"""CPU/offline contract checks for four advisory modules (no API and no model weights)."""
+"""CPU/offline contract checks for two advisory modules (no API and no model weights)."""
 from __future__ import annotations
 
 import asyncio
-import json
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from reliability_core import load_reviewer, normalize_review, public_reports
-
-
-class FakeLLM:
-    def __init__(self, responses):
-        self.responses = list(responses)
-    async def __call__(self, prompt, **kwargs):
-        if not self.responses:
-            raise RuntimeError("Unexpected reviewer LLM call")
-        return json.dumps(self.responses.pop(0))
 
 
 class BaselineTests(unittest.TestCase):
@@ -44,7 +34,6 @@ class BaselineTests(unittest.TestCase):
         self.assertEqual(result["evidence"][0]["risk"], 1.0)
 
     def test_propagation(self):
-        from importlib import util
         meth = load_reviewer("propuq-mas")
         result = asyncio.run(meth(
             reports=self.reports, llm=None, options={
@@ -53,29 +42,6 @@ class BaselineTests(unittest.TestCase):
         values = {x["report_id"]: x["risk"] for x in result["evidence"]}
         self.assertAlmostEqual(values["r2.1"], 0.4)
         self.assertEqual(result["details"]["estimator"], "provided")
-
-    def test_verify_hypotheses(self):
-        fake = FakeLLM([
-            {"hypotheses": [{"report_id": "r1.1", "error_type": "conflict",
-                             "claim": "A conflicts with B"}]},
-            {"verdicts": [{"index": 0, "label": "entailed",
-                           "reason": "Visible disagreement"}]}])
-        result = asyncio.run(load_reviewer("verifymas")(
-            reports=self.reports, llm=fake, options={}))
-        self.assertEqual(result["evidence"][0]["risk"], 0.9)
-        self.assertEqual(result["suggestions"][0]["action"], "verify")
-
-    def test_hassum_clusters(self):
-        fake = FakeLLM([
-            {"equivalent": True, "similarity": 0.9},
-            {"equivalent": False, "similarity": 0.1},
-            {"equivalent": False, "similarity": 0.1},
-            {"equivalent": True, "similarity": 0.9}])
-        result = asyncio.run(load_reviewer("hassum")(
-            reports=self.reports[:1], llm=fake,
-            options={"samples_by_report": {"r1.1": ["A", "A", "B", "B"]}}))
-        self.assertEqual(result["details"]["r1.1"]["group_sizes"], [2, 2])
-        self.assertGreater(result["evidence"][0]["risk"], 0.0)
 
     def test_a_trust_fails_without_whitebox(self):
         with self.assertRaises(ValueError):

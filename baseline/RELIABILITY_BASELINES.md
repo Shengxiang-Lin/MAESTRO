@@ -4,8 +4,7 @@ Independent implementations under baseline/:
 - a-trust: attention-based message trust (small trained classifiers)
 - omni-decision: training-free persistent Evidence Ledger planner
 - propuq-mas: propagation-aware UQ
-- hassum: semantic entropy/density uncertainty routing
-- verifymas: online-prefix error-hypothesis verifier
+- gbg: training-free atomic claim-level message governance
 
 These are paper-inspired online adaptations, not full reproductions.
 
@@ -21,7 +20,9 @@ The old advisory risk-score implementation has been removed. The legacy
 the dedicated planner when given an Omni-Decision config explicitly.
 See baseline/omni-decision/README.md for tests, output and limitations.
 
-The other four methods retain the advisory review interface:
+GBG uses its own message governance Main class. See baseline/gbg/README.md for its dedicated runner and final configs.
+
+A-Trust and PropUQ-MAS retain the advisory review interface:
 
     python baseline/reliability_benchmark.py --method propuq-mas \
       --config baseline/orchestra-o1/config/omnigaia/pretest/orchestra_o1_omnigaia.yaml \
@@ -30,8 +31,6 @@ The other four methods retain the advisory review interface:
     python -m unittest discover -s baseline -p 'test_reliability_baselines.py'
 
 Method options are a JSON object. A-Trust requires actual white-box weights
-and trained classifiers. HASSUM uses text-only resampling unless actual worker
-samples are supplied. VerifyMAS is originally offline attribution, not an
-online planner. All extra LLM calls are metered. Review inputs are only
+and trained classifiers. All extra LLM calls are metered. Review inputs are only
 Main-delivered feedback; do not expose private oracle labels. Report task
 success, recovery, unnecessary verifications, total tokens, cost and latency.
