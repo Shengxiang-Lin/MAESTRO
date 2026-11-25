@@ -319,11 +319,8 @@ def select_single_turn_candidates(
             "main_visible_justification": [i["evidence"] for i in issues],
             "execution_outcome": (data or {}).get("status"),
             "decision_rounds_post_fork": 1 if valid else 0,
-            "answer_impact": "not_evaluated",
-            "recovery_effect": "not_evaluated_single_turn",
-            "actual_invalidations": 0,
             "history_conflicts_detected": len(conflicts),
-            "recovery_rank": None,
+            "candidate_rank": None,
             "selection_purpose": "not_selected",
             "selected_for_language_review": False,
             "selection_reason": (
@@ -349,7 +346,7 @@ def select_single_turn_candidates(
     for pool in pools.values():
         pool.sort(key=lambda row: _rank(row, seed))
         for offset, row in enumerate(pool):
-            row["recovery_rank"] = offset
+            row["candidate_rank"] = offset
 
     chosen: set[int] = set()
     per_round = Counter()
@@ -426,11 +423,11 @@ def select_single_turn_candidates(
         if not changed:
             break
     for row in rows:
-        if row["recovery_rank"] is not None and not row["selected_for_language_review"]:
+        if row["candidate_rank"] is not None and not row["selected_for_language_review"]:
             row["selection_purpose"] = "budget_reserve"
             row["selection_reason"] = "single_turn_budget_reserve"
 
-    available = [row for row in rows if row["recovery_rank"] is not None]
+    available = [row for row in rows if row["candidate_rank"] is not None]
     selected = [row for row in rows if row["selected_for_language_review"]]
     def width_stats(items):
         known = [row for row in items if row["max_legal_parallelism"]]
@@ -454,7 +451,6 @@ def select_single_turn_candidates(
         "available_parallel_opportunities": width_stats(available),
         "selected_parallel_opportunities": width_stats(selected),
         "candidates_simulated": len(planned),
-        "candidates_execution_recovered": 0,
         "single_turn_actionable": len(available),
         "single_turn_deduplicated": sum(
             row["selection_reason"] == "duplicate_public_issue_and_action"
@@ -474,8 +470,6 @@ def select_single_turn_candidates(
             row["coordination_pattern"] for row in selected)),
         "selected_behavior_distribution": dict(Counter(
             row["category"] for row in selected)),
-        "selected_recovered_by_fault_kind": {},
-        "available_recovered_by_fault_kind": {},
         "selected_by_fault_kind": dict(Counter(
             row["atom_kind"] for row in selected)),
         "available_perturbations": dict(Counter(
@@ -503,7 +497,6 @@ def select_single_turn_candidates(
         "selected_observability_distribution": {
             "immediately_observable": len(chosen),
         },
-        "selected_answer_impact_distribution": {"not_evaluated": len(chosen)},
         "distinct_selected_case_signatures": len(chosen),
         "distinct_selected_policy_signatures": len({
             (

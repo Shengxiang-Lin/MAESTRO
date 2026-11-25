@@ -84,4 +84,9 @@ paired Clean Reference identities. Those **dataset schema labels** should
 not be mistaken for current generation stage numbering. Training/evaluation
 splits must be disjoint by Scene.
 
+The unified exporter requires the matching accepted Trusted Scene bank and reviewed
+Sub-Agent reports, publishes private claim/evidence products in one pass, and
+rejects mismatched renderer hashes. Historical sidecar-attachment commands and
+the standalone DA-GRPO converter are retired. Use new output directories for new runs.
+
 For all default settings, see [configs/README.md](configs/README.md).

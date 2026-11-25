@@ -224,7 +224,7 @@ class GeneralVisibleClaimStateTests(unittest.TestCase):
         )
 
     def test_state_is_recomputed_from_final_4b_feedback_and_visible_4c_prefix(self):
-        from environment.untrusted.offline_pipeline import (
+        from environment.untrusted.review_pipeline import (
             _refresh_visible_claim_supervision,
         )
         world = scene()

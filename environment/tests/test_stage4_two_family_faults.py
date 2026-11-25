@@ -277,7 +277,7 @@ class IntraReportFaultTests(unittest.TestCase):
         self.assertEqual(attempt.product.rows[0]["values"]["metric"], 12)
 
     def test_4c_done_null_uses_flattened_o1_history(self):
-        from environment.untrusted.offline_pipeline import (
+        from environment.untrusted.review_pipeline import (
             _public_done_null_fields, _visibility_issues,
         )
         entries = [{

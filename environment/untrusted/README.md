@@ -5,9 +5,10 @@ python -m environment generate-untrusted-turns \
   --config environment/configs/untrusted.yaml
 ```
 
-The untrusted stage **requires** `trusted/main/accepted_scenes.jsonl` and the corresponding
-reviewed `trusted/main/episodes.jsonl`. The retired `Stage 1 → Stage 2 → Stage 4`
-template-bootstrap path is unsupported and raises on missing Stage-3 input.
+The untrusted stage **requires** `trusted/main/accepted_scenes.jsonl`, reviewed
+`trusted/subagent/subtasks.jsonl` and matching reviewed `trusted/main/episodes.jsonl`.
+For a custom batch root, pass `--scenes`, `--reports`, `--clean-episodes` and
+`--output-dir` together; all three inputs must belong to the same Trusted run.
 The code still independently recompiles Stage-1/2 execution to **validate**
 the supplied Stage-3 dispatch waves and returned evidence; this is not a
 replacement or alternate source of Main history.
@@ -45,14 +46,16 @@ fault or Gold value never establishes an observable witness.
 - `runtime/`: actual atomic faults, evidence requests and replay
 - `inspection/`, `state_machine.py`: Main-visible claim/source/dependency
   state and independent contradictions
-- `reporting/`, `offline_pipeline.py`: Sub-Agent feedback naturalization,
+- `reporting/`, `review_pipeline.py`: Sub-Agent feedback naturalization,
   Main Author/Critic and guarded next action
 - `publication.py`: separate positive turns, failed trials and private
   audit/supervision labels
 - `generate_turns.py`: bounded candidate orchestration and resumable
   untrusted 4A/4B/4C journals
 
-The only execution unit is `single_turn`, not multi-round recovery. The
+The only execution unit is `single_turn`, not multi-round recovery.
+Candidate diagnostics use `candidate_rank` within each distinct policy pool;
+no placeholder global recovery or future answer-impact statistics are emitted. The
 internal `scenario_mode` label also uses `single_turn`. A positive sample
 means a legal reviewed Main decision based on the **currently visible**
 feedback; it does not establish eventual answer correctness or global task

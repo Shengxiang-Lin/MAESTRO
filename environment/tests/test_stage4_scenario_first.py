@@ -13,7 +13,7 @@ from environment.tests.current_stage1 import current_scene
 from environment.tests.test_current_stage_pipeline import accepted_reports
 from environment.trusted.main.trajectory_builder import build_episode
 from environment.untrusted.generate_turns import (
-    generate_turns, _plan_branches,
+    generate_turns, _plan_fault_candidates,
 )
 from environment.untrusted.config import (
     DEFAULT_CONFIG, load_config,
@@ -127,7 +127,7 @@ class ScenarioFeasibilityTests(unittest.TestCase):
             "result_summary_conflict", "fabricated_claim",
             "wrong_retrieval", "wrong_entity_binding", "computation_error",
         ]
-        rounds, _, _ = _plan_branches(
+        rounds, _, _ = _plan_fault_candidates(
             [scene], {scene["task_id"]: clean},
             branches_per_scene=1, seed=17,
         )

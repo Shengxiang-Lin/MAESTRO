@@ -51,7 +51,7 @@ class EvidenceContextTests(unittest.TestCase):
             manifest={}
             write(root/"decisions.jsonl",decisions)
             publish(root,scenes={"s":scene},cases=cases,decisions=decisions,
-                    reports_path=reports,stage4_dir=stage4,manifest=manifest)
+                    reports_path=reports,untrusted_dir=stage4,manifest=manifest)
             self.assertEqual(verify(root,manifest)["untrusted_attempts"],1)
             self.assertEqual(report["finish_result"]["summary"],"This macro returned 3.")
             journal["episode"]={"trajectory":["changed"]}

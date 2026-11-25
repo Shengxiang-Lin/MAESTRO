@@ -127,7 +127,7 @@ class StructuralStage1Tests(unittest.TestCase):
         import json
         from environment.trusted.subagent.visible_evidence import compact_event_clause
         from environment.trusted.main.trajectory_builder import build_episode
-        from environment.untrusted.trajectory_builder import build_branch
+        from environment.untrusted.trajectory_builder import build_faulted_decision
         from environment.untrusted.runtime.faults import Fault
         reports = []
         for record in trusted["macro_tasks"]:
@@ -148,7 +148,7 @@ class StructuralStage1Tests(unittest.TestCase):
                       if t["source_ids"] == ["event_ledger"])
         waves = scene["macro_graph"]["reference_waves"]
         fork = next(i + 2 for i, wave in enumerate(waves) if target["task_id"] in wave)
-        branch, turns, audit = build_branch(
+        branch, turns, audit = build_faulted_decision(
             scene, reports, episode, branch_round=fork,
             faults=[Fault(target["task_id"], "report", atom_kind="fabricated_claim")])
         self.assertEqual(audit["outcome"], "single_turn_planned")

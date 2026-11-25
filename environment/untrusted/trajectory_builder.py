@@ -274,7 +274,7 @@ def _replay_latest_feedback(
     return state, history, trajectory, injected
 
 
-def build_branch(
+def build_faulted_decision(
     scene: dict, stage2_rows: list[dict], base_episode: dict, *,
     branch_round: int, faults: list[Fault],
     scenario_plan: dict | None = None,

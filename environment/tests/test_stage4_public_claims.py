@@ -19,7 +19,7 @@ from environment.untrusted.reporting.surface import render_records
 from environment.untrusted.runtime.evidence_planning import (
     evidence_assignment, evidence_request,
 )
-from environment.untrusted.offline_pipeline import _visibility_issues
+from environment.untrusted.review_pipeline import _visibility_issues
 from environment.tests.test_stage4_claim_guards import PublicVerificationFocusTests
 
 

@@ -11,8 +11,8 @@ import yaml
 from environment.untrusted.runtime.faults import Fault
 from environment.untrusted.generate_turns import generate_turns
 from environment.untrusted.config import generate_from_config
-from environment.untrusted.trajectory_builder import build_branch
-from environment.untrusted.offline_pipeline import (
+from environment.untrusted.trajectory_builder import build_faulted_decision
+from environment.untrusted.review_pipeline import (
     author_branch_reports, author_branch_main,
 )
 from environment.untrusted.scenario.single_turn_selection import (
@@ -48,7 +48,7 @@ class SingleTurnBranchTests(unittest.TestCase):
         self.assertEqual(identity["clean_reference_id"], clean["clean_reference_id"])
         task = self.scene["macro_graph"]["reference_waves"][0][0]
         for cached in (None, (raw, identity)):
-            _, _, audit = build_branch(
+            _, _, audit = build_faulted_decision(
                 self.scene, reports, clean, branch_round=2,
                 faults=[Fault(task, "missing")], validated_reference=cached,
             )
@@ -69,12 +69,12 @@ class SingleTurnBranchTests(unittest.TestCase):
         )
         invalid = {**clean, "clean_reference_id": "clean-invalid"}
         with self.assertRaisesRegex(ValueError, "stage4_clean_reference_fingerprint_mismatch"):
-            build_branch(self.scene, reports, invalid, branch_round=2,
+            build_faulted_decision(self.scene, reports, invalid, branch_round=2,
                          faults=[Fault(task, "missing")])
 
     def test_fork_emits_one_main_decision_without_executing_future_reports(self):
         task = self.scene["macro_graph"]["reference_waves"][0][0]
-        episode, turns, audit = build_branch(
+        episode, turns, audit = build_faulted_decision(
             self.scene, self.reports, self.clean, branch_round=2,
             faults=[Fault(task, "missing")],
         )
@@ -103,7 +103,7 @@ class SingleTurnBranchTests(unittest.TestCase):
             next(x for x in self.scene["macro_graph"]["tasks"]
                  if x["task_id"] == task)["macro_role"], "discovery",
         )
-        _, _, audit = build_branch(
+        _, _, audit = build_faulted_decision(
             self.scene, self.reports, self.clean, branch_round=2,
             faults=[Fault(task, "wrong",
                           atom_kind="wrong_retrieval", variant_index=0)],
@@ -117,7 +117,7 @@ class SingleTurnBranchTests(unittest.TestCase):
 
     def test_original_prior_clean_dispatches_and_reports_are_unchanged(self):
         target = self.scene["macro_graph"]["reference_waves"][1][0]
-        episode, _, audit = build_branch(
+        episode, _, audit = build_faulted_decision(
             self.scene, self.reports, self.clean, branch_round=3,
             faults=[Fault(target, "missing")],
         )
@@ -197,7 +197,7 @@ class SingleTurnBranchTests(unittest.TestCase):
         fork = wave+2
         self.assertIn(("II3",tid,"joint_derivation"), feasible_fault_targets(scene,
             {"branch_round":fork,"incoming_task_ids":waves[wave]}, kinds=["joint_derivation"],base_episode=clean))
-        episode, _, audit = build_branch(scene,reports,clean,branch_round=fork,
+        episode, _, audit = build_faulted_decision(scene,reports,clean,branch_round=fork,
             faults=[Fault(tid,"wrong",atom_kind="joint_derivation")])
         self.assertEqual(audit["outcome"],"single_turn_planned")
         issues,conflicts = current_public_witness(audit,fork)
@@ -214,7 +214,7 @@ class SingleTurnBranchTests(unittest.TestCase):
 
     def test_stage4b_c_publish_one_turn_without_terminal_gold_recovery(self):
         task = self.scene["macro_graph"]["reference_waves"][0][0]
-        episode, _, audit = build_branch(
+        episode, _, audit = build_faulted_decision(
             self.scene, self.reports, self.clean, branch_round=2,
             faults=[Fault(task, "missing")],
         )

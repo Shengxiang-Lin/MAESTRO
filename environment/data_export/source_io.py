@@ -49,20 +49,11 @@ def digest(path: Path) -> str:
     return h.hexdigest()
 
 
-def check_renderer_compatibility(expected_sha256: str | None,
+def verify_renderer_hash(expected_sha256: str | None,
                                  renderer: Path, source: str) -> None:
-    if not expected_sha256 or expected_sha256 == digest(renderer):
-        return
-    # Previously approved O1 docstring-only rename (PR #137).
-    current = renderer.read_text(encoding="utf-8")
-    old = current.replace(
-        "The on-disk per-turn reviewed-turn input stores",
-        "The on-disk per-turn SFT input stores", 1,
-    ).replace(
-        "Rebuild a full baseline O1 prompt for an exported compact reviewed-turn turn.",
-        "Rebuild a full baseline O1 prompt for an exported compact SFT turn.", 1,
-    )
-    if old != current and sha256(old.encode("utf-8")).hexdigest() == expected_sha256:
+    if not expected_sha256:
+        raise ValueError(f"{source}_o1_prompt_renderer_hash_missing")
+    if expected_sha256 == digest(renderer):
         return
     raise ValueError(f"{source}_o1_prompt_renderer_drift")
 
@@ -87,7 +78,7 @@ def settings_for(turns_path: Path, scenes_path: Path, stage: str) -> dict:
         raise ValueError("unknown_generation_stage")
     if not expected or digest(scenes_path) != expected:
         raise ValueError(f"{stage}_scene_manifest_hash_mismatch")
-    check_renderer_compatibility(
+    verify_renderer_hash(
         code_hash,
         ROOT / "environment/trusted/main/o1_compat.py",
         stage,

@@ -193,7 +193,7 @@ class PublicVerificationFocusTests(unittest.TestCase):
         self.assertIsNone(request["verification_focus"])
 
     def test_stage4c_requires_the_same_public_result_summary_witness(self):
-        from environment.untrusted.offline_pipeline import (
+        from environment.untrusted.review_pipeline import (
             _visibility_issues,
         )
         request = {

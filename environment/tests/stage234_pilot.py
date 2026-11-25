@@ -97,6 +97,7 @@ def run_pilot(output_dir: Path, *, count: int = 4,
     _write_jsonl(output_dir / "stage2" / "subtasks.jsonl", reports)
     _write_jsonl(output_dir / "stage3" / "episodes.jsonl", episodes)
     _write_jsonl(output_dir / "stage3" / "main_turns.jsonl", turns)
+    _write_jsonl(output_dir / "stage3" / "accepted_scenes.jsonl", scenes)
     # These frozen offline fixtures are generated directly through
     # build_episode rather than the Stage-3 CLI. Supply the matching
     # source manifest required by the canonical exporter, including
@@ -104,6 +105,10 @@ def run_pilot(output_dir: Path, *, count: int = 4,
     (output_dir / "stage3" / "manifest.json").write_text(
         json.dumps({
             "scenes_sha256": digest(output_dir / "scenes.jsonl"),
+            "code_sha256": {
+                "o1_compat.py": digest(Path(__file__).resolve().parents[1]
+                                       / "trusted/main/o1_compat.py"),
+            },
             "max_attempts": 16,
             "sub_model": "qwen3-8b",
             "model_alias": "model_1",
@@ -112,7 +117,7 @@ def run_pilot(output_dir: Path, *, count: int = 4,
     )
 
     stage4 = generate_turns(
-        scenes_path=output_dir / "scenes.jsonl",
+        scenes_path=output_dir / "stage3" / "accepted_scenes.jsonl",
         reports_path=output_dir / "stage2" / "subtasks.jsonl",
         clean_episodes_path=output_dir / "stage3" / "episodes.jsonl",
         output_dir=output_dir / "stage4",
@@ -168,7 +173,7 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         scenes_path=output_dir / "scenes.jsonl",
         clean_episodes_path=output_dir / "stage3" / "episodes.jsonl",
         clean_turns_path=output_dir / "stage3" / "main_turns.jsonl",
-        stage4_dir=output_dir / "stage4",
+        untrusted_dir=output_dir / "stage4",
         output_dir=output_dir / "unified",
         overwrite=True,
         trusted_reports_path=output_dir / "stage2" / "subtasks.jsonl",
