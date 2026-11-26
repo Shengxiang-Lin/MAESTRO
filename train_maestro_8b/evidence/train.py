@@ -13,7 +13,7 @@ from torch.utils.data import Dataset
 from torch.utils.checkpoint import checkpoint
 
 from .data import SCHEMA
-from .objectives import candidate_indices, row_objective, sequence_score
+from .objectives import candidate_keys, row_objective, sequence_score
 
 TARGET_MODULES = ["q_proj","k_proj","v_proj","o_proj","gate_proj","up_proj","down_proj"]
 
@@ -75,7 +75,7 @@ def make_lora_backbone(model_name: str, *, load_in_4bit: bool,
 
 
 
-CHECKPOINT_SCHEMA = "maestro.stage1_cer_checkpoint.v1"
+CHECKPOINT_SCHEMA = "maestro.stage1_cer_checkpoint.v2"
 
 
 def wrap_context(tokenizer, history, query):
@@ -98,22 +98,23 @@ class CERDataset(Dataset):
                 row = json.loads(line)
                 if row.get("schema") != SCHEMA:
                     raise ValueError("wrong CER data schema; run evidence-export")
-                contexts = row["contexts"]
-                n = len(contexts)
-                rank = bool(row["contrastive_eligible"] and ranking)
-                prefixes = [wrap_context(tokenizer, c["history"], row["evidence_query"]) for c in contexts]
-                targets = [tokenizer(c["implication"], add_special_tokens=False)["input_ids"]
-                           + [tokenizer.eos_token_id] for c in contexts]
+                reference = row["clean_reference"]
+                rank = bool(reference["ranking_eligible"] and ranking)
+                prefix = wrap_context(tokenizer, row["history"], row["evidence_query"])
+                answers = {"supported": row["implication"], "counterfactual": reference["implication"]}
                 candidates = {}
-                for i, j in candidate_indices(n, rank):
-                    if not prefixes[i] or len(targets[j]) <= 1:
+                for key in candidate_keys(rank):
+                    answer = answers[key]
+                    if not isinstance(answer, str) or not answer.strip():
+                        raise ValueError("empty CER implication")
+                    target = tokenizer(answer, add_special_tokens=False)["input_ids"] + [tokenizer.eos_token_id]
+                    if not prefix or len(target) <= 1:
                         raise ValueError("empty CER prompt or target")
-                    tokens = prefixes[i] + targets[j]
-                    candidates[i, j] = (tokens, len(prefixes[i]))
+                    candidates[key] = (prefix + target, len(prefix))
                 if max(len(x[0]) for x in candidates.values()) > max_length:
                     self.overlong += 1
                     continue
-                self.rows.append({"n": n, "rank": rank, "candidates": candidates,
+                self.rows.append({"rank": rank, "candidates": candidates,
                                   "scenario": row["audit"]["scenario"]})
                 self.ranking_pairs += rank
 
@@ -138,10 +139,10 @@ def score_row(model, item, *, attention_backend="sdpa", cf_weight=.3, temperatur
         def run(ids, prefix=prefix):
             return sequence_score(backbone, head, ids, prefix,
                                   attention_context=lambda: safe_attention_context(attention_backend))
-        # Keep the four long-context graphs from being live simultaneously.
+        # Recompute each candidate rather than retaining both long-context graphs.
         # Non-reentrant checkpoint recomputes each candidate for exact gradients.
         scores[key] = checkpoint(run, ids, use_reentrant=False) if torch.is_grad_enabled() else run(ids)
-    return row_objective(scores, item["n"], item["rank"],
+    return row_objective(scores, item["rank"],
                          cf_weight=cf_weight, temperature=temperature)
 
 
@@ -162,14 +163,12 @@ def evaluate(model, dataset, **kwargs):
                     if margins.numel():
                         acc["ranking_pairs"] += 1
                         acc["ranking_correct"] += int((margins > 0).sum())
-                        acc["joint_correct"] += int(bool((margins > 0).all()))
                         acc["margin"] += float(margins.mean())
         def finish(acc):
             n, pairs = int(acc["rows"]), int(acc["ranking_pairs"])
             return {"rows": n, "loss": acc["loss"]/n, "prediction_nll": acc["prediction_nll"]/n,
                     "ranking_pairs": pairs,
-                    "pairwise_accuracy": acc["ranking_correct"]/(2*pairs) if pairs else None,
-                    "joint_pair_accuracy": acc["joint_correct"]/pairs if pairs else None,
+                    "pairwise_accuracy": acc["ranking_correct"]/pairs if pairs else None,
                     "mean_margin": acc["margin"]/pairs if pairs else None}
         return {**finish(totals), "by_scenario": {k: finish(v) for k, v in sorted(groups.items())}}
     finally:
@@ -242,7 +241,8 @@ def main(argv=None):
                     "base_model": str(Path(args.model).resolve()), "lora_rank": args.lora_rank,
                     "lora_alpha": args.lora_alpha, "lora_target_modules": TARGET_MODULES,
                     "steps": step, "validation": validation, "config": vars(args),
-                    "train_samples": len(train), "val_samples": len(val)}
+                    "train_samples": len(train), "val_samples": len(val),
+                    "objective": "untrusted_prediction_and_one_way_counterfactual_ranking"}
         (directory/"manifest.json").write_text(json.dumps(manifest, indent=2)+"\n", encoding="utf-8")
 
     class CheckGradient(TrainerCallback):

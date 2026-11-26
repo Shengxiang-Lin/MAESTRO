@@ -1,6 +1,6 @@
 import unittest
 import torch
-from train_maestro_8b.evidence.objectives import candidate_indices, row_objective, sequence_score
+from train_maestro_8b.evidence.objectives import candidate_keys, row_objective, sequence_score
 from train_maestro_8b.evidence.implication import delivery, example, local_consistency
 
 
@@ -15,19 +15,17 @@ def side(r):
 
 
 class CERTests(unittest.TestCase):
-    def test_two_direction_ranking(self):
-        scores = {(0,0):torch.tensor(-1.,requires_grad=True),
-                  (1,1):torch.tensor(-1.,requires_grad=True),
-                  (0,1):torch.tensor(-3.,requires_grad=True),
-                  (1,0):torch.tensor(-2.,requires_grad=True)}
-        loss,pred,cf,margins = row_objective(scores, 2, True)
-        self.assertEqual(margins.tolist(), [2.,1.])
+    def test_untrusted_only_ranking(self):
+        scores = {"supported":torch.tensor(-1.,requires_grad=True),
+                  "counterfactual":torch.tensor(-3.,requires_grad=True)}
+        loss,pred,cf,margins = row_objective(scores, True)
+        self.assertEqual(margins.tolist(), [2.])
         self.assertAlmostEqual(float(pred),1.)
         loss.backward()
-        self.assertLess(scores[0,0].grad.item(),0)
-        self.assertGreater(scores[0,1].grad.item(),0)
-        self.assertEqual(candidate_indices(2,False),[(0,0),(1,1)])
-        self.assertEqual(candidate_indices(1,False),[(0,0)])
+        self.assertLess(scores["supported"].grad.item(),0)
+        self.assertGreater(scores["counterfactual"].grad.item(),0)
+        self.assertEqual(candidate_keys(False),("supported",))
+        self.assertEqual(candidate_keys(True),("supported","counterfactual"))
 
     def test_unknown_does_not_create_ranking(self):
         self.assertFalse(example("q",["answer",None],[1,None],"x")["contrastive_eligible"])
@@ -46,10 +44,11 @@ class CERTests(unittest.TestCase):
         b=report("done","25","I independently verified this finding against two separate sources.",
                  "Only one source was examined for this finding.")
         x=local_consistency([side(a),side(b)],tasks,"m")
-        self.assertIsNone(x["answers"][0])
+        self.assertIn("do not explicitly claim",x["answers"][0])
         self.assertIn("one was examined",x["answers"][1])
         self.assertNotIn("Recheck",x["answers"][1])
-        self.assertFalse(x["contrastive_eligible"])
+        self.assertTrue(x["contrastive_eligible"])
+        self.assertEqual(x["reference_basis"],"reported_support_claim")
 
     def test_native_head_answer_boundary_and_gradient(self):
         from types import SimpleNamespace
@@ -127,16 +126,92 @@ class CERTests(unittest.TestCase):
             def get_base_model(self):
                 return self
         model=Toy()
-        item={"n":2,"rank":True,"candidates":{
-            (0,0):([1,2,5,6],2),(0,1):([1,2,7],2),
-            (1,0):([3,4,5,6],2),(1,1):([3,4,7],2)}}
+        item={"rank":True,"candidates":{
+            "supported":([1,2,5,6],2),"counterfactual":([1,2,7],2)}}
         loss,*_=score_row(model,item,attention_backend="flash_attention_2")
         loss.backward()
         actual=model.model.emb.weight.grad.detach().clone()
         model.zero_grad()
         scores={k:sequence_score(model.model,model.lm_head,torch.tensor(ids),prefix,attention_context=nullcontext)
                 for k,(ids,prefix) in item["candidates"].items()}
-        expected,*_=row_objective(scores,2,True)
+        expected,*_=row_objective(scores,True)
         expected.backward()
         self.assertTrue(torch.allclose(loss,expected))
         self.assertTrue(torch.allclose(actual,model.model.emb.weight.grad,atol=1e-6))
+
+    def test_dataset_uses_only_untrusted_prefix(self):
+        import json
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from train_maestro_8b.evidence.train import CERDataset
+        from train_maestro_8b.evidence.data import SCHEMA
+        class Tokenizer:
+            eos_token_id=99
+            def apply_chat_template(self, messages, **kwargs):
+                assert "UNTRUSTED" in messages[0]["content"]
+                assert "CLEAN_CONTEXT" not in messages[0]["content"]
+                return [1,2]
+            def __call__(self,text,**kwargs):
+                return {"input_ids":[3] if text=="supported" else [4]}
+        row={"schema":SCHEMA,"history":"UNTRUSTED","evidence_query":"Compare the reports.",
+             "implication":"supported","clean_reference":{"decision_id":"clean",
+             "implication":"reference","ranking_eligible":True,"basis":"direct_relation"},
+             "audit":{"scenario":"II2"}}
+        with TemporaryDirectory() as folder:
+            path=Path(folder)/"train.jsonl"
+            path.write_text(json.dumps(row)+"\n")
+            ds=CERDataset(path,Tokenizer(),32)
+            self.assertEqual(ds[0]["candidates"],{"supported":([1,2,3,99],2),
+                                                 "counterfactual":([1,2,4,99],2)})
+            self.assertEqual(len(CERDataset(path,Tokenizer(),32,ranking=False)[0]["candidates"]),1)
+
+    def test_natural_lookup_key_requires_returned_association(self):
+        from train_maestro_8b.evidence.public_comparison import reported_lookup_key
+        key="ENT-7C59031AAB5A"
+        r=report("done","Stonehaven Valley",
+                 f"Retrieved the location relationship index record for entity {key}, which yielded Stonehaven Valley.")
+        self.assertEqual(reported_lookup_key(r,key),{key})
+        r=report("done","Stonehaven Valley","Returned the final entity.",
+                 f"Looked up the record using {key}.")
+        r["task_instruction"]="Query "+key
+        self.assertEqual(reported_lookup_key(r,key),set())
+        self.assertEqual(reported_lookup_key(report("done","No records for "+key),key),set())
+        r=report("done","Stonehaven Valley",
+                 f"Retrieved the record for entity {key}, but returned a different record.")
+        self.assertEqual(reported_lookup_key(r,key),set())
+
+    def test_projection_does_not_assert_filter_correctness(self):
+        from train_maestro_8b.evidence.implication import scope
+        tasks={"m":{"task_id":"m","outputs":{"typed_relation":["case_id"]},
+                    "operator_chain":[{"op":"filter_eq","field":"cue","value":"departure"}]}}
+        a=report("done","Dossier-ab12","Three clues were investigated.",
+                 "Filtered records for entries matching the 'departure' cue.")
+        b=report("done",'The returned records are:\nRecord 1 contains case id = "Dossier-cd34". Evidence: src:F001.',
+                 'The executed filter retained a record with cue = "interview".')
+        for r in (a,b):
+            r["task_instruction"]="Filter records where cue equals departure."
+        ex=scope([side(a),side(b)],tasks,"m")
+        self.assertTrue(ex["contrastive_eligible"])
+        self.assertEqual(ex["reference_basis"],"reported_projection")
+        self.assertIn("not independent verification",ex["answers"][0])
+        self.assertIn("Dossier-ab12",ex["answers"][0])
+        self.assertIn("Dossier-cd34",ex["answers"][1])
+        b["finish_result"]["result"]='The returned records are:\nRecord 1 contains case id = "Dossier-ab12". Evidence: src:F001.'
+        self.assertFalse(scope([side(a),side(b)],tasks,"m")["contrastive_eligible"])
+
+    def test_identifier_summary_agreement(self):
+        from train_maestro_8b.evidence.public_comparison import consistent_identifier_summary
+        a=report("done","Dossier-ab12, Dossier-cd34",
+                 "The returned dossiers are Dossier-ab12 and Dossier-cd34.")
+        self.assertIn("same returned",consistent_identifier_summary(a,["case_id"]))
+        a["finish_result"]["summary"]="The returned dossier is Dossier-ef56."
+        self.assertIsNone(consistent_identifier_summary(a,["case_id"]))
+
+    def test_detector_silence_is_not_agreement(self):
+        a=report("done","25","Reported an independently corroborated value.")
+        b=report("done","25","I independently verified this finding against two separate sources.",
+                 "Only one source was examined for this finding.")
+        tasks={"m":{"task_id":"m","outputs":{"typed_relation":["amount"]}}}
+        ex=local_consistency([side(a),side(b)],tasks,"m")
+        self.assertFalse(ex["contrastive_eligible"])
+        self.assertNotIn("consistent",ex["answers"][0].lower())

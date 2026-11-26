@@ -32,9 +32,9 @@ This lets the API experiment test whether the orchestration decomposition itself
 
 Qwen3-8B uses the same LoRA projections in two stages. Stage 1 (CER)
 predicts natural-language implications from the original user task and
-all delivered reports. A shared neutral question is asked of both sides
-of a frozen same-Scene, same-round intervention; only independently
-verified, incompatible swapped implications receive ranking loss.
+all delivered Untrusted reports. A matched Clean history is an offline
+reference; only independently verified incompatible Clean implications
+receive one-way ranking loss under the same Untrusted context.
 No special orchestration token, auxiliary state head, or oracle facts
 are added. The original frozen LM head scores only answer tokens.
 

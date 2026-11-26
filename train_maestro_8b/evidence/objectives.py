@@ -1,21 +1,19 @@
-"""Native LM likelihood and bidirectional counterfactual ranking."""
+"""Native LM likelihood and untrusted-centered counterfactual ranking."""
 from __future__ import annotations
 import torch
 from torch.nn import functional as F
 from torch.utils.checkpoint import checkpoint
 
 
-def candidate_indices(n, rank):
-    if n not in (1, 2) or rank and n != 2:
-        raise ValueError("invalid CER row")
-    return [(i, j) for i in range(n) for j in range(n) if rank or i == j]
+def candidate_keys(rank):
+    return ("supported", "counterfactual") if rank else ("supported",)
 
 
-def row_objective(scores, n, rank, *, cf_weight=0.3, temperature=1.0):
-    positive = torch.stack([scores[i, i] for i in range(n)])
-    prediction = -positive.mean()
+def row_objective(scores, rank, *, cf_weight=0.3, temperature=1.0):
+    positive = scores["supported"]
+    prediction = -positive
     if rank:
-        margins = positive - torch.stack([scores[i, 1-i] for i in range(2)])
+        margins = (positive - scores["counterfactual"]).reshape(1)
         counterfactual = F.softplus(-margins / temperature).mean()
     else:
         margins = positive.new_empty(0)
