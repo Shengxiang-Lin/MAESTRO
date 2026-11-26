@@ -17,18 +17,19 @@ class Stage2DistributedTests(unittest.TestCase):
     def setUp(self):
         self.cfg = grpo_runtime.load_config()
 
-    def test_default_dual_gpu_topology_and_batch(self):
+    def test_default_four_gpu_topology_and_batch(self):
         self.assertEqual(self.cfg["distributed"]["vllm_mode"], "server")
-        self.assertEqual(self.cfg["distributed"]["train_gpus"], 1)
+        self.assertEqual(self.cfg["distributed"]["train_gpus"], 3)
         rollout, _ = topology(self.cfg, "serve")
         trainer, _ = topology(self.cfg, "train")
-        self.assertEqual(rollout, ["1"])
-        self.assertEqual(trainer, ["0"])
+        self.assertEqual(rollout, ["0"])
+        self.assertEqual(trainer, ["1", "2", "3"])
         self.assertTrue(set(rollout).isdisjoint(trainer))
         plan = grpo_runtime.batch_plan(self.cfg)
         self.assertEqual(plan["per_device_train_batch_size"], 1)
         self.assertEqual(plan["gradient_accumulation_steps"], 8)
-        self.assertEqual(plan["prompts_per_step"], 1)
+        self.assertEqual(plan["prompts_per_step"], 3)
+        self.assertEqual(plan["global_completions_per_step"], 24)
         self.assertIsNone(plan["generation_batch_size"])
 
     def test_original_gpu_order_can_still_be_configured(self):
@@ -36,6 +37,7 @@ class Stage2DistributedTests(unittest.TestCase):
         raw = yaml.safe_load(Path(grpo_runtime.DEFAULT_CONFIG).read_text())
         raw["distributed"]["rollout_gpu"] = 0
         raw["distributed"]["train_gpu_start"] = 1
+        raw["distributed"]["train_gpus"] = 1
         with tempfile.TemporaryDirectory() as tmp:
             cfg_file = Path(tmp) / "original-order.yaml"
             cfg_file.write_text(yaml.safe_dump(raw), encoding="utf-8")
@@ -58,7 +60,7 @@ class Stage2DistributedTests(unittest.TestCase):
     def test_4gpu_three_trainer_topology_and_microbatch_scaling(self):
         cfg = deepcopy(self.cfg)
         # With four physical cards use rollout 0 + trainers 1..3.
-        # The default two-card swap is intentionally not suitable for 1+3.
+        # Keep the default topology and vary batch size and accumulation.
         cfg["distributed"].update({
             "rollout_gpu": 0, "train_gpu_start": 1, "train_gpus": 3,
         })
@@ -79,6 +81,13 @@ class Stage2DistributedTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "divisible"):
             grpo_runtime.batch_plan(cfg)
 
+    def test_rank_local_groups_must_also_be_divisible(self):
+        cfg = deepcopy(self.cfg)
+        cfg['distributed']['train_gpus'] = 2
+        cfg['training']['gradient_accumulation_steps'] = 4
+        with self.assertRaisesRegex(ValueError, 'Rank-local'):
+            grpo_runtime.batch_plan(cfg)
+
     def test_server_command_contains_required_weight_transfer_config(self):
         cmd = command(self.cfg, "serve")
         self.assertEqual(cmd[:2], ["vllm", "serve"])
@@ -90,7 +99,7 @@ class Stage2DistributedTests(unittest.TestCase):
         self.assertIn("--enforce-eager", cmd)
         _, env = topology(self.cfg, "serve")
         self.assertEqual(env["VLLM_SERVER_DEV_MODE"], "1")
-        self.assertEqual(env["CUDA_VISIBLE_DEVICES"], "1")
+        self.assertEqual(env["CUDA_VISIBLE_DEVICES"], "0")
 
     def test_training_command_is_torchrun_with_three_ranks(self):
         cfg = deepcopy(self.cfg)

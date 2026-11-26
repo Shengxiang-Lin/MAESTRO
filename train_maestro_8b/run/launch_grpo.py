@@ -1,7 +1,7 @@
 """GPU-isolated launcher for standalone TRL GRPO + vLLM Server Mode.
 
-Use one terminal for `serve` (configured rollout_gpu; currently GPU 1)
-and another for `train` (configured contiguous trainer GPUs; currently GPU 0).
+Use one terminal for `serve` (configured rollout_gpu; default GPU 0)
+and another for `train` (configured contiguous trainer GPUs; default GPUs 1..3).
 The config alone chooses the topology; no hand-written device lists or
 manual torchrun process count required.
 """

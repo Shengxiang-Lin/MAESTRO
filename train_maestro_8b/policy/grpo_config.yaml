@@ -1,12 +1,11 @@
 # MAESTRO standalone Stage2 GRPO: Unsloth + TRL + dedicated vLLM server
-# Two-GPU RTX 6000D deployment: GPU 1 rollout + GPU 0 trainer.
-# GPU 0 currently fails vLLM initialization; training on it must still pass a pilot.
+# Four-GPU deployment: GPU 0 rollout + GPUs 1, 2, 3 DDP training.
 version: 2
 
 paths:
   model: base_models/Qwen3-8B
   train_parquet: workspace/maestro_8b/stage2_da/train.parquet
-  output_dir: workspace/maestro_8b/checkpoints/stage2-global-grpo
+  output_dir: workspace/maestro_8b/checkpoints/stage2-global-v2-untrusted-grpo
 
 judge:
   registry: config/model_config.yaml
@@ -49,15 +48,15 @@ rollout:
 
 distributed:
   vllm_mode: server
-  train_gpus: 1
-  rollout_gpu: 1
-  train_gpu_start: 0
+  train_gpus: 3
+  rollout_gpu: 0
+  train_gpu_start: 1
   server_host: 127.0.0.1
   server_port: 8000
 
 training:
   per_device_train_batch_size: 1  # completion micro-batch PER training GPU
-  gradient_accumulation_steps: 8  # 8 completions / prompt group
+  gradient_accumulation_steps: 8  # 24 completions / 3 prompt groups globally
   epochs: 3
   max_steps: -1
   learning_rate: 0.00005

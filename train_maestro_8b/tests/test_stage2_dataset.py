@@ -65,7 +65,7 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
         self.assertEqual(quality["selected_counts"], {
             "train": 1, "val": 0, "test": 1,
         })
-        self.assertEqual(quality["excluded"]["missing_private_reward_state"], 1)
+        self.assertEqual(quality["excluded"]["clean_stage1_only"], 1)
         self.assertEqual(quality["excluded"]["non_reviewed:contract_frozen"], 1)
         row = rows["train"][0]
         self.assertEqual(row["prompt"], self.fault["prompt"])
@@ -78,23 +78,28 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
         self.assertNotIn("SECRET_GOLD", str(row["prompt"]))
         self.assertNotIn("reward_state", str(row["prompt"]))
 
-    def test_shared_reward_modes_include_trusted_with_state(self):
-        from train_maestro_8b.policy.trl_reward_adapter import private_sample_id
-        teachers = dict(self.teachers)
-        teachers[self.clean["decision_id"]] = {
-            **teachers[self.clean["decision_id"]],
-            "reward_state": {"schema": "maestro.decision_reward_state.v1",
-                             "scorable": True, "decision_round": 1},
-        }
-        for mode in ("global",):
-            with self.subTest(mode=mode):
-                rows, private, quality = convert(
-                    self.decisions, teachers, self.splits, reward_mode=mode,
-                )
-                self.assertEqual(quality["selected_by_source"], {"clean": 1, "untrusted": 2})
-                self.assertEqual(rows["train"][0]["prompt"], self.clean["prompt"])
-                self.assertEqual(private_sample_id(private[0]), sample_id(self.clean))
-                self.assertNotIn("reward_state", str(rows["train"][0]["prompt"]))
+    def test_clean_decisions_excluded_from_every_split_even_with_reward_state(self):
+        decisions = list(self.decisions)
+        for scene in ("scene_B", "scene_C"):
+            decisions.append(decision(scene, 1, source="clean"))
+        teachers = {row["decision_id"]: teacher(row) for row in decisions}
+        for row in decisions:
+            if row["source"] == "clean":
+                teachers[row["decision_id"]]["reward_state"] = {
+                    "schema": "maestro.decision_reward_state.v1",
+                    "scorable": True, "decision_round": 1,
+                }
+        rows, private, quality = convert(
+            decisions, teachers, self.splits, include_fallback=True,
+        )
+        self.assertEqual(quality["selected_by_source"], {"untrusted": 3})
+        self.assertEqual(quality["excluded"]["clean_stage1_only"], 3)
+        self.assertEqual(quality["selected_counts"], {"train": 1, "val": 1, "test": 1})
+        self.assertEqual(len(private), 3)
+        self.assertTrue(all(row["data_source"] == "maestro_stage4"
+                            for subset in rows.values() for row in subset))
+        self.assertTrue(all(not entry["round_sample_id"].startswith("clean:")
+                            for entry in private))
 
     def test_legacy_reward_modes_are_retired(self):
         for mode in ("da", "hybrid", "deterministic", "judge_only"):
@@ -164,7 +169,8 @@ class Stage2CanonicalPreparationTests(unittest.TestCase):
                     source_dir=source, output_dir=output,
                     reward_mode="global", dry_run=True,
                 )
-            self.assertEqual(summary["schema"], "maestro.stage2_grpo_prepared.v2")
+            self.assertEqual(summary["schema"], "maestro.stage2_grpo_prepared.v3")
+            self.assertEqual(summary["decision_source"], "untrusted")
             self.assertEqual(sum(summary["counts"].values()), 4)
             self.assertFalse(output.exists())
 
@@ -275,6 +281,21 @@ class Stage2CanonicalPreparationTests(unittest.TestCase):
                 verify_prepared_global_context(output / "train.parquet"),
                 summary["private_context_file_sha256"],
             )
+            # Reject old mixed-source summaries and clean rows independently.
+            summary_path = output / "summary.json"
+            original_summary = summary_path.read_text(encoding="utf-8")
+            old = {**summary, "schema": "maestro.stage2_grpo_prepared.v2"}
+            summary_path.write_text(json.dumps(old), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Untrusted-only v3"):
+                verify_prepared_global_context(output / "train.parquet")
+            summary_path.write_text(original_summary, encoding="utf-8")
+            import pyarrow as pa
+            bad_rows = pq.read_table(output / "train.parquet").to_pylist()
+            bad_rows[0]["data_source"] = "maestro_stage3"
+            bad_path = output / "mixed.parquet"
+            pq.write_table(pa.Table.from_pylist(bad_rows), bad_path)
+            with self.assertRaisesRegex(ValueError, "Untrusted decisions only"):
+                load_dataset_rows(bad_path)
             prepared_world = output / "private/scenes.jsonl"
             original_world = prepared_world.read_bytes()
             prepared_world.write_bytes(original_world + b"\n")
