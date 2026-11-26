@@ -11,10 +11,43 @@ from environment.data_export.private_context import verify_private_context
 from environment.data_export.evidence_context import verify as verify_evidence_context
 from environment.data_export.source_io import read_jsonl
 from environment.data_export.splits import make_splits, load_splits
+from train_maestro_8b.data.contracts import REVIEWED_MODES
 from .grounding import bind_reports
 from .implication import construct
 
-SCHEMA = "maestro.counterfactual_evidence_reasoning.v2"
+SCHEMA = "maestro.counterfactual_evidence_reasoning.v3"
+
+
+
+def orchestration_reference(decision):
+    """Copy the same reviewed Untrusted decision used by DA-SFT.
+
+    No clean action, private state, repair labels, or evidence answer enters
+    the policy prompt. Unreviewed actions are never supervision.
+    """
+    if decision.get("source") != "untrusted":
+        raise ValueError("orchestration_reference_requires_untrusted")
+    if decision.get("generation_mode") not in REVIEWED_MODES:
+        return None
+    prompt, action = decision.get("prompt"), decision.get("reference_action")
+    if (not isinstance(prompt, list) or len(prompt) != 1
+            or set(prompt[0]) != {"role", "content"} or prompt[0]["role"] != "user"
+            or not isinstance(prompt[0]["content"], str) or not prompt[0]["content"].strip()):
+        raise ValueError("invalid_orchestration_prompt")
+    if (not isinstance(action, dict) or set(action) != {"action", "reasoning", "params"}
+            or not isinstance(action["reasoning"], str) or not action["reasoning"].strip()
+            or not isinstance(action["params"], dict)):
+        raise ValueError("invalid_orchestration_reference")
+    if action["action"] == "delegate_task":
+        if not isinstance(action["params"].get("tasks"), list) or not action["params"]["tasks"]:
+            raise ValueError("invalid_orchestration_delegation")
+    elif action["action"] == "complete":
+        if not isinstance(action["params"].get("answer"), str):
+            raise ValueError("invalid_orchestration_completion")
+    else:
+        raise ValueError("invalid_orchestration_action")
+    return {"prompt": prompt, "reference_action": action,
+            "generation_mode": decision["generation_mode"]}
 
 
 def export(source, output, *, seed=17, split_map=None, overwrite=False):
@@ -71,6 +104,9 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
         def reject(reason):
             record["reason"] = reason
             add(reason)
+        orchestration = orchestration_reference(du)
+        if orchestration is None:
+            reject("unreviewed_orchestration_reference"); continue
         issues = []
         for snap in case["recovery"].get("observable_issues", []):
             if snap.get("decision_round") != rnd:
@@ -104,15 +140,19 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
         row = {"schema": SCHEMA, "scene_id": sid, "pair_id": p["pair_id"],
                "decision_id": did, "history": sides[1]["context"],
                "evidence_query": ex["query"], "implication": untrusted_answer,
+               "orchestration": orchestration,
                "clean_reference": {"decision_id": dc["decision_id"], "implication": clean_answer,
                                    "ranking_eligible": ranking, "basis": basis},
                "audit": {"scenario": scenario, "method": ex["method"],
                          "witness_report_refs": sorted({(r["round"], r["task_id"]) for i in issues for r in i.get("report_refs", [])})}}
         rows[split_name].append(row)
         record.update(status="exported", clean_reference_available=bool(clean_answer),
-                      ranking_eligible=ranking, reference_basis=basis)
+                      ranking_eligible=ranking, reference_basis=basis,
+                      orchestration_reference_available=True,
+                      orchestration_generation_mode=orchestration["generation_mode"])
         add("exported_rows")
         add("untrusted_prediction_targets")
+        add("orchestration_targets")
         add("clean_references", int(bool(clean_answer)))
         add("ranking_pairs", int(ranking))
         add("prediction_only_rows", int(not ranking))

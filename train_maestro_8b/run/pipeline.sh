@@ -9,7 +9,7 @@ if [[ -f "$RUN_DIR/config.env" ]]; then
   declare -A _explicit=()
   while IFS= read -r _key; do
     case "$_key" in
-      GRPO_*|DA_*|EVIDENCE_*|MODEL|RUN_ROOT|STAGE1_BELIEF_ADAPTER|STAGE2_TRAINER|SKIP_COMPLETED)
+      GRPO_*|DA_*|EVIDENCE_*|MODEL|RUN_ROOT|STAGE1_ADAPTER|STAGE2_TRAINER|SKIP_COMPLETED)
         _explicit["$_key"]="${!_key}" ;;
     esac
   done < <(compgen -e)
@@ -48,9 +48,10 @@ EVIDENCE_GRAD_ACCUM="${EVIDENCE_GRAD_ACCUM:-2}"
 EVIDENCE_BATCH_SIZE="${EVIDENCE_BATCH_SIZE:-1}"
 EVIDENCE_LR="${EVIDENCE_LR:-1e-5}"
 EVIDENCE_CF_WEIGHT="${EVIDENCE_CF_WEIGHT:-0.3}"
+EVIDENCE_ACTION_WEIGHT="${EVIDENCE_ACTION_WEIGHT:-1.0}"
 EVIDENCE_TEMPERATURE="${EVIDENCE_TEMPERATURE:-1.0}"
 EVIDENCE_BF16_FULL="${EVIDENCE_BF16_FULL:-1}"
-STAGE1_BELIEF_ADAPTER="${STAGE1_BELIEF_ADAPTER:-}"
+STAGE1_ADAPTER="${STAGE1_ADAPTER:-}"
 
 GRPO_JUDGE_CACHE_JSONL="${GRPO_JUDGE_CACHE_JSONL:-$RUN_ROOT/judge_cache_${STAGE2_TRAINER}_${DA_REWARD_MODE}_v7.jsonl}"
 GRPO_VLLM_STARTUP_TIMEOUT="${GRPO_VLLM_STARTUP_TIMEOUT:-600}"
@@ -82,8 +83,8 @@ need_model() { [[ -d "$MODEL" ]] || die "Set MODEL to an existing Qwen3-8B direc
 usage() {
   cat <<'EOF'
 Usage: bash train_maestro_8b/run/pipeline.sh COMMAND
-  evidence-export  Frozen Unified -> Untrusted implications + offline Clean references
-  evidence-train   Train Qwen3 LoRA with native LM likelihood and ranking
+  evidence-export  Frozen Unified -> paired evidence + reviewed Untrusted actions
+  evidence-train   Joint evidence, ranking and orchestration LoRA training
   all            Stage1 export/train -> Stage2 preflight/pilot/GRPO (warm-start)
   stage2         Warm-start GRPO from existing Stage1 checkpoint
   prepare-grpo   Prepare Stage2 data
@@ -100,7 +101,7 @@ Usage: bash train_maestro_8b/run/pipeline.sh COMMAND
   status         Show checkpoints
 Stage1: EVIDENCE_DATA, EVIDENCE_CKPT, EVIDENCE_MAX_LENGTH, EVIDENCE_LR,
         EVIDENCE_EPOCHS, EVIDENCE_MAX_STEPS, EVIDENCE_GRAD_ACCUM, EVIDENCE_ATTN_BACKEND,
-        EVIDENCE_BATCH_SIZE, EVIDENCE_CF_WEIGHT.
+        EVIDENCE_BATCH_SIZE, EVIDENCE_CF_WEIGHT, EVIDENCE_ACTION_WEIGHT.
 Both stages: MODEL, RUN_ROOT, DA_UNIFIED_DIR, DA_SPLIT_MAP, DA_SPLIT_SEED,
              GRPO_LORA_RANK, GRPO_LORA_ALPHA.
 EOF
@@ -126,7 +127,7 @@ evidence_train() {
     --batch_size "$EVIDENCE_BATCH_SIZE" --grad_accum "$EVIDENCE_GRAD_ACCUM" \
     --lr "$EVIDENCE_LR" \
     --lora_rank "$GRPO_LORA_RANK" --lora_alpha "$GRPO_LORA_ALPHA" \
-    --cf_weight "$EVIDENCE_CF_WEIGHT" --temperature "$EVIDENCE_TEMPERATURE" "${extra[@]}"
+    --cf_weight "$EVIDENCE_CF_WEIGHT" --action_weight "$EVIDENCE_ACTION_WEIGHT" --temperature "$EVIDENCE_TEMPERATURE" "${extra[@]}"
 }
 prepare_grpo() {
     need "$DA_UNIFIED_DIR/manifest.json"
@@ -189,8 +190,8 @@ init_stage2_da_args() {
   )
   # Optional CLI overrides must never make this initializer fail under
   # `set -e` when the final value is empty.
-  if [[ -n "$STAGE1_BELIEF_ADAPTER" ]]; then
-    stage2_da_args+=(--stage1_belief_adapter "$STAGE1_BELIEF_ADAPTER")
+  if [[ -n "$STAGE1_ADAPTER" ]]; then
+    stage2_da_args+=(--stage1_adapter "$STAGE1_ADAPTER")
   fi
   return 0
 }
@@ -320,7 +321,7 @@ stage2_evidence() {
   need "$EVIDENCE_CKPT/manifest.json"
   need "$EVIDENCE_CKPT/adapter/adapter_model.safetensors"
   need "$EVIDENCE_DATA/splits.json"
-  STAGE1_BELIEF_ADAPTER="$EVIDENCE_CKPT/adapter"
+  STAGE1_ADAPTER="$EVIDENCE_CKPT/adapter"
   DA_SPLIT_MAP="$EVIDENCE_DATA/splits.json"
   DA_DATA="$RUN_ROOT/stage2_evidence"
   DA_GRPO_CKPT="$RUN_ROOT/checkpoints/stage2-cer-$DA_REWARD_MODE-v7-untrusted-grpo"

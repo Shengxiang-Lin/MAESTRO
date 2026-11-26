@@ -13,7 +13,7 @@ Inspect per-scenario Untrusted prediction targets, Clean reference counts and ra
     mkdir -p workspace/maestro_8b/logs
     nohup env PYTHONUNBUFFERED=1 CUDA_VISIBLE_DEVICES=1 EVIDENCE_BF16_FULL=0 EVIDENCE_EPOCHS=3 bash train_maestro_8b/run/pipeline.sh evidence-train > workspace/maestro_8b/logs/stage1-cer.log 2>&1 &
 
-Default max length 12288, one epoch, LoRA LR 1e-5, NF4 optional (EVIDENCE_BF16_FULL=0); batch size 1, gradient accumulation 2. CER scores only answer tokens with the original frozen LM head. A validated pair evaluates two answer candidates under the same Untrusted history; other rows evaluate one; activation recomputation reduces memory at additional compute cost. GPU throughput and memory need empirical verification. EVIDENCE_CF_WEIGHT=0 disables ranking for a prediction-only ablation. Per-epoch validated adapters and the final adapter are saved. No extra head or state labels.
+Default max length 12288, one epoch, LoRA LR 1e-5, NF4 optional (EVIDENCE_BF16_FULL=0); batch size 1, gradient accumulation 2. CER scores only answer tokens with the original frozen LM head. A validated pair evaluates two evidence candidates under the same Untrusted history; other rows evaluate one. Every row additionally scores the original reviewed O1 reference action with its unmodified policy prompt; activation recomputation reduces memory at additional compute cost. GPU throughput and memory need empirical verification. EVIDENCE_CF_WEIGHT=0 disables ranking; EVIDENCE_ACTION_WEIGHT=1.0 adds action NLL by default, and 0 disables action supervision for a pure CER ablation. Re-export old datasets to schema v3. Per-epoch validated adapters and the final adapter are saved. No extra head or state labels.
 
 ## Stage2 full method
 
@@ -25,7 +25,7 @@ This checks the Stage1 adapter and shares its Scene split. Warm-start runs use w
 
 ## Pure GRPO control (no warm-start)
 
-    unset STAGE1_BELIEF_ADAPTER
+    unset STAGE1_ADAPTER
     bash train_maestro_8b/run/pipeline.sh prepare-grpo
     bash train_maestro_8b/run/pipeline.sh grpo
 
