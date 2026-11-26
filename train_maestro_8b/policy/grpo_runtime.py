@@ -179,6 +179,10 @@ def batch_plan(cfg: dict) -> dict[str, int | None]:
             f"Global completion batch {global_completions} must be divisible by "
             f"num_generations={g}; adjust training microbatch/accumulation"
         )
+    # The custom Judge receives rank-local candidates. Keep whole groups on
+    # each rank, rather than accepting a globally divisible partial group.
+    if (b * a) % g:
+        raise ValueError("Rank-local completion batch must be divisible by num_generations for the Global Judge")
     return {
         "per_device_train_batch_size": b,
         "gradient_accumulation_steps": a,
@@ -289,6 +293,10 @@ def load_dataset_rows(path: Path) -> list[dict]:
         messages = row.get("prompt")
         info = row.get("extra_info")
         reward_data = row.get("reward_model")
+        if (row.get("data_source") != "maestro_stage4" or
+                not isinstance(info, dict) or
+                not str(info.get("decision_id", "")).startswith("stage4:")):
+            raise ValueError(f"Stage2 requires Untrusted decisions only; re-export GRPO data (row {i})")
         if (not isinstance(messages, list) or len(messages) != 1 or
             messages[0].get("role") != "user" or
             not isinstance(messages[0].get("content"), str) or
@@ -299,7 +307,7 @@ def load_dataset_rows(path: Path) -> list[dict]:
             "prompt": messages,
             # The following columns are passed ONLY to the reward callable.
             # They must never be interpolated into the prompt.
-            "data_source": row.get("data_source") or "maestro",
+            "data_source": row["data_source"],
             "ground_truth": str(reward_data.get("ground_truth") or ""),
             "extra_info_json": json.dumps(info, ensure_ascii=False),
         })
@@ -315,6 +323,10 @@ def verify_prepared_global_context(train_parquet: Path) -> dict:
     summary = json.loads(path.read_text(encoding="utf-8"))
     if summary.get("reward_mode") != "global":
         raise ValueError("Prepared GRPO reward mode is not global")
+    if (summary.get("schema") != "maestro.stage2_grpo_prepared.v3" or
+            summary.get("decision_source") != "untrusted" or
+            set(summary.get("quality", {}).get("selected_by_source", {})) != {"untrusted"}):
+        raise ValueError("Prepared GRPO must be Untrusted-only v3; re-export with --overwrite")
     expected = summary.get("private_context_file_sha256")
     if not isinstance(expected, dict) or set(expected) != {
         "private/scenes.jsonl", "private/claim_state_supervision.jsonl"

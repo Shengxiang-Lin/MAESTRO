@@ -31,7 +31,8 @@ REVIEWED_MODES = frozenset({
     "llm_reviewed", "llm_reviewed_completion", "llm_reviewed_contract_frozen",
 })
 REWARD_MODES = ("global",)
-SCHEMA = "maestro.stage2_grpo_prepared.v2"
+SCHEMA = "maestro.stage2_grpo_prepared.v3"
+DECISION_SOURCE = "untrusted"
 
 
 def absolute(path: str | Path) -> Path:
@@ -107,7 +108,7 @@ def sample_id(decision: dict) -> str:
 def convert(decisions: list[dict], teachers: dict[str, dict],
             splits: dict[str, str], *, reward_mode: str = "global",
             include_fallback: bool = False, progress: bool = False):
-    """Filter on reward compatibility; preserve unified policy prompts."""
+    """Export only reviewed, scorable Untrusted decisions for all Stage2 splits."""
     if reward_mode not in REWARD_MODES:
         raise ValueError("Invalid Stage2 reward mode")
     result = {split: [] for split in SPLITS}
@@ -119,18 +120,23 @@ def convert(decisions: list[dict], teachers: dict[str, dict],
     for decision in tqdm(decisions, desc="GRPO method conversion", unit="decision",
                          disable=not progress):
         did = decision["decision_id"]
+        source = decision["source"]
+        if source == "clean":
+            skipped["clean_stage1_only"] += 1
+            continue
+        if source != DECISION_SOURCE:
+            raise ValueError("Unknown canonical Main decision source: " + str(source))
         scene = decision["scene_id"]
         if scene not in splits:
             raise ValueError("Decision Scene absent from frozen split: " + scene)
         label = teachers.get(did)
         if label is None or label.get("reference_action") != decision["reference_action"]:
             raise ValueError("Private label mismatch: " + did)
-        source = decision["source"]
         mode = decision.get("generation_mode", "unknown")
         if not include_fallback and mode not in REVIEWED_MODES:
             skipped["non_reviewed:" + str(mode)] += 1
             continue
-        # Both sources use the same private pre-action state contract.
+        # Only the Untrusted next-decision private state is used for GRPO.
         state = label.get("reward_state")
         if not isinstance(state, dict):
             skipped["missing_private_reward_state"] += 1
@@ -159,7 +165,7 @@ def convert(decisions: list[dict], teachers: dict[str, dict],
             raise ValueError("Missing private ground truth: " + did)
         split = splits[scene]
         row = {
-            "data_source": "maestro_stage3" if source == "clean" else "maestro_stage4",
+            "data_source": "maestro_stage4",
             "prompt": decision["prompt"],
             "reward_model": {"style": "rule", "ground_truth": label["ground_truth"]},
             "extra_info": {
@@ -280,6 +286,7 @@ def prepare(*, source_dir: Path = DEFAULT_SOURCE,
         "private_context_file_sha256": private_meta["file_sha256"] if private_meta else None,
         "output_dir": str(output),
         "reward_mode": reward_mode,
+        "decision_source": DECISION_SOURCE,
         "include_fallback": include_fallback,
         "reviewed_only": not include_fallback,
         "scene_split": splits,

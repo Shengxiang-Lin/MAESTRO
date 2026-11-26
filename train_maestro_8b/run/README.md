@@ -27,7 +27,7 @@ In the training terminal, export DASHSCOPE_API_KEY securely, then:
 
     DA_PILOT_NEW_TOKENS=4096 bash train_maestro_8b/run/pipeline.sh stage2
 
-This checks the Stage1 adapter and shares its Scene split. Warm-start runs use workspace/maestro_8b/stage2_evidence and stage2-evidence-global-v2-{pilot,grpo} checkpoints, isolated from pure GRPO. Stage2's underlying native TRL implementation is unchanged. The all command runs both stages sequentially, but the external vLLM server must be available for Stage2; for limited GPU memory use the separate commands above.
+This checks the Stage1 adapter and shares its Scene split. Warm-start runs use workspace/maestro_8b/stage2_evidence and stage2-evidence-global-v2-untrusted-{pilot,grpo} checkpoints, isolated from pure GRPO. Stage2's underlying native TRL implementation is unchanged. The all command runs both stages sequentially, but the external vLLM server must be available for Stage2; for limited GPU memory use the separate commands above.
 
 ## Pure GRPO control (no warm-start)
 
@@ -46,3 +46,5 @@ Inspect actual pilot rewards (including valid-only variance, per-dimension score
 
     bash train_maestro_8b/run/pipeline.sh audit-pilot
     python -m train_maestro_8b.data.audit_rewards --input /path/to/checkpoint
+
+Stage2 is Untrusted-only in every split (prepared schema v3). Existing mixed-source data must be rebuilt once (`SKIP_COMPLETED=0 bash train_maestro_8b/run/pipeline.sh prepare-grpo`). The original unified export and Stage1 data are unchanged. The default 4-GPU setup uses GPU 0 for vLLM and GPUs 1–3 for DDP, per-device batch 1, accumulation 8, K=8, 24 completions and 3 prompts per optimizer step. Pilot and full checkpoints use `stage2-global-v2-untrusted-{pilot,grpo}` to isolate old mixed-source runs.
