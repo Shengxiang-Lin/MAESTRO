@@ -16,6 +16,8 @@ from pathlib import Path
 
 from train_maestro_8b.policy.judge_context_wire import compact_json, encode_context
 from train_maestro_8b.policy.judge_reference_scope import project_reference_context
+from train_maestro_8b.policy.judge_visible import compact_visible_prompt
+from train_maestro_8b.policy.judge_graph import compact_task_graph, compact_reference_ids
 
 SCHEMA = "maestro.global_evidence_context.v2"
 CLAIM_SCHEMA = "claim_source_dependency"
@@ -244,8 +246,10 @@ def load_global_contexts(*, scenes_path: str | Path,
         raise ValueError("Duplicate Scene in Global Judge source")
     snapshots = index_claim_snapshots(claim_states_path)
     contexts, count = {}, Counter()
-    context_chars, v3_wire_chars, wire_chars = [], [], []
+    context_chars, v3_wire_chars, v4_wire_chars, wire_chars = [], [], [], []
     modules, visible_chars, scope_counts = {}, [], Counter()
+    judge_visible_chars, visible_modes, v4_input_chars, v5_input_chars = [], Counter(), [], []
+    from train_maestro_8b.policy.global_judge import SYSTEM_RUBRIC
     for row in rows:
         meta = json.loads(row["extra_info_json"])
         sample = meta["sample_id"]
@@ -271,6 +275,10 @@ def load_global_contexts(*, scenes_path: str | Path,
         visible = "\n".join(m.get("content", "") for m in row.get("prompt", []))
         focused, scope_audit = project_reference_context(full, scene, visible)
         scope_counts.update(scope_audit)
+        v4_wire = encode_context(focused)
+        v4_wire_chars.append(len(compact_json(v4_wire)))
+        focused = compact_reference_ids(focused)
+        focused["task_graph"] = compact_task_graph(focused["task_graph"])
         contexts[sample] = focused
         context_chars.append(len(compact_json(full)))
         v3_wire = encode_context(full)
@@ -278,16 +286,23 @@ def load_global_contexts(*, scenes_path: str | Path,
         wire = encode_context(focused)
         wire_chars.append(len(compact_json(wire)))
         visible_chars.append(len(visible))
+        judge_visible, visible_mode = compact_visible_prompt(visible)
+        judge_visible_chars.append(len(judge_visible))
+        visible_modes[visible_mode] += 1
+        v4_input_chars.append(10099 + len(compact_json({"main_visible_prompt": visible, "evaluator_only_global_context": v4_wire, "candidate_action": ""})))
+        v5_input_chars.append(len(SYSTEM_RUBRIC) + len(compact_json({"main_visible_prompt": judge_visible, "evaluator_only_global_context": wire, "candidate_action": ""})))
         for name, value in full.items():
             if name in ("schema", "decision_round"):
                 continue
-            stats = modules.setdefault(name, {"raw": [], "v3_wire": [], "wire": []})
+            stats = modules.setdefault(name, {"raw": [], "v3_wire": [], "v4_wire": [], "wire": []})
             stats["raw"].append(len(compact_json(value)))
             stats["v3_wire"].append(len(compact_json(v3_wire[name])))
+            stats["v4_wire"].append(len(compact_json(v4_wire[name])))
             stats["wire"].append(len(compact_json(wire[name])))
-        stats = modules.setdefault("identifier_aliases", {"raw": [], "v3_wire": [], "wire": []})
+        stats = modules.setdefault("identifier_aliases", {"raw": [], "v3_wire": [], "v4_wire": [], "wire": []})
         stats["raw"].append(0)
         stats["v3_wire"].append(len(compact_json(v3_wire.get("identifier_aliases", {}))))
+        stats["v4_wire"].append(len(compact_json(v4_wire.get("identifier_aliases", {}))))
         stats["wire"].append(len(compact_json(wire.get("identifier_aliases", {}))))
     if len(contexts) != len(rows):
         raise ValueError("Duplicate Global Judge sample_id")
@@ -304,7 +319,14 @@ def load_global_contexts(*, scenes_path: str | Path,
         "private_context_chars": lengths(context_chars),
         "v3_wire_context_chars": lengths(v3_wire_chars),
         "wire_context_chars": lengths(wire_chars),
-        "v4_vs_v3_savings_pct": round(100 * (1 - sum(wire_chars) / sum(v3_wire_chars)), 2) if v3_wire_chars else 0.0,
+        "v4_wire_context_chars": lengths(v4_wire_chars),
+        "v4_vs_v3_savings_pct": round(100 * (1 - sum(v4_wire_chars) / sum(v3_wire_chars)), 2) if v3_wire_chars else 0.0,
+        "v5_vs_v4_savings_pct": round(100 * (1 - sum(wire_chars) / sum(v4_wire_chars)), 2) if v4_wire_chars else 0.0,
+        "judge_visible_prompt_chars": lengths(judge_visible_chars),
+        "judge_visible_projection_counts": dict(visible_modes),
+        "system_rubric_chars": {"v4": 10099, "v5": len(SYSTEM_RUBRIC)},
+        "judge_input_chars_without_candidate": {"v4": lengths(v4_input_chars), "v5": lengths(v5_input_chars)},
+        "judge_input_v5_vs_v4_savings_pct": round(100 * (1 - sum(v5_input_chars) / sum(v4_input_chars)), 2) if v4_input_chars else 0.0,
         "reference_scope_counts": dict(scope_counts),
         "mean_context_savings_pct": round(100 * (1 - sum(wire_chars) / sum(context_chars)), 2) if context_chars else 0.0,
         "main_visible_prompt_chars": lengths(visible_chars),
