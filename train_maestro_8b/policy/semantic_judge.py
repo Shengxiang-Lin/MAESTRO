@@ -12,6 +12,10 @@ import time
 import requests
 
 
+class JudgeRequestError(RuntimeError):
+    """Exhausted external Judge retries; not an error in candidate alignment."""
+
+
 class SemanticJudge:
     """Concurrent OpenAI-compatible HTTP judge with optional persistent cache."""
 
@@ -138,7 +142,7 @@ class SemanticJudge:
                                    started=started, status=status, usage=usage)
             if attempt < self.retries:
                 time.sleep(min(2 ** attempt, 4))
-        raise RuntimeError(
+        raise JudgeRequestError(
             f"Semantic Judge failed after {self.retries + 1} attempts "
             f"({type(last_error).__name__}); refusing to invent a reward"
         ) from last_error

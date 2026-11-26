@@ -1,4 +1,4 @@
-"""Spawn-safe bridge to the existing v7 Global Judge (no new reward semantics)."""
+"""Spawn-safe bridge to the existing Global Judge (no new reward semantics)."""
 from __future__ import annotations
 
 import json
@@ -24,7 +24,8 @@ class AsyncGlobalReward:
 
     __name__ = "maestro_stage2_reward"
 
-    def __init__(self, *, prompts, contexts, judge_kwargs, num_generations, diagnostics_path):
+    def __init__(self, *, prompts, contexts, judge_kwargs, num_generations, diagnostics_path,
+                 skip_failed_groups=True):
         if set(prompts) != set(contexts):
             raise ValueError("Async reward context identity mismatch")
         self.prompts = prompts
@@ -32,6 +33,7 @@ class AsyncGlobalReward:
         self.judge_kwargs = judge_kwargs
         self.num_generations = num_generations
         self.diagnostics_path = str(diagnostics_path)
+        self.skip_failed_groups = skip_failed_groups
         self._lock = Lock()
         self._reward = None
 
@@ -62,6 +64,7 @@ class AsyncGlobalReward:
                     judge=make_global_judge(**self.judge_kwargs),
                     num_generations=self.num_generations,
                     diagnostics_path=self.diagnostics_path,
+                    skip_failed_groups=self.skip_failed_groups,
                 )
             return self._reward(
                 completions=completions, data_source=["maestro_stage4"] * n,
