@@ -27,7 +27,7 @@ class PipelineShellRoutingTests(unittest.TestCase):
             fake.write_text(
                 '#!/usr/bin/env bash\n'
                 'set -e\n'
-                'if [[ "$1" == "-" ]]; then exec "$TEST_REAL_PYTHON" "$@"; fi\n'
+                'if [[ "$1" == "-" || "$*" == "-m train_maestro_8b.policy.config_options "* ]]; then exec "$TEST_REAL_PYTHON" "$@"; fi\n'
                 'printf "FAKE_PYTHON %s\\n" "$*"\n'
                 'if [[ "$*" == *"--max_train_rows"* ]]; then\n'
                 '  last=""\n'
@@ -89,8 +89,10 @@ class PipelineShellRoutingTests(unittest.TestCase):
                     else:
                         self.assertNotIn("--role ensure", result.stdout)
                     self.assertIn("--judge_model deepseek-v4.1-flash-1017", result.stdout)
-                    self.assertNotIn("--micro_batch_size", result.stdout)
-                    self.assertNotIn("--gradient_accumulation_steps", result.stdout)
+                    self.assertIn("--micro_batch_size 1", result.stdout)
+                    self.assertIn("--gradient_accumulation_steps 8", result.stdout)
+                    self.assertIn("--epochs 1", result.stdout)
+                    self.assertIn("--judge_workers 8", result.stdout)
 
     def test_nonempty_overrides_are_forwarded(self):
         with TemporaryDirectory() as tmp:
@@ -102,7 +104,9 @@ class PipelineShellRoutingTests(unittest.TestCase):
             bin_dir.mkdir()
             fake = bin_dir / "python"
             fake.write_text(
-                '#!/usr/bin/env bash\nprintf "FAKE_PYTHON %s\\n" "$*"\n',
+                '#!/usr/bin/env bash\n'
+                'if [[ "$*" == "-m train_maestro_8b.policy.config_options "* ]]; then exec "$TEST_REAL_PYTHON" "$@"; fi\n'
+                'printf "FAKE_PYTHON %s\\n" "$*"\n',
                 encoding="utf-8",
             )
             fake.chmod(0o755)
@@ -114,6 +118,9 @@ class PipelineShellRoutingTests(unittest.TestCase):
                 "DA_MICRO_BATCH": "2",
                 "DA_GRAD_ACCUM": "16",
                 "GRPO_JUDGE_MODEL": "qwen3.7-flash",
+                "GRPO_EPOCHS": "2",
+                "GRPO_JUDGE_WORKERS": "3",
+                "TEST_REAL_PYTHON": sys.executable,
                 "STAGE1_BELIEF_ADAPTER": "/tmp/test-adapter",
                 "PATH": str(bin_dir) + os.pathsep + env.get("PATH", ""),
             })
@@ -126,6 +133,10 @@ class PipelineShellRoutingTests(unittest.TestCase):
             self.assertIn("--micro_batch_size 2", result.stdout)
             self.assertIn("--gradient_accumulation_steps 16", result.stdout)
             self.assertIn("--stage1_belief_adapter /tmp/test-adapter", result.stdout)
+            self.assertIn("--epochs 2", result.stdout)
+            self.assertIn("--judge_workers 3", result.stdout)
+            self.assertIn("--micro-batch-size 2", result.stdout)
+            self.assertIn("--gradient-accumulation-steps 16", result.stdout)
 
 
 if __name__ == "__main__":

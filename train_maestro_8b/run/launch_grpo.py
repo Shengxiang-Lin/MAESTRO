@@ -100,25 +100,26 @@ def main(argv=None):
     p.add_argument("--startup-timeout", type=float, default=600)
     p.add_argument("--gpu-memory-utilization", type=float, default=None)
     p.add_argument("--num-generations", type=int, default=None)
+    p.add_argument("--micro-batch-size", type=int, default=None)
+    p.add_argument("--gradient-accumulation-steps", type=int, default=None)
     p.add_argument("--config", type=Path, default=runtime.DEFAULT_CONFIG)
     p.add_argument("--model", type=Path, default=None, help="Optional model path shared by server/trainer")
     p.add_argument("--dry-run", action="store_true")
     args, extra = p.parse_known_args(argv)
     if extra and extra[0] == "--":
         extra.pop(0)
-    cfg = runtime.load_config(args.config)
-    if args.model is not None:
-        cfg["paths"]["model"] = runtime.repo_path(args.model)
-    # These server overrides mirror the trainer CLI so that a managed server
-    # never silently launches with a different KV budget or group capacity.
-    if args.gpu_memory_utilization is not None:
-        if not 0 < args.gpu_memory_utilization <= 1:
-            p.error("--gpu-memory-utilization must be in (0, 1]")
-        cfg["rollout"]["gpu_memory_utilization"] = args.gpu_memory_utilization
-    if args.num_generations is not None:
-        if args.num_generations < 2:
-            p.error("--num-generations must be >= 2")
-        cfg["rollout"]["max_num_seqs"] = max(cfg["rollout"]["max_num_seqs"], args.num_generations)
+    overrides = {}
+    for value, section, key in (
+        (args.model, "paths", "model"),
+        (args.gpu_memory_utilization, "rollout", "gpu_memory_utilization"),
+        (args.num_generations, "rollout", "num_generations"),
+        (args.micro_batch_size, "training", "per_device_train_batch_size"),
+        (args.gradient_accumulation_steps, "training", "gradient_accumulation_steps"),
+    ):
+        if value is not None:
+            overrides[(section, key)] = value
+    cfg = runtime.load_config(args.config, overrides=overrides)
+    runtime.batch_plan(cfg)
     if args.role in ("ensure", "stop", "health"):
         if extra or args.dry_run:
             p.error("service management does not take training args or --dry-run")

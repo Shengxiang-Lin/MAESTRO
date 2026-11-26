@@ -41,7 +41,7 @@ Inspect actual pilot rewards (including valid-only variance, per-dimension score
     bash train_maestro_8b/run/pipeline.sh audit-pilot
     python -m train_maestro_8b.data.audit_rewards --input /path/to/checkpoint
 
-Stage2 is Untrusted-only in every split (prepared schema v3). Existing mixed-source data must be rebuilt once (`SKIP_COMPLETED=0 bash train_maestro_8b/run/pipeline.sh prepare-grpo`). The original unified export and Stage1 data are unchanged. The default 4-GPU setup uses GPU 0 for vLLM and GPUs 1–3 for DDP, per-device batch 1, accumulation 8, K=8, 24 completions and 3 prompts per optimizer step. Pilot and full checkpoints use `stage2-global-v2-untrusted-{pilot,grpo}` to isolate old mixed-source runs.
+Stage2 is Untrusted-only in every split (prepared schema v3). Existing mixed-source data must be rebuilt once (`SKIP_COMPLETED=0 bash train_maestro_8b/run/pipeline.sh prepare-grpo`). The original unified export and Stage1 data are unchanged. The checked-in topology uses GPU 0 for vLLM and GPU 1 for DDP; change distributed.train_gpus to 2 or 3 for three/four cards. Per-device batch 1, accumulation 8, K=8. Pilot and full checkpoints use `stage2-global-v2-untrusted-{pilot,grpo}` to isolate old mixed-source runs.
 
 ## Managed rollout server
 
@@ -50,3 +50,7 @@ Stage2 is Untrusted-only in every split (prepared schema v3). Existing mixed-sou
 ### FlashInfer compatibility
 
 On Python runtimes where `array.array[int]` is unsupported, both managed and manual vLLM startup apply a narrowly scoped, idempotent repair to the known `_fd_ancillary` return annotation in the installed `flashinfer/comm/fd_exchange.py`, if that exact eager annotation is present. The original is saved beside it as `fd_exchange.py.bak`. Upstream-fixed versions, postponed annotations and dry runs are left untouched. No package upgrades, CUDA changes or communication-kernel modifications are performed. If necessary, restore the backup after stopping the server (or reinstall the original FlashInfer build). Use the same activated Python environment for the launcher and vLLM.
+
+## Configuration precedence
+
+`policy/grpo_config.yaml` owns Stage2 hyperparameter defaults (including epochs=1 and Judge workers=8). `DA_GRPO_CONFIG` selects a custom YAML. Only intentional overrides in `run/config.env` or exported variables such as `GRPO_EPOCHS=2` override it, with exported values winning. Direct Python CLI options override YAML only when supplied. `MODEL`, `DA_DATA`, and `DA_GRPO_CKPT` can override YAML paths; an explicit `RUN_ROOT` relocates default pipeline data/checkpoints. Pilot-only step/row/token overrides and operational settings remain in the shell. Preflight receives the same arguments as the actual trainer, including pilot overrides. `plan-gpus` reflects effective generation/microbatch/accumulation settings. To verify epochs without training: `bash train_maestro_8b/run/pipeline.sh preflight`.

@@ -251,13 +251,16 @@ def prepare(*, source_dir: Path = DEFAULT_SOURCE,
             seed: int = 17, train_ratio: float = 0.8, val_ratio: float = 0.1,
             split_map: Path | None = None,
             include_fallback: bool = False, strict_conflicts: bool = False,
-            tokenizer: str | None = None, max_prompt_tokens: int = 12288,
+            tokenizer: str | None = None, max_prompt_tokens: int | None = None,
             dry_run: bool = False, overwrite: bool = False,
             reuse_if_unchanged: bool = False, progress: bool = False) -> dict:
     source = absolute(source_dir)
     output = absolute(output_dir)
     if source == output or source in output.parents:
         raise ValueError("Stage2 output must not overlap canonical source")
+    if max_prompt_tokens is None:
+        from train_maestro_8b.policy.grpo_runtime import load_config
+        max_prompt_tokens = load_config()["rollout"]["max_prompt_tokens"]
     if max_prompt_tokens < 1:
         raise ValueError("max_prompt_tokens must be positive")
     decisions, teachers, scenes, manifest = load_unified(source, progress=progress)
@@ -373,12 +376,17 @@ def main(argv=None):
     p.add_argument("--include-fallback", action="store_true")
     p.add_argument("--strict-conflicts", action="store_true")
     p.add_argument("--tokenizer")
-    p.add_argument("--max-prompt-tokens", type=int, default=12288)
+    p.add_argument("--max-prompt-tokens", type=int, default=None)
+    p.add_argument("--config", type=Path, default=None,
+                   help="Stage2 YAML for the default prompt limit")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--overwrite", action="store_true")
     p.add_argument("--reuse-if-unchanged", action="store_true")
     p.add_argument("--no-progress", action="store_true")
     args = p.parse_args(argv)
+    if args.max_prompt_tokens is None and args.config is not None:
+        from train_maestro_8b.policy.grpo_runtime import load_config
+        args.max_prompt_tokens = load_config(args.config)["rollout"]["max_prompt_tokens"]
     print(json.dumps(prepare(
         source_dir=args.source_dir, output_dir=args.output_dir,
         reward_mode=args.reward_mode, seed=args.seed,

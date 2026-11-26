@@ -17,15 +17,13 @@ from pathlib import Path
 
 
 from train_maestro_8b.policy import grpo_runtime as runtime
+from train_maestro_8b.policy.config_options import OPTIONS, resolve_cli
 
 DEFAULT_CONFIG = runtime.DEFAULT_CONFIG
 
 
 def build_stage2_config(args):
-    cfg = runtime.load_config(args.config)
-    cfg["paths"]["model"] = Path(args.model).expanduser().resolve()
-    cfg["paths"]["train_parquet"] = Path(args.train_file).expanduser().resolve()
-    cfg["paths"]["output_dir"] = Path(args.output_dir).expanduser().resolve()
+    cfg = resolve_cli(args)
     # Bind reward-only context to the SAME frozen unified-derived train data.
     private = cfg["paths"]["train_parquet"].parent / "private"
     for name, filename in (
@@ -41,66 +39,6 @@ def build_stage2_config(args):
                 "do not mix an external Stage1/Stage4 file into Global Judge."
             )
         setattr(args, name, str(frozen))
-    cfg["training"]["epochs"] = args.epochs
-    cfg["training"]["max_steps"] = args.max_steps
-    cfg["training"]["learning_rate"] = args.lr
-    cfg["training"]["weight_decay"] = args.weight_decay
-    cfg["training"]["max_grad_norm"] = args.max_grad_norm
-    cfg["training"]["optim"] = args.optim
-    cfg["training"]["kl_coef"] = args.kl_coef
-    cfg["training"]["clip_range"] = args.clip_epsilon
-    cfg["training"]["warmup_ratio"] = args.warmup_ratio
-    cfg["training"]["seed"] = args.seed
-    cfg["model"]["lora_rank"] = args.lora_rank
-    cfg["model"]["lora_alpha"] = args.lora_alpha
-    cfg["training"]["save_steps"] = args.save_steps
-    cfg["training"]["logging_steps"] = args.logging_steps
-    cfg["rollout"]["temperature"] = args.temperature
-    cfg["rollout"]["num_generations"] = args.num_generations
-    if getattr(args, "micro_batch_size", None) is not None:
-        cfg["training"]["per_device_train_batch_size"] = args.micro_batch_size
-    if args.gradient_accumulation_steps is not None:
-        cfg["training"]["gradient_accumulation_steps"] = args.gradient_accumulation_steps
-    cfg["rollout"]["max_prompt_tokens"] = args.max_length
-    cfg["rollout"]["max_completion_tokens"] = args.max_new_tokens
-    cfg["rollout"]["max_num_seqs"] = max(
-        cfg["rollout"]["max_num_seqs"], args.num_generations,
-    )
-    cfg["rollout"]["gpu_memory_utilization"] = args.vllm_memory_utilization
-    cfg["judge"]["workers"] = args.judge_workers
-    cfg["judge"]["model"] = args.judge_model
-    cfg["judge"]["api_key_env"] = args.judge_api_key_env
-    cfg["judge"]["registry"] = str(Path(args.judge_registry).expanduser().resolve())
-    # Always resolve the selected Judge from the shared registry. Do not
-    # special-case an old default model: CLI/environment overrides must use
-    # the selected entry's actual endpoint and backend.
-    import yaml
-    models = yaml.safe_load(
-        Path(cfg["judge"]["registry"]).read_text(encoding="utf-8")
-    ).get("models", {})
-    info = models.get(args.judge_model, {})
-    if info.get("backend") != "api" or info.get("api_type") != "openai":
-        raise ValueError(
-            f"DA Stage2 Judge {args.judge_model!r} must be an "
-            "OpenAI-compatible API model in model_config.yaml"
-        )
-    cfg["judge"]["base_url"] = info["base_url"]
-    if not cfg["judge"]["base_url"].startswith("https://"):
-        raise ValueError("Judge endpoint must use HTTPS")
-    if (args.max_length + args.max_new_tokens > cfg["model"]["max_seq_length"]
-            or args.max_length < 1 or args.max_new_tokens < 1):
-        raise ValueError("Stage2 prompt+generation exceeds Qwen3 context")
-    if args.num_generations < 2 or cfg["training"]["gradient_accumulation_steps"] < 1 or cfg["training"]["per_device_train_batch_size"] < 1:
-        raise ValueError("DA GRPO requires >=2 candidates and >=1 prompt group")
-    if (args.epochs <= 0 or args.max_steps == 0 or args.lr <= 0
-            or args.max_grad_norm <= 0 or args.weight_decay < 0
-            or args.judge_workers < 1 or not 0 < args.vllm_memory_utilization < 1
-            or args.lora_rank < 1 or args.lora_alpha < 1
-            or args.optim != "adamw_8bit" or args.temperature != 1.0
-            or not 0 <= args.clip_epsilon < 1 or args.kl_coef < 0
-            or not 0 <= args.warmup_ratio < 1
-            or args.save_steps < 1 or args.logging_steps < 1):
-        raise ValueError("Invalid Stage2 DA training settings")
     runtime.batch_plan(cfg)  # Validate global completions divisible by G.
     return cfg
 
@@ -340,48 +278,21 @@ def run(args):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--config", default=str(DEFAULT_CONFIG))
-    p.add_argument("--model", required=True)
-    p.add_argument("--train_file", required=True,
-                   help="Stage2-specific train.parquet prepared from unified Environment decisions")
-    p.add_argument("--output_dir", required=True)
+    p.add_argument("--model", default=None)
+    p.add_argument("--train_file", default=None)
+    p.add_argument("--output_dir", default=None)
+    for dest, _, _, _, converter in OPTIONS:
+        p.add_argument("--" + dest, type=converter, default=None,
+                       help="Override the value in grpo_config.yaml")
     p.add_argument("--max_train_rows", type=int, default=0)
     p.add_argument("--stage1_belief_adapter", default=None,
                    help="Optional Stage1 PEFT adapter directory; loads weights into the existing LoRA")
-    p.add_argument("--epochs", type=float, default=3.0)
-    p.add_argument("--max_steps", type=int, default=-1)
-    p.add_argument("--num_generations", type=int, default=8)
-    p.add_argument("--gradient_accumulation_steps", type=int, default=None,
-                   help="Actual optimizer gradient accumulation steps, per training GPU")
-    p.add_argument("--micro_batch_size", type=int, default=None,
-                   help="Completion micro-batch per training GPU")
-    p.add_argument("--max_length", type=int, default=12288)
-    p.add_argument("--max_new_tokens", type=int, default=4096)
-    p.add_argument("--vllm_memory_utilization", type=float, default=0.70)
-    p.add_argument("--lr", type=float, default=5e-5)
-    p.add_argument("--temperature", type=float, default=1.0)
-    p.add_argument("--lora_rank", type=int, default=32)
-    p.add_argument("--lora_alpha", type=int, default=64)
-    p.add_argument("--optim", default="adamw_8bit")
-    p.add_argument("--kl_coef", type=float, default=0.01)
-    p.add_argument("--clip_epsilon", type=float, default=0.2)
-    p.add_argument("--warmup_ratio", type=float, default=0.03)
-    p.add_argument("--seed", type=int, default=42)
-    p.add_argument("--weight_decay", type=float, default=0.01)
-    p.add_argument("--max_grad_norm", type=float, default=1.0)
-    p.add_argument("--save_steps", type=int, default=50)
-    p.add_argument("--logging_steps", type=int, default=1)
-    p.add_argument("--judge_registry", default="config/model_config.yaml")
-    p.add_argument("--judge_model", default="deepseek-v4.1-flash-1017")
-    p.add_argument("--judge_api_key_env", default="DASHSCOPE_API_KEY")
-    p.add_argument("--judge_workers", type=int, default=4)
     p.add_argument("--scenes_file", default=None,
                    help="Prepared private Scene path, inferred from train_file")
     p.add_argument("--claim_states", default=None,
                    help="Prepared claim snapshot path, inferred from train_file")
     p.add_argument("--decision_states", default=None,
                    help="Local private pre-action state sidecar, never sent to policy/Judge")
-    p.add_argument("--judge_timeout", type=float, default=90.0)
-    p.add_argument("--judge_retries", type=int, default=2)
     p.add_argument("--judge_cache_jsonl", default=None)
     p.add_argument("--check", action="store_true")
     p.add_argument("--test_judge", action="store_true")

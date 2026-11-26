@@ -17,19 +17,19 @@ class Stage2DistributedTests(unittest.TestCase):
     def setUp(self):
         self.cfg = grpo_runtime.load_config()
 
-    def test_default_four_gpu_topology_and_batch(self):
+    def test_default_two_gpu_topology_and_batch(self):
         self.assertEqual(self.cfg["distributed"]["vllm_mode"], "server")
-        self.assertEqual(self.cfg["distributed"]["train_gpus"], 3)
+        self.assertEqual(self.cfg["distributed"]["train_gpus"], 1)
         rollout, _ = topology(self.cfg, "serve")
         trainer, _ = topology(self.cfg, "train")
         self.assertEqual(rollout, ["0"])
-        self.assertEqual(trainer, ["1", "2", "3"])
+        self.assertEqual(trainer, ["1"])
         self.assertTrue(set(rollout).isdisjoint(trainer))
         plan = grpo_runtime.batch_plan(self.cfg)
         self.assertEqual(plan["per_device_train_batch_size"], 1)
         self.assertEqual(plan["gradient_accumulation_steps"], 8)
-        self.assertEqual(plan["prompts_per_step"], 3)
-        self.assertEqual(plan["global_completions_per_step"], 24)
+        self.assertEqual(plan["prompts_per_step"], 1)
+        self.assertEqual(plan["global_completions_per_step"], 8)
         self.assertIsNone(plan["generation_batch_size"])
 
     def test_original_gpu_order_can_still_be_configured(self):
@@ -60,7 +60,7 @@ class Stage2DistributedTests(unittest.TestCase):
     def test_4gpu_three_trainer_topology_and_microbatch_scaling(self):
         cfg = deepcopy(self.cfg)
         # With four physical cards use rollout 0 + trainers 1..3.
-        # Keep the default topology and vary batch size and accumulation.
+        # Override the default topology and vary batch size and accumulation.
         cfg["distributed"].update({
             "rollout_gpu": 0, "train_gpu_start": 1, "train_gpus": 3,
         })
