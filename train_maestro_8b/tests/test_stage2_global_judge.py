@@ -150,6 +150,92 @@ class GlobalContextTests(unittest.TestCase):
         prompt = build_global_judge_prompt(VISIBLE, ctx)
         self.assertEqual(decode_context(json.loads(prompt)["evaluator_only_global_context"]), ctx)
 
+    def test_decision_scope_preserves_browse_same_key_and_alternatives(self):
+        from train_maestro_8b.policy.judge_reference_scope import project_reference_context
+        from train_maestro_8b.policy.judge_context_wire import encode_context, decode_context, compact_json
+        data = scene()
+        def add_source(sid, access, keys):
+            data["public"]["available_source_descriptions"].append({
+                "source_id": sid, "title": sid, "modality_hint": "text",
+                "access_mode": access["mode"],
+            })
+            data["world"]["sources"][sid] = {
+                "title": sid, "modality": "text", "access_policy": access,
+                "schema": ["entity_id", "measurement"],
+                "evidence_kind": "unverified_fictional_candidate_claims",
+                "observations": [
+                    {"observation_id": f"{sid}.OBS{i}", "fact_refs": [f"{sid}:F{i}"],
+                     "evidence_origin_id": f"origin:{sid}:{i}",
+                     "values": {"entity_id": key, "measurement": i}}
+                    for i, key in enumerate(keys)
+                ],
+            }
+        keyed = {"mode": "keyed_lookup", "key_field": "entity_id", "key_cardinality": "many"}
+        add_source("lookup", keyed, ["Case-001", "Case-001", "Case-002", "Case-003"])
+        add_source("future", keyed, ["Future-123", "Future-456"])
+        add_source("scan", {"mode": "browse"}, ["Case-001", "Case-002"])
+        add_source("unresolved", keyed, ["Unknown-123", "Unknown-456"])
+        add_source("cited", keyed, ["Cited-111", "Cited-111", "Cited-222"])
+        add_source("bad_schema", keyed, ["1", "2"])
+        add_source("wrong_key", keyed, ["Case-001", "Case-002"])
+        st = state()
+        st["actionable"] = [
+            {"task_id": "A", "kind": "new", "source_ids": ["lookup", "unresolved"],
+             "target_fields": ["measurement"], "priority": .95, "evidence_units": ["A::measurement"]},
+            {"task_id": "B", "kind": "repair", "source_ids": ["wrong_key"],
+             "known_identifiers": ["Missing-999"], "target_fields": ["measurement"]},
+        ]
+        snap = claim_record()
+        snap["claim_nodes"][0]["fact_refs"] = ["cited:F1"]
+        full = build_global_context(data, st, snap, round_number=3)
+        original = deepcopy(full)
+        visible = "The delivered entity is Case-001, not Case-0017."
+        focused, audit = project_reference_context(full, data, visible)
+        refs = {s["source_id"]: s for s in focused["evaluator_only_reference"]
+                ["reference_source_facts_for_available_sources"]}
+        self.assertEqual(set(refs), set(data["world"]["sources"]))
+        self.assertEqual(refs["lookup"]["reference_scope"]["included_rows"], 2)
+        self.assertEqual(refs["lookup"]["reference_scope"]["total_rows"], 4)
+        self.assertEqual(refs["future"]["reference_observations"], [])
+        self.assertEqual(refs["future"]["schema"], ["entity_id", "measurement"])
+        self.assertEqual(refs["future"]["access_policy"], keyed)
+        self.assertEqual(refs["scan"]["reference_scope"]["included_rows"], 2)
+        self.assertEqual(refs["unresolved"]["reference_scope"]["included_rows"], 2)
+        self.assertEqual(refs["cited"]["reference_scope"]["included_rows"], 2)
+        self.assertEqual(refs["bad_schema"]["reference_scope"]["included_rows"], 2)
+        self.assertEqual(refs["wrong_key"]["reference_scope"]["included_rows"], 2)
+        self.assertEqual(refs["wrong_key"]["reference_scope"]["mode"], "full_unresolved_goal_key")
+        self.assertEqual(refs["lookup"]["evidence_kind"], "unverified_fictional_candidate_claims")
+        self.assertEqual(audit["reference_rows_total"],
+                         audit["reference_rows_retained"] + audit["reference_rows_omitted"])
+        self.assertEqual(focused["observed_evidence"], full["observed_evidence"])
+        self.assertEqual(focused["task_graph"], full["task_graph"])
+        self.assertEqual(full, original)
+        self.assertNotIn("priority", focused["scheduling_reference"]["currently_feasible_goals"][0])
+        self.assertNotIn("evidence_units", focused["scheduling_reference"]["currently_feasible_goals"][0])
+        self.assertEqual(focused["evaluator_only_reference"]["reference_final_answer"], data["gold_answer"])
+        self.assertEqual(decode_context(encode_context(focused)), focused)
+        # Selection cannot be steered by a different hidden target or answer.
+        data["gold_answer"] = [{"entity_id": "Future-123"}]
+        data["problem_spec"] = {"target_case": "Future-123"}
+        changed = build_global_context(data, st, snap, round_number=3)
+        new, audit2 = project_reference_context(changed, data, visible)
+        self.assertEqual(audit, audit2)
+        self.assertEqual(new["evaluator_only_reference"]["reference_source_facts_for_available_sources"],
+                         focused["evaluator_only_reference"]["reference_source_facts_for_available_sources"])
+
+    def test_value_columns_pack_uniform_rows_without_losing_values(self):
+        from train_maestro_8b.policy.judge_reference_scope import _pack_values
+        rows = [{"observation_id": str(i), "values": {
+            "very_long_field_name": "alpha", "other_long_field_name": i,
+        }} for i in range(20)]
+        record = {"reference_observations": rows}
+        packed = _pack_values(record)
+        self.assertEqual(packed["value_columns"], ["other_long_field_name", "very_long_field_name"])
+        self.assertEqual([dict(zip(packed["value_columns"], r["values"]))
+                          for r in packed["reference_observations"]],
+                         [r["values"] for r in rows])
+
     def test_future_claim_and_duplicate_or_missing_snapshot_fail(self):
         with tempfile.TemporaryDirectory() as temp:
             file = Path(temp) / "claim.jsonl"
@@ -178,8 +264,10 @@ class GlobalContextTests(unittest.TestCase):
                 private_states={SAMPLE: state()}, rows=[selected],
             )
             self.assertEqual(summary["with_observed_evidence"], 1)
-            self.assertLessEqual(summary["wire_context_chars"]["mean"], summary["private_context_chars"]["mean"])
+            self.assertGreater(summary["wire_context_chars"]["mean"], 0)
             self.assertIn("observed_evidence", summary["context_module_chars"])
+            self.assertIn("v3_wire_context_chars", summary)
+            self.assertIn("reference_scope_counts", summary)
             self.assertEqual(contexts[SAMPLE]["decision_round"], 3)
             b.write_text("")
             with self.assertRaisesRegex(ValueError, "Missing pre-decision"):

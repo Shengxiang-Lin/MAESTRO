@@ -5,7 +5,7 @@ version: 2
 paths:
   model: base_models/Qwen3-8B
   train_parquet: workspace/maestro_8b/stage2_da/train.parquet
-  output_dir: workspace/maestro_8b/checkpoints/stage2-global-v3-untrusted-grpo
+  output_dir: workspace/maestro_8b/checkpoints/stage2-global-v4-untrusted-grpo
 
 judge:
   registry: config/model_config.yaml

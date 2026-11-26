@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from collections import Counter
 from copy import deepcopy
-import json
 import re
 
 from train_maestro_8b.policy.judge_context_wire import compact_json
@@ -57,7 +56,7 @@ def _row_refs(row):
                          row.get("evidence_origin_id")]))
 
 
-def _scope_rows(source, rows, *, sid, active, reported, refs, visible_text, exact):
+def _scope_rows(source, rows, *, sid, active, reported, refs, visible_text, exact, goal_keys):
     policy = source.get("access_policy") or {}
     if not isinstance(policy, dict) or policy.get("mode") != "keyed_lookup":
         return rows, "full_open_or_unknown_access"
@@ -70,6 +69,8 @@ def _scope_rows(source, rows, *, sid, active, reported, refs, visible_text, exac
            for r in rows):
         return rows, "full_unknown_key_schema"
     keys = {r["values"][key_field] for r in rows}
+    if goal_keys and not any(k.casefold() in goal_keys for k in keys):
+        return rows, "full_unresolved_goal_key"
     selected_keys = {k for k in keys if _visible_key_match(k, visible_text, exact)}
     # A cited row anchors its key even when the visible report paraphrases
     # the identifier or supplies a contradictory value. Preserve every
@@ -124,6 +125,12 @@ def project_reference_context(context: dict, scene: dict, visible_prompt: str) -
                                 claim.get("valid_scope")])}
     exact.update(s.casefold() for goal in goals for s in _strings(goal.get("known_identifiers")))
     visible_text = visible_prompt.casefold()
+    goal_keys_by_source = {}
+    for goal in goals:
+        for sid in _strings(goal.get("source_ids")):
+            goal_keys_by_source.setdefault(sid, set()).update(
+                s.casefold() for s in _strings(goal.get("known_identifiers"))
+            )
     catalog = {s["source_id"]: s for s in projected.get("source_catalog", [])
                if s.get("source_id")}
     audit = Counter()
@@ -134,7 +141,8 @@ def project_reference_context(context: dict, scene: dict, visible_prompt: str) -
         if visible_prompt:
             selected, mode = _scope_rows(source, rows, sid=sid, active=active,
                                          reported=reported, refs=refs,
-                                         visible_text=visible_text, exact=exact)
+                                         visible_text=visible_text, exact=exact,
+                                         goal_keys=goal_keys_by_source.get(sid, set()))
         else:
             selected, mode = rows, "full_no_visible_prompt"
         audit["reference_rows_total"] += len(rows)
