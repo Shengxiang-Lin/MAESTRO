@@ -15,6 +15,7 @@ import json
 from pathlib import Path
 
 from train_maestro_8b.policy.judge_context_wire import compact_json, encode_context
+from train_maestro_8b.policy.judge_reference_scope import project_reference_context
 
 SCHEMA = "maestro.global_evidence_context.v2"
 CLAIM_SCHEMA = "claim_source_dependency"
@@ -243,6 +244,8 @@ def load_global_contexts(*, scenes_path: str | Path,
         raise ValueError("Duplicate Scene in Global Judge source")
     snapshots = index_claim_snapshots(claim_states_path)
     contexts, count = {}, Counter()
+    context_chars, v3_wire_chars, wire_chars = [], [], []
+    modules, visible_chars, scope_counts = {}, [], Counter()
     for row in rows:
         meta = json.loads(row["extra_info_json"])
         sample = meta["sample_id"]
@@ -262,28 +265,32 @@ def load_global_contexts(*, scenes_path: str | Path,
             count["round_one_no_report"] += 1
         else:
             count["with_observed_evidence"] += 1
-        contexts[sample] = build_global_context(
+        full = build_global_context(
             scene, private_states[sample], snap, round_number=rnd,
         )
-    if len(contexts) != len(rows):
-        raise ValueError("Duplicate Global Judge sample_id")
-    context_chars = [len(compact_json(ctx)) for ctx in contexts.values()]
-    wire_chars, modules, visible_chars = [], {}, []
-    for row in rows:
-        meta = json.loads(row["extra_info_json"])
-        ctx = contexts[meta["sample_id"]]
-        wire = encode_context(ctx)
+        visible = "\n".join(m.get("content", "") for m in row.get("prompt", []))
+        focused, scope_audit = project_reference_context(full, scene, visible)
+        scope_counts.update(scope_audit)
+        contexts[sample] = focused
+        context_chars.append(len(compact_json(full)))
+        v3_wire = encode_context(full)
+        v3_wire_chars.append(len(compact_json(v3_wire)))
+        wire = encode_context(focused)
         wire_chars.append(len(compact_json(wire)))
-        visible_chars.append(sum(len(m.get("content", "")) for m in row.get("prompt", [])))
-        for name, value in ctx.items():
+        visible_chars.append(len(visible))
+        for name, value in full.items():
             if name in ("schema", "decision_round"):
                 continue
-            stats = modules.setdefault(name, {"raw": [], "wire": []})
+            stats = modules.setdefault(name, {"raw": [], "v3_wire": [], "wire": []})
             stats["raw"].append(len(compact_json(value)))
+            stats["v3_wire"].append(len(compact_json(v3_wire[name])))
             stats["wire"].append(len(compact_json(wire[name])))
-        stats = modules.setdefault("identifier_aliases", {"raw": [], "wire": []})
+        stats = modules.setdefault("identifier_aliases", {"raw": [], "v3_wire": [], "wire": []})
         stats["raw"].append(0)
+        stats["v3_wire"].append(len(compact_json(v3_wire.get("identifier_aliases", {}))))
         stats["wire"].append(len(compact_json(wire.get("identifier_aliases", {}))))
+    if len(contexts) != len(rows):
+        raise ValueError("Duplicate Global Judge sample_id")
     def lengths(values):
         ordered = sorted(values)
         n = len(ordered)
@@ -295,7 +302,10 @@ def load_global_contexts(*, scenes_path: str | Path,
         "max_private_context_chars": max(context_chars, default=0),
         "mean_private_context_chars": round(sum(context_chars) / max(1, len(context_chars))),
         "private_context_chars": lengths(context_chars),
+        "v3_wire_context_chars": lengths(v3_wire_chars),
         "wire_context_chars": lengths(wire_chars),
+        "v4_vs_v3_savings_pct": round(100 * (1 - sum(wire_chars) / sum(v3_wire_chars)), 2) if v3_wire_chars else 0.0,
+        "reference_scope_counts": dict(scope_counts),
         "mean_context_savings_pct": round(100 * (1 - sum(wire_chars) / sum(context_chars)), 2) if context_chars else 0.0,
         "main_visible_prompt_chars": lengths(visible_chars),
         "context_module_chars": {name: {k: lengths(v) for k, v in stats.items()}

@@ -22,7 +22,7 @@ After Stage1 exits, export DASHSCOPE_API_KEY securely, then run the Stage2 comma
 
     DA_PILOT_NEW_TOKENS=4096 bash train_maestro_8b/run/pipeline.sh stage2
 
-This checks the Stage1 adapter and shares its Scene split. Warm-start runs use workspace/maestro_8b/stage2_evidence and stage2-evidence-global-v3-untrusted-{pilot,grpo} checkpoints, isolated from pure GRPO. Stage2's underlying native TRL implementation is unchanged. The all command runs both stages sequentially; the rollout server is started only after Stage1 has finished.
+This checks the Stage1 adapter and shares its Scene split. Warm-start runs use workspace/maestro_8b/stage2_evidence and stage2-evidence-global-v4-untrusted-{pilot,grpo} checkpoints, isolated from pure GRPO. Stage2's underlying native TRL implementation is unchanged. The all command runs both stages sequentially; the rollout server is started only after Stage1 has finished.
 
 ## Pure GRPO control (no warm-start)
 
@@ -34,14 +34,14 @@ Optional diagnostics: `preflight` checks inputs and starts/reuses vLLM without t
 
 Default: BF16 LoRA rank 32 alpha 64, 8 generations per prompt, DAPO loss, KL 0.01, DeepSeek v4.1 Flash Judge. See policy/grpo_config.yaml for GPU placement and batch settings. Don't resume checkpoints across different initialization or reward objectives. Pilot must produce valid actions and nonzero within-group reward variance before full training.
 
-The v3 Judge uses fresh default cache/checkpoint names. Existing unified exports and Scene split maps can be reused. Do not resume a v1/v2 optimizer or use its cache. Review evidence findings, severity, uncapped reward and group variance in reward_diagnostics.jsonl before full training.
+The v4 Judge uses fresh default cache/checkpoint names. Existing unified exports and Scene split maps can be reused. Do not resume a v1/v2/v3 optimizer or use its cache. Review evidence findings, severity, uncapped reward and group variance in reward_diagnostics.jsonl before full training.
 
 Inspect actual pilot rewards (including valid-only variance, per-dimension scores and severity/cap counts):
 
     bash train_maestro_8b/run/pipeline.sh audit-pilot
     python -m train_maestro_8b.data.audit_rewards --input /path/to/checkpoint
 
-Stage2 is Untrusted-only in every split (prepared schema v3). Existing mixed-source data must be rebuilt once (`SKIP_COMPLETED=0 bash train_maestro_8b/run/pipeline.sh prepare-grpo`). The original unified export and Stage1 data are unchanged. The checked-in topology uses GPU 0 for vLLM and GPU 1 for DDP; change distributed.train_gpus to 2 or 3 for three/four cards. Per-device batch 1, accumulation 8, K=8. Pilot and full checkpoints use `stage2-global-v3-untrusted-{pilot,grpo}` to isolate old mixed-source runs.
+Stage2 is Untrusted-only in every split (prepared schema v3). Existing mixed-source data must be rebuilt once (`SKIP_COMPLETED=0 bash train_maestro_8b/run/pipeline.sh prepare-grpo`). The original unified export and Stage1 data are unchanged. The checked-in topology uses GPU 0 for vLLM and GPU 1 for DDP; change distributed.train_gpus to 2 or 3 for three/four cards. Per-device batch 1, accumulation 8, K=8. Pilot and full checkpoints use `stage2-global-v4-untrusted-{pilot,grpo}` to isolate old mixed-source runs.
 
 ## Managed rollout server
 
@@ -55,8 +55,21 @@ On Python runtimes where `array.array[int]` is unsupported, both managed and man
 
 `policy/grpo_config.yaml` owns Stage2 hyperparameter defaults (including epochs=1 and Judge workers=8). `DA_GRPO_CONFIG` selects a custom YAML. Only intentional overrides in `run/config.env` or exported variables such as `GRPO_EPOCHS=2` override it, with exported values winning. Direct Python CLI options override YAML only when supplied. `MODEL`, `DA_DATA`, and `DA_GRPO_CKPT` can override YAML paths; an explicit `RUN_ROOT` relocates default pipeline data/checkpoints. Pilot-only step/row/token overrides and operational settings remain in the shell. Preflight receives the same arguments as the actual trainer, including pilot overrides. `plan-gpus` reflects effective generation/microbatch/accumulation settings. To verify epochs without training: `bash train_maestro_8b/run/pipeline.sh preflight`.
 
-## Global Judge v3 compact context and usage
+## Global Judge v4 decision-focused reference and usage
 
-The full reference graph, observations, actual claim states/relations, provenance and available source facts remain intact. Only the evaluator wire representation changes: compact JSON, lossless column tables, long repeated identifier aliases, and zero-based recovery row references. The policy prompt, candidate count, format gate, score weights, severity caps and independent per-candidate requests are unchanged. v3 uses separate default cache and checkpoint paths; start a new run rather than resuming v2. Existing prepared Parquet is reusable. Preflight prints raw/wire character distributions and module sizes (not provider token counts). Every uncached HTTP attempt records provider usage, latency and status alongside its rank-specific cache (`*.usage.jsonl`), without prompts, actions or API keys. Missing usage is null, not zero. Run `bash train_maestro_8b/run/pipeline.sh audit-judge` to aggregate observed API tokens (including retries; cache hits require no request). Compare a v3 pilot with v2 before full training; compression/score parity on real data is not guaranteed by CPU tests.
+The student prompt, full reference Macro graph, delivered claims and their relations, final answer, scoring dimensions, severity caps and independent per-candidate requests stay unchanged. Judge-only reference World rows are now selected deterministically before candidate generation:
+- Browse or unknown access modes keep all rows; malformed or unsupported keyed schemas keep all rows.
+- Keyed lookup sources retain every row for a key grounded in the actual visible prompt, observed claim values/scope/subject, explicit goal identifiers or directly cited fact/observation/origin IDs. Same-key alternatives are never truncated.
+- Active or previously reported keyed sources with no matching grounded key, and unresolved explicit goal keys, retain all rows.
+- Unreported inactive keyed sources without a visible key retain their source entry, schema/access policy and provenance semantics, but defer raw rows. This is partial reference coverage, not a claim that omitted records do not exist or cannot be retrieved. The Judge must evaluate alternative valid lookups from their visible prerequisites, not punish missing evaluator data.
+- Remove heuristic priority and generated evidence-unit IDs from Judge goals; preserve actual constraints and opportunities. Remove repeated per-source visibility reminders and identical catalog metadata. Uniform source values use one shared column schema where smaller. The existing reversible v3 table/ID encoding is applied to the projected context, not the full World.
 
-For a no-API/no-vLLM context-size audit, run `bash train_maestro_8b/run/pipeline.sh audit-context` against existing prepared Stage2 data. It uses the same preflight context build and prints module-level raw/wire character lengths and main-visible-prompt lengths. It requires the installed training dependencies but does not load model weights.
+The complete World remains local. The v4 projection is intentionally selective (not globally lossless); same-group candidates share exactly one reference scope. Compare score quality with v3 before full training, especially alternative paths, completion and unresolved conflicts. Use a fresh v4 cache and checkpoint; do not resume v3 or older optimizers. Existing prepared Parquet remains reusable.
+
+Run:
+```bash
+bash train_maestro_8b/run/pipeline.sh audit-context
+bash train_maestro_8b/run/pipeline.sh pilot
+bash train_maestro_8b/run/pipeline.sh audit-judge
+```
+The first command requires installed dependencies but neither loads model weights nor launches vLLM/API. It prints full v2 raw, reconstructed v3 wire, v4 wire sizes, module breakdown and reference-row/scope counts. Actual API token usage and latency are recorded per uncached HTTP attempt, including retries, in rank-specific `*.usage.jsonl` files and aggregated by audit-judge. No provider token count is inferred from character counts; missing usage is null.
