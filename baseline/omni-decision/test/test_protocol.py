@@ -84,6 +84,25 @@ class ProtocolTests(unittest.TestCase):
         self.assertTrue(self.ledger.ready())
         self.assertEqual(self.ledger.evidence[0]["quote"], "Published in 2024")
 
+    def test_source_id_alone_and_unordered_disjoint_spans(self):
+        self.report["observations"][0]["text"] = "Year: 2024.\nNoise unrelated.\nSource: archive."
+        item = {"need_id":"n1","source_id":"r1.1:o1:1",
+                "span_ids":["s3","s1","s1"],"value":"2024","verdict":"sufficient"}
+        self.run_review([item])
+        self.assertTrue(self.ledger.ready())
+        atom = self.ledger.evidence[0]
+        self.assertEqual(atom["report_id"], "r1.1")
+        self.assertEqual(atom["quotes"], ["Year: 2024.\n", "Source: archive."])
+        self.assertNotIn("Noise unrelated", atom["quote"])
+
+    def test_report_only_source_id_resolves_without_report_id(self):
+        report = {"id":"r1.1","result":"Published in 2024"}
+        fake = FakeLLM({"updates":[{"need_id":"n1","source_id":"r1.1",
+            "span_ids":["s1"],"value":"2024","verdict":"sufficient"}]})
+        result = asyncio.run(review(fake,"year?",self.ledger.view(),[report]))
+        self.ledger.apply(result,[report])
+        self.assertTrue(self.ledger.ready())
+
     def test_unknown_span_rejected(self):
         item = {**self.update, "span_ids":["s99"]}
         item.pop("quote")

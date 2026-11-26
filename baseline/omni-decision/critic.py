@@ -77,7 +77,7 @@ async def initialize(llm, question, assets):
         "slot is blocking. Dependencies are true value dependencies, not execution order. "
         "Use unique IDs in dependency order. No values or answers yet. "
         "Respect entity, source, unit and precision constraints in descriptions.\n"
-        'Example: question asks for a person\\u0027s birth year plus a given number. '
+        'Example: find a birth year and add a given number. '
         '{"needs":[{"id":"n1","description":"Person name","kind":"fact","depends_on":[]},'
         '{"id":"n2","description":"Birth year of n1","kind":"fact","depends_on":["n1"]},'
         '{"id":"n3","description":"Requested final sum","kind":"computation","depends_on":["n2"]}]}\n'

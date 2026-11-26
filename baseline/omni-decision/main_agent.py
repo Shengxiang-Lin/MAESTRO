@@ -178,10 +178,6 @@ class OmniDecisionMainAgent(BaseMainAgent):
         self._gate["blocked_response"] = response
         return await self._replan_after_block(decision)
 
-    def _repair_context(self):
-        """Compact existing state; no new evidence or model role."""
-        return self._ledger.control_view()
-
     def _repair_prompt(self, candidate, allow_complete):
         models = self.masked_sub_models or self.sub_models
         mode = ("Revise the answer if the ledger already supports it, or delegate "
@@ -200,7 +196,7 @@ class OmniDecisionMainAgent(BaseMainAgent):
              if allow_complete else "") +
             "\n" + json.dumps({
                 "question": self.instruction, "assets": self.meta.get("modal_inputs", []),
-                "ledger": self._repair_context(), "rejected_answer": candidate,
+                "ledger": self._ledger.control_view(), "rejected_answer": candidate,
                 "block_reason": self._feedback,
                 "remaining_rounds": self.max_attempts - self.attempt,
                 "available_models": models,
@@ -217,7 +213,7 @@ class OmniDecisionMainAgent(BaseMainAgent):
         models = self.masked_sub_models or self.sub_models
         if not models:
             raise ValueError("no configured Sub-Agent model for repair")
-        state = self._repair_context()
+        state = self._ledger.control_view()
         targets = list(dict.fromkeys([*state["required_open"], *state["conflicts"]]))
         key = next((k for k in targets if all(
             self._ledger.usable(d) for d in self._ledger.needs[k]["depends_on"])), None)

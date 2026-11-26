@@ -179,6 +179,31 @@ class LedgerTests(unittest.TestCase):
                                   "value":"1994","quote":"1994","verdict":"sufficient"}]}, [report])
         self.assertFalse(self.l.usable("n1"))
 
+    def test_numeric_computation_cannot_be_supported_by_input_only(self):
+        self.l.add_needs([{"id":"n3","description":"Final requested calculation",
+                           "kind":"computation","depends_on":["n2"]}])
+        self.apply("r1","A")
+        self.apply("r2","24","n2")
+        report = {"id":"r3","observations":[{"id":"o1","text":"The age is 24.",
+                   "success":True}]}
+        update = {"need_id":"n3","report_id":"r3","source_id":"o1","value":"7180",
+                  "quote":"The age is 24.","verdict":"sufficient"}
+        self.l.apply({"updates":[update]}, [report])
+        self.assertFalse(self.l.usable("n3"))
+        self.assertEqual(self.l.evidence[-1]["state"], "partial")
+        report["observations"][0]["text"] = "Computed result: 7,180"
+        update["quote"] = "Computed result: 7,180"
+        self.l.apply({"updates":[update]}, [report])
+        self.assertTrue(self.l.ready())
+
+    def test_computation_numeric_check_respects_sign_and_token_boundaries(self):
+        from ledger import numeric_result_supported
+        self.assertFalse(numeric_result_supported("77", ["-77"]))
+        self.assertFalse(numeric_result_supported("77", ["177"]))
+        self.assertFalse(numeric_result_supported("77", ["77.5"]))
+        self.assertTrue(numeric_result_supported("-77", ["Result: −77"]))
+        self.assertTrue(numeric_result_supported("0.005", ["5e-3"]))
+
     def test_control_view_excludes_partial_and_historical_events(self):
         for i in range(10):
             self.apply(f"r{i}","unknown",label="partial")
