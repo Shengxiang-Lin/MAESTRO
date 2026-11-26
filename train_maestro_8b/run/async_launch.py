@@ -91,7 +91,7 @@ def wait_ready(proc, port, timeout):
 
 
 def default_output_dir(command, concurrency):
-    stem = "workspace/maestro_8b/checkpoints/stage2-global-v7-async-"
+    stem = "workspace/maestro_8b/checkpoints/stage2-global-v8-async-"
     return stem + (f"c{concurrency}" if command == "grpo" else "pilot")
 
 

@@ -434,14 +434,22 @@ class GlobalJudgeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_global_judge_response(response().replace('8.0', 'true'))
 
-    def test_severity_cap_and_strict_assessment(self):
+    def test_severity_diagnostic_only_and_strict_assessment(self):
         raw = json.loads(response())
-        for severity, cap in (("severe", .39), ("critical", .19)):
+        expected = parse_global_judge_response(response())["reward"]
+        for severity in ("none", "minor", "severe", "critical"):
             result = parse_global_judge_response(json.dumps({
                 **raw, "severity": severity, "severity_reason": "Disputed input used for B",
             }))
-            self.assertEqual(result["reward"], cap)
-            self.assertGreater(result["uncapped_reward"], cap)
+            self.assertEqual(result["severity"], severity)
+            self.assertEqual(result["reward"], expected)
+            self.assertEqual(result["uncapped_reward"], expected)
+            worse = parse_global_judge_response(json.dumps({
+                **raw, "severity": severity, "severity_reason": "Disputed input used for B",
+                "evidence_awareness": 2.0, "global_orchestration_quality": 2.0,
+            }))
+            self.assertAlmostEqual(worse["reward"], .10 + .15 * .8 + .35 * .2 + .40 * .2)
+            self.assertLess(worse["reward"], result["reward"])
         with self.assertRaises(ValueError):
             parse_global_judge_response(json.dumps({**raw, "severity": "severe"}))
         with self.assertRaises(ValueError):

@@ -1,4 +1,4 @@
-"""Inspect actual Global Judge v7 rollout rewards, not teacher similarity.
+"""Inspect actual Global Judge rollout rewards, not teacher similarity.
 
 Run with a checkpoint directory or an explicit reward_diagnostics JSONL.
 No LLM/GPU calls. Variance measures preference signal, not scoring accuracy.
@@ -24,14 +24,18 @@ def audit_diagnostics(path: str | Path) -> dict:
     severity, invalid = Counter(), Counter()
     rewards, valid_rewards, uncapped = [], [], []
     capped = cached = 0
+    rubric_version = None
+    supported = {RUBRIC_VERSION, "maestro.global_evidence_orchestration_judge.v7"}
     for file in files:
         with file.open(encoding="utf-8") as handle:
             for line in handle:
                 if not line.strip():
                     continue
                 row = json.loads(line)
-                if row.get("rubric_version") != RUBRIC_VERSION:
-                    raise ValueError("Do not mix old reward schemas with Global Judge v7")
+                version = row.get("rubric_version")
+                if version not in supported or (rubric_version is not None and version != rubric_version):
+                    raise ValueError("Audit one supported Global Judge rubric version at a time")
+                rubric_version = version
                 reward = float(row["reward"])
                 if not -1 <= reward <= 1:
                     raise ValueError("Invalid reward")
@@ -61,7 +65,7 @@ def audit_diagnostics(path: str | Path) -> dict:
         return {"count": len(values), "mean": round(mean(values), 6),
                 "std": round(pstdev(values), 6), "min": min(values), "max": max(values)} if values else None
     return {
-        "rubric_version": RUBRIC_VERSION,
+        "rubric_version": rubric_version,
         "files": len(files),
         "candidates": len(rewards),
         "valid_actions": len(valid_rewards),
