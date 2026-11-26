@@ -12,7 +12,7 @@ judge:
   model: deepseek-v4.1-flash-1017
   api_key_env: DASHSCOPE_API_KEY
   enable_thinking: false
-  workers: 4
+  workers: 8
 
 model:
   dtype: bfloat16
@@ -48,7 +48,7 @@ rollout:
 
 distributed:
   vllm_mode: server
-  train_gpus: 3
+  train_gpus: 1
   rollout_gpu: 0
   train_gpu_start: 1
   server_host: 127.0.0.1
@@ -57,7 +57,7 @@ distributed:
 training:
   per_device_train_batch_size: 1  # completion micro-batch PER training GPU
   gradient_accumulation_steps: 8  # 24 completions / 3 prompt groups globally
-  epochs: 3
+  epochs: 1
   max_steps: -1
   learning_rate: 0.00005
   weight_decay: 0.01
