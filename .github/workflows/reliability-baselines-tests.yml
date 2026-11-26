@@ -35,3 +35,9 @@ jobs:
 
       - name: SupervisorAgent CPU tests
         run: python -m unittest discover -s baseline/supervisor-agent -p 'test_*.py' -v
+
+      - name: Omni-Decision reducer, observations and critic tests
+        run: |
+          PYTHONPATH=baseline/omni-decision python -m unittest discover -s baseline/omni-decision/test -p 'test_ledger.py' -v
+          PYTHONPATH=baseline/omni-decision python -m unittest discover -s baseline/omni-decision/test -p 'test_evidence_reports.py' -v
+          PYTHONPATH=baseline/omni-decision python -m unittest discover -s baseline/omni-decision/test -p 'test_critic.py' -v

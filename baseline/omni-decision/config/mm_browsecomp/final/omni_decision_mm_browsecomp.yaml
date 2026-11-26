@@ -66,5 +66,5 @@ max_tasks: null
 max_attempts: 10
 max_concurrency: 10
 
-result_folder: "logs/mm_browsecomp_final/omni_decision_mm_browsecomp"
-trajectory_folder: "logs/mm_browsecomp_final/omni_decision_mm_browsecomp/trajectories"
+result_folder: "logs/mm_browsecomp_final/omni_decision/mm_browsecomp"
+trajectory_folder: "logs/mm_browsecomp_final/omni_decision/mm_browsecomp/trajectories"

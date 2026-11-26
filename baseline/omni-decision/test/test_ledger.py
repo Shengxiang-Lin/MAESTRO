@@ -13,6 +13,28 @@ class LedgerTests(unittest.TestCase):
             "value":val,"quote":val,"verdict":label,"reason":reason}]},
             [{"id":rid,"result":val}])
 
+    def test_open_need_revision_removes_only_spurious_dependencies(self):
+        self.l.revise_needs([
+            {"need_id":"n1","kind":"supplementary","reason":"Optional background"},
+            {"need_id":"n2","depends_on":[],"reason":"Independently supported value"}])
+        self.assertEqual(self.l.needs["n2"]["depends_on"], [])
+        self.assertFalse(self.l.needs["n1"]["blocking"])
+        self.apply("r1","1948","n2")
+        self.assertTrue(self.l.ready())
+
+    def test_revision_cannot_drop_live_prerequisite_or_rewrite_fact(self):
+        with self.assertRaises(ValueError):
+            self.l.revise_needs([{"need_id":"n1","kind":"supplementary","reason":"bad"}])
+        self.apply("r1","A")
+        with self.assertRaises(ValueError):
+            self.l.revise_needs([{"need_id":"n1","kind":"supplementary","reason":"bad"}])
+
+    def test_latest_partial_reason_visible_without_raw_source(self):
+        self.apply("r1","unknown",label="partial",reason="Required source not retrieved")
+        digest = self.l.control_view()["latest_judgments"]["n1"]
+        self.assertEqual(digest["reason"], "Required source not retrieved")
+        self.assertEqual(digest["state"], "partial")
+
     def test_conflict_resolution(self):
         self.apply("r1","Toyota")
         self.apply("r2","1937","n2")
