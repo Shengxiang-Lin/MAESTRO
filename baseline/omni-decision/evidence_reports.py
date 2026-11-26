@@ -45,6 +45,8 @@ def review_windows(reports):
         if not observations:
             yield [report]
             continue
+        # Conclusions are redundant claims when the actual observations are present.
+        report = {k: v for k, v in report.items() if k not in ("result", "summary")}
         window, size = [], 0
         for observation in observations:
             if window and size + len(observation["text"]) > WINDOW_CHARS:
@@ -58,3 +60,34 @@ def review_windows(reports):
 
 def planner_report(report):
     return {k: report[k] for k in ("id", "task", "status") if k in report}
+
+
+def split_reports(reports):
+    """Partition transport data without losing text or changing source IDs."""
+    if len(reports) > 1:
+        mid = len(reports) // 2
+        return [reports[:mid], reports[mid:]]
+    report = reports[0]
+    obs = report.get("observations", [])
+    if len(obs) > 1:
+        mid = len(obs) // 2
+        return [[{**report, "observations": obs[:mid]}],
+                [{**report, "observations": obs[mid:]}]]
+    if obs:
+        text = obs[0]["text"]
+        if len(text) < 2:
+            return []
+        mid = len(text) // 2
+        return [[{**report, "observations": [{**obs[0], "text": part}]}]
+                for part in (text[:mid], text[mid:])]
+    text = str(report.get("result", "")) + "\n" + str(report.get("summary", ""))
+    if len(text) < 2:
+        return []
+    mid = len(text) // 2
+    return [[{**report, "result": part, "summary": ""}]
+            for part in (text[:mid], text[mid:])]
+
+
+def empty_report_text(reports):
+    return [{**r, "result": "", "summary": "", "observations": [
+        {**o, "text": ""} for o in r.get("observations", [])]} for r in reports]

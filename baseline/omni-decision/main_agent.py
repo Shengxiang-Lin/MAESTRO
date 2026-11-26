@@ -9,6 +9,7 @@ from critic import (initialize, review, check_answer, recheck_pending,
                     ask_json, CriticOutputError)
 from ledger import EvidenceLedger
 from evidence_reports import tool_observations, review_windows, planner_report
+from context_budget import BudgetedLLM, ContextBudgetError
 
 
 class OmniDecisionMainAgent(BaseMainAgent):
@@ -19,6 +20,7 @@ class OmniDecisionMainAgent(BaseMainAgent):
     _gate: dict = PrivateAttr(default_factory=dict)
     _feedback: str = PrivateAttr(default="")
     _observations: dict = PrivateAttr(default_factory=dict)
+    _last_answer: str = PrivateAttr(default="")
 
     def reset(self, env_info):
         super().reset(env_info)
@@ -29,6 +31,7 @@ class OmniDecisionMainAgent(BaseMainAgent):
         self._gate = {}
         self._feedback = ""
         self._observations = {}
+        self._last_answer = ""
 
     def _update_context(self, action, params, result):
         super()._update_context(action, params, result)
@@ -39,6 +42,8 @@ class OmniDecisionMainAgent(BaseMainAgent):
                 self._observations[rid] = tool_observations(member, rid)
 
     async def _refresh(self):
+        if not isinstance(self.llm, BudgetedLLM):
+            self.llm = BudgetedLLM(self.llm)
         if not self._initialized:
             output = await initialize(self.llm, self.instruction,
                                       self.meta.get("modal_inputs", []))
@@ -60,9 +65,14 @@ class OmniDecisionMainAgent(BaseMainAgent):
             self._seen.update(r["id"] for r in self._latest)
         # Dependencies can close in another report/window/round. Revalidate retained
         # atoms against the now-known entities; never blindly promote stale evidence.
-        while self._ledger.pending_candidates():
-            verdict = await recheck_pending(self.llm, self.instruction, self._ledger)
+        attempted = set()
+        while True:
+            fresh = {e["id"] for e in self._ledger.pending_candidates()} - attempted
+            if not fresh:
+                break
+            verdict = await recheck_pending(self.llm, self.instruction, self._ledger, fresh)
             self._ledger.recheck(verdict)
+            attempted.update(fresh)
         self._latest = [planner_report(r) for r in self._latest]
 
     def _build_prompt(self, *, context, subtask_history, attempt_index):
@@ -101,8 +111,14 @@ class OmniDecisionMainAgent(BaseMainAgent):
                                   for k in self._ledger.required_open()},
                          "recent_issues": self._ledger.issues[-5:]}
             return False, "Evidence closure incomplete: " + json.dumps(diagnosis, ensure_ascii=False)
-        verdict = await check_answer(self.llm, self.instruction,
-                                     self._ledger.control_view(), answer)
+        try:
+            verdict = await check_answer(self.llm, self.instruction,
+                                         self._ledger.control_view(), answer)
+        except (CriticOutputError, ContextBudgetError) as exc:
+            # An unavailable verification result can never be a PASS.
+            self._ledger.apply({"updates": [], "diagnostics": [
+                f"interface: answer verification unavailable: {str(exc)[:240]}"]}, [])
+            return False, "Answer verification unavailable; evidence has not been approved"
         if verdict.get("verdict") == "PASS":
             return True, str(verdict.get("reason", ""))
         if verdict.get("verdict") != "BLOCK":
@@ -117,6 +133,9 @@ class OmniDecisionMainAgent(BaseMainAgent):
     async def _before_execute(self, decision, response):
         if decision.get("action") != "complete":
             return decision, response
+        candidate = (decision.get("params") or {}).get("answer")
+        if isinstance(candidate, str) and candidate.strip():
+            self._last_answer = candidate
         passed, reason = await self._check_completion(decision)
         self._gate = {"passed": passed, "reason": reason, "forced_answer": False}
         if passed:
@@ -150,7 +169,7 @@ class OmniDecisionMainAgent(BaseMainAgent):
                 "in each task's context. A complete action is not permitted here.",
                 phase="replan", validate=validate_replan)
             return revised, json.dumps(revised, ensure_ascii=False)
-        except CriticOutputError as exc:
+        except (CriticOutputError, ContextBudgetError) as exc:
             # Paper's bounded finalization revision exit, explicitly distinguished
             # from verified completion; do not spend remaining rounds on error loops.
             self._gate.update(replan_failed=True, forced_answer=True,
@@ -161,12 +180,22 @@ class OmniDecisionMainAgent(BaseMainAgent):
             return decision, response
 
     async def step(self, observation, history, **kwargs):
-        await self._refresh()
         self._gate = {}
         before = self._ledger.view()
-        action, response = await super().step(observation, history, **kwargs)
+        try:
+            await self._refresh()
+            before = self._ledger.view()
+            action, response = await super().step(observation, history, **kwargs)
+        except ContextBudgetError as exc:
+            # Immutable task/state itself does not fit. Report the limitation rather
+            # than silently deleting requirements/evidence or calling an oversized API.
+            self._gate = {"passed": False, "forced_answer": True,
+                          "stop_reason": "context_budget_exhausted", "reason": str(exc)}
+            action = {"action": "complete", "params": {
+                "answer": self._last_answer or "Insufficient evidence."}}
+            response = json.dumps(action)
         action["decision_record"] = {
-            "method": "omni-decision-tf-v2", "ledger_before": before,
+            "method": "omni-decision-tf-v3", "ledger_before": before,
             "ledger_after_gate": self._ledger.view(),
             "new_report_ids": [r["id"] for r in self._latest],
             "finish_gate": deepcopy(self._gate),

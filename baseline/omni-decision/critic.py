@@ -5,6 +5,9 @@ from copy import deepcopy
 
 from orchestra.common.utils import parse_json_response
 from ledger import EvidenceLedger
+from protocol import normalize_review, normalize_rechecks
+from context_budget import ensure_fits, ContextBudgetError
+from evidence_reports import split_reports, empty_report_text
 
 LOG = logging.getLogger(__name__)
 MAX_ATTEMPTS = 3  # Initial generation + at most two format/schema retries.
@@ -34,6 +37,7 @@ def ledger_from_state(state):
 async def ask_json(llm, prompt, *, phase, validate):
     """Reuse O1 parsing; retry invalid structure, not semantic verdicts."""
     correction = ""
+    ensure_fits(llm, prompt)
     for attempt in range(1, MAX_ATTEMPTS + 1):
         raw = await llm(prompt + correction)
         try:
@@ -79,33 +83,14 @@ async def initialize(llm, question, assets):
         phase="initialize", validate=validate)
 
 
-async def review(llm, question, state, reports):
+async def _review_once(llm, question, state, reports, *, prompt_only=False):
     def validate(result):
         # The reducer is the schema authority. Validate on a copy; commit once
         # in Main only after a valid result. Unsupported quotes remain rejected
         # by the reducer, not grounds for semantic retries.
-        by_report = {r["id"]: r for r in reports}
-        sources = {o["id"]: r["id"] for r in reports for o in r.get("observations", [])}
-        for item in result.get("updates", []):
-            rid, sid = item.get("report_id"), item.get("source_id")
-            if rid in sources:
-                raise ValueError(f"Use report_id={sources[rid]!r} AND source_id={rid!r}; "
-                                 "these are different JSON fields")
-            if rid not in by_report:
-                raise ValueError(f"report_id must be one of {list(by_report)}; "
-                                 "put the observation ID in source_id")
-            if by_report[rid].get("observations") and sid not in sources:
-                allowed = [o["id"] for o in by_report[rid]["observations"]]
-                raise ValueError(f"Keep report_id={rid!r} and add source_id from {allowed}")
-        staged = ledger_from_state(state)
-        staged.apply(result, reports)
-        for item in result["updates"]:
-            if not isinstance(item.get("quote"), str) or not item["quote"].strip():
-                raise ValueError("each update requires a nonempty quote")
-            if item["verdict"] != "partial" and not item.get("value", "").strip():
-                raise ValueError("non-partial updates require a value")
+        normalize_review(result, state, reports)
 
-    return await ask_json(llm, RULE +
+    prompt = (RULE +
         "Review only new reports against the ledger. Emit deltas, not a replacement. "
         "Add new needs only if necessary, in topological order. Reuse need IDs for "
         "the same fact; normalize equivalent values; process prerequisites first. "
@@ -137,28 +122,99 @@ async def review(llm, question, state, reports):
         '"value":"","quote":"Date unclear","reason":"Date is missing"}]}\n'
         'If no updates are supported, return {"new_needs":[],"updates":[]}. '
         "Use only IDs and evidence from this input:\n" +
-        data(question=question, ledger=ledger_from_state(state).control_view(), new_reports=reports),
-        phase="review", validate=validate)
+        data(question=question, ledger=ledger_from_state(state).control_view(), new_reports=reports))
+    if prompt_only:
+        return prompt
+    return await ask_json(llm, prompt, phase="review", validate=validate)
 
 
-async def recheck_pending(llm, question, ledger):
-    state = ledger.view()
-    candidates = ledger.pending_candidates()
+async def review(llm, question, state, reports):
+    staged = ledger_from_state(state)
+    queue = [reports]
+    combined = {"new_needs": [], "updates": [], "diagnostics": []}
+    while queue:
+        batch = queue.pop(0)
+        try:
+            result = await _review_once(llm, question, staged.view(), batch)
+        except ContextBudgetError as exc:
+            minimal = await _review_once(llm, question, staged.view(),
+                                         empty_report_text(batch), prompt_only=True)
+            multiple = len(batch) > 1 or len(batch[0].get("observations", [])) > 1
+            pieces = split_reports(batch) if multiple or not hasattr(llm, "fits") or llm.fits(minimal) else []
+            if pieces:
+                queue[0:0] = pieces
+                continue
+            result = {"new_needs": [], "updates": [],
+                      "diagnostics": [f"interface: review context rejected without accepting evidence: {exc}"]}
+        except CriticOutputError as exc:
+            result = {"new_needs": [], "updates": [],
+                      "diagnostics": [f"interface: review format exhausted; no evidence accepted: {str(exc)[:240]}"]}
+        staged.apply(result, batch)
+        for key in combined:
+            combined[key].extend(result.get(key, []))
+    return combined
+
+
+async def _pending_once(llm, question, ledger, candidates, *, prompt_only=False):
 
     def validate(result):
-        ledger_from_state(state).recheck(result)
+        normalize_rechecks(result, ledger, candidates)
 
-    return await ask_json(llm, RULE +
+    # Many atoms cite the same observation. Send its text once, preserving all
+    # entity context, instead of copying that text into every candidate atom.
+    source_ids, sources, atoms = {}, {}, []
+    for candidate in candidates:
+        text = candidate.get("source_context", "")
+        source_key = (candidate.get("source", {}).get("id"), text)
+        if source_key not in source_ids:
+            source_ids[source_key] = f"s{len(source_ids) + 1}"
+            sources[source_ids[source_key]] = text
+        atoms.append({**{k: v for k, v in candidate.items() if k != "source_context"},
+                      "source_context_id": source_ids[source_key]})
+    control = ledger.control_view()
+    control.pop("pending", None)
+
+    prompt = (RULE +
         "Revalidate retained evidence whose prerequisites have just become usable. "
         "This is not a new observation. For EACH candidate evidence_id judge whether "
         "its original quote, source, assigned task and value match the NOW confirmed "
         "entities and prerequisite values. sufficient means supported for these bindings; "
         "partial means insufficient or bound to a different entity. conflicting records "
         "a contradiction; resolve is allowed only for an existing conflict with a reason. "
+        "Return judgments only for the listed candidate IDs; omitted atoms remain pending. "
+        "Read full original context in sources using source_context_id. "
         "Do not change values or invent facts. Return {\"rechecks\":[{\"evidence_id\":\"e1\","
         "\"verdict\":\"sufficient\",\"reason\":\"The source refers to the confirmed entity\"}]}.\n" +
-        data(question=question, ledger=ledger.control_view(), candidates=candidates),
-        phase="pending", validate=validate)
+        data(question=question, ledger=control, candidates=atoms, sources=sources))
+    if prompt_only:
+        return prompt
+    return await ask_json(llm, prompt, phase="pending", validate=validate)
+
+
+async def recheck_pending(llm, question, ledger, candidate_ids=None):
+    staged = deepcopy(ledger)
+    candidates = [e for e in staged.pending_candidates()
+                  if candidate_ids is None or e["id"] in candidate_ids]
+    queue = [candidates] if candidates else []
+    combined = {"rechecks": [], "diagnostics": []}
+    while queue:
+        batch = queue.pop(0)
+        try:
+            result = await _pending_once(llm, question, staged, batch)
+        except ContextBudgetError as exc:
+            if len(batch) > 1:
+                mid = len(batch) // 2
+                queue[0:0] = [batch[:mid], batch[mid:]]
+                continue
+            result = {"rechecks": [], "diagnostics": [
+                f"interface: pending {batch[0]['id']} context does not fit; remains unverified: {exc}"]}
+        except CriticOutputError as exc:
+            result = {"rechecks": [], "diagnostics": [
+                f"interface: pending format exhausted; atoms remain unverified: {str(exc)[:240]}"]}
+        staged.recheck(result)
+        for key in combined:
+            combined[key].extend(result.get(key, []))
+    return combined
 
 
 async def check_answer(llm, question, state, answer):

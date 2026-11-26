@@ -110,12 +110,14 @@ class LedgerTests(unittest.TestCase):
         self.assertTrue(self.l.ready())
         self.assertEqual(self.l.facts["n2"]["dependencies"], {"n1":"book b"})
 
-    def test_recheck_is_atomic_and_requires_all_candidates(self):
+    def test_recheck_omissions_remain_pending_and_unknown_is_atomic(self):
         self.apply("r1","1994","n2")
         self.apply("r2","A")
         before = self.l.view()
+        self.l.recheck({"rechecks":[]})
+        self.assertEqual(before, self.l.view())
         with self.assertRaises(ValueError):
-            self.l.recheck({"rechecks":[]})
+            self.l.recheck({"rechecks":[{"evidence_id":"unknown","verdict":"sufficient","reason":"x"}]})
         self.assertEqual(before, self.l.view())
 
     def test_reopened_evidence_does_not_automatically_restore_fact(self):

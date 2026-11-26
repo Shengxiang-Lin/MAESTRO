@@ -1,5 +1,34 @@
 # Omni-Decision (training-free, O1-adapted)
 
+## Interface fixes (v3)
+
+Models, tools, U/F/E/C semantics and evidence acceptance rules remain unchanged.
+The adapter canonicalizes exact existing source/report IDs and serializes JSON
+fact values losslessly. Missing source IDs are inferred only when an exact quote
+matches exactly one successful observation of the specified report. Unknown IDs,
+ambiguous sources and unsupported quotes never become facts. Per-item malformed
+updates are rejected and logged without discarding valid updates in the batch.
+Review format exhaustion is recorded as a diagnostic with no evidence accepted.
+
+Pending rechecks may be partial: omitted/invalid atoms stay pending, and conflicting
+duplicate verdicts are rejected rather than voted. Each eligible atom is attempted
+at most once per refresh, so omission cannot cause an infinite refresh loop.
+Repeated source context is sent once per batch, with full text and stable links.
+
+For local vLLM main/critic calls, the adapter loads the existing local tokenizer
+and server context limit from the model registry. The full chat template, state,
+source metadata, retry margin and output reserve are included in preflight.
+Review observations and pending batches are split to fit; text is not silently
+truncated. Actual max_tokens is capped to remaining space. Unverifiable content
+stays unverified. A task/state that cannot fit even without observation text
+stops explicitly as forced, never PASS. No larger server or different model is used.
+
+Use the *_v3.yaml configs for independent result directories. Already-running
+v2 processes keep their imported code and existing result directories.
+Tests include wire normalization, conservative rejection, partial pending,
+source deduplication, bounded refresh and token-budget splitting.
+
+
 ## Migration fixes (v2)
 
 The method remains an inference-only adaptation of the paper's U/F/E/C ledger,

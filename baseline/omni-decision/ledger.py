@@ -95,6 +95,7 @@ class EvidenceLedger:
         by_id = {r["id"]: r for r in reports}
         for update in updates:
             staged._apply_update(update, by_id)
+        staged.issues.extend(verdict.get("diagnostics", []))
         self.__dict__.update(staged.__dict__)
 
     def recheck(self, verdict):
@@ -119,8 +120,8 @@ class EvidenceLedger:
                 staged._commit(atom)
             else:
                 atom.pop("source_context", None)
-        if seen != candidates:
-            raise ValueError("recheck must judge each eligible pending atom")
+        # Missing decisions leave their atoms pending; omission is not acceptance.
+        staged.issues.extend(verdict.get("diagnostics", []))
         self.__dict__.update(staged.__dict__)
 
     def _apply_update(self, update, reports):
