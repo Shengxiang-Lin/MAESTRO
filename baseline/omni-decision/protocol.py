@@ -39,12 +39,16 @@ def normalize_review(result, state, reports):
         try:
             if not isinstance(item, dict):
                 raise ValueError("update must be an object")
+            # Only the program constructs disjoint excerpts from source span IDs.
+            item.pop("quotes", None)
             rid, sid = item.get("report_id"), item.get("source_id")
             # Exact existing source IDs unambiguously identify their parent report.
             if not sid and isinstance(rid, str) and rid in sources:
                 sid = item["source_id"] = rid
             if isinstance(sid, str) and sid in sources:
                 item["report_id"] = sources[sid][0]["id"]
+            elif isinstance(sid, str) and sid in by_report and not by_report[sid].get("observations"):
+                item["report_id"] = sid
             elif not sid:
                 quote = item.get("quote")
                 candidates = [s for s, (r, o) in sources.items()
@@ -65,18 +69,29 @@ def normalize_review(result, state, reports):
                 if not source.get("success") and item.get("verdict") != "partial":
                     raise ValueError("failed observation cannot establish a fact")
             else:
+                if sid and sid != rid:
+                    raise ValueError("unknown report-only source_id")
                 text = " ".join(str(report.get(k, "")) for k in ("result", "summary"))
             if "span_ids" in item:
                 ids = item.pop("span_ids")
                 spans = source_spans(text)
+                if isinstance(ids, str):
+                    ids = [ids]
                 if (not isinstance(ids, list) or not ids
-                        or any(not isinstance(i, str) or i not in spans for i in ids)
-                        or len(set(ids)) != len(ids)):
-                    raise ValueError("unknown or duplicate span_id")
-                positions = [int(i[1:]) for i in ids]
-                if positions != list(range(positions[0], positions[0] + len(positions))):
-                    raise ValueError("span_ids must be contiguous and ordered")
-                item["quote"] = "".join(spans[i] for i in ids)
+                        or any(not isinstance(i, str) or i not in spans for i in ids)):
+                    raise ValueError("unknown span_id")
+                positions = sorted({int(i[1:]) for i in ids})
+                # Merge only adjacent spans; record disjoint excerpts separately.
+                groups = []
+                for pos in positions:
+                    if groups and pos == groups[-1][-1] + 1:
+                        groups[-1].append(pos)
+                    else:
+                        groups.append([pos])
+                excerpts = ["".join(spans[f"s{i}"] for i in group) for group in groups]
+                item["quote"] = "\n[…]\n".join(excerpts)
+                if len(excerpts) > 1:
+                    item["quotes"] = excerpts
             # Resolve is an evidence-sufficient judgment plus a legal conflict
             # transition. Without a pre-existing conflict, treat it as sufficient;
             # a different value still opens a conflict in the reducer.
@@ -87,11 +102,14 @@ def normalize_review(result, state, reports):
             value = item.get("value", "")
             if value is not None and not isinstance(value, str):
                 item["value"] = json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False)
-            # No fabricated quote, fuzzy match, invented ID or changed verdict.
-            if not isinstance(item.get("quote"), str) or not item["quote"].strip():
-                raise ValueError("missing exact source quote or span_ids")
-            if norm(item["quote"]) not in norm(text):
-                raise ValueError("unsupported source quote")
+            # No fabricated or fuzzy source references.
+            excerpts = item.get("quotes", [item.get("quote")])
+            if (not isinstance(excerpts, list) or not excerpts
+                    or any(not isinstance(q, str) or not q.strip() or norm(q) not in norm(text)
+                           for q in excerpts)):
+                raise ValueError("unsupported or missing source quote")
+            if "quotes" in item:
+                item["quote"] = "\n[…]\n".join(excerpts)
             if item.get("verdict") != "partial" and not str(item.get("value") or "").strip():
                 raise ValueError("missing non-partial value")
             before = len(staged.evidence)

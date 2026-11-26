@@ -92,7 +92,9 @@ class OmniDecisionMainAgent(BaseMainAgent):
                 "required fact and computation slot must be filled, including slots "
                 "mistakenly marked blocking=false. Supplementary background alone "
                 "may remain open. Use latest_judgments to understand why a need remains open; "
-                "partial evidence is not an established fact. Do not repeatedly request a modality that cannot "
+                "partial evidence is not an established fact. If a previous answer was rejected "
+                "and the ledger is ready, revise the answer using the facts. "
+                "Do not repeatedly request a modality that cannot "
                 "contain the fact; use the source required by the question. Never "
                 "reuse facts whose prerequisites changed or are unresolved. Complete "
                 "only when the ledger is ready and supports the answer. On the last "
@@ -120,6 +122,8 @@ class OmniDecisionMainAgent(BaseMainAgent):
             self._ledger.apply({"updates": [], "diagnostics": [
                 f"interface: answer verification unavailable: {str(exc)[:240]}"]}, [])
             return False, "Answer verification unavailable; evidence has not been approved"
+        self._gate["answer_checks"] = {key: verdict[key] for key in (
+            "requirement_coverage", "evidence_support", "computation_consistency")}
         if verdict.get("verdict") == "PASS":
             return True, str(verdict.get("reason", ""))
         if verdict.get("verdict") != "BLOCK":
@@ -132,7 +136,7 @@ class OmniDecisionMainAgent(BaseMainAgent):
         return False, reason
 
     async def _before_execute(self, decision, response):
-        if self.attempt == self.max_attempts and decision.get("action") == "delegate_task":
+        if self.attempt >= self.max_attempts and decision.get("action") == "delegate_task":
             def validate_final(candidate):
                 answer = (candidate.get("params") or {}).get("answer")
                 if candidate.get("action") != "complete" or not isinstance(answer, str) or not answer.strip():
@@ -156,47 +160,138 @@ class OmniDecisionMainAgent(BaseMainAgent):
         if isinstance(candidate, str) and candidate.strip():
             self._last_answer = candidate
         passed, reason = await self._check_completion(decision)
-        self._gate = {"passed": passed, "reason": reason, "forced_answer": False}
+        self._gate.update(passed=passed, reason=reason, forced_answer=False)
         if passed:
             self._feedback = ""
             return decision, response
         self._feedback = reason
-        if self.attempt == self.max_attempts:
+        if self.attempt >= self.max_attempts:
             answer = (decision.get("params") or {}).get("answer")
             if isinstance(answer, str) and answer.strip():
                 self._gate["forced_answer"] = True
                 return decision, response
-            return {"action": "error", "params": {}}, response
+            decision = {"action": "complete", "params": {
+                "answer": self._last_answer or "Insufficient evidence."}}
+            self._gate["forced_answer"] = True
+            return decision, json.dumps(decision, ensure_ascii=False)
         self._gate["blocked_proposal"] = deepcopy(decision)
         self._gate["blocked_response"] = response
-        prompt = self._build_prompt(context="", subtask_history="",
-                                    attempt_index=self.attempt)
+        return await self._replan_after_block(decision)
+
+    def _repair_prompt(self, candidate, allow_complete):
+        models = self.masked_sub_models or self.sub_models
+        mode = ("Revise the answer if the ledger already supports it, or delegate "
+                "to obtain better evidence." if allow_complete else
+                "Evidence is missing or conflicting. Return delegate_task only.")
+        return (
+            "You are the Main planner. The previous completion was rejected. " + mode +
+            " Use existing confirmed facts; do not invent evidence. "
+            "Choose a runnable missing prerequisite or conflict first. "
+            "Only use an available model; tools may be omitted to use the normal worker tools. "
+            "Return one JSON object. "
+            'Delegate format: {"action":"delegate_task","params":{"tasks":['
+            '{"task_instruction":"specific evidence task","context":"relevant confirmed facts",'
+            '"model":"available model"}]}}. ' +
+            ('Answer revision format: {"action":"complete","params":{"answer":"revised answer"}}. '
+             if allow_complete else "") +
+            "\n" + json.dumps({
+                "question": self.instruction, "assets": self.meta.get("modal_inputs", []),
+                "ledger": self._ledger.control_view(), "rejected_answer": candidate,
+                "block_reason": self._feedback,
+                "remaining_rounds": self.max_attempts - self.attempt,
+                "available_models": models,
+                "available_tools": [t.name for t in self.subagent_tools],
+            }, ensure_ascii=False))
+
+    def _gap_delegation(self):
+        """Last-resort formatting repair within the existing delegation budget.
+
+        Select one actionable open need (prerequisites first). If the state is
+        closed but the answer was rejected, independently check the answer
+        requirements using a normal worker. No fact is changed by this fallback.
+        """
+        models = self.masked_sub_models or self.sub_models
+        if not models:
+            raise ValueError("no configured Sub-Agent model for repair")
+        state = self._ledger.control_view()
+        targets = list(dict.fromkeys([*state["required_open"], *state["conflicts"]]))
+        key = next((k for k in targets if all(
+            self._ledger.usable(d) for d in self._ledger.needs[k]["depends_on"])), None)
+        if key is not None:
+            task = ("Obtain or independently verify the required value: " +
+                    self._ledger.needs[key]["description"] +
+                    ". Address the evidence gap; report the source, exact value, and limitations. "
+                    "If a previous approach failed, use another appropriate source or tool.")
+        else:
+            task = ("Independently answer the original question from evidence, checking "
+                    "all required fields, units and calculations. Address the reason the "
+                    "previous answer was rejected; report supporting observations.")
+        context = json.dumps({"question": self.instruction,
+                              "usable_facts": {k: v["value"] for k, v in state["facts"].items()},
+                              "block_reason": self._feedback,
+                              "target_need": key,
+                              "latest_judgment": state["latest_judgments"].get(key)},
+                             ensure_ascii=False)
+        self._gate.update(repair_delegation=True, repair_target=key, forced_answer=False)
+        decision = {"action": "delegate_task", "params": {"tasks": [{
+            "task_instruction": task, "context": context, "model": models[0]}]}}
+        return decision, json.dumps(decision, ensure_ascii=False)
+
+    async def _replan_after_block(self, decision):
+        candidate = (decision.get("params") or {}).get("answer", "")
+        allow_complete = self._ledger.ready()
+        models = self.masked_sub_models or self.sub_models
+
         def validate_replan(revised):
+            params = revised.get("params")
+            if not isinstance(params, dict):
+                raise ValueError("params must be an object")
+            if revised.get("action") == "complete":
+                answer = params.get("answer")
+                if not allow_complete:
+                    raise ValueError("open needs or conflicts require delegate_task")
+                if (not isinstance(answer, str) or not answer.strip()
+                        or answer.strip() == str(candidate).strip()):
+                    raise ValueError("return a changed nonempty answer or delegate_task")
+                return
             if revised.get("action") != "delegate_task":
-                raise ValueError("completion is blocked; allowed action is delegate_task")
-            tasks = (revised.get("params") or {}).get("tasks")
+                raise ValueError("return delegate_task or a permitted complete")
+            tasks = params.get("tasks")
             if (not isinstance(tasks, list) or not tasks
                     or any(not isinstance(t, dict)
                            or not isinstance(t.get("task_instruction"), str)
                            or not t["task_instruction"].strip() for t in tasks)):
-                raise ValueError("delegate_task requires nonempty targeted tasks")
+                raise ValueError("delegate_task requires nonempty tasks")
+            for task in tasks:
+                if models and task.get("model") not in models:
+                    if len(models) == 1 and not task.get("model"):
+                        task["model"] = models[0]
+                    else:
+                        raise ValueError("use a configured Sub-Agent model")
+                if "context" in task and not isinstance(task["context"], str):
+                    raise ValueError("task context must be a string")
+                if "tools" in task and (not isinstance(task["tools"], list)
+                        or any(not isinstance(t, str) for t in task["tools"])):
+                    raise ValueError("tools must be a list of names")
 
         try:
-            revised = await ask_json(self.llm, prompt + "\nCompletion blocked. "
-                "Use the gap diagnosis and usable prerequisite values to return "
-                "a targeted delegate_task. Include those values and source constraints "
-                "in each task's context. A complete action is not permitted here.",
-                phase="replan", validate=validate_replan)
-            return revised, json.dumps(revised, ensure_ascii=False)
+            revised = await ask_json(self.llm, self._repair_prompt(candidate, allow_complete),
+                                     phase="replan", validate=validate_replan)
         except (CriticOutputError, ContextBudgetError) as exc:
-            # Paper's bounded finalization revision exit, explicitly distinguished
-            # from verified completion; do not spend remaining rounds on error loops.
-            self._gate.update(replan_failed=True, forced_answer=True,
-                              stop_reason="revision_budget_exhausted", revision_error=str(exc))
-            answer = (decision.get("params") or {}).get("answer")
-            if not isinstance(answer, str) or not answer.strip():
-                decision = {"action": "complete", "params": {"answer": "Insufficient evidence."}}
-            return decision, response
+            self._gate.update(replan_failed=True, revision_error=str(exc))
+            return self._gap_delegation()
+        if revised["action"] == "delegate_task":
+            return revised, json.dumps(revised, ensure_ascii=False)
+        # One semantic answer revision per Main round, using the SAME Finish Gate.
+        self._gate["revised_proposal"] = deepcopy(revised)
+        self._gate["initial_block_reason"] = self._feedback
+        passed, reason = await self._check_completion(revised)
+        self._gate.update(passed=passed, reason=reason, forced_answer=False)
+        self._last_answer = revised["params"]["answer"]
+        self._feedback = "" if passed else reason
+        if passed:
+            return revised, json.dumps(revised, ensure_ascii=False)
+        return self._gap_delegation()
 
     async def step(self, observation, history, **kwargs):
         self._gate = {}

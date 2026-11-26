@@ -72,12 +72,32 @@ class CriticTests(unittest.TestCase):
         self.assertEqual(len(llm.prompts), 1)
 
     def test_answer_schema_retry_not_block_verdict(self):
-        llm = FakeLLM('{"verdict":"maybe"}', '{"verdict":"BLOCK","reason":"Missing date",'
+        llm = FakeLLM('{"verdict":"maybe"}',
+                      '{"requirement_coverage":false,"evidence_support":false,'
+                      '"computation_consistency":true,"reason":"Missing date",'
                       '"reopen":["n1"],"new_needs":[]}')
         with self.assertLogs("critic", level="WARNING"):
             result = asyncio.run(check_answer(llm, "date?", self.state(), "2024"))
         self.assertEqual(result["verdict"], "BLOCK")
         self.assertEqual(len(llm.prompts), 2)
+
+    def test_gate_derives_block_even_if_model_declares_pass(self):
+        result = {"verdict":"PASS","requirement_coverage":True,
+                  "evidence_support":False,"computation_consistency":True,
+                  "reason":"Evidence is only an input","reopen":[],"new_needs":[]}
+        llm = FakeLLM(json.dumps(result))
+        checked = asyncio.run(check_answer(llm, "date?", self.state(), "2024"))
+        self.assertEqual(checked["verdict"], "BLOCK")
+        self.assertEqual(len(llm.prompts), 1)
+
+    def test_all_three_checks_required_for_pass(self):
+        result = {"requirement_coverage":True,"evidence_support":True,
+                  "computation_consistency":True,"reason":"Supported",
+                  "reopen":[],"new_needs":[]}
+        llm = FakeLLM(json.dumps(result))
+        checked = asyncio.run(check_answer(llm, "date?", self.state(), "2024"))
+        self.assertEqual(checked["verdict"], "PASS")
+        self.assertIn("ORIGINAL question", llm.prompts[0])
 
     def test_retry_budget_exhaustion(self):
         llm = FakeLLM("bad", "bad", "bad")

@@ -2,10 +2,34 @@
 from __future__ import annotations
 from copy import deepcopy
 from dataclasses import dataclass, field, asdict
+from decimal import Decimal, InvalidOperation
+import re
 
 
 def norm(value):
     return " ".join(value.casefold().split())
+
+
+NUMBER = re.compile(r"(?<![\w.+−-])[-+−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][-+]?\d+)?(?!\d|[.,]\d|[eE][-+]?\d)")
+
+
+def numeric_result_supported(value, excerpts):
+    """For scalar numeric computations, require the result itself in evidence.
+
+    This checks only literal result grounding, not arithmetic correctness.
+    Non-scalar values still require the Critic's semantic judgment.
+    """
+    stripped = value.strip()
+    if not NUMBER.fullmatch(stripped):
+        return True
+    def decimal(text):
+        return Decimal(text.replace(",", "").replace("−", "-"))
+    try:
+        target = decimal(stripped)
+        return any(decimal(m.group()) == target for quote in excerpts
+                   for m in NUMBER.finditer(quote))
+    except InvalidOperation:
+        return False
 
 
 @dataclass
@@ -198,15 +222,26 @@ class EvidenceLedger:
             # Historical/report-only callers remain readable, explicitly labeled.
             observed = " ".join(str(report.get(k, "")) for k in ("result", "summary"))
             provenance = {"id": rid, "kind": "report_claim"}
-        if not quote.strip() or norm(quote) not in norm(observed):
+        excerpts = update.get("quotes", [quote])
+        if (not isinstance(excerpts, list) or not excerpts
+                or any(not isinstance(q, str) or not q.strip()
+                       or norm(q) not in norm(observed) for q in excerpts)
+                or quote != "\n[…]\n".join(excerpts)):
             self.issues.append(f"{key}: unsupported quote from {rid}")
             return
         if label != "partial" and not value.strip():
             raise ValueError("non-partial update requires a value")
+        # Do not turn a quoted numeric input into an unobserved computation result.
+        if (label != "partial" and self.needs[key]["kind"] == "computation"
+                and not numeric_result_supported(value, excerpts)):
+            label = "partial"
+            reason = "Calculation result itself is absent from cited evidence. " + reason
         eid = f"e{len(self.evidence)+1}"
         atom = {"id": eid, "need_id": key, "report_id": rid,
                 "value": value, "quote": quote, "verdict": label, "reason": reason,
                 "source": provenance, "task": report.get("task", ""), "state": "reviewed"}
+        if len(excerpts) > 1:
+            atom["quotes"] = excerpts
         if label != "partial" and not all(self.usable(d) for d in self.needs[key]["depends_on"]):
             # Retain the complete delivered source fragment only until revalidation.
             # A bare number quote cannot establish which entity it describes.
@@ -221,6 +256,12 @@ class EvidenceLedger:
         key, label, value = (atom[k] for k in ("need_id", "verdict", "value"))
         eid, reason = atom["id"], atom["reason"]
         deps = self.needs[key]["depends_on"]
+        if (self.needs[key]["kind"] == "computation"
+                and not numeric_result_supported(value, atom.get("quotes", [atom["quote"]]))):
+            atom["state"], atom["verdict"] = "partial", "partial"
+            atom["reason"] = "Calculation result itself is absent from cited evidence."
+            atom.pop("source_context", None)
+            return
         if not all(self.usable(d) for d in deps):
             atom["state"] = "pending"
             self.issues.append(f"{key}: prerequisite unresolved")

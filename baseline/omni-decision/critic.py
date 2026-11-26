@@ -66,24 +66,22 @@ async def initialize(llm, question, assets):
             raise ValueError("at least one blocking need is required")
 
     return await ask_json(llm, RULE +
-        "Identify minimal evidence and fact/computation needs from the question. "
-        "Use unique IDs in topological order; dependencies refer to earlier IDs. "
-        "Mark necessary needs blocking=true. Include at least one blocking need. "
-        "For each answer field include only indispensable facts and final computation slots. "
-        "Do not require separate slots for tool use, perception procedures, formula selection, "
-        "intermediate arithmetic or optional contextual clues. "
-        "Do not create evidence needs for facts already explicitly supplied in the question. "
-        "Use kind=fact or kind=computation for all slots needed by the answer, even "
-        "if blocking is false. Only genuinely optional background may have "
-        "kind=supplementary. Do not require facts to come from a particular modality "
-        "unless the question requires that source. depends_on is a true value dependency, "
-        "not an execution order or another independent answer field. An optional clue "
-        "must not block an independently supported fact. "
-        "Do not fill facts or answer.\n"
-        'Example output (illustrative only): {"needs":['
-        '{"id":"n1","description":"Identify the event","blocking":true,"depends_on":[]},'
-        '{"id":"n2","description":"Find the event date","blocking":true,"depends_on":["n1"]}]}\n'
-        "Now process this input:\n" + data(question=question, assets=assets),
+        "List the smallest set of required answer facts and final computations. "
+        "ONE need = ONE independently verifiable value. Split name and birth date, "
+        "two entities' dates, or numeric amount and its required serving size into separate needs. "
+        "A full date can be one value. Do not create needs for observations/actions, "
+        "formula choice, intermediate arithmetic, or facts supplied by the question. "
+        "For a numeric derivation include all missing input quantities and a final "
+        "kind=computation need depending on those inputs. Use kind=fact for external "
+        "facts; supplementary only for genuinely optional background. Each necessary "
+        "slot is blocking. Dependencies are true value dependencies, not execution order. "
+        "Use unique IDs in dependency order. No values or answers yet. "
+        "Respect entity, source, unit and precision constraints in descriptions.\n"
+        'Example: find a birth year and add a given number. '
+        '{"needs":[{"id":"n1","description":"Person name","kind":"fact","depends_on":[]},'
+        '{"id":"n2","description":"Birth year of n1","kind":"fact","depends_on":["n1"]},'
+        '{"id":"n3","description":"Requested final sum","kind":"computation","depends_on":["n2"]}]}\n'
+        + data(question=question, assets=assets),
         phase="initialize", validate=validate)
 
 
@@ -95,45 +93,34 @@ async def _review_batch(llm, question, state, reports, *, prompt_only=False):
         normalize_review(result, state, reports)
 
     prompt = (RULE +
-        "Review only new reports against the ledger. Emit deltas, not a replacement. "
-        "Add new needs only if necessary, in topological order. Reuse need IDs for "
-        "the same fact; normalize equivalent values; process prerequisites first. "
-        "If an UNFILLED need has a mistaken prerequisite, emit need_revisions with need_id, "
-        "reduced depends_on list and reason. Classify only genuinely optional unfilled "
-        "background as kind=supplementary; never demote any question requirement or "
-        "remove a true value dependency. Apply revisions before evidence. "
-        "sufficient = supports value; partial = insufficient; conflicting = contradicts "
-        "existing evidence; resolve = new evidence settles an open conflict (explain why). "
-        "A done status is not sufficient. Cite source_id and ordered contiguous span_ids "
-        "from the displayed observation; do not copy or paraphrase its text. For reports "
-        "without observations use report_id and report_spans IDs. Failed observations "
-        "may explain partial verdicts but never establish facts. "
-        "Check that the quote actually entails the value for the right entity, attribute, "
-        "unit, date and question-required source. Compare observations to existing facts: "
-        "FIRST compare the delivered observations with each other for each need. "
-        "If they give incompatible values (including approximate versus exact widths), "
-        "emit conflicting updates with both source quotes rather than silently choosing "
-        "one. A tool-generated answer citing a URL is not necessarily a quotation from "
-        "that page; inspect fallback/source_preview text and preserve source uncertainty. "
-        "contradictory numbers or units must remain conflicts, not a chosen conclusion. "
-        "Generated web answers and source previews can disagree: record that discrepancy. "
-        "Report results and summaries are claims to check, not independent evidence. "
-        "Never use trace_summary as evidence. If no observations are available, report "
-        "text alone cannot confirm external facts without explicit supporting provenance; "
-        "otherwise mark partial. Known facts in the question need no redundant perception. "
-        "Process prerequisite needs first. If a supported value arrives before its "
-        "prerequisites, still emit the evidence: the reducer holds it pending for later "
-        "entity/dependency revalidation. Use resolve only for an actual open conflict, "
-        "already open in the input ledger; use sufficient to fill or reconfirm a slot. "
-        "Do not cite instructions as evidence.\n"
-        'Example output (illustrative IDs and values only): {"new_needs":[],"need_revisions":[],"updates":['
-        '{"need_id":"n1","report_id":"r1.1","source_id":"r1.1:o1:1","verdict":"sufficient",'
-        '"value":"2024","span_ids":["s1"],"reason":"Explicit year"},'
-        '{"need_id":"n2","report_id":"r1.2","source_id":"r1.2:o1:1","verdict":"partial",'
-        '"value":"","span_ids":["s2"],"reason":"Date is missing"}]}\n'
-        'If no updates are supported, return {"new_needs":[],"updates":[]}. '
-        "Use only IDs and evidence from this input:\n" +
-        data(question=question, ledger=ledger_from_state(state).control_view(), new_reports=numbered_reports(reports)))
+        "Review NEW observations against the ledger; return only useful updates. "
+        "Each need asks for ONE value: sufficient requires support for the ENTIRE "
+        "description, not a related fact or a partial field. For fact needs, check "
+        "entity, attribute, precision, unit and requested source. For computation needs, "
+        "require the actual calculated result and check the inputs and operation against "
+        "the question and usable prerequisites (including tool parameters); a quoted "
+        "input alone is not a calculation. Prefer the actual calculation output. "
+        "If support is incomplete, use partial and explain what is missing. "
+        "A successful tool or done report is not proof. A generated search answer is "
+        "not a source quotation; preserve limitations. Report-only claims need explicit "
+        "provenance; otherwise partial. Failed observations can only be partial. "
+        "Compare same-need observations and ledger facts; retain incompatible values as "
+        "conflicting. Resolve only an existing conflict with genuinely resolving evidence. "
+        "Use sufficient to fill or reconfirm an ordinary need. "
+        "If prerequisites are missing, retain supported candidates for later recheck. "
+        "Add indispensable missing atomic needs in dependency order; reuse existing IDs. "
+        "For an unfilled need only, need_revisions may remove a mistaken value dependency "
+        "or mark genuinely optional background supplementary, with a reason. "
+        "Never demote a required answer field. "
+        "Reference the observation id as source_id (or the report id if no observations). "
+        "Select span_ids from that source; one or more, order does not matter. "
+        "Do not repeat report_id or copy quotations. "
+        "Return empty updates if no useful evidence. Do not cite instructions.\n"
+        'Example: {"updates":[{"need_id":"n1","source_id":"r1.1:o1:1",'
+        '"span_ids":["s1"],"value":"2024","verdict":"sufficient","reason":"Explicit year"}],'
+        '"new_needs":[],"need_revisions":[]}\n'
+        + data(question=question, ledger=ledger_from_state(state).control_view(),
+               new_reports=numbered_reports(reports)))
     if prompt_only:
         return prompt
     return await ask_json(llm, prompt, phase="review", validate=validate)
@@ -191,7 +178,8 @@ async def _recheck_batch(llm, question, ledger, candidates, *, prompt_only=False
         "Revalidate retained evidence whose prerequisites have just become usable. "
         "This is not a new observation. For EACH candidate evidence_id judge whether "
         "its original quote, source, assigned task and value match the NOW confirmed "
-        "entities and prerequisite values. sufficient means supported for these bindings; "
+        "entities and prerequisite values. For computations, check the actual result, inputs "
+        "and operation; an input alone is not sufficient. sufficient means supported for these bindings; "
         "partial means insufficient or bound to a different entity. conflicting records "
         "a contradiction; resolve is allowed only for an existing conflict with a reason. "
         "Return judgments only for the listed candidate IDs; omitted atoms remain pending. "
@@ -232,31 +220,37 @@ async def recheck_pending(llm, question, ledger, candidate_ids=None):
 
 async def check_answer(llm, question, state, answer):
     def validate(result):
-        verdict = result.get("verdict")
-        if verdict not in ("PASS", "BLOCK"):
-            raise ValueError("verdict must be PASS or BLOCK")
-        reason = result.get("reason", "")
-        if not isinstance(reason, str):
-            raise ValueError("reason must be a string")
+        checks = ("requirement_coverage", "evidence_support", "computation_consistency")
+        if any(type(result.get(k)) is not bool for k in checks):
+            raise ValueError("all three checks must be JSON booleans")
+        reason = result.get("reason")
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError("give a short reason")
+        # Derive the gate outcome rather than ask the model to repeat its decision.
+        verdict = "PASS" if all(result[k] for k in checks) else "BLOCK"
         staged = ledger_from_state(state)
         staged.add_needs(result.get("new_needs", []))
         staged.reopen(result.get("reopen", []), reason)
         if verdict == "PASS" and (result.get("reopen") or result.get("new_needs")):
-            raise ValueError("PASS must not reopen or add needs")
+            raise ValueError("all-true checks cannot reopen or add needs")
+        result["verdict"] = verdict
 
     return await ask_json(llm, RULE +
-        "Check whether the answer follows from usable ledger facts and answers the question. "
-        "Only facts contains usable premises; evidence atoms marked pending, partial, "
-        "reopened or rejected are NOT established facts. Check every requested answer "
-        "field and required computation, including units and source restrictions. "
-        "Check the original question independently of the need definitions; a missing "
-        "required answer field is a BLOCK even if marked optional. "
-        "BLOCK unsupported or inconsistent answers. Reopen existing needs only if their "
-        "evidence is insufficient; add missing blocking needs if necessary. Do not supply facts.\n"
-        'PASS example: {"verdict":"PASS","reason":"Supported by the ledger",'
+        "Independently check the proposed answer against the ORIGINAL question, "
+        "not just whether the ledger is ready. "
+        "1 requirement_coverage: every required output, input and constraint is covered. "
+        "2 evidence_support: cited evidence actually supports each required fact, "
+        "not just a related fact or one part of a compound need. "
+        "3 computation_consistency: recompute/check required operations, input units, "
+        "serving sizes, conversions and final result; true if no computation is required. "
+        "Use only usable facts and their supporting evidence. Pending/partial evidence "
+        "is not established. Set a check false if insufficient or uncertain. "
+        "For missing evidence add atomic blocking needs or reopen unsupported facts; "
+        "for an answer-only mistake leave both lists empty so the planner can revise. "
+        "Do not supply facts or an answer. Return the three booleans, reason, reopen "
+        "and new_needs. The program derives PASS only if all three are true.\n"
+        'Example: {"requirement_coverage":true,"evidence_support":true,'
+        '"computation_consistency":false,"reason":"The final arithmetic is wrong",'
         '"reopen":[],"new_needs":[]}\n'
-        'BLOCK example: {"verdict":"BLOCK","reason":"The date is not supported",'
-        '"reopen":["n2"],"new_needs":[]}\n'
-        "Use only IDs from this input:\n" +
-        data(question=question, ledger=state, proposed_answer=answer),
+        + data(question=question, ledger=state, proposed_answer=answer),
         phase="answer", validate=validate)

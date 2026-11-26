@@ -24,7 +24,7 @@ class PlannerTests(unittest.TestCase):
         agent = OmniDecisionMainAgent.model_construct(
             llm=fake, instruction="Find date", attempt=attempt,
             max_attempts=max_attempts, meta={}, task_entries=[],
-            mask_model_names=False)
+            mask_model_names=False, sub_models=["worker"], masked_sub_models=["worker"])
         return agent, fake
 
     def test_incremental_review(self):
@@ -73,26 +73,77 @@ class PlannerTests(unittest.TestCase):
         self.assertIn("n1", agent._feedback)
         self.assertEqual(len(fake.prompts), 2)
 
-    def test_revision_exhaustion_is_forced_not_error_loop(self):
+    def test_revision_exhaustion_dispatches_gap_instead_of_forcing_answer(self):
         complete = {"action":"complete","params":{"answer":"guess"}}
         agent, fake = self.agent([complete] * 3)
         agent._ledger.add_needs([{"id":"n1","description":"date"}])
         with patch.object(OmniDecisionMainAgent, "_build_prompt", return_value="ledger"):
             with self.assertLogs("critic", level="WARNING"):
                 action, _ = asyncio.run(agent._before_execute(complete, "raw"))
-        self.assertEqual(action["action"], "complete")
-        self.assertTrue(agent._gate["forced_answer"])
+        self.assertEqual(action["action"], "delegate_task")
+        self.assertFalse(agent._gate["forced_answer"])
         self.assertFalse(agent._gate["passed"])
-        self.assertEqual(agent._gate["stop_reason"], "revision_budget_exhausted")
+        self.assertTrue(agent._gate["replan_failed"])
+        self.assertTrue(agent._gate["repair_delegation"])
+        self.assertEqual(agent._gate["repair_target"], "n1")
+        self.assertEqual(action["params"]["tasks"][0]["model"], "worker")
+        self.assertIn("date", action["params"]["tasks"][0]["task_instruction"])
 
-    def test_revision_exhaustion_never_returns_whitespace_answer(self):
+    def test_blank_answer_and_failed_replan_do_not_end_early(self):
         complete = {"action":"complete","params":{"answer":"   "}}
         agent, fake = self.agent([complete] * 3)
         with patch.object(OmniDecisionMainAgent, "_build_prompt", return_value="ledger"):
             with self.assertLogs("critic", level="WARNING"):
                 action, _ = asyncio.run(agent._before_execute(complete, "raw"))
-        self.assertEqual(action["params"]["answer"], "Insufficient evidence.")
-        self.assertTrue(agent._gate["forced_answer"])
+        self.assertEqual(action["action"], "delegate_task")
+        self.assertFalse(agent._gate["forced_answer"])
+        self.assertTrue(agent._gate["repair_delegation"])
+
+    def closed_agent(self, responses):
+        agent, fake = self.agent(responses)
+        agent._ledger.add_needs([{"id":"n1","description":"date"}])
+        agent._ledger.apply({"updates":[{"need_id":"n1","report_id":"r1",
+            "value":"April 2","quote":"April 2","verdict":"sufficient"}]},
+            [{"id":"r1","result":"April 2"}])
+        return agent, fake
+
+    def test_answer_only_block_allows_revision_and_checks_again(self):
+        block = {"requirement_coverage":True,"evidence_support":True,
+                 "computation_consistency":False,"reason":"Incorrect arithmetic",
+                 "reopen":[],"new_needs":[]}
+        passed = {"requirement_coverage":True,"evidence_support":True,
+                  "computation_consistency":True,"reason":"Answer supported",
+                  "reopen":[],"new_needs":[]}
+        agent, fake = self.closed_agent([block,
+            {"action":"complete","params":{"answer":"April 2"}}, passed])
+        action, _ = asyncio.run(agent._before_execute(
+            {"action":"complete","params":{"answer":"April 3"}}, "raw"))
+        self.assertEqual(action["params"]["answer"], "April 2")
+        self.assertTrue(agent._gate["passed"])
+        self.assertFalse(agent._gate["forced_answer"])
+        self.assertEqual(len(fake.prompts), 3)
+        self.assertIn("Revise the answer", fake.prompts[1])
+
+    def test_revised_answer_still_blocked_dispatches_within_budget(self):
+        block = {"requirement_coverage":False,"evidence_support":True,
+                 "computation_consistency":True,"reason":"Wrong requested field",
+                 "reopen":[],"new_needs":[]}
+        agent, _ = self.closed_agent([block,
+            {"action":"complete","params":{"answer":"April 4"}}, block])
+        action, _ = asyncio.run(agent._before_execute(
+            {"action":"complete","params":{"answer":"April 3"}}, "raw"))
+        self.assertEqual(action["action"], "delegate_task")
+        self.assertTrue(agent._gate["repair_delegation"])
+        self.assertFalse(agent._gate["passed"])
+        self.assertFalse(agent._gate["forced_answer"])
+
+    def test_repair_targets_runnable_prerequisite_not_blocked_child(self):
+        agent, _ = self.agent([])
+        agent._ledger.add_needs([{"id":"n1","description":"entity"},
+            {"id":"n2","description":"date","depends_on":["n1"]}])
+        action, _ = agent._gap_delegation()
+        self.assertEqual(agent._gate["repair_target"], "n1")
+        self.assertIn("entity", action["params"]["tasks"][0]["task_instruction"])
 
     def test_pending_rechecked_without_reading_old_report_as_new(self):
         agent, fake = self.agent([
@@ -152,7 +203,8 @@ class PlannerTests(unittest.TestCase):
             {"updates":[{"need_id":"n1","report_id":"r1.1","source_id":"r1.1:o1:1",
                          "value":"68 mm","quote":"68 mm","verdict":"sufficient"}]},
             {"action":"complete","params":{"answer":"68"}},
-            {"verdict":"PASS","reason":"Width is supported","new_needs":[],"reopen":[]},
+            {"requirement_coverage":True,"evidence_support":True,
+             "computation_consistency":True,"reason":"Width is supported","new_needs":[],"reopen":[]},
         ], attempt=0)
         agent.prompt_builder = OmniGAIAMainAgentPrompt
         agent.tools = [FakeTool("delegate_task"), FakeTool("complete")]
