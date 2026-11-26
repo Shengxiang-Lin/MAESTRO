@@ -4,17 +4,16 @@ Run from repository root. Set MODEL, DA_UNIFIED_DIR, RUN_ROOT and optionally DA_
 
 ## Stage1
 
-    bash train_maestro_8b/run/pipeline.sh belief-export
-    cat workspace/maestro_8b/stage1_evidence/summary.json
-    BELIEF_MAX_STEPS=20 BELIEF_MAX_LENGTH=12288 BELIEF_CKPT=workspace/maestro_8b/checkpoints/evidence-smoke bash train_maestro_8b/run/pipeline.sh belief-train
+    bash train_maestro_8b/run/pipeline.sh evidence-export
+    cat workspace/maestro_8b/stage1_cer/summary.json
+    EVIDENCE_MAX_STEPS=20 EVIDENCE_BF16_FULL=0 EVIDENCE_CKPT=workspace/maestro_8b/checkpoints/cer-smoke bash train_maestro_8b/run/pipeline.sh evidence-train
 
-After inspecting coverage, run the full Stage1 with a fresh checkpoint path:
+Inspect per-scenario verified prediction and ranking counts before training. Only Unified Dataset is read. Then train with a fresh output path:
 
     mkdir -p workspace/maestro_8b/logs
-    nohup bash train_maestro_8b/run/pipeline.sh belief-train > workspace/maestro_8b/logs/stage1-train.log 2>&1 &
-    tail -f workspace/maestro_8b/logs/stage1-train.log
+    nohup env PYTHONUNBUFFERED=1 CUDA_VISIBLE_DEVICES=1 EVIDENCE_BF16_FULL=0 EVIDENCE_EPOCHS=3 bash train_maestro_8b/run/pipeline.sh evidence-train > workspace/maestro_8b/logs/stage1-cer.log 2>&1 &
 
-Default max length 12288, one epoch, LoRA LR 1e-5, head LR 2e-4; BF16 frozen backbone (BELIEF_BF16_FULL=0 for optional NF4; requires bitsandbytes>=0.46.1), Unsloth FastLanguageModel + native Transformers Trainer with custom evidence loss. No Action imitation. The collator flattens paired and singleton histories into one dynamically padded decoder batch. BELIEF_BATCH_SIZE and BELIEF_EVAL_BATCH_SIZE independently control training and validation row counts; defaults are 2, with gradient accumulation 2 (effective batch size 4). Validation reports its own tqdm progress. The pipeline disables optional Unsloth statistics by default; monitor peak GPU memory. BELIEF_RELATION_WEIGHT=0 and BELIEF_CF_WEIGHT=0 enable state-only ablations. The checkpoint includes an adapter, evidence head, manifest and validation metrics.
+Default max length 12288, one epoch, LoRA LR 1e-5, NF4 optional (EVIDENCE_BF16_FULL=0); batch size 1, gradient accumulation 2. CER scores only answer tokens with the original frozen LM head. A validated pair evaluates four context/answer combinations; activation recomputation reduces memory at additional compute cost. GPU throughput and memory need empirical verification. EVIDENCE_CF_WEIGHT=0 disables ranking for a prediction-only ablation. Per-epoch validated adapters and the final adapter are saved. No extra head or state labels.
 
 ## Stage2 full method
 
@@ -22,7 +21,7 @@ After Stage1 exits, export DASHSCOPE_API_KEY securely, then run the Stage2 comma
 
     DA_PILOT_NEW_TOKENS=4096 bash train_maestro_8b/run/pipeline.sh stage2
 
-This checks the Stage1 adapter and shares its Scene split. Warm-start runs use workspace/maestro_8b/stage2_evidence and stage2-evidence-global-v7-untrusted-{pilot,grpo} checkpoints, isolated from pure GRPO. Stage2's underlying native TRL implementation is unchanged. The all command runs both stages sequentially; the rollout server is started only after Stage1 has finished.
+This checks the Stage1 adapter and shares its Scene split. Warm-start runs use workspace/maestro_8b/stage2_evidence and stage2-cer-global-v7-untrusted-{pilot,grpo} checkpoints, isolated from pure GRPO. Stage2's underlying native TRL implementation is unchanged. The all command runs both stages sequentially; the rollout server is started only after Stage1 has finished.
 
 ## Pure GRPO control (no warm-start)
 
@@ -41,7 +40,7 @@ Inspect actual pilot rewards (including valid-only variance, per-dimension score
     bash train_maestro_8b/run/pipeline.sh audit-pilot
     python -m train_maestro_8b.data.audit_rewards --input /path/to/checkpoint
 
-Stage2 is Untrusted-only in every split (prepared schema v3). Existing mixed-source data must be rebuilt once (`SKIP_COMPLETED=0 bash train_maestro_8b/run/pipeline.sh prepare-grpo`). The original unified export and Stage1 data are unchanged. The checked-in topology uses GPU 0 for vLLM and GPU 1 for DDP; change distributed.train_gpus to 2 or 3 for three/four cards. Per-device batch 1, accumulation 8, K=8. Pilot and full checkpoints use `stage2-global-v7-untrusted-{pilot,grpo}` to isolate old mixed-source runs.
+Stage2 is Untrusted-only in every split (prepared schema v3). Existing mixed-source data must be rebuilt once (`SKIP_COMPLETED=0 bash train_maestro_8b/run/pipeline.sh prepare-grpo`). The original unified export is unchanged. The checked-in topology uses GPU 0 for vLLM and GPU 1 for DDP; change distributed.train_gpus to 2 or 3 for three/four cards. Per-device batch 1, accumulation 8, K=8. Pilot and full checkpoints use `stage2-global-v7-untrusted-{pilot,grpo}` to isolate old mixed-source runs.
 
 ## Managed rollout server
 

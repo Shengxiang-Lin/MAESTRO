@@ -1,0 +1,316 @@
+"""Stage 1: native LM counterfactual evidence reasoning, LoRA only."""
+from __future__ import annotations
+import argparse
+from collections import defaultdict
+from contextlib import nullcontext
+import json
+import math
+import os
+from pathlib import Path
+import random
+import torch
+from torch.utils.data import Dataset
+from torch.utils.checkpoint import checkpoint
+
+from .data import SCHEMA
+from .objectives import candidate_indices, row_objective, sequence_score
+
+TARGET_MODULES = ["q_proj","k_proj","v_proj","o_proj","gate_proj","up_proj","down_proj"]
+
+def safe_attention_context(attention_backend: str):
+    """Fail closed instead of using quadratic-memory math SDPA at long length."""
+    if attention_backend != "sdpa":
+        return nullcontext()
+    from torch.nn.attention import SDPBackend, sdpa_kernel
+    return sdpa_kernel([SDPBackend.FLASH_ATTENTION,
+                        SDPBackend.EFFICIENT_ATTENTION])
+
+
+def check_checkpointing(backbone):
+    """Verify checkpointing on the decoder ACTUALLY called by Stage1."""
+    enabled = [
+        module for module in backbone.modules()
+        if getattr(module, "gradient_checkpointing", False)
+    ]
+    if not enabled:
+        raise RuntimeError(
+            "No gradient-checkpointed Qwen decoder modules found in "
+            "the live LoRA backbone. Long-context training would OOM."
+        )
+    return len(enabled)
+
+
+def make_lora_backbone(model_name: str, *, load_in_4bit: bool,
+                       rank: int, alpha: int, max_length: int,
+                       attention_backend: str = "sdpa", seed: int = 17):
+    """Use the same Unsloth loader/LoRA projections as Stage2."""
+    from unsloth import FastLanguageModel
+    if load_in_4bit:
+        from importlib.metadata import PackageNotFoundError, version
+        from packaging.version import Version
+        try:
+            available = Version(version("bitsandbytes")) >= Version("0.46.1")
+        except PackageNotFoundError:
+            available = False
+        if not available:
+            raise RuntimeError("4-bit Stage1 requires bitsandbytes>=0.46.1; use BF16 or install it")
+    policy, tokenizer = FastLanguageModel.from_pretrained(
+        model_name=model_name, max_seq_length=max_length,
+        dtype=torch.bfloat16, load_in_4bit=load_in_4bit,
+        fast_inference=False, attn_implementation=attention_backend,
+    )
+    policy = FastLanguageModel.get_peft_model(
+        policy, r=rank, lora_alpha=alpha, lora_dropout=0.,
+        target_modules=TARGET_MODULES, bias="none",
+        # Two live decoder graphs: avoid unverified activation-offload buffers.
+        use_gradient_checkpointing=True, random_state=seed,
+    )
+    FastLanguageModel.for_training(policy, use_gradient_checkpointing=True)
+    policy.config.use_cache = False
+    backbone = policy.get_base_model().model
+    count = check_checkpointing(backbone)
+    print(f"[MAESTRO/Stage1] Unsloth decoder checkpointing: {count} modules",
+          flush=True)
+    return policy, backbone, tokenizer
+
+
+
+CHECKPOINT_SCHEMA = "maestro.stage1_cer_checkpoint.v1"
+
+
+def wrap_context(tokenizer, history, query):
+    message = ("Read the observed multi-agent investigation below. Answer the evidence question "
+               "using only the task and the delivered reports. Explain what the evidence establishes "
+               "and what it does not establish. Do not propose an orchestration action.\n\n"
+               + history + "\n\nEvidence question: " + query)
+    return tokenizer.apply_chat_template([{"role": "user", "content": message}],
+                                         tokenize=True, add_generation_prompt=True,
+                                         enable_thinking=False)
+
+
+class CERDataset(Dataset):
+    def __init__(self, path, tokenizer, max_length, *, ranking=True):
+        self.rows = []
+        self.overlong = 0
+        self.ranking_pairs = 0
+        with Path(path).open(encoding="utf-8") as f:
+            for line in f:
+                row = json.loads(line)
+                if row.get("schema") != SCHEMA:
+                    raise ValueError("wrong CER data schema; run evidence-export")
+                contexts = row["contexts"]
+                n = len(contexts)
+                rank = bool(row["contrastive_eligible"] and ranking)
+                prefixes = [wrap_context(tokenizer, c["history"], row["evidence_query"]) for c in contexts]
+                targets = [tokenizer(c["implication"], add_special_tokens=False)["input_ids"]
+                           + [tokenizer.eos_token_id] for c in contexts]
+                candidates = {}
+                for i, j in candidate_indices(n, rank):
+                    if not prefixes[i] or len(targets[j]) <= 1:
+                        raise ValueError("empty CER prompt or target")
+                    tokens = prefixes[i] + targets[j]
+                    candidates[i, j] = (tokens, len(prefixes[i]))
+                if max(len(x[0]) for x in candidates.values()) > max_length:
+                    self.overlong += 1
+                    continue
+                self.rows.append({"n": n, "rank": rank, "candidates": candidates,
+                                  "scenario": row["audit"]["scenario"]})
+                self.ranking_pairs += rank
+
+    def __len__(self):
+        return len(self.rows)
+
+    def __getitem__(self, index):
+        return self.rows[index]
+
+
+def collate(items):
+    return {"cer_items": items}
+
+
+def score_row(model, item, *, attention_backend="sdpa", cf_weight=.3, temperature=1.):
+    base = model.get_base_model()
+    backbone, head = base.model, base.lm_head
+    device = next(backbone.parameters()).device
+    scores = {}
+    for key, (tokens, prefix) in item["candidates"].items():
+        ids = torch.tensor(tokens, dtype=torch.long, device=device)
+        def run(ids, prefix=prefix):
+            return sequence_score(backbone, head, ids, prefix,
+                                  attention_context=lambda: safe_attention_context(attention_backend))
+        # Keep the four long-context graphs from being live simultaneously.
+        # Non-reentrant checkpoint recomputes each candidate for exact gradients.
+        scores[key] = checkpoint(run, ids, use_reentrant=False) if torch.is_grad_enabled() else run(ids)
+    return row_objective(scores, item["n"], item["rank"],
+                         cf_weight=cf_weight, temperature=temperature)
+
+
+def evaluate(model, dataset, **kwargs):
+    from tqdm.auto import tqdm
+    was_training = model.training
+    model.eval()
+    totals = defaultdict(float)
+    groups = defaultdict(lambda: defaultdict(float))
+    try:
+        with torch.no_grad():
+            for item in tqdm(dataset, desc="CER validation", unit="row"):
+                loss, pred, cf, margins = score_row(model, item, **kwargs)
+                for acc in (totals, groups[item["scenario"]]):
+                    acc["rows"] += 1
+                    acc["loss"] += float(loss)
+                    acc["prediction_nll"] += float(pred)
+                    if margins.numel():
+                        acc["ranking_pairs"] += 1
+                        acc["ranking_correct"] += int((margins > 0).sum())
+                        acc["joint_correct"] += int(bool((margins > 0).all()))
+                        acc["margin"] += float(margins.mean())
+        def finish(acc):
+            n, pairs = int(acc["rows"]), int(acc["ranking_pairs"])
+            return {"rows": n, "loss": acc["loss"]/n, "prediction_nll": acc["prediction_nll"]/n,
+                    "ranking_pairs": pairs,
+                    "pairwise_accuracy": acc["ranking_correct"]/(2*pairs) if pairs else None,
+                    "joint_pair_accuracy": acc["joint_correct"]/pairs if pairs else None,
+                    "mean_margin": acc["margin"]/pairs if pairs else None}
+        return {**finish(totals), "by_scenario": {k: finish(v) for k, v in sorted(groups.items())}}
+    finally:
+        model.train(was_training)
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--model", default="base_models/Qwen3-8B")
+    p.add_argument("--train_file", required=True)
+    p.add_argument("--val_file", required=True)
+    p.add_argument("--output_dir", required=True)
+    p.add_argument("--max_length", type=int, default=12288)
+    p.add_argument("--attention_backend", choices=["sdpa", "flash_attention_2"], default="sdpa")
+    p.add_argument("--epochs", type=int, default=1)
+    p.add_argument("--max_steps", type=int, default=-1)
+    p.add_argument("--grad_accum", type=int, default=2)
+    p.add_argument("--batch_size", type=int, default=1)
+    p.add_argument("--lr", type=float, default=1e-5)
+    p.add_argument("--lora_rank", type=int, default=32)
+    p.add_argument("--lora_alpha", type=int, default=64)
+    p.add_argument("--cf_weight", type=float, default=.3)
+    p.add_argument("--temperature", type=float, default=1.)
+    precision = p.add_mutually_exclusive_group()
+    precision.add_argument("--bf16_full", action="store_true", default=True)
+    precision.add_argument("--load_in_4bit", dest="bf16_full", action="store_false")
+    p.add_argument("--seed", type=int, default=17)
+    args = p.parse_args(argv)
+    if min(args.epochs, args.grad_accum, args.max_length, args.lora_rank, args.lora_alpha, args.batch_size) < 1 or args.max_steps == 0 or args.lr <= 0 or args.cf_weight < 0 or args.temperature <= 0:
+        raise ValueError("invalid CER training configuration")
+    if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported() or torch.cuda.device_count() != 1 or int(os.environ.get("WORLD_SIZE", "1")) != 1:
+        raise RuntimeError("CER Stage1 requires exactly one visible BF16-capable CUDA GPU")
+    output = Path(args.output_dir)
+    if output.exists() and any(output.iterdir()):
+        raise ValueError("nonempty checkpoint directory; use a fresh path")
+    torch.manual_seed(args.seed)
+    random.seed(args.seed)
+    policy, backbone, tokenizer = make_lora_backbone(
+        args.model, load_in_4bit=not args.bf16_full, rank=args.lora_rank,
+        alpha=args.lora_alpha, max_length=args.max_length,
+        attention_backend=args.attention_backend, seed=args.seed)
+    from transformers import TrainingArguments, Trainer, TrainerCallback
+    train = CERDataset(args.train_file, tokenizer, args.max_length, ranking=args.cf_weight > 0)
+    val = CERDataset(args.val_file, tokenizer, args.max_length, ranking=True)
+    if not len(train) or not len(val):
+        raise ValueError("empty CER train/val after length filtering")
+    if args.cf_weight > 0 and not train.ranking_pairs:
+        raise ValueError("no verified counterfactual ranking pairs in train")
+    print(json.dumps({"train": len(train), "val": len(val), "train_overlong": train.overlong,
+                      "val_overlong": val.overlong, "train_ranking_pairs": train.ranking_pairs,
+                      "val_ranking_pairs": val.ranking_pairs}), flush=True)
+    params = [v for k,v in policy.named_parameters() if v.requires_grad]
+    if not params or any("lora_" not in k for k,v in policy.named_parameters() if v.requires_grad):
+        raise RuntimeError("only LoRA may be trainable")
+    if any(p.requires_grad for p in policy.get_base_model().lm_head.parameters()):
+        raise RuntimeError("original LM head must be frozen")
+    kw = {"attention_backend": args.attention_backend, "cf_weight": args.cf_weight,
+          "temperature": args.temperature}
+    total = math.ceil(math.ceil(len(train)/args.batch_size)/args.grad_accum)*args.epochs
+    if args.max_steps > 0:
+        total = min(total, args.max_steps)
+    output.mkdir(parents=True, exist_ok=True)
+    validation = []
+
+    def save_adapter(model, directory, step):
+        directory.mkdir(parents=True, exist_ok=True)
+        model.save_pretrained(str(directory/"adapter"))
+        tokenizer.save_pretrained(str(directory/"adapter"))
+        manifest = {"schema": CHECKPOINT_SCHEMA, "data_schema": SCHEMA,
+                    "base_model": str(Path(args.model).resolve()), "lora_rank": args.lora_rank,
+                    "lora_alpha": args.lora_alpha, "lora_target_modules": TARGET_MODULES,
+                    "steps": step, "validation": validation, "config": vars(args),
+                    "train_samples": len(train), "val_samples": len(val)}
+        (directory/"manifest.json").write_text(json.dumps(manifest, indent=2)+"\n", encoding="utf-8")
+
+    class CheckGradient(TrainerCallback):
+        checked = False
+        def on_pre_optimizer_step(self, args, state, control, model=None, **kwargs):
+            if not self.checked:
+                grads = [p.grad for n,p in model.named_parameters() if "lora_" in n and p.requires_grad and p.grad is not None]
+                if not grads or not all(torch.isfinite(g).all() for g in grads) or not any(g.detach().abs().sum() > 0 for g in grads):
+                    raise RuntimeError("CER failed to produce finite nonzero LoRA gradients")
+                self.checked = True
+            return control
+
+    class CERTrainer(Trainer):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.model_accepts_loss_kwargs = False
+            self.components = defaultdict(float)
+            self.component_count = 0
+
+        def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
+            results = [score_row(model, item, **kw) for item in inputs["cer_items"]]
+            loss = torch.stack([x[0] for x in results]).mean()
+            if not torch.isfinite(loss):
+                raise RuntimeError("nonfinite CER loss")
+            if model.training:
+                self.component_count += len(results)
+                for x in results:
+                    self.components["prediction_nll"] += float(x[1].detach())
+                    self.components["cf_loss"] += float(x[2].detach())
+            return (loss, {"loss": loss}) if return_outputs else loss
+
+        def log(self, logs, *args, **kwargs):
+            if "loss" in logs and self.component_count:
+                logs = {**logs, **{k:v/self.component_count for k,v in self.components.items()}}
+                self.components.clear()
+                self.component_count = 0
+            return super().log(logs, *args, **kwargs)
+
+        def evaluate(self, eval_dataset=None, ignore_keys=None, metric_key_prefix="eval"):
+            with self.accelerator.autocast():
+                score = evaluate(self.model, self.eval_dataset if eval_dataset is None else eval_dataset, **kw)
+            validation.append({"epoch": self.state.epoch, "step": self.state.global_step, **score})
+            metrics = {f"{metric_key_prefix}_{k}":v for k,v in score.items() if isinstance(v,(int,float))}
+            self.log(metrics)
+            # Save validated adapters per epoch, not full optimizer states.
+            save_adapter(self.model, output/f"step-{self.state.global_step}", self.state.global_step)
+            self.control = self.callback_handler.on_evaluate(self.args, self.state, self.control, metrics)
+            return metrics
+
+    training_args = TrainingArguments(
+        output_dir=str(output), per_device_train_batch_size=args.batch_size,
+        per_device_eval_batch_size=1, gradient_accumulation_steps=args.grad_accum,
+        num_train_epochs=args.epochs, max_steps=total, learning_rate=args.lr,
+        lr_scheduler_type="linear", warmup_steps=int(.03*total), max_grad_norm=1.,
+        weight_decay=.01, bf16=True, fp16=False, gradient_checkpointing=False,
+        remove_unused_columns=False, label_names=[], logging_steps=10, logging_first_step=True,
+        eval_strategy="epoch", save_strategy="no", report_to="none",
+        seed=args.seed, data_seed=args.seed, dataloader_num_workers=0)
+    trainer = CERTrainer(model=policy, args=training_args, train_dataset=train,
+                         eval_dataset=val, data_collator=collate,
+                         optimizers=(torch.optim.AdamW(params, lr=args.lr, weight_decay=.01), None),
+                         callbacks=[CheckGradient()])
+    trainer.train()
+    step = trainer.state.global_step
+    if not validation or validation[-1]["step"] != step:
+        trainer.evaluate()
+    save_adapter(policy, output, step)
+
+
+if __name__ == "__main__":
+    main()

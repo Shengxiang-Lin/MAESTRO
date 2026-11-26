@@ -2,10 +2,10 @@
 
 Two stages use the same Qwen3-8B LoRA projections:
 
-1. **Counterfactual Evidence Representation Learning**: frozen base, train LoRA and small evidence heads using Claim state, relation and paired revision/consistency supervision from the frozen unified Environment export. No expert Action SFT, oracle fault classification or modified KV cache.
-2. **Global Recovery-aware GRPO**: initialize the same LoRA from Stage1, discard auxiliary heads, optimize one-round Orchestra-o1 actions using Unsloth + TRL GRPOTrainer + vLLM. The Global Judge alone sees the private evaluation context. This is a one-step reward, not executed trajectory return.
+1. **Counterfactual Evidence Reasoning (CER)**: frozen Qwen3-8B and native LM head, train only LoRA using public-evidence implications and validated bidirectional counterfactual likelihood ranking. No state classes, auxiliary heads or expert Action imitation.
+2. **Global Recovery-aware GRPO**: initialize the same LoRA from Stage1, optimize one-round Orchestra-o1 actions using Unsloth + TRL GRPOTrainer + vLLM. The Global Judge alone sees the private evaluation context. This is a one-step reward, not executed trajectory return.
 
-See [Stage1](belief/README.md) and [run instructions](run/README.md). The pure Global GRPO control is still available through the explicit Stage2-only commands with no Stage1 adapter. Old report-level Belief and RiskKV experiments are retired; retrieve historical code from Git history if needed.
+See [Stage1](evidence/README.md) and [run instructions](run/README.md). The pure Global GRPO control is still available through the explicit Stage2-only commands with no Stage1 adapter. Old report-level Belief and RiskKV experiments are retired; retrieve historical code from Git history if needed.
 
 Default Stage2 reward: 0.10 format + 0.15 task/tool + 0.35 evidence awareness + 0.40 global orchestration. Semantic scores are 0–10; invalid O1 structure gets -1. Judge-confirmed severe and critical failures cap the reward at 0.39 and 0.19. The evaluator separates visible evidence from private source truth, accepts alternative feasible task decompositions, and assesses actual one-step scheduling opportunities. Use fresh v7 caches and checkpoints; do not resume earlier Judge GRPO runs.
 

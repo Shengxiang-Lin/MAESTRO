@@ -28,26 +28,23 @@ The consequence check should be qualitative rather than fake calibrated probabil
 
 This lets the API experiment test whether the orchestration decomposition itself helps a strong model, without changing model parameters.
 
-## Trainable small Main: internalized scaffold
+## Trainable small Main: counterfactual evidence reasoning
 
-For Qwen3-8B, the public input remains Orchestra-o1-equivalent. A special final `<|orch|>` token provides a dedicated readout position:
+Qwen3-8B uses the same LoRA projections in two stages. Stage 1 (CER)
+predicts natural-language implications from the original user task and
+all delivered reports. A shared neutral question is asked of both sides
+of a frozen same-Scene, same-round intervention; only independently
+verified, incompatible swapped implications receive ranking loss.
+No special orchestration token, auxiliary state head, or oracle facts
+are added. The original frozen LM head scores only answer tokens.
 
-```text
-Question + Subtask History + Budget + <|orch|>
-                         |
-                      h_orch
-                 /        \
-            macro head   critic
-              pi(m|s)    Q(s,m)
-                 \
-             original LM head
-                 |
-        delegate_task / complete JSON
-```
+Stage 2 initializes LoRA from CER and optimizes the original Orchestra-o1
+JSON actions using Global Recovery-aware GRPO on reviewed Untrusted
+decisions. The Judge uses private evaluation context; the policy never
+receives it. This is a one-step reward, not executed trajectory return.
 
-Stage 1 trains the original LM objective together with macro classification. Stage 2 trains action values from rollout outcomes/counterfactual branches. Stage 3 performs budget-aware trajectory RL.
-
-The key experimental control is that the small Main receives no extra oracle state compared with Orchestra-o1. Any structured state is learned internally or used only as training-side supervision.
+Both stages share a Scene-level split. Pure GRPO, prediction-only CER
+and historical Stage1 adapters provide controls. See train_maestro_8b/README.md.
 
 ## Main hypotheses
 

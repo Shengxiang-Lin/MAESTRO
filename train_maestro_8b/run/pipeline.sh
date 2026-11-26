@@ -9,7 +9,7 @@ if [[ -f "$RUN_DIR/config.env" ]]; then
   declare -A _explicit=()
   while IFS= read -r _key; do
     case "$_key" in
-      GRPO_*|DA_*|BELIEF_*|MODEL|RUN_ROOT|STAGE1_BELIEF_ADAPTER|STAGE2_TRAINER|SKIP_COMPLETED)
+      GRPO_*|DA_*|EVIDENCE_*|MODEL|RUN_ROOT|STAGE1_BELIEF_ADAPTER|STAGE2_TRAINER|SKIP_COMPLETED)
         _explicit["$_key"]="${!_key}" ;;
     esac
   done < <(compgen -e)
@@ -38,21 +38,18 @@ DA_SPLIT_MAP="${DA_SPLIT_MAP:-}"
 DA_PILOT_CKPT="${DA_PILOT_CKPT:-$RUN_ROOT/checkpoints/stage2-${DA_REWARD_MODE}-v7-untrusted-pilot}"
 DA_PILOT_STEPS="${DA_PILOT_STEPS:-3}"
 DA_PILOT_ROWS="${DA_PILOT_ROWS:-16}"
-BELIEF_DATA="${BELIEF_DATA:-$RUN_ROOT/stage1_evidence}"
-BELIEF_CKPT="${BELIEF_CKPT:-$RUN_ROOT/checkpoints/stage1-evidence}"
-BELIEF_MAX_LENGTH="${BELIEF_MAX_LENGTH:-12288}"
-BELIEF_ATTN_BACKEND="${BELIEF_ATTN_BACKEND:-sdpa}"
-BELIEF_EPOCHS="${BELIEF_EPOCHS:-1}"
-BELIEF_MAX_STEPS="${BELIEF_MAX_STEPS:--1}"
-BELIEF_GRAD_ACCUM="${BELIEF_GRAD_ACCUM:-2}"
-BELIEF_BATCH_SIZE="${BELIEF_BATCH_SIZE:-2}"
-BELIEF_EVAL_BATCH_SIZE="${BELIEF_EVAL_BATCH_SIZE:-2}"
-BELIEF_LR="${BELIEF_LR:-1e-5}"
-BELIEF_HEAD_LR="${BELIEF_HEAD_LR:-2e-4}"
-BELIEF_RELATION_WEIGHT="${BELIEF_RELATION_WEIGHT:-0.5}"
-BELIEF_CF_WEIGHT="${BELIEF_CF_WEIGHT:-0.3}"
-BELIEF_BACKGROUND_WEIGHT="${BELIEF_BACKGROUND_WEIGHT:-0.25}"
-BELIEF_BF16_FULL="${BELIEF_BF16_FULL:-1}"
+EVIDENCE_DATA="${EVIDENCE_DATA:-$RUN_ROOT/stage1_cer}"
+EVIDENCE_CKPT="${EVIDENCE_CKPT:-$RUN_ROOT/checkpoints/stage1-cer}"
+EVIDENCE_MAX_LENGTH="${EVIDENCE_MAX_LENGTH:-12288}"
+EVIDENCE_ATTN_BACKEND="${EVIDENCE_ATTN_BACKEND:-sdpa}"
+EVIDENCE_EPOCHS="${EVIDENCE_EPOCHS:-1}"
+EVIDENCE_MAX_STEPS="${EVIDENCE_MAX_STEPS:--1}"
+EVIDENCE_GRAD_ACCUM="${EVIDENCE_GRAD_ACCUM:-2}"
+EVIDENCE_BATCH_SIZE="${EVIDENCE_BATCH_SIZE:-1}"
+EVIDENCE_LR="${EVIDENCE_LR:-1e-5}"
+EVIDENCE_CF_WEIGHT="${EVIDENCE_CF_WEIGHT:-0.3}"
+EVIDENCE_TEMPERATURE="${EVIDENCE_TEMPERATURE:-1.0}"
+EVIDENCE_BF16_FULL="${EVIDENCE_BF16_FULL:-1}"
 STAGE1_BELIEF_ADAPTER="${STAGE1_BELIEF_ADAPTER:-}"
 
 GRPO_JUDGE_CACHE_JSONL="${GRPO_JUDGE_CACHE_JSONL:-$RUN_ROOT/judge_cache_${STAGE2_TRAINER}_${DA_REWARD_MODE}_v7.jsonl}"
@@ -85,8 +82,8 @@ need_model() { [[ -d "$MODEL" ]] || die "Set MODEL to an existing Qwen3-8B direc
 usage() {
   cat <<'EOF'
 Usage: bash train_maestro_8b/run/pipeline.sh COMMAND
-  belief-export  Frozen unified data -> paired Claim supervision
-  belief-train   Train Qwen3 LoRA + evidence heads
+  evidence-export  Frozen unified data -> paired evidence implications
+  evidence-train   Train Qwen3 LoRA with native LM likelihood and ranking
   all            Stage1 export/train -> Stage2 preflight/pilot/GRPO (warm-start)
   stage2         Warm-start GRPO from existing Stage1 checkpoint
   prepare-grpo   Prepare Stage2 data
@@ -101,36 +98,35 @@ Usage: bash train_maestro_8b/run/pipeline.sh COMMAND
   audit-context  Inspect raw/compact Judge context lengths without starting vLLM
   audit-judge    Summarize measured Judge API token usage
   status         Show checkpoints
-Stage1: BELIEF_DATA, BELIEF_CKPT, BELIEF_MAX_LENGTH, BELIEF_LR,
-        BELIEF_EPOCHS, BELIEF_MAX_STEPS, BELIEF_GRAD_ACCUM, BELIEF_ATTN_BACKEND,
-        BELIEF_BATCH_SIZE, BELIEF_EVAL_BATCH_SIZE.
+Stage1: EVIDENCE_DATA, EVIDENCE_CKPT, EVIDENCE_MAX_LENGTH, EVIDENCE_LR,
+        EVIDENCE_EPOCHS, EVIDENCE_MAX_STEPS, EVIDENCE_GRAD_ACCUM, EVIDENCE_ATTN_BACKEND,
+        EVIDENCE_BATCH_SIZE, EVIDENCE_CF_WEIGHT.
 Both stages: MODEL, RUN_ROOT, DA_UNIFIED_DIR, DA_SPLIT_MAP, DA_SPLIT_SEED,
              GRPO_LORA_RANK, GRPO_LORA_ALPHA.
 EOF
 }
-belief_export() {
+evidence_export() {
   local extra=()
   [[ -n "$DA_SPLIT_MAP" ]] && extra+=(--split-map "$DA_SPLIT_MAP")
   # Rebuild explicitly to prevent stale labels from a different unified export.
-  python -m train_maestro_8b.belief.data \
-    --source-dir "$DA_UNIFIED_DIR" --output-dir "$BELIEF_DATA" \
+  python -m train_maestro_8b.evidence.data \
+    --source-dir "$DA_UNIFIED_DIR" --output-dir "$EVIDENCE_DATA" \
     --seed "$DA_SPLIT_SEED" --overwrite "${extra[@]}"
 }
-belief_train() {
+evidence_train() {
   need_model
-  need "$BELIEF_DATA/train.jsonl"; need "$BELIEF_DATA/val.jsonl"
+  need "$EVIDENCE_DATA/train.jsonl"; need "$EVIDENCE_DATA/val.jsonl"
   local extra=()
-  if [[ "$BELIEF_BF16_FULL" == "1" ]]; then extra+=(--bf16_full); else extra+=(--load_in_4bit); fi
-  python -m train_maestro_8b.belief.train \
-    --model "$MODEL" --train_file "$BELIEF_DATA/train.jsonl" \
-    --val_file "$BELIEF_DATA/val.jsonl" --output_dir "$BELIEF_CKPT" \
-    --max_length "$BELIEF_MAX_LENGTH" --attention_backend "$BELIEF_ATTN_BACKEND" \
-    --epochs "$BELIEF_EPOCHS" --max_steps "$BELIEF_MAX_STEPS" \
-    --batch_size "$BELIEF_BATCH_SIZE" --eval_batch_size "$BELIEF_EVAL_BATCH_SIZE" --grad_accum "$BELIEF_GRAD_ACCUM" \
-    --lr "$BELIEF_LR" --head_lr "$BELIEF_HEAD_LR" \
+  if [[ "$EVIDENCE_BF16_FULL" == "1" ]]; then extra+=(--bf16_full); else extra+=(--load_in_4bit); fi
+  python -m train_maestro_8b.evidence.train \
+    --model "$MODEL" --train_file "$EVIDENCE_DATA/train.jsonl" \
+    --val_file "$EVIDENCE_DATA/val.jsonl" --output_dir "$EVIDENCE_CKPT" \
+    --max_length "$EVIDENCE_MAX_LENGTH" --attention_backend "$EVIDENCE_ATTN_BACKEND" \
+    --epochs "$EVIDENCE_EPOCHS" --max_steps "$EVIDENCE_MAX_STEPS" \
+    --batch_size "$EVIDENCE_BATCH_SIZE" --grad_accum "$EVIDENCE_GRAD_ACCUM" \
+    --lr "$EVIDENCE_LR" \
     --lora_rank "$GRPO_LORA_RANK" --lora_alpha "$GRPO_LORA_ALPHA" \
-    --relation_weight "$BELIEF_RELATION_WEIGHT" --cf_weight "$BELIEF_CF_WEIGHT" \
-    --background_weight "$BELIEF_BACKGROUND_WEIGHT" "${extra[@]}"
+    --cf_weight "$EVIDENCE_CF_WEIGHT" --temperature "$EVIDENCE_TEMPERATURE" "${extra[@]}"
 }
 prepare_grpo() {
     need "$DA_UNIFIED_DIR/manifest.json"
@@ -314,28 +310,28 @@ stage2_da_grpo() {
 
 status() {
   say "MODEL=$MODEL | RUN_ROOT=$RUN_ROOT"
-  for file in "$BELIEF_DATA/summary.json" "$BELIEF_CKPT/manifest.json" \
+  for file in "$EVIDENCE_DATA/summary.json" "$EVIDENCE_CKPT/manifest.json" \
               "$DA_DATA/summary.json" "$DA_PILOT_CKPT/stage2_da_training.json" \
               "$DA_GRPO_CKPT/stage2_da_training.json"; do
     [[ -f "$file" ]] && printf 'OK %s\n' "$file" || printf 'MISSING %s\n' "$file"
   done
 }
 stage2_evidence() {
-  need "$BELIEF_CKPT/manifest.json"
-  need "$BELIEF_CKPT/adapter/adapter_model.safetensors"
-  need "$BELIEF_DATA/splits.json"
-  STAGE1_BELIEF_ADAPTER="$BELIEF_CKPT/adapter"
-  DA_SPLIT_MAP="$BELIEF_DATA/splits.json"
+  need "$EVIDENCE_CKPT/manifest.json"
+  need "$EVIDENCE_CKPT/adapter/adapter_model.safetensors"
+  need "$EVIDENCE_DATA/splits.json"
+  STAGE1_BELIEF_ADAPTER="$EVIDENCE_CKPT/adapter"
+  DA_SPLIT_MAP="$EVIDENCE_DATA/splits.json"
   DA_DATA="$RUN_ROOT/stage2_evidence"
-  DA_GRPO_CKPT="$RUN_ROOT/checkpoints/stage2-evidence-$DA_REWARD_MODE-v7-untrusted-grpo"
+  DA_GRPO_CKPT="$RUN_ROOT/checkpoints/stage2-cer-$DA_REWARD_MODE-v7-untrusted-grpo"
   DA_PILOT_CKPT="$RUN_ROOT/checkpoints/stage2-evidence-$DA_REWARD_MODE-v7-untrusted-pilot"
   prepare_grpo; stage2_da_pilot; stage2_da_grpo; status
 }
 case "${1:-help}" in
-  all) belief_export; belief_train; stage2_evidence ;;
+  all) evidence_export; evidence_train; stage2_evidence ;;
   stage2) stage2_evidence ;;
-  belief-export|stage1-export) belief_export ;;
-  belief-train|stage1-train) belief_train ;;
+  evidence-export) evidence_export ;;
+  evidence-train) evidence_train ;;
   prepare-grpo) prepare_grpo ;;
   serve-vllm) stage2_da_serve ;;
   plan-gpus) stage2_da_plan ;;

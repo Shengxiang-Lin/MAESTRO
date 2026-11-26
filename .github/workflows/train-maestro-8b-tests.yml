@@ -40,4 +40,4 @@ jobs:
           python-version: "3.11"
       - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - run: python -m pip install "transformers==5.15.1" "peft==0.20.0" "accelerate>=1.15,<2" "tqdm>=4.65" "PyYAML>=6.0" "pydantic>=2,<3" "openai>=1,<3" "requests>=2.31"
-      - run: python -m unittest train_maestro_8b.tests.test_belief_pilot train_maestro_8b.tests.test_belief_grounding -v
+      - run: python -m unittest train_maestro_8b.tests.test_cer -v
