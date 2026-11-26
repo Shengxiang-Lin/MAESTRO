@@ -13,7 +13,7 @@ from pathlib import Path
 from train_maestro_8b.policy.judge_visible import compact_visible_prompt
 from train_maestro_8b.policy.judge_reference import historical_assessment, remaining_work
 
-SCHEMA = "maestro.global_evaluation_reference.v3"
+SCHEMA = "maestro.global_evaluation_reference.v4"
 CLAIM_SCHEMA = "claim_source_dependency"
 
 
@@ -94,7 +94,7 @@ def build_global_context(scene: dict, state: dict, snapshot: dict | None,
     if not isinstance(tasks, list) or not tasks:
         raise ValueError("Global Judge requires a Macro DAG")
     history = historical_assessment(scene, state, snapshot or {}, visible_prompt)
-    remaining = remaining_work(scene, state)
+    remaining = remaining_work(scene, state, visible_prompt)
     return {
         "schema": SCHEMA,
         "decision_round": round_number,
@@ -125,6 +125,7 @@ def load_global_contexts(*, scenes_path: str | Path,
         raise ValueError("Duplicate Scene in Global Judge source")
     snapshots = index_claim_snapshots(claim_states_path)
     contexts, count, visible_modes = {}, Counter(), Counter()
+    issue_families = Counter()
     private_chars, visible_chars, judge_visible_chars = [], [], []
     delegate_chars, complete_chars, modules = [], [], {}
     from train_maestro_8b.policy.global_judge import (
@@ -155,7 +156,13 @@ def load_global_contexts(*, scenes_path: str | Path,
         for name in ("historical_assessment", "remaining_work"):
             modules.setdefault(name, []).append(len(compact_json(context[name])))
         count["completed_reference_tasks"] += len(context["historical_assessment"]["completed_work"])
-        count["material_evidence_issues"] += len(context["historical_assessment"]["observable_issues"])
+        issues = context["historical_assessment"]["observable_issues"]
+        count["material_evidence_issues"] += len(issues)
+        count["unlocalized_concerns"] += len(context["historical_assessment"]["unlocalized_concerns"])
+        for issue in issues:
+            issue_families[issue["type"]] += 1
+            count["issues_with_explicit_witness" if issue.get("visible_witnesses") or issue.get("reports")
+                  else "issues_without_explicit_witness"] += 1
         count["remaining_reference_goals"] += len(context["remaining_work"]["goals"])
         count["localized_public_witnesses"] += sum(
             len(x.get("visible_witnesses", []))
@@ -184,6 +191,7 @@ def load_global_contexts(*, scenes_path: str | Path,
             "complete": _lengths(complete_chars),
         },
         "context_module_chars": {k: _lengths(v) for k, v in modules.items()},
+        "issues_by_family": dict(issue_families),
         "rows": len(contexts), "claim_snapshots": len(snapshots),
         "source_scenes": len(scenes), **dict(count),
     }
