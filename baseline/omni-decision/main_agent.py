@@ -8,7 +8,7 @@ from reliability_core import public_reports
 from critic import (initialize, review, check_answer, recheck_pending,
                     ask_json, CriticOutputError)
 from ledger import EvidenceLedger
-from evidence_reports import tool_observations, review_windows, planner_report
+from evidence_reports import tool_observations, review_batches, planner_report_metadata
 from context_budget import BudgetedLLM, ContextBudgetError
 
 
@@ -41,7 +41,7 @@ class OmniDecisionMainAgent(BaseMainAgent):
                 rid = f"r{self.attempt}.{index}"
                 self._observations[rid] = tool_observations(member, rid)
 
-    async def _refresh(self):
+    async def _refresh_ledger(self):
         if not isinstance(self.llm, BudgetedLLM):
             self.llm = BudgetedLLM(self.llm)
         if not self._initialized:
@@ -58,7 +58,7 @@ class OmniDecisionMainAgent(BaseMainAgent):
             if self.mask_model_names:
                 report["agent"] = self.model_to_alias.get(report["agent"], report["agent"])
         if self._latest:
-            for reports in review_windows(self._latest):
+            for reports in review_batches(self._latest):
                 verdict = await review(self.llm, self.instruction,
                                        self._ledger.view(), reports)
                 self._ledger.apply(verdict, reports)
@@ -73,7 +73,7 @@ class OmniDecisionMainAgent(BaseMainAgent):
             verdict = await recheck_pending(self.llm, self.instruction, self._ledger, fresh)
             self._ledger.recheck(verdict)
             attempted.update(fresh)
-        self._latest = [planner_report(r) for r in self._latest]
+        self._latest = [planner_report_metadata(r) for r in self._latest]
 
     def _build_prompt(self, *, context, subtask_history, attempt_index):
         state = {"ledger": self._ledger.control_view(), "latest_reports": self._latest,
@@ -91,12 +91,13 @@ class OmniDecisionMainAgent(BaseMainAgent):
                 "conflicts or required_open needs with targeted delegation. Every "
                 "required fact and computation slot must be filled, including slots "
                 "mistakenly marked blocking=false. Supplementary background alone "
-                "may remain open. Do not repeatedly request a modality that cannot "
+                "may remain open. Use latest_judgments to understand why a need remains open; "
+                "partial evidence is not an established fact. Do not repeatedly request a modality that cannot "
                 "contain the fact; use the source required by the question. Never "
                 "reuse facts whose prerequisites changed or are unresolved. Complete "
                 "only when the ledger is ready and supports the answer. On the last "
-                "attempt give the best supported answer if further delegation is "
-                "not useful; incomplete closure will be logged.\n\n"
+                "attempt return complete using the best supported answer; a final delegation "
+                "cannot be consumed by another planner decision. Incomplete closure will be logged.\n\n"
             ) + "BUDGET AWARENESS:" + rest.split("BUDGET AWARENESS:", 1)[1]
         return prompt
 
@@ -131,6 +132,24 @@ class OmniDecisionMainAgent(BaseMainAgent):
         return False, reason
 
     async def _before_execute(self, decision, response):
+        if self.attempt == self.max_attempts and decision.get("action") == "delegate_task":
+            def validate_final(candidate):
+                answer = (candidate.get("params") or {}).get("answer")
+                if candidate.get("action") != "complete" or not isinstance(answer, str) or not answer.strip():
+                    raise ValueError("last attempt requires complete with a nonempty answer")
+            try:
+                decision = await ask_json(self.llm, self._build_prompt(
+                    context="", subtask_history="", attempt_index=self.attempt) +
+                    "\nFinal attempt. Return complete, not delegate_task.",
+                    phase="finalize", validate=validate_final)
+                response = json.dumps(decision, ensure_ascii=False)
+            except (CriticOutputError, ContextBudgetError) as exc:
+                decision = {"action": "complete", "params": {
+                    "answer": self._last_answer or "Insufficient evidence."}}
+                response = json.dumps(decision, ensure_ascii=False)
+                self._gate = {"passed": False, "forced_answer": True,
+                              "stop_reason": "final_action_format_exhausted", "reason": str(exc)}
+                return decision, response
         if decision.get("action") != "complete":
             return decision, response
         candidate = (decision.get("params") or {}).get("answer")
@@ -183,7 +202,7 @@ class OmniDecisionMainAgent(BaseMainAgent):
         self._gate = {}
         before = self._ledger.view()
         try:
-            await self._refresh()
+            await self._refresh_ledger()
             before = self._ledger.view()
             action, response = await super().step(observation, history, **kwargs)
         except ContextBudgetError as exc:
@@ -195,7 +214,7 @@ class OmniDecisionMainAgent(BaseMainAgent):
                 "answer": self._last_answer or "Insufficient evidence."}}
             response = json.dumps(action)
         action["decision_record"] = {
-            "method": "omni-decision-tf-v3", "ledger_before": before,
+            "method": "omni-decision", "ledger_before": before,
             "ledger_after_gate": self._ledger.view(),
             "new_report_ids": [r["id"] for r in self._latest],
             "finish_gate": deepcopy(self._gate),
