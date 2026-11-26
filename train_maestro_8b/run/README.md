@@ -8,12 +8,12 @@ Run from repository root. Set MODEL, DA_UNIFIED_DIR, RUN_ROOT and optionally DA_
     cat workspace/maestro_8b/stage1_cer/summary.json
     EVIDENCE_MAX_STEPS=20 EVIDENCE_BF16_FULL=0 EVIDENCE_CKPT=workspace/maestro_8b/checkpoints/cer-smoke bash train_maestro_8b/run/pipeline.sh evidence-train
 
-Inspect per-scenario verified prediction and ranking counts before training. Only Unified Dataset is read. Then train with a fresh output path:
+Inspect per-scenario Untrusted prediction targets, Clean reference counts and ranking basis before training. Re-export schema v2 into a fresh run root; Clean history is not a training input. Only Unified Dataset is read. Then train with a fresh output path:
 
     mkdir -p workspace/maestro_8b/logs
     nohup env PYTHONUNBUFFERED=1 CUDA_VISIBLE_DEVICES=1 EVIDENCE_BF16_FULL=0 EVIDENCE_EPOCHS=3 bash train_maestro_8b/run/pipeline.sh evidence-train > workspace/maestro_8b/logs/stage1-cer.log 2>&1 &
 
-Default max length 12288, one epoch, LoRA LR 1e-5, NF4 optional (EVIDENCE_BF16_FULL=0); batch size 1, gradient accumulation 2. CER scores only answer tokens with the original frozen LM head. A validated pair evaluates four context/answer combinations; activation recomputation reduces memory at additional compute cost. GPU throughput and memory need empirical verification. EVIDENCE_CF_WEIGHT=0 disables ranking for a prediction-only ablation. Per-epoch validated adapters and the final adapter are saved. No extra head or state labels.
+Default max length 12288, one epoch, LoRA LR 1e-5, NF4 optional (EVIDENCE_BF16_FULL=0); batch size 1, gradient accumulation 2. CER scores only answer tokens with the original frozen LM head. A validated pair evaluates two answer candidates under the same Untrusted history; other rows evaluate one; activation recomputation reduces memory at additional compute cost. GPU throughput and memory need empirical verification. EVIDENCE_CF_WEIGHT=0 disables ranking for a prediction-only ablation. Per-epoch validated adapters and the final adapter are saved. No extra head or state labels.
 
 ## Stage2 full method
 
