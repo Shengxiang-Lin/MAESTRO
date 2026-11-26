@@ -18,25 +18,19 @@ Default max length 12288, one epoch, LoRA LR 1e-5, head LR 2e-4; BF16 frozen bac
 
 ## Stage2 full method
 
-After Stage1 exits, start dedicated vLLM rollout GPU in a separate terminal:
-
-    bash train_maestro_8b/run/pipeline.sh plan-gpus
-    bash train_maestro_8b/run/pipeline.sh serve-vllm
-
-In the training terminal, export DASHSCOPE_API_KEY securely, then:
+After Stage1 exits, export DASHSCOPE_API_KEY securely, then run the Stage2 command. The pipeline validates inputs and automatically starts or reuses the dedicated rollout server:
 
     DA_PILOT_NEW_TOKENS=4096 bash train_maestro_8b/run/pipeline.sh stage2
 
-This checks the Stage1 adapter and shares its Scene split. Warm-start runs use workspace/maestro_8b/stage2_evidence and stage2-evidence-global-v2-untrusted-{pilot,grpo} checkpoints, isolated from pure GRPO. Stage2's underlying native TRL implementation is unchanged. The all command runs both stages sequentially, but the external vLLM server must be available for Stage2; for limited GPU memory use the separate commands above.
+This checks the Stage1 adapter and shares its Scene split. Warm-start runs use workspace/maestro_8b/stage2_evidence and stage2-evidence-global-v2-untrusted-{pilot,grpo} checkpoints, isolated from pure GRPO. Stage2's underlying native TRL implementation is unchanged. The all command runs both stages sequentially; the rollout server is started only after Stage1 has finished.
 
 ## Pure GRPO control (no warm-start)
 
     unset STAGE1_BELIEF_ADAPTER
     bash train_maestro_8b/run/pipeline.sh prepare-grpo
-    bash train_maestro_8b/run/pipeline.sh preflight
-    bash train_maestro_8b/run/pipeline.sh judge
-    DA_PILOT_NEW_TOKENS=4096 bash train_maestro_8b/run/pipeline.sh pilot
     bash train_maestro_8b/run/pipeline.sh grpo
+
+Optional diagnostics: `preflight` checks inputs and starts/reuses vLLM without training; `judge` probes the API; `pilot` runs a small training test and automatically ensures vLLM. No separate terminal is required.
 
 Default: BF16 LoRA rank 32 alpha 64, 8 generations per prompt, DAPO loss, KL 0.01, DeepSeek v4.1 Flash Judge. See policy/grpo_config.yaml for GPU placement and batch settings. Don't resume checkpoints across different initialization or reward objectives. Pilot must produce valid actions and nonzero within-group reward variance before full training.
 
@@ -48,3 +42,7 @@ Inspect actual pilot rewards (including valid-only variance, per-dimension score
     python -m train_maestro_8b.data.audit_rewards --input /path/to/checkpoint
 
 Stage2 is Untrusted-only in every split (prepared schema v3). Existing mixed-source data must be rebuilt once (`SKIP_COMPLETED=0 bash train_maestro_8b/run/pipeline.sh prepare-grpo`). The original unified export and Stage1 data are unchanged. The default 4-GPU setup uses GPU 0 for vLLM and GPUs 1–3 for DDP, per-device batch 1, accumulation 8, K=8, 24 completions and 3 prompts per optimizer step. Pilot and full checkpoints use `stage2-global-v2-untrusted-{pilot,grpo}` to isolate old mixed-source runs.
+
+## Managed rollout server
+
+`grpo` and `pilot` automatically run preflight, launch vLLM on the configured rollout GPU if needed, wait for HTTP health, then start DDP. `preflight` alone only checks and starts the service. A managed service remains running for subsequent commands; stop it with `bash train_maestro_8b/run/pipeline.sh stop-vllm` before freeing the GPU or changing model/config. Logs: `$RUN_ROOT/rollout_service/vllm.log`; startup timeout: `GRPO_VLLM_STARTUP_TIMEOUT` (600 seconds by default). If startup fails the trainer does not start. A foreign process on the port is never killed or implicitly reused. For manual foreground debugging, use `serve-vllm` in another terminal and `GRPO_AUTO_SERVE=0` for preflight/pilot/grpo. Do not run multiple training jobs concurrently against one rollout server.

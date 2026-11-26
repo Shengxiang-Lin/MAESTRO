@@ -1,9 +1,8 @@
 """GPU-isolated launcher for standalone TRL GRPO + vLLM Server Mode.
 
-Use one terminal for `serve` (configured rollout_gpu; default GPU 0)
-and another for `train` (configured contiguous trainer GPUs; default GPUs 1..3).
-The config alone chooses the topology; no hand-written device lists or
-manual torchrun process count required.
+The pipeline runs preflight and ensures a dedicated rollout server before
+launching the DDP trainer. Foreground serve remains available for debugging.
+The config chooses the topology; no manual torchrun count is required.
 """
 from __future__ import annotations
 
@@ -89,15 +88,18 @@ def require_healthy_server(cfg: dict) -> None:
                 raise RuntimeError(f"vLLM /health returned {response.status}")
     except (OSError, HTTPError, URLError) as error:
         raise RuntimeError(
-            f"Dedicated vLLM server is not healthy at {url}. Start it first via "
-            "`bash train_maestro_8b/run/pipeline.sh serve-vllm` "
-            "in a separate terminal. " + str(error)
+            f"Dedicated vLLM server is not healthy at {url}. Run pipeline.sh preflight "
+            "or use manual serve-vllm with GRPO_AUTO_SERVE=0. " + str(error)
         ) from error
 
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--role", choices=("serve", "train"), required=True)
+    p.add_argument("--role", choices=("serve", "train", "ensure", "stop", "health"), required=True)
+    p.add_argument("--state-dir", type=Path, default=Path("workspace/maestro_8b/rollout_service"))
+    p.add_argument("--startup-timeout", type=float, default=600)
+    p.add_argument("--gpu-memory-utilization", type=float, default=None)
+    p.add_argument("--num-generations", type=int, default=None)
     p.add_argument("--config", type=Path, default=runtime.DEFAULT_CONFIG)
     p.add_argument("--model", type=Path, default=None, help="Optional model path shared by server/trainer")
     p.add_argument("--dry-run", action="store_true")
@@ -107,6 +109,30 @@ def main(argv=None):
     cfg = runtime.load_config(args.config)
     if args.model is not None:
         cfg["paths"]["model"] = runtime.repo_path(args.model)
+    # These server overrides mirror the trainer CLI so that a managed server
+    # never silently launches with a different KV budget or group capacity.
+    if args.gpu_memory_utilization is not None:
+        if not 0 < args.gpu_memory_utilization <= 1:
+            p.error("--gpu-memory-utilization must be in (0, 1]")
+        cfg["rollout"]["gpu_memory_utilization"] = args.gpu_memory_utilization
+    if args.num_generations is not None:
+        if args.num_generations < 2:
+            p.error("--num-generations must be >= 2")
+        cfg["rollout"]["max_num_seqs"] = max(cfg["rollout"]["max_num_seqs"], args.num_generations)
+    if args.role in ("ensure", "stop", "health"):
+        if extra or args.dry_run:
+            p.error("service management does not take training args or --dry-run")
+        if args.role == "health":
+            require_healthy_server(cfg)
+            return 0
+        from train_maestro_8b.run.rollout_service import ensure_server, stop_server
+        if args.role == "stop":
+            stop_server(args.state_dir)
+        else:
+            _, env = topology(cfg, "serve")
+            ensure_server(cfg, command(cfg, "serve"), env, args.state_dir,
+                          timeout=args.startup_timeout)
+        return 0
     devices, env = topology(cfg, args.role)
     cmd = command(cfg, args.role, extra)
     info = {

@@ -81,6 +81,13 @@ class PipelineShellRoutingTests(unittest.TestCase):
                     )
                     self.assertIn("FAKE_PYTHON", result.stdout)
                     self.assertIn(expected, result.stdout)
+                    if action in ("preflight", "pilot", "grpo"):
+                        self.assertIn("--role ensure", result.stdout)
+                        self.assertLess(result.stdout.index("--check"), result.stdout.index("--role ensure"))
+                        if action != "preflight":
+                            self.assertLess(result.stdout.index("--role ensure"), result.stdout.index("--role train"))
+                    else:
+                        self.assertNotIn("--role ensure", result.stdout)
                     self.assertIn("--judge_model deepseek-v4.1-flash-1017", result.stdout)
                     self.assertNotIn("--micro_batch_size", result.stdout)
                     self.assertNotIn("--gradient_accumulation_steps", result.stdout)
