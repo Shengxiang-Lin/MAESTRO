@@ -7,7 +7,7 @@ Two stages use the same Qwen3-8B LoRA projections:
 
 See [Stage1](evidence/README.md) and [run instructions](run/README.md). The pure Global GRPO control is still available through the explicit Stage2-only commands with no Stage1 adapter. Old report-level Belief and RiskKV experiments are retired; retrieve historical code from Git history if needed.
 
-Default Stage2 reward: 0.10 format + 0.15 task/tool + 0.35 evidence awareness + 0.40 global orchestration. Semantic scores are 0–10; invalid O1 structure gets -1. Judge-confirmed severe and critical failures cap the reward at 0.39 and 0.19. The evaluator separates visible evidence from private source truth, accepts alternative feasible task decompositions, and assesses actual one-step scheduling opportunities. Use fresh v7 caches and checkpoints; do not resume earlier Judge GRPO runs.
+Default Stage2 reward: 0.10 format + 0.15 task/tool + 0.35 evidence awareness + 0.40 global orchestration. Semantic scores are 0–10; invalid O1 structure gets -1. Severity is diagnostic only: valid candidates receive the direct weighted score, without caps or additional penalties. The evaluator separates visible evidence from private source truth, accepts alternative feasible task decompositions, and assesses actual one-step scheduling opportunities. Use fresh v8 caches and checkpoints; do not resume earlier Judge GRPO runs.
 
 Old hybrid, deterministic and DA reward routes are retired from this trainer; independent baselines and Environment audit code are unchanged.
 
@@ -39,7 +39,7 @@ Set the Judge API key (DASHSCOPE_API_KEY by default) in the shell.
     bash train_maestro_8b/run/pipeline.sh async-pilot
 
 Pilot defaults: 32 input prompts, 5 optimizer steps, 32 concurrent rollouts, GPU 0 rollout and GPU 1
-training, port 8001, output workspace/maestro_8b/checkpoints/stage2-global-v7-async-pilot.
+training, port 8001, output workspace/maestro_8b/checkpoints/stage2-global-v8-async-pilot.
 The launcher checks physical GPU indices and refuses GPUs with active compute processes.
 Do not launch on GPUs already occupied by the synchronous job. Outputs and
 Judge caches are separate. A completed or failed output directory is not reused.
@@ -49,8 +49,8 @@ Pass --output-dir for retries. The launcher manages its own vLLM process only.
 
 Full training defaults: 1 epoch, 32 concurrent rollouts (also vLLM max_num_seqs),
 GPU 0 rollout / GPU 1 learner, max_staleness=1, 8 generations, grad accumulation 8.
-Default full-run output is workspace/maestro_8b/checkpoints/stage2-global-v7-async-c32;
-other concurrency settings use -async-c<N>. Existing -async-grpo outputs remain untouched.
+Default full-run output is workspace/maestro_8b/checkpoints/stage2-global-v8-async-c32;
+other concurrency settings use -async-c<N>. Existing v7 outputs remain untouched.
 Use a fresh --output-dir for another run of the same concurrency. This is a fresh
 base-model run, not checkpoint resume. The native optimizer-step ceiling remains
 unchanged; line-oriented [MAESTRO/Async progress] reports the actual consumed
@@ -64,7 +64,7 @@ or --rollout-gpus 0,1 --train-gpus 2,3. Multiple rollout GPUs use tensor
 parallelism (not replicas); multiple training GPUs use replicated data parallel.
 Do not assume multi-GPU memory sharding or scaling. Use --help for all overrides.
 
-The profile uses the existing v7 evaluator and strict full-group alignment,
+The profile uses the existing v8 evaluator and strict full-group alignment,
 official versioned LoRA sync, max_staleness=1, clipped objective, epsilon
 0.2/0.28, no reference KL. Stable profile additionally enables importance-ratio
 masking and disables score centering; experimental profile instead uses
@@ -83,5 +83,5 @@ sampling/masked_mean and downstream orchestration success on identical held-out
 tasks. Do not compare optimizer-step time alone. Native kernels, weight sync,
 memory and distributed paths require real GPU validation.
 
-    python -m train_maestro_8b.data.audit_rewards --input workspace/maestro_8b/checkpoints/stage2-global-v7-async-pilot
-    python -m train_maestro_8b.data.audit_judge_usage --cache workspace/maestro_8b/checkpoints/stage2-global-v7-async-pilot/judge_cache_v7.jsonl
+    python -m train_maestro_8b.data.audit_rewards --input workspace/maestro_8b/checkpoints/stage2-global-v8-async-pilot
+    python -m train_maestro_8b.data.audit_judge_usage --cache workspace/maestro_8b/checkpoints/stage2-global-v8-async-pilot/judge_cache_v8.jsonl

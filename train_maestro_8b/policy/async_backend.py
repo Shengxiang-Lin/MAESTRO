@@ -148,7 +148,7 @@ def prepare(cfg, args):
         diagnostics_path=paths["output_dir"] / "reward_diagnostics.jsonl",
         judge_kwargs=dict(registry_path=str(j["registry"]), model=j["model"],
                           api_key_env=j["api_key_env"], workers=j["workers"], timeout=j["timeout"],
-                          retries=j["retries"], cache_path=str(paths["output_dir"] / "judge_cache_v7.jsonl")),
+                          retries=j["retries"], cache_path=str(paths["output_dir"] / "judge_cache_v8.jsonl")),
     )
     print("[MAESTRO/Async] " + json.dumps({"alignment": alignment, "selected": len(rows), "context": audit}), flush=True)
     return rows, policy_rows(rows), reward
