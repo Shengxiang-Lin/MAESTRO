@@ -21,6 +21,15 @@ if [[ -f "$RUN_DIR/config.env" ]]; then
 fi
 cd "$ROOT"
 
+# The stable async profile uses its own native TRL process and outputs.
+case "${1:-help}" in
+  async-check|async-pilot|async-grpo)
+    _async_command="${1#async-}"
+    shift
+    exec python -m train_maestro_8b.run.async_launch "$_async_command" "$@"
+    ;;
+esac
+
 # Disable optional Unsloth telemetry for both training stages.
 export UNSLOTH_DISABLE_STATISTICS="${UNSLOTH_DISABLE_STATISTICS:-1}"
 
@@ -98,6 +107,9 @@ Usage: bash train_maestro_8b/run/pipeline.sh COMMAND
   audit-pilot    Inspect recent rewards
   audit-context  Inspect raw/compact Judge context lengths without starting vLLM
   audit-judge    Summarize measured Judge API token usage
+  async-check    Validate isolated stable TRL async profile
+  async-pilot    Launch short native AsyncGRPO pilot (pass --help for flags)
+  async-grpo     Launch native AsyncGRPO training
   status         Show checkpoints
 Stage1: EVIDENCE_DATA, EVIDENCE_CKPT, EVIDENCE_MAX_LENGTH, EVIDENCE_LR,
         EVIDENCE_EPOCHS, EVIDENCE_MAX_STEPS, EVIDENCE_GRAD_ACCUM, EVIDENCE_ATTN_BACKEND,

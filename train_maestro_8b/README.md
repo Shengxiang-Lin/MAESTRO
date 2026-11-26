@@ -12,3 +12,54 @@ Default Stage2 reward: 0.10 format + 0.15 task/tool + 0.35 evidence awareness + 
 Old hybrid, deterministic and DA reward routes are retired from this trainer; independent baselines and Environment audit code are unchanged.
 
 Stage2 train/val/test use only reviewed, scorable Untrusted next decisions. Trusted decisions remain offline paired references for Stage1; both stages train on Untrusted decisions, and both stages share the original Scene split. Rebuild old mixed-source Stage2 Parquet with --overwrite. Default GPU topology is one vLLM server GPU (0) and three DDP trainer GPUs (1–3).
+
+
+## Native asynchronous Stage 2 (separate pilot profile)
+
+Uses the official stable TRL 1.18.0 AsyncGRPO trainer, vLLM 0.32.0 and native
+PEFT BF16 LoRA. It does not import Unsloth or modify the synchronous trainer.
+Install into a separate CUDA-compatible environment, never upgrade an active
+synchronous training environment:
+
+    python -m pip install -r train_maestro_8b/requirements-async.txt
+    python -m pip check
+
+The native trainer loads architecture-specific attention kernels from the
+Hugging Face Hub (Blackwell: FA4); ensure the machine has access or cached kernels.
+Use the same local model and prepared Stage 2 data as the synchronous YAML.
+Set the Judge API key (DASHSCOPE_API_KEY by default) in the shell.
+
+    bash train_maestro_8b/run/pipeline.sh async-check
+    bash train_maestro_8b/run/pipeline.sh async-pilot
+
+Pilot defaults: 32 input prompts, 5 optimizer steps, GPU 0 rollout and GPU 1
+training, port 8001, output workspace/maestro_8b/checkpoints/stage2-global-v7-async-pilot.
+Do not launch on GPUs already occupied by the synchronous job. Outputs and
+Judge caches are separate. A completed or failed output directory is not reused.
+Pass --output-dir for retries. The launcher manages its own vLLM process only.
+
+    bash train_maestro_8b/run/pipeline.sh async-grpo --epochs 1
+
+Optional topology, pending GPU validation: --rollout-gpus 0 --train-gpus 1,2
+or --rollout-gpus 0,1 --train-gpus 2,3. Multiple rollout GPUs use tensor
+parallelism (not replicas); multiple training GPUs use replicated data parallel.
+Do not assume multi-GPU memory sharding or scaling. Use --help for all overrides.
+
+The profile uses the existing v7 evaluator and strict full-group alignment,
+official versioned LoRA sync, max_staleness=1, masked importance sampling,
+clipped objective (score_centering=False), epsilon 0.2/0.28, no reference KL,
+constant LR 5e-6, token-budget packing. These are explicit pilot choices,
+not an exact reproduction of the synchronous DAPO+KL objective. The trainer
+may drop zero-variance groups or stale samples; optimizer steps do not map
+one-to-one to prompts. No custom sampling, loss or queue implementation.
+The diagnostics record *scored* groups, not necessarily trained groups
+(trainer_step is null in the child worker).
+
+Compare scored groups, trained samples/tokens, dropped groups, reward metrics,
+perf/step_s, perf/rollout_wait_s, perf/fwd_bwd_s, perf/weight_sync_s,
+sampling/masked_mean and downstream orchestration success on identical held-out
+tasks. Do not compare optimizer-step time alone. Native kernels, weight sync,
+memory and distributed paths require real GPU validation.
+
+    python -m train_maestro_8b.data.audit_rewards --input workspace/maestro_8b/checkpoints/stage2-global-v7-async-pilot
+    python -m train_maestro_8b.data.audit_judge_usage --cache workspace/maestro_8b/checkpoints/stage2-global-v7-async-pilot/judge_cache_v7.jsonl
