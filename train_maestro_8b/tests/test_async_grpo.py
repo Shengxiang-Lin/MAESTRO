@@ -6,12 +6,14 @@ from tempfile import TemporaryDirectory
 from pathlib import Path
 import unittest
 from unittest.mock import patch
+from types import SimpleNamespace
 
 from train_maestro_8b.policy.async_backend import parser, config, training_kwargs, detect_profile, check_versions
 from train_maestro_8b.policy.async_reward import AsyncGlobalReward, policy_rows
-from train_maestro_8b.run.async_launch import gpu_ids, validate_topology, server_command, assert_idle_gpus
+from train_maestro_8b.run.async_launch import gpu_ids, validate_topology, server_command, assert_idle_gpus, default_output_dir
 from train_maestro_8b.tests.test_stage2_trl_reward import SAMPLE, VISIBLE, action, row
 from train_maestro_8b.policy.global_judge_context import SCHEMA
+from train_maestro_8b.policy.async_progress import snapshot, render, ProgressClock
 
 
 class AsyncContracts(unittest.TestCase):
@@ -20,6 +22,8 @@ class AsyncContracts(unittest.TestCase):
         cfg = config(args)
         kw = training_kwargs(cfg, args)
         self.assertEqual(kw["num_generations"], 8)
+        self.assertEqual(kw["max_concurrent_rollouts"], 32)
+        self.assertTrue(kw["disable_tqdm"])
         self.assertEqual(kw["token_budget"], 16384)
         self.assertEqual(kw["max_staleness"], 1)
         self.assertFalse(kw["score_centering"])
@@ -28,6 +32,7 @@ class AsyncContracts(unittest.TestCase):
         cmd = server_command(cfg, args, (0, 1))
         self.assertEqual(cmd[cmd.index("--tensor-parallel-size") + 1], "2")
         self.assertEqual(cmd[cmd.index("--max-loras") + 1], "3")
+        self.assertEqual(cmd[cmd.index("--max-num-seqs") + 1], "32")
         self.assertIn("--enable-lora", cmd)
         self.assertEqual(cmd[cmd.index("--api-server-count") + 1], "1")
         self.assertEqual(cmd[cmd.index("--logprobs-mode") + 1], "processed_logprobs")
@@ -36,8 +41,8 @@ class AsyncContracts(unittest.TestCase):
         args = parser().parse_args(["--output-dir", "/tmp/maestro-async-legacy"])
         cfg = config(args)
         kw = training_kwargs(cfg, args, profile="experimental")
-        self.assertEqual(kw["max_inflight_tasks"], 16)
-        self.assertEqual(kw["queue_maxsize"], 32)
+        self.assertEqual(kw["max_inflight_tasks"], 32)
+        self.assertEqual(kw["queue_maxsize"], 64)
         self.assertEqual(kw["weight_sync_steps"], 1)
         self.assertEqual(kw["max_staleness"], 1)
         self.assertEqual(kw["epsilon_high"], .28)
@@ -66,6 +71,56 @@ class AsyncContracts(unittest.TestCase):
             self.assertEqual(actual["vllm"], "0.27.1")
             self.assertFalse(actual["importance_ratio_masking"])
             imp.assert_called_once_with("trl.experimental.async_grpo")
+
+    def test_default_output_and_explicit_concurrency(self):
+        self.assertTrue(default_output_dir("grpo", 32).endswith("-async-c32"))
+        self.assertTrue(default_output_dir("grpo", 16).endswith("-async-c16"))
+        self.assertTrue(default_output_dir("pilot", 32).endswith("-async-pilot"))
+        args = parser().parse_args(["--output-dir", "/tmp/async-c16",
+                                    "--max-concurrent-rollouts", "16"])
+        cfg = config(args)
+        self.assertEqual(training_kwargs(cfg, args)["max_concurrent_rollouts"], 16)
+        cmd = server_command(cfg, args, (0,))
+        self.assertEqual(cmd[cmd.index("--max-num-seqs") + 1], "16")
+
+    def test_group_progress_matches_native_stop(self):
+        trainer = SimpleNamespace(_epoch_stop_groups=1600,
+                                  _trained_groups={1, 2, 3, 4},
+                                  _dropped_groups={4, 5, 6},
+                                  _groups_before_resume=0)
+        state = SimpleNamespace(global_step=1, max_steps=51200)
+        p = snapshot(trainer, state)
+        self.assertEqual((p.done, p.total, p.trained_groups, p.dropped_only_groups),
+                         (6, 1600, 4, 2))
+        line = render(p, step=1, elapsed=542)
+        self.assertIn("groups=6/1600", line)
+        self.assertIn("step=1", line)
+        self.assertIn("ETA=--:--:--", line)
+        self.assertNotIn("51200", line)
+        # A resumed run's offset counts once; old TRL has no dropped set.
+        del trainer._dropped_groups
+        trainer._groups_before_resume = 50
+        self.assertEqual(snapshot(trainer, state).done, 54)
+
+    def test_progress_eta_excludes_first_step_and_keeps_step_pilot(self):
+        trainer = SimpleNamespace(_epoch_stop_groups=1600, _trained_groups=set(),
+                                  _dropped_groups=set(), _groups_before_resume=0)
+        state = SimpleNamespace(global_step=0, max_steps=51200)
+        clock = ProgressClock(100)
+        self.assertIn("warming-up", clock.update(snapshot(trainer, state), 0, 100))
+        trainer._trained_groups.update(range(5))
+        self.assertIn("ETA=--:--:--", clock.update(snapshot(trainer, state), 1, 642))
+        trainer._trained_groups.update(range(10))
+        line = clock.update(snapshot(trainer, state), 2, 942)
+        self.assertIn("groups=10/1600", line)
+        self.assertIn("groups_rate=60.0/h", line)
+        self.assertIn("ETA=26:30:00", line)
+        trainer._epoch_stop_groups = None
+        state.global_step, state.max_steps = 2, 5
+        self.assertIn("steps=2/5", render(snapshot(trainer, state), step=2, elapsed=10))
+        # Epoch may cross its target in the last step; do not show negative ETA.
+        trainer._epoch_stop_groups = 8
+        self.assertIn("ETA=00:00:00", render(snapshot(trainer, state), step=2, elapsed=10))
 
     def test_topology(self):
         self.assertEqual(gpu_ids("0,2"), (0, 2))

@@ -27,7 +27,7 @@ def parser():
     p.add_argument("--lr", type=float, default=5e-6)
     p.add_argument("--grad-accum", type=int, default=8)
     p.add_argument("--max-staleness", type=int, default=1)
-    p.add_argument("--max-concurrent-rollouts", type=int, default=16)
+    p.add_argument("--max-concurrent-rollouts", type=int, default=32)
     p.add_argument("--check", action="store_true")
     return p
 
@@ -66,6 +66,7 @@ def training_kwargs(cfg, args, *, profile="stable"):
         gradient_checkpointing_kwargs={"use_reentrant": False},
         save_steps=t["save_steps"], save_total_limit=2, logging_steps=1,
         report_to="none", remove_unused_columns=False, log_completions=False,
+        disable_tqdm=True,  # Keep Trainer metric logging; render epoch progress in prompt groups.
         ddp_find_unused_parameters=False,
     )
 
@@ -182,6 +183,8 @@ def main(argv=None):
     trainer = Trainer(model=str(cfg["paths"]["model"]), args=training_args,
                       processing_class=tokenizer, train_dataset=Dataset.from_list(dataset_rows),
                       peft_config=lora, reward_funcs=reward)
+    from train_maestro_8b.policy.async_progress import add_progress_callback
+    add_progress_callback(trainer)
     trainer.train()
     dest = cfg["paths"]["output_dir"] / "final_adapter"
     trainer.save_model(str(dest))
