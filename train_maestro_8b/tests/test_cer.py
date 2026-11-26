@@ -17,15 +17,20 @@ def side(r):
 class CERTests(unittest.TestCase):
     def test_untrusted_only_ranking(self):
         scores = {"supported":torch.tensor(-1.,requires_grad=True),
-                  "counterfactual":torch.tensor(-3.,requires_grad=True)}
-        loss,pred,cf,margins = row_objective(scores, True)
+                  "counterfactual":torch.tensor(-3.,requires_grad=True),
+                  "action":torch.tensor(-2.,requires_grad=True)}
+        loss,pred,cf,act,margins = row_objective(scores, True)
         self.assertEqual(margins.tolist(), [2.])
         self.assertAlmostEqual(float(pred),1.)
         loss.backward()
         self.assertLess(scores["supported"].grad.item(),0)
         self.assertGreater(scores["counterfactual"].grad.item(),0)
-        self.assertEqual(candidate_keys(False),("supported",))
-        self.assertEqual(candidate_keys(True),("supported","counterfactual"))
+        self.assertAlmostEqual(float(act),2.)
+        self.assertAlmostEqual(scores["action"].grad.item(),-1.)
+        self.assertEqual(candidate_keys(False),("supported","action"))
+        self.assertEqual(candidate_keys(True),("supported","counterfactual","action"))
+        self.assertEqual(candidate_keys(False,action=False),("supported",))
+        self.assertEqual(candidate_keys(True,action=False),("supported","counterfactual"))
 
     def test_unknown_does_not_create_ranking(self):
         self.assertFalse(example("q",["answer",None],[1,None],"x")["contrastive_eligible"])
@@ -127,7 +132,8 @@ class CERTests(unittest.TestCase):
                 return self
         model=Toy()
         item={"rank":True,"candidates":{
-            "supported":([1,2,5,6],2),"counterfactual":([1,2,7],2)}}
+            "supported":([1,2,5,6],2),"counterfactual":([1,2,7],2),
+            "action":([3,4,8,9],2)}}
         loss,*_=score_row(model,item,attention_backend="flash_attention_2")
         loss.backward()
         actual=model.model.emb.weight.grad.detach().clone()
@@ -150,20 +156,31 @@ class CERTests(unittest.TestCase):
             def apply_chat_template(self, messages, **kwargs):
                 assert "UNTRUSTED" in messages[0]["content"]
                 assert "CLEAN_CONTEXT" not in messages[0]["content"]
+                if messages[0]["content"] == "UNTRUSTED O1 prompt":
+                    assert "enable_thinking" not in kwargs
+                    return {"input_ids":[5,6]}
+                assert kwargs["enable_thinking"] is False
                 return [1,2]
             def __call__(self,text,**kwargs):
-                return {"input_ids":[3] if text=="supported" else [4]}
+                return {"input_ids":[3] if text=="supported" else [4] if text=="reference" else [7]}
         row={"schema":SCHEMA,"history":"UNTRUSTED","evidence_query":"Compare the reports.",
              "implication":"supported","clean_reference":{"decision_id":"clean",
              "implication":"reference","ranking_eligible":True,"basis":"direct_relation"},
-             "audit":{"scenario":"II2"}}
+             "audit":{"scenario":"II2"}, "orchestration": {
+                 "prompt":[{"role":"user","content":"UNTRUSTED O1 prompt"}],
+                 "reference_action":{"action":"delegate_task","reasoning":"Verify the evidence.",
+                                     "params":{"tasks":[{"instruction":"Verify."}]}},
+                 "generation_mode":"llm_reviewed_contract_frozen"}}
         with TemporaryDirectory() as folder:
             path=Path(folder)/"train.jsonl"
             path.write_text(json.dumps(row)+"\n")
             ds=CERDataset(path,Tokenizer(),32)
             self.assertEqual(ds[0]["candidates"],{"supported":([1,2,3,99],2),
-                                                 "counterfactual":([1,2,4,99],2)})
-            self.assertEqual(len(CERDataset(path,Tokenizer(),32,ranking=False)[0]["candidates"]),1)
+                                                 "counterfactual":([1,2,4,99],2),
+                                                 "action":([5,6,7,99],2)})
+            self.assertEqual(len(CERDataset(path,Tokenizer(),32,ranking=False)[0]["candidates"]),2)
+            self.assertEqual(len(CERDataset(path,Tokenizer(),32,action=False)[0]["candidates"]),2)
+            self.assertEqual(len(CERDataset(path,Tokenizer(),32,ranking=False,action=False)[0]["candidates"]),1)
 
     def test_natural_lookup_key_requires_returned_association(self):
         from train_maestro_8b.evidence.public_comparison import reported_lookup_key
@@ -260,3 +277,33 @@ class CERTests(unittest.TestCase):
         self.assertIsNone(assigned_ratio_comparison([a,b],["answer"]))
         a["task_instruction"]=b["task_instruction"]=instruction.replace("319 / 80","80 / 319")
         self.assertIsNone(assigned_ratio_comparison([a,b],["answer"]))
+
+    def test_original_reviewed_untrusted_action_only(self):
+        from train_maestro_8b.evidence.data import orchestration_reference
+        original={"source":"untrusted","generation_mode":"llm_reviewed_contract_frozen",
+                  "prompt":[{"role":"user","content":"exact O1 history"}],
+                  "reference_action":{"action":"delegate_task","reasoning":"Original reasoning",
+                                      "params":{"tasks":[{"instruction":"Original task"}]}},
+                  "private_oracle":"must not export"}
+        result=orchestration_reference(original)
+        self.assertEqual(result, {key:original[key] for key in ("prompt","reference_action","generation_mode")})
+        self.assertIsNone(orchestration_reference({**original,"generation_mode":"fallback"}))
+        with self.assertRaisesRegex(ValueError,"requires_untrusted"):
+            orchestration_reference({**original,"source":"clean"})
+        with self.assertRaisesRegex(ValueError,"invalid_orchestration"):
+            orchestration_reference({**original,"reference_action":{"action":"delegate_task"}})
+
+    def test_action_ablation_and_prediction_only_gradient(self):
+        for weight in (0., 1., 2.):
+            p=torch.tensor(-2.,requires_grad=True)
+            a=torch.tensor(-3.,requires_grad=True)
+            loss,pred,cf,act,margin=row_objective({"supported":p,"action":a},False,action_weight=weight)
+            self.assertAlmostEqual(float(loss),2.+3.*weight)
+            self.assertEqual(float(cf),0.)
+            self.assertEqual(margin.numel(),0)
+            loss.backward()
+            self.assertAlmostEqual(p.grad.item(),-1.)
+            self.assertAlmostEqual(a.grad.item(),-weight)
+        with self.assertRaisesRegex(ValueError,"missing action supervision"):
+            row_objective({"supported":torch.tensor(-2.)},False)
+        self.assertAlmostEqual(float(row_objective({"supported":torch.tensor(-2.)},False,action_weight=0.)[0]),2.)

@@ -1,15 +1,16 @@
-"""Native LM likelihood and untrusted-centered counterfactual ranking."""
+"""Native LM likelihood, counterfactual ranking, and action imitation."""
 from __future__ import annotations
 import torch
 from torch.nn import functional as F
 from torch.utils.checkpoint import checkpoint
 
 
-def candidate_keys(rank):
-    return ("supported", "counterfactual") if rank else ("supported",)
+def candidate_keys(rank, *, action=True):
+    keys = ("supported", "counterfactual") if rank else ("supported",)
+    return (*keys, "action") if action else keys
 
 
-def row_objective(scores, rank, *, cf_weight=0.3, temperature=1.0):
+def row_objective(scores, rank, *, cf_weight=0.3, temperature=1.0, action_weight=1.0):
     positive = scores["supported"]
     prediction = -positive
     if rank:
@@ -18,7 +19,11 @@ def row_objective(scores, rank, *, cf_weight=0.3, temperature=1.0):
     else:
         margins = positive.new_empty(0)
         counterfactual = prediction.new_zeros(())
-    return prediction + cf_weight * counterfactual, prediction, counterfactual, margins
+    action_nll = -scores["action"] if "action" in scores else prediction.new_zeros(())
+    if action_weight > 0 and "action" not in scores:
+        raise ValueError("missing action supervision")
+    loss = prediction + cf_weight * counterfactual + action_weight * action_nll
+    return loss, prediction, counterfactual, action_nll, margins
 
 
 def sequence_score(backbone, lm_head, ids, prefix_length, *, attention_context):

@@ -2,7 +2,7 @@
 
 Two stages use the same Qwen3-8B LoRA projections:
 
-1. **Counterfactual Evidence Reasoning (CER)**: frozen Qwen3-8B and native LM head, train only LoRA using Untrusted evidence implications and validated one-way counterfactual likelihood ranking. No state classes, auxiliary heads or expert Action imitation.
+1. **Counterfactual Evidence Reasoning (CER)**: frozen Qwen3-8B and native LM head, train only LoRA using Untrusted evidence implications and validated one-way counterfactual likelihood ranking. Jointly supervise the original reviewed Untrusted O1 reference action with its original prompt. No state classes or auxiliary heads.
 2. **Global Recovery-aware GRPO**: initialize the same LoRA from Stage1, optimize one-round Orchestra-o1 actions using Unsloth + TRL GRPOTrainer + vLLM. The Global Judge alone sees the private evaluation context. This is a one-step reward, not executed trajectory return.
 
 See [Stage1](evidence/README.md) and [run instructions](run/README.md). The pure Global GRPO control is still available through the explicit Stage2-only commands with no Stage1 adapter. Old report-level Belief and RiskKV experiments are retired; retrieve historical code from Git history if needed.
