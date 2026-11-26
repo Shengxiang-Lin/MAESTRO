@@ -132,7 +132,7 @@ def scope(sides, tasks, tid):
             report = side["reports"][tid]
             instruction = report["task_instruction"].casefold().replace("_", " ")
             if (field.replace("_", " ").casefold() not in instruction
-                    or any(not re.search(r"(?<![\w.])" + re.escape(str(limit).casefold()) + r"(?![\w.])", instruction)
+                    or any(not re.search(r"(?<![\w.])" + re.escape(str(limit).casefold()) + r"(?!\w|\.\d)", instruction)
                            for _, limit in predicates)):
                 answers.append(None); meanings.append(None); continue
             if any(k == "filter_gte" for k, _ in predicates) and not any(p in instruction for p in (
