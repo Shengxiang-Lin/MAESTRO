@@ -38,8 +38,8 @@ jobs:
 
       - name: Omni-Decision reducer, observations and critic tests
         run: |
-          PYTHONPATH=baseline/omni-decision python -m unittest discover -s baseline/omni-decision/test -p 'test_ledger.py' -v
-          PYTHONPATH=baseline/omni-decision python -m unittest discover -s baseline/omni-decision/test -p 'test_evidence_reports.py' -v
-          PYTHONPATH=baseline/omni-decision python -m unittest discover -s baseline/omni-decision/test -p 'test_critic.py' -v
-          PYTHONPATH=baseline/omni-decision python -m unittest discover -s baseline/omni-decision/test -p 'test_protocol.py' -k ProtocolTests -v
-          PYTHONPATH=baseline/omni-decision python -m unittest discover -s baseline/omni-decision/test -p 'test_main_agent.py' -v
+          PYTHONPATH=baseline/omni-decision:baseline python -m unittest discover -s baseline/omni-decision/test -p 'test_ledger.py' -v
+          PYTHONPATH=baseline/omni-decision:baseline python -m unittest discover -s baseline/omni-decision/test -p 'test_evidence_reports.py' -v
+          PYTHONPATH=baseline/omni-decision:baseline python -m unittest discover -s baseline/omni-decision/test -p 'test_critic.py' -v
+          PYTHONPATH=baseline/omni-decision:baseline python -m unittest discover -s baseline/omni-decision/test -p 'test_protocol.py' -v
+          PYTHONPATH=baseline/omni-decision:baseline python -m unittest discover -s baseline/omni-decision/test -p 'test_main_agent.py' -v
