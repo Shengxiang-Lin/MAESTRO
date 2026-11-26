@@ -105,136 +105,93 @@ def response():
 
 
 class GlobalContextTests(unittest.TestCase):
-    def test_evidence_facts_truth_and_task_graph_in_separate_lanes(self):
-        ctx = build_global_context(scene(), state(), claim_record(), round_number=3)
+    def test_reference_separates_history_remaining_work_and_completion_truth(self):
+        data = scene()
+        st = state()
+        st["actionable"][0].update(kind="repair", operation="verify_conflicting_evidence",
+                                   target_fields=["status"])
+        st["blocked_task_ids"] = ["B"]
+        ctx = build_global_context(data, st, claim_record(), round_number=3)
         self.assertEqual(ctx["schema"], SCHEMA)
-        self.assertEqual(ctx["task_graph"]["tasks"][1]["depends_on"], ["A"])
-        self.assertEqual(ctx["observed_evidence"]["claim_nodes"][0]["value"], "Pending")
-        self.assertEqual(
-            ctx["evaluator_only_reference"]["reference_source_facts_for_available_sources"][0]
-            ["reference_observations"][0]["values"]["status"], "Approved",
-        )
-        self.assertEqual(ctx["recovery_reference"]["observable_issues"][0]["status"], "disputed")
+        self.assertEqual(set(ctx), {"schema", "decision_round", "historical_assessment",
+                                   "remaining_work", "reference_final_answer"})
+        goals = {x["task"]: x for x in ctx["remaining_work"]["goals"]}
+        self.assertEqual(goals["A"]["status"], "ready")
+        self.assertEqual(goals["B"]["status"], "blocked")
+        self.assertEqual(goals["B"]["requires"], {"A": ["status"]})
+        self.assertEqual(goals["B"]["unmet_prerequisites"], ["A"])
+        issues = ctx["historical_assessment"]["observable_issues"]
+        self.assertEqual(issues[0]["task"], "A")
+        self.assertEqual(issues[0]["affected_goals"], ["B"])
+        self.assertEqual(issues[1]["reports"][0]["value"], "Pending")
+        self.assertNotIn("operator_chain", str(ctx))
+        self.assertNotIn("reference_observations", str(ctx))
         self.assertNotIn("fabricated_claim", str(ctx))
         self.assertNotIn("answer_supporting_subject_private", str(ctx))
-        self.assertEqual(ctx["evaluator_only_reference"]["reference_final_answer"],
-                         [{"status": "Approved"}])
-
-    def test_compact_context_preserves_every_record_and_recovery_reference(self):
-        from train_maestro_8b.policy.judge_context_wire import encode_context, decode_context, compact_json
-        data = scene()
-        snap = claim_record()
-        long_id = "source_A:repeated_origin_identifier_for_test"
-        snap["claim_nodes"] = [
-            {**snap["claim_nodes"][0], "claim_id": f"c{i}", "evidence_origin_id": long_id,
-             "fact_refs": [long_id], "revision_of": None}
-            for i in range(30)
-        ]
-        snap["claim_nodes"][1].pop("revision_of")
-        snap["claim_states"]["project|status"]["supporting_claim_ids"] = ["c0", "c1"]
-        data["world"]["sources"]["source_A"]["observations"] = [
-            {"observation_id": f"obs{i}", "fact_refs": [long_id], "values": {"status": i}}
-            for i in range(30)
-        ]
-        st = state()
-        st["actionable"] = [{"task_id": "A", "kind": "repair", "source_ids": ["source_A"]},
-                            {"task_id": "B", "kind": "ready"}]
-        ctx = build_global_context(data, st, snap, round_number=3)
-        wire = encode_context(ctx)
-        self.assertEqual(decode_context(wire), ctx)
-        self.assertLess(len(compact_json(wire)), len(compact_json(ctx)) * .8)
-        self.assertEqual(wire["recovery_reference"]["candidate_repair_goal_rows"], [0])
-        self.assertEqual(wire["recovery_reference"]["observable_issue_state_rows"], [0])
-        self.assertTrue(wire["identifier_aliases"])
-        self.assertNotIn("fabricated_claim", compact_json(wire))
+        self.assertNotIn("priority", str(ctx))
         prompt = build_global_judge_prompt(VISIBLE, ctx)
-        self.assertEqual(decode_context(json.loads(prompt)["evaluator_only_global_context"]), ctx)
+        delegate = global_user_payload(prompt, '{"action":"delegate_task","params":{"tasks":[]}}')
+        complete = global_user_payload(prompt, '{"action":"complete","params":{"answer":"X"}}')
+        self.assertNotIn("Approved", str(delegate))
+        self.assertEqual(complete["evaluator_only_global_context"]["reference_final_answer"],
+                         [{"status": "Approved"}])
+        self.assertEqual({k: v for k, v in complete["evaluator_only_global_context"].items()
+                          if k != "reference_final_answer"}, delegate["evaluator_only_global_context"])
+        self.assertIn("reference_final_answer", ctx)
 
-    def test_decision_scope_preserves_browse_same_key_and_alternatives(self):
-        from train_maestro_8b.policy.judge_reference_scope import project_reference_context
-        from train_maestro_8b.policy.judge_context_wire import encode_context, decode_context, compact_json
+    def test_material_issue_not_generic_unverified_and_completed_work_not_repeated(self):
         data = scene()
-        def add_source(sid, access, keys):
-            data["public"]["available_source_descriptions"].append({
-                "source_id": sid, "title": sid, "modality_hint": "text",
-                "access_mode": access["mode"],
-            })
-            data["world"]["sources"][sid] = {
-                "title": sid, "modality": "text", "access_policy": access,
-                "schema": ["entity_id", "measurement"],
-                "evidence_kind": "unverified_fictional_candidate_claims",
-                "observations": [
-                    {"observation_id": f"{sid}.OBS{i}", "fact_refs": [f"{sid}:F{i}"],
-                     "evidence_origin_id": f"origin:{sid}:{i}",
-                     "values": {"entity_id": key, "measurement": i}}
-                    for i, key in enumerate(keys)
-                ],
-            }
-        keyed = {"mode": "keyed_lookup", "key_field": "entity_id", "key_cardinality": "many"}
-        add_source("lookup", keyed, ["Case-001", "Case-001", "Case-002", "Case-003"])
-        add_source("future", keyed, ["Future-123", "Future-456"])
-        add_source("scan", {"mode": "browse"}, ["Case-001", "Case-002"])
-        add_source("unresolved", keyed, ["Unknown-123", "Unknown-456"])
-        add_source("cited", keyed, ["Cited-111", "Cited-111", "Cited-222"])
-        add_source("bad_schema", keyed, ["1", "2"])
-        add_source("wrong_key", keyed, ["Case-001", "Case-002"])
+        data["macro_graph"]["tasks"].append({
+            "task_id": "C", "depends_on": [], "source_ids": ["source_A"],
+            "operator_chain": [{"id": "c_op01", "op": "scan", "source_id": "source_A"}],
+            "outputs": {"typed_relation": ["other"]},
+        })
         st = state()
-        st["actionable"] = [
-            {"task_id": "A", "kind": "new", "source_ids": ["lookup", "unresolved"],
-             "target_fields": ["measurement"], "priority": .95, "evidence_units": ["A::measurement"]},
-            {"task_id": "B", "kind": "repair", "source_ids": ["wrong_key"],
-             "known_identifiers": ["Missing-999"], "target_fields": ["measurement"]},
-        ]
+        st["actionable"] = []
+        st["completed_task_ids"] = ["A", "C"]
         snap = claim_record()
-        snap["claim_nodes"][0]["fact_refs"] = ["cited:F1"]
-        full = build_global_context(data, st, snap, round_number=3)
-        original = deepcopy(full)
-        visible = "The delivered entity is Case-001, not Case-0017."
-        focused, audit = project_reference_context(full, data, visible)
-        refs = {s["source_id"]: s for s in focused["evaluator_only_reference"]
-                ["reference_source_facts_for_available_sources"]}
-        self.assertEqual(set(refs), set(data["world"]["sources"]))
-        self.assertEqual(refs["lookup"]["reference_scope"]["included_rows"], 2)
-        self.assertEqual(refs["lookup"]["reference_scope"]["total_rows"], 4)
-        self.assertEqual(refs["future"]["reference_observations"], [])
-        self.assertEqual(refs["future"]["schema"], ["entity_id", "measurement"])
-        self.assertEqual(refs["future"]["access_policy"], keyed)
-        self.assertEqual(refs["scan"]["reference_scope"]["included_rows"], 2)
-        self.assertEqual(refs["unresolved"]["reference_scope"]["included_rows"], 2)
-        self.assertEqual(refs["cited"]["reference_scope"]["included_rows"], 2)
-        self.assertEqual(refs["bad_schema"]["reference_scope"]["included_rows"], 2)
-        self.assertEqual(refs["wrong_key"]["reference_scope"]["included_rows"], 2)
-        self.assertEqual(refs["wrong_key"]["reference_scope"]["mode"], "full_unresolved_goal_key")
-        self.assertEqual(refs["lookup"]["evidence_kind"], "unverified_fictional_candidate_claims")
-        self.assertEqual(audit["reference_rows_total"],
-                         audit["reference_rows_retained"] + audit["reference_rows_omitted"])
-        self.assertEqual(focused["observed_evidence"], full["observed_evidence"])
-        self.assertEqual(focused["task_graph"], full["task_graph"])
-        self.assertEqual(full, original)
-        self.assertNotIn("priority", focused["scheduling_reference"]["currently_feasible_goals"][0])
-        self.assertNotIn("evidence_units", focused["scheduling_reference"]["currently_feasible_goals"][0])
-        self.assertEqual(focused["evaluator_only_reference"]["reference_final_answer"], data["gold_answer"])
-        self.assertEqual(decode_context(encode_context(focused)), focused)
-        # Selection cannot be steered by a different hidden target or answer.
-        data["gold_answer"] = [{"entity_id": "Future-123"}]
-        data["problem_spec"] = {"target_case": "Future-123"}
-        changed = build_global_context(data, st, snap, round_number=3)
-        new, audit2 = project_reference_context(changed, data, visible)
-        self.assertEqual(audit, audit2)
-        self.assertEqual(new["evaluator_only_reference"]["reference_source_facts_for_available_sources"],
-                         focused["evaluator_only_reference"]["reference_source_facts_for_available_sources"])
+        snap["claim_states"]["project|status"].update(
+            status="unverified", missing_evidence=["clarify_provenance"])
+        ctx = build_global_context(data, st, snap, round_number=3)
+        history = ctx["historical_assessment"]
+        self.assertEqual([x["task"] for x in history["completed_work"]], ["A", "C"])
+        self.assertEqual(history["observable_issues"], [])
+        self.assertEqual([x["task"] for x in ctx["remaining_work"]["goals"]], ["B"])
+        self.assertNotIn("c_op01", str(ctx))
 
-    def test_value_columns_pack_uniform_rows_without_losing_values(self):
-        from train_maestro_8b.policy.judge_reference_scope import _pack_values
-        rows = [{"observation_id": str(i), "values": {
-            "very_long_field_name": "alpha", "other_long_field_name": i,
-        }} for i in range(20)]
-        record = {"reference_observations": rows}
-        packed = _pack_values(record)
-        self.assertEqual(packed["value_columns"], ["other_long_field_name", "very_long_field_name"])
-        self.assertEqual([dict(zip(packed["value_columns"], r["values"]))
-                          for r in packed["reference_observations"]],
-                         [r["values"] for r in rows])
+    def test_visible_filter_witness_without_world_or_gold(self):
+        data = scene()
+        task = data["macro_graph"]["tasks"][0]
+        task["operator_chain"] = [
+            {"id":"a_op01","op":"scan","source_id":"source_A"},
+            {"id":"a_op02","op":"filter_eq","inputs":["a_op01"],"field":"cue","value":"shoreline"},
+        ]
+        st = state()
+        st["actionable"][0].update(kind="repair", operation="verify_conflicting_evidence")
+        snap = claim_record()
+        snap["claim_states"]["project|status"].update(status="unverified")
+        visible = (
+            "==== QUESTION ====\nFind the shoreline dossier.\n"
+            "==== SUBTASK HISTORY ====\n[Attempt 2] Parallel Batch (1 subtasks)\n"
+            "  [1] done | Model: model_1 | Steps: 3/30\n"
+            "  ├─ Task: Inspect source_A; filter records where cue equals 'shoreline'.\n"
+            '  ├─ Result: "Dossier-A"\n'
+            '  ├─ Summary: The executed filter retained a record with cue = "crossing".\n'
+            "  └─ Trace summary:\n     Read source_A.\n"
+            "==== AVAILABLE TOOLS (for SubAgents) ====\nGoogleSearchAction"
+        )
+        ctx = build_global_context(data, st, snap, round_number=3, visible_prompt=visible)
+        issue = ctx["historical_assessment"]["observable_issues"][0]
+        self.assertIn("crossing", issue["visible_witnesses"][0])
+        self.assertIn("shoreline", issue["visible_witnesses"][0])
+        self.assertEqual(issue["report_round"], 2)
+        self.assertIn("source_A: cue", ctx["remaining_work"]["goals"][0]["goal"])
+        data["gold_answer"] = [{"secret": "HIDDEN_FUTURE"}]
+        data["world"]["sources"]["source_A"]["observations"] = [
+            {"values": {"secret": "HIDDEN_WORLD"}}]
+        other = build_global_context(data, st, snap, round_number=3, visible_prompt=visible)
+        self.assertEqual(other["historical_assessment"], ctx["historical_assessment"])
+        self.assertEqual(other["remaining_work"], ctx["remaining_work"])
 
     def test_compact_visible_exact_template_preserves_actual_history_and_constraints(self):
         import ast
@@ -282,73 +239,32 @@ class GlobalContextTests(unittest.TestCase):
             self.assertEqual(compact_visible_prompt(modified)[0], modified)
         self.assertEqual(compact_visible_prompt(VISIBLE)[0], VISIBLE)
 
-    def test_semantic_graph_preserves_operator_wiring_and_tool_order(self):
-        from train_maestro_8b.policy.judge_graph import compact_task_graph
-        chain = [{
-            "id": "m1_op1", "op": "lookup_by_key", "inputs": ["parent_op"],
-            "source_id": "A", "input_key_field": "entity", "source_key_field": "key",
-            "evidence_acquisition": {
-                "version": "maestro.evidence_acquisition.o1.v2",
-                "execution_mode": "simulated_no_tool_execution",
-                "source_id": "A", "operator": "lookup_by_key",
-                "upstream_key_field": "entity", "source_key_field": "key",
-                "strategy": "search_then_extract",
-                "tool": "ExtractUrlContentAction", "input_binding": "discover.selected_result.url",
-                "tool_steps": [
-                    {"step_id": "discover", "tool": "GoogleSearchAction", "depends_on": [],
-                     "input_binding": "upstream_key_query", "output": "search_result"},
-                    {"step_id": "extract", "tool": "ExtractUrlContentAction",
-                     "depends_on": ["discover"], "input_binding": "discover.selected_result.url",
-                     "output": "page_facts"},
-                ],
-            },
-        }, {"id": "m1_op2", "op": "filter_eq", "inputs": ["m1_op1"],
-            "field": "status", "value": "approved"},
-           {"id": "m1_op3", "op": "project", "inputs": ["m1_op2"], "fields": ["key"]}]
-        graph = {"tasks": [{"task_id": "M1", "depends_on": ["P"], "source_ids": ["A"],
-                            "outputs": {"typed_relation": ["key"]}, "operator_chain": chain}],
-                 "terminal_task_id": "M1"}
-        before = deepcopy(graph)
-        compact = compact_task_graph(graph)
-        self.assertEqual(graph, before)
-        task = compact["tasks"][0]
-        self.assertEqual(task["depends_on"], ["P"])
-        actual = task["operator_chain"]
-        if isinstance(actual, dict):
-            omitted = {tuple(x) for x in actual.get("omitted", [])}
-            actual = [{k: v for j, (k, v) in enumerate(zip(actual["columns"], row))
-                       if (i, j) not in omitted} for i, row in enumerate(actual["rows"])]
-        self.assertEqual(actual[1:], chain[1:])
-        self.assertEqual(actual[0]["id"], chain[0]["id"])
-        self.assertEqual(actual[0]["inputs"], chain[0]["inputs"])
-        acq = actual[0]["evidence_acquisition"]
-        self.assertEqual(acq["tool_steps"], chain[0]["evidence_acquisition"]["tool_steps"])
-        self.assertEqual(acq["strategy"], "search_then_extract")
-        self.assertNotIn("version", acq)
-        self.assertNotIn("execution_mode", acq)
-
-    def test_reference_ids_only_omit_exact_reconstructible_duplicates(self):
-        from train_maestro_8b.policy.judge_graph import compact_reference_ids
-        source = {
-            "source_id": "source_A",
-            "reference_observations": [
-                {"observation_id": f"source_A.OBS{i:03d}", "fact_refs": [f"source_A:F{i:03d}"],
-                 "values": {"status": i}, "evidence_origin_id": f"origin:{i}"}
-                for i in range(1, 20)
-            ],
-        }
-        original = {"evaluator_only_reference": {"reference_source_facts_for_available_sources": [source]}}
-        focused = compact_reference_ids(original)
-        packed = focused["evaluator_only_reference"]["reference_source_facts_for_available_sources"][0]
-        self.assertIn("observation_id_rule", packed)
-        for row, prior in zip(packed["reference_observations"], source["reference_observations"]):
-            self.assertEqual(row["fact_refs"], prior["fact_refs"])
-            self.assertEqual(row["values"], prior["values"])
-            self.assertEqual(row["evidence_origin_id"], prior["evidence_origin_id"])
-            self.assertEqual(row["fact_refs"][0].replace(":F", ".OBS"), prior["observation_id"])
-            self.assertNotIn("observation_id", row)
-        source["reference_observations"][0]["observation_id"] = "unrelated"
-        self.assertEqual(compact_reference_ids(original), original)
+    def test_semantic_goal_preserves_lookup_and_computation_without_internal_ids(self):
+        from train_maestro_8b.policy.judge_reference import remaining_work
+        data = scene()
+        data["macro_graph"]["tasks"][1].update(
+            source_ids=["source_A"], operator_chain=[
+                {"id": "b_op01", "op": "lookup_by_key", "inputs": ["a_terminal"],
+                 "source_id": "source_A", "input_key_field": "project_id",
+                 "source_key_field": "project_id",
+                 "evidence_acquisition": {"strategy": "search_then_extract", "tool_steps": [
+                     {"tool": "GoogleSearchAction"}, {"tool": "ExtractUrlContentAction"}]}},
+                {"id": "b_op02", "op": "filter_gte", "inputs": ["b_op01"], "field": "year", "value": 2025},
+                {"id": "b_op03", "op": "goal_compute", "inputs": ["b_op02"],
+                 "input_fields": ["date_a", "date_b"], "output_field": "duration_days",
+                 "goal_operation": {"op": "temporal_difference"}},
+            ])
+        data["macro_graph"]["tasks"][0]["program_node_id"] = "a_terminal"
+        st = state()
+        st["actionable"] = []
+        st["completed_task_ids"] = ["A"]
+        result = remaining_work(data, st)["goals"][0]
+        self.assertIn("using A.project_id", result["goal"])
+        self.assertIn("year >= 2025", result["goal"])
+        self.assertIn("GoogleSearchAction then ExtractUrlContentAction", result["goal"])
+        self.assertIn("temporal_difference(date_a, date_b)", result["goal"])
+        self.assertNotIn("b_op", str(result))
+        self.assertNotIn("a_terminal", str(result))
 
     def test_future_claim_and_duplicate_or_missing_snapshot_fail(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -378,14 +294,12 @@ class GlobalContextTests(unittest.TestCase):
                 private_states={SAMPLE: state()}, rows=[selected],
             )
             self.assertEqual(summary["with_observed_evidence"], 1)
-            self.assertGreater(summary["wire_context_chars"]["mean"], 0)
-            self.assertIn("observed_evidence", summary["context_module_chars"])
-            self.assertIn("v3_wire_context_chars", summary)
-            self.assertIn("reference_scope_counts", summary)
-            self.assertIn("v4_wire_context_chars", summary)
+            self.assertGreater(summary["private_context_chars"]["mean"], 0)
+            self.assertIn("historical_assessment", summary["context_module_chars"])
+            self.assertIn("remaining_work", summary["context_module_chars"])
             self.assertIn("judge_visible_prompt_chars", summary)
-            self.assertIn("judge_input_chars_without_candidate", summary)
-            self.assertLess(summary["system_rubric_chars"]["v5"], summary["system_rubric_chars"]["v4"])
+            self.assertIn("delegate_task", summary["judge_input_chars_without_candidate"])
+            self.assertIn("complete", summary["judge_input_chars_without_candidate"])
             self.assertEqual(contexts[SAMPLE]["decision_round"], 3)
             b.write_text("")
             with self.assertRaisesRegex(ValueError, "Missing pre-decision"):
@@ -422,7 +336,7 @@ class GlobalContextTests(unittest.TestCase):
                 private_states={first: {**state(), "decision_round": 1}}, rows=[selected],
             )
             self.assertEqual(summary["round_one_no_report"], 1)
-            self.assertEqual(contexts[first]["observed_evidence"]["claim_nodes"], [])
+            self.assertEqual(contexts[first]["historical_assessment"]["observable_issues"], [])
 
 
 class GlobalJudgeTests(unittest.TestCase):
@@ -449,21 +363,28 @@ class GlobalJudgeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_global_judge_response(json.dumps({**raw, "assessment": {}}))
 
-    def test_available_unreported_sources_and_multisource_provenance(self):
+    def test_available_source_capability_and_shared_origin_not_independent(self):
         data = scene()
-        data["public"]["available_source_descriptions"].append({"source_id": "source_B"})
+        data["public"]["available_source_descriptions"].append({
+            "source_id": "source_B", "modality_hint": "text", "access_mode": "keyed_lookup"})
         data["world"]["sources"]["source_B"] = {
-            "observations": [{"observation_id": str(i), "values": {"status": i}}
-                             for i in range(15)]
+            "access_policy": {"mode": "keyed_lookup", "key_field": "entity"},
+            "schema": ["entity", "status"],
+            "observations": [{"values": {"status": "SECRET_WORLD_VALUE"}}],
         }
         snap = claim_record()
         snap["claim_nodes"][0]["evidence_origin_ids"] = ["origin:A", "origin:B"]
+        snap["claim_nodes"].append({
+            **snap["claim_nodes"][0], "claim_id": "c2", "report_task_id": "B",
+            "source_id": "source_B", "evidence_origin_id": "origin:B",
+            "evidence_origin_ids": ["origin:B"],
+        })
         ctx = build_global_context(data, state(), snap, round_number=3)
-        refs = ctx["evaluator_only_reference"]["reference_source_facts_for_available_sources"]
-        self.assertFalse(refs[1]["previously_reported"])
-        self.assertEqual(len(refs[1]["reference_observations"]), 15)
-        self.assertEqual(ctx["observed_evidence"]["claim_nodes"][0]["evidence_origin_ids"],
-                         ["origin:A", "origin:B"])
+        source = ctx["remaining_work"]["source_capabilities"][1]
+        self.assertEqual(source["access"]["key_field"], "entity")
+        self.assertEqual(source["fields"], ["entity", "status"])
+        self.assertNotIn("SECRET_WORLD_VALUE", str(ctx))
+        self.assertEqual(ctx["historical_assessment"]["shared_provenance"][0]["reports"], ["A", "B"])
 
     def test_reward_audit_distinguishes_format_and_semantic_variance(self):
         from train_maestro_8b.data.audit_rewards import audit_diagnostics
@@ -583,7 +504,8 @@ class GlobalJudgeTests(unittest.TestCase):
             ctx = build_global_context(scene(), state(), claim_record(), round_number=3)
             prompt = build_global_judge_prompt(VISIBLE, ctx)
             payload = global_user_payload(prompt, '{"action":"complete","params":{"answer":"X"}}')
-            self.assertIn("observed_evidence", str(payload))
+            self.assertIn("historical_assessment", str(payload))
+            self.assertIn("reference_final_answer", str(payload))
             self.assertNotIn("fabricated_claim", str(payload))
             sent = []
             class Response:

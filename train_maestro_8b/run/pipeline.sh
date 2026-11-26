@@ -28,14 +28,14 @@ _EXPLICIT_RUN_ROOT="${RUN_ROOT:-}"
 RUN_ROOT="${RUN_ROOT:-$ROOT/workspace/maestro_8b}"
 [[ "${STAGE2_TRAINER:-da}" == "da" ]] || { echo "Legacy RiskKV route retired" >&2; exit 1; }
 STAGE2_TRAINER=da
-[[ "${DA_REWARD_MODE:-global}" == "global" ]] || { echo "Legacy reward modes retired; use the global v5 Judge" >&2; exit 1; }
+[[ "${DA_REWARD_MODE:-global}" == "global" ]] || { echo "Legacy reward modes retired; use the global v6 Judge" >&2; exit 1; }
 DA_REWARD_MODE=global
 DA_GRPO_CONFIG="${DA_GRPO_CONFIG:-$ROOT/train_maestro_8b/policy/grpo_config.yaml}"
 DA_UNIFIED_DIR="${DA_UNIFIED_DIR:-$ROOT/environment/data/unified}"
 DA_INCLUDE_FALLBACK="${DA_INCLUDE_FALLBACK:-0}"
 DA_SPLIT_SEED="${DA_SPLIT_SEED:-17}"
 DA_SPLIT_MAP="${DA_SPLIT_MAP:-}"
-DA_PILOT_CKPT="${DA_PILOT_CKPT:-$RUN_ROOT/checkpoints/stage2-${DA_REWARD_MODE}-v5-untrusted-pilot}"
+DA_PILOT_CKPT="${DA_PILOT_CKPT:-$RUN_ROOT/checkpoints/stage2-${DA_REWARD_MODE}-v6-untrusted-pilot}"
 DA_PILOT_STEPS="${DA_PILOT_STEPS:-3}"
 DA_PILOT_ROWS="${DA_PILOT_ROWS:-16}"
 BELIEF_DATA="${BELIEF_DATA:-$RUN_ROOT/stage1_evidence}"
@@ -55,7 +55,7 @@ BELIEF_BACKGROUND_WEIGHT="${BELIEF_BACKGROUND_WEIGHT:-0.25}"
 BELIEF_BF16_FULL="${BELIEF_BF16_FULL:-1}"
 STAGE1_BELIEF_ADAPTER="${STAGE1_BELIEF_ADAPTER:-}"
 
-GRPO_JUDGE_CACHE_JSONL="${GRPO_JUDGE_CACHE_JSONL:-$RUN_ROOT/judge_cache_${STAGE2_TRAINER}_${DA_REWARD_MODE}_v5.jsonl}"
+GRPO_JUDGE_CACHE_JSONL="${GRPO_JUDGE_CACHE_JSONL:-$RUN_ROOT/judge_cache_${STAGE2_TRAINER}_${DA_REWARD_MODE}_v6.jsonl}"
 GRPO_VLLM_STARTUP_TIMEOUT="${GRPO_VLLM_STARTUP_TIMEOUT:-600}"
 GRPO_AUTO_SERVE="${GRPO_AUTO_SERVE:-1}"
 GRPO_VLLM_STATE_DIR="${GRPO_VLLM_STATE_DIR:-$RUN_ROOT/rollout_service}"
@@ -327,8 +327,8 @@ stage2_evidence() {
   STAGE1_BELIEF_ADAPTER="$BELIEF_CKPT/adapter"
   DA_SPLIT_MAP="$BELIEF_DATA/splits.json"
   DA_DATA="$RUN_ROOT/stage2_evidence"
-  DA_GRPO_CKPT="$RUN_ROOT/checkpoints/stage2-evidence-$DA_REWARD_MODE-v5-untrusted-grpo"
-  DA_PILOT_CKPT="$RUN_ROOT/checkpoints/stage2-evidence-$DA_REWARD_MODE-v5-untrusted-pilot"
+  DA_GRPO_CKPT="$RUN_ROOT/checkpoints/stage2-evidence-$DA_REWARD_MODE-v6-untrusted-grpo"
+  DA_PILOT_CKPT="$RUN_ROOT/checkpoints/stage2-evidence-$DA_REWARD_MODE-v6-untrusted-pilot"
   prepare_grpo; stage2_da_pilot; stage2_da_grpo; status
 }
 case "${1:-help}" in
