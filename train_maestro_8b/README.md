@@ -7,7 +7,7 @@ Two stages use the same Qwen3-8B LoRA projections:
 
 See [Stage1](belief/README.md) and [run instructions](run/README.md). The pure Global GRPO control is still available through the explicit Stage2-only commands with no Stage1 adapter. Old report-level Belief and RiskKV experiments are retired; retrieve historical code from Git history if needed.
 
-Default Stage2 reward: 0.10 format + 0.15 task/tool + 0.35 evidence awareness + 0.40 global orchestration. Semantic scores are 0–10; invalid O1 structure gets -1. Judge-confirmed severe and critical failures cap the reward at 0.39 and 0.19. The evaluator separates visible evidence from private source truth, accepts alternative feasible task decompositions, and assesses actual one-step scheduling opportunities. Use fresh v2 caches and checkpoints; do not resume v1 GRPO runs.
+Default Stage2 reward: 0.10 format + 0.15 task/tool + 0.35 evidence awareness + 0.40 global orchestration. Semantic scores are 0–10; invalid O1 structure gets -1. Judge-confirmed severe and critical failures cap the reward at 0.39 and 0.19. The evaluator separates visible evidence from private source truth, accepts alternative feasible task decompositions, and assesses actual one-step scheduling opportunities. Use fresh v3 caches and checkpoints; do not resume v1/v2 GRPO runs.
 
 Old hybrid, deterministic and DA reward routes are retired from this trainer; independent baselines and Environment audit code are unchanged.
 

@@ -169,7 +169,7 @@ def make_global_judge_instance(args, cfg):
     """Version-separated reward-only full graph / factual evidence Judge."""
     from train_maestro_8b.policy.global_judge import make_global_judge
     cache = args.judge_cache_jsonl or str(
-        cfg["paths"]["output_dir"] / "global_judge_v2_cache.jsonl"
+        cfg["paths"]["output_dir"] / "global_judge_v3_cache.jsonl"
     )
     cache = str(runtime.ranked_path(cache))
     return make_global_judge(
@@ -208,7 +208,7 @@ def run(args):
         raise ValueError("Invalid semantic Judge timeout/retries")
     if args.dry_run:
         runtime.show_config(cfg)
-        print("[MAESTRO/Stage2] reward=global-v2" +
+        print("[MAESTRO/Stage2] reward=global-v3" +
               " decision_states=" + str(args.decision_states))
         return
     checks = runtime.environment_checks(cfg)
@@ -242,11 +242,11 @@ def run(args):
             '"params":{"tasks":[{"task_instruction":"Verify missing evidence",'
             '"model":"model_1","tools":["GoogleSearchAction"]}]}}',
         )
-        print("[MAESTRO/Stage2] global-v2 Judge HTTP OK: " +
+        print("[MAESTRO/Stage2] global-v3 Judge HTTP OK: " +
               json.dumps(result, ensure_ascii=False), flush=True)
         return
     print("[MAESTRO/Stage2] backend=Unsloth+TRL/vLLM; risk_head=off; "
-          "reward=global-v2; formatter=Qwen3_chat_template", flush=True)
+          "reward=global-v3; formatter=Qwen3_chat_template", flush=True)
     train_stage2(
         cfg, resume=args.resume_from_checkpoint, args=args,
     )
@@ -263,7 +263,7 @@ def run(args):
         "riskkv": False,
         "stage1_belief_adapter": str(args.stage1_belief_adapter) if args.stage1_belief_adapter else None,
         "reward": "global",
-        "rubric_version": "maestro.global_evidence_orchestration_judge.v2",
+        "rubric_version": "maestro.global_evidence_orchestration_judge.v3",
         "reward_formula": "0.10*format+0.15*task_tool+0.35*evidence_awareness+0.40*global_orchestration",
         "decision_states": str(args.decision_states),
         "global_scene_file": str(args.scenes_file),

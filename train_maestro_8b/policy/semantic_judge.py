@@ -38,6 +38,7 @@ class SemanticJudge:
         if not self.api_key:
             raise ValueError(f"Judge requires API key environment variable: {api_key_env}")
         self.cache_path = Path(cache_path) if cache_path else None
+        self.usage_path = self.cache_path.with_suffix(".usage.jsonl") if self.cache_path else None
         self._lock = threading.Lock()
         self._cache = {}
         if self.cache_path is not None:
@@ -49,7 +50,7 @@ class SemanticJudge:
                             continue
                         entry = json.loads(line)
                         if entry.get("schema") != self.rubric_version:
-                            raise ValueError("Incompatible judge cache schema; use a fresh v2 cache path")
+                            raise ValueError("Incompatible judge cache schema; use a fresh version-specific cache path")
                         self._cache[entry["key"]] = entry["result"]
 
     @classmethod
@@ -71,6 +72,29 @@ class SemanticJudge:
         )
         return sha256(payload.encode("utf-8")).hexdigest()
 
+    def _record_usage(self, *, body, key, attempt, started, status, usage):
+        if self.usage_path is None:
+            return
+        usage = usage if isinstance(usage, dict) else {}
+        details = usage.get("prompt_tokens_details")
+        details = details if isinstance(details, dict) else {}
+        def count(value):
+            return value if type(value) is int and value >= 0 else None
+        record = {
+            "rubric_version": self.rubric_version,
+            "model": self.model, "request_key": key,
+            "attempt": attempt + 1, "status": status,
+            "latency_seconds": round(time.monotonic() - started, 3),
+            "system_chars": len(body["messages"][0]["content"]),
+            "user_chars": len(body["messages"][1]["content"]),
+            "prompt_tokens": count(usage.get("prompt_tokens")),
+            "completion_tokens": count(usage.get("completion_tokens")),
+            "total_tokens": count(usage.get("total_tokens")),
+            "cached_prompt_tokens": count(details.get("cached_tokens")),
+        }
+        with self._lock, self.usage_path.open("a", encoding="utf-8") as out:
+            out.write(json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n")
+
     def _request(self, prompt: str, candidate: str) -> dict:
         # Do not interpolate private row fields into the Judge input.
         body = {
@@ -78,7 +102,7 @@ class SemanticJudge:
             "messages": [
                 {"role": "system", "content": self.system_rubric},
                 {"role": "user", "content": json.dumps(
-                    self.user_payload(prompt, candidate), ensure_ascii=False,
+                    self.user_payload(prompt, candidate), ensure_ascii=False, separators=(",", ":"),
                 )},
             ],
             "temperature": 0.0,
@@ -86,7 +110,10 @@ class SemanticJudge:
             "enable_thinking": self.enable_thinking,
         }
         last_error = None
+        key = self._key(prompt, candidate)
         for attempt in range(self.retries + 1):
+            started = time.monotonic()
+            status, usage = "error", None
             try:
                 response = requests.post(
                     self.base_url + "/chat/completions",
@@ -97,12 +124,20 @@ class SemanticJudge:
                     json=body, timeout=self.timeout,
                 )
                 response.raise_for_status()
-                content = response.json()["choices"][0]["message"]["content"]
-                return self.response_parser(content)
+                payload = response.json()
+                usage = payload.get("usage") if isinstance(payload, dict) else None
+                content = payload["choices"][0]["message"]["content"]
+                result = self.response_parser(content)
+                status = "success"
+                return result
             except (requests.RequestException, ValueError, KeyError, IndexError, TypeError) as exc:
                 last_error = exc
-                if attempt < self.retries:
-                    time.sleep(min(2 ** attempt, 4))
+                status = type(exc).__name__
+            finally:
+                self._record_usage(body=body, key=key, attempt=attempt,
+                                   started=started, status=status, usage=usage)
+            if attempt < self.retries:
+                time.sleep(min(2 ** attempt, 4))
         raise RuntimeError(
             f"Semantic Judge failed after {self.retries + 1} attempts "
             f"({type(last_error).__name__}); refusing to invent a reward"

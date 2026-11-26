@@ -120,6 +120,36 @@ class GlobalContextTests(unittest.TestCase):
         self.assertEqual(ctx["evaluator_only_reference"]["reference_final_answer"],
                          [{"status": "Approved"}])
 
+    def test_compact_context_preserves_every_record_and_recovery_reference(self):
+        from train_maestro_8b.policy.judge_context_wire import encode_context, decode_context, compact_json
+        data = scene()
+        snap = claim_record()
+        long_id = "source_A:repeated_origin_identifier_for_test"
+        snap["claim_nodes"] = [
+            {**snap["claim_nodes"][0], "claim_id": f"c{i}", "evidence_origin_id": long_id,
+             "fact_refs": [long_id], "revision_of": None}
+            for i in range(30)
+        ]
+        snap["claim_nodes"][1].pop("revision_of")
+        snap["claim_states"]["project|status"]["supporting_claim_ids"] = ["c0", "c1"]
+        data["world"]["sources"]["source_A"]["observations"] = [
+            {"observation_id": f"obs{i}", "fact_refs": [long_id], "values": {"status": i}}
+            for i in range(30)
+        ]
+        st = state()
+        st["actionable"] = [{"task_id": "A", "kind": "repair", "source_ids": ["source_A"]},
+                            {"task_id": "B", "kind": "ready"}]
+        ctx = build_global_context(data, st, snap, round_number=3)
+        wire = encode_context(ctx)
+        self.assertEqual(decode_context(wire), ctx)
+        self.assertLess(len(compact_json(wire)), len(compact_json(ctx)) * .8)
+        self.assertEqual(wire["recovery_reference"]["candidate_repair_goal_rows"], [0])
+        self.assertEqual(wire["recovery_reference"]["observable_issue_state_rows"], [0])
+        self.assertTrue(wire["identifier_aliases"])
+        self.assertNotIn("fabricated_claim", compact_json(wire))
+        prompt = build_global_judge_prompt(VISIBLE, ctx)
+        self.assertEqual(decode_context(json.loads(prompt)["evaluator_only_global_context"]), ctx)
+
     def test_future_claim_and_duplicate_or_missing_snapshot_fail(self):
         with tempfile.TemporaryDirectory() as temp:
             file = Path(temp) / "claim.jsonl"
@@ -148,6 +178,8 @@ class GlobalContextTests(unittest.TestCase):
                 private_states={SAMPLE: state()}, rows=[selected],
             )
             self.assertEqual(summary["with_observed_evidence"], 1)
+            self.assertLessEqual(summary["wire_context_chars"]["mean"], summary["private_context_chars"]["mean"])
+            self.assertIn("observed_evidence", summary["context_module_chars"])
             self.assertEqual(contexts[SAMPLE]["decision_round"], 3)
             b.write_text("")
             with self.assertRaisesRegex(ValueError, "Missing pre-decision"):
@@ -314,7 +346,9 @@ class GlobalJudgeTests(unittest.TestCase):
             class Response:
                 def raise_for_status(self): pass
                 def json(self):
-                    return {"choices": [{"message": {"content": response()}}]}
+                    return {"choices": [{"message": {"content": response()}}],
+                            "usage": {"prompt_tokens": 1000, "completion_tokens": 100,
+                                      "total_tokens": 1100, "prompt_tokens_details": {"cached_tokens": 600}}}
             def fake_post(url, *, headers, json, timeout):
                 sent.append(json)
                 return Response()
@@ -326,6 +360,16 @@ class GlobalJudgeTests(unittest.TestCase):
             self.assertEqual(scores[0]["reward"], parse_global_judge_response(response())["reward"])
             self.assertIn(RUBRIC_VERSION, (Path(temp) / "global.jsonl").read_text())
             self.assertNotIn("PRIVATE_ORACLE_NEVER_SEND", str(sent))
+            from train_maestro_8b.data.audit_judge_usage import summarize
+            usage = summarize(Path(temp) / "global.jsonl")
+            self.assertEqual(usage["http_attempts"], 1)
+            self.assertEqual(usage["prompt_tokens"]["sum"], 1000)
+            self.assertEqual(usage["cached_prompt_tokens"]["sum"], 600)
+            self.assertNotIn("PRIVATE_ORACLE_NEVER_SEND", (Path(temp) / "global.usage.jsonl").read_text())
+            with patch("train_maestro_8b.policy.semantic_judge.requests.post") as cached:
+                judge.score_many(prompt, ['{"action":"complete","params":{"answer":"X"}}'])
+                cached.assert_not_called()
+            self.assertEqual(summarize(Path(temp) / "global.jsonl")["http_attempts"], 1)
 
 
 if __name__ == "__main__":
