@@ -29,9 +29,9 @@ class StandaloneGRPOTests(unittest.TestCase):
         self.assertFalse(kwargs["vllm_enable_sleep_mode"])
         self.assertEqual(kwargs["vllm_server_host"], "127.0.0.1")
         self.assertEqual(kwargs["vllm_server_port"], 8000)
-        self.assertEqual(plan["global_completions_per_step"], 24)
-        self.assertEqual(plan["prompts_per_step"], 3)
-        self.assertEqual(cfg["distributed"]["train_gpus"], 3)
+        self.assertEqual(plan["global_completions_per_step"], 8)
+        self.assertEqual(plan["prompts_per_step"], 1)
+        self.assertEqual(cfg["distributed"]["train_gpus"], 1)
 
     def test_all_stage2_modules_are_free_of_baseline_imports_and_paths(self):
         root = Path(__file__).resolve().parents[2]

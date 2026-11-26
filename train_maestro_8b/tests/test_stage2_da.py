@@ -31,6 +31,21 @@ class Stage2DABackend(unittest.TestCase):
             judge_registry="config/model_config.yaml",
         )
 
+    def test_yaml_is_the_default_for_every_cli_option(self):
+        from train_maestro_8b.policy.config_options import OPTIONS
+        args = argparse.Namespace(config=str(runtime.DEFAULT_CONFIG))
+        cfg = build_stage2_config(args)
+        expected = runtime.load_config()
+        for dest, section, key, _, _ in OPTIONS:
+            self.assertEqual(str(getattr(args, dest)), str(expected[section][key]))
+        self.assertEqual(runtime.build_grpo_kwargs(cfg)["num_train_epochs"], 1)
+        self.assertEqual(cfg["judge"]["workers"], 8)
+        self.assertEqual(str(cfg["paths"]["model"]), str(expected["paths"]["model"]))
+        args = argparse.Namespace(config=str(runtime.DEFAULT_CONFIG), epochs=2.5, judge_workers=3)
+        cfg = build_stage2_config(args)
+        self.assertEqual(cfg["training"]["epochs"], 2.5)
+        self.assertEqual(cfg["judge"]["workers"], 3)
+
     def test_independent_grpo_trainer_contract(self):
         cfg = build_stage2_config(self.args())
         kwargs = runtime.build_grpo_kwargs(cfg)

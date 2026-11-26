@@ -1,5 +1,5 @@
 # MAESTRO standalone Stage2 GRPO: Unsloth + TRL + dedicated vLLM server
-# Four-GPU deployment: GPU 0 rollout + GPUs 1, 2, 3 DDP training.
+# GPU 0 rollout; train_gpus chooses the number of consecutive DDP GPUs.
 version: 2
 
 paths:
@@ -13,6 +13,8 @@ judge:
   api_key_env: DASHSCOPE_API_KEY
   enable_thinking: false
   workers: 8
+  timeout: 90.0
+  retries: 2
 
 model:
   dtype: bfloat16
@@ -56,7 +58,7 @@ distributed:
 
 training:
   per_device_train_batch_size: 1  # completion micro-batch PER training GPU
-  gradient_accumulation_steps: 8  # 24 completions / 3 prompt groups globally
+  gradient_accumulation_steps: 8  # per training GPU
   epochs: 1
   max_steps: -1
   learning_rate: 0.00005

@@ -32,7 +32,7 @@ def repo_path(name: str | Path) -> Path:
     return (value if value.is_absolute() else ROOT / value).resolve()
 
 
-def load_config(path: str | Path = DEFAULT_CONFIG) -> dict:
+def load_config(path: str | Path = DEFAULT_CONFIG, *, overrides: dict | None = None) -> dict:
     source = Path(path).expanduser().resolve()
     cfg = yaml.safe_load(source.read_text(encoding="utf-8"))
     if not isinstance(cfg, dict) or cfg.get("version") != 2:
@@ -43,6 +43,19 @@ def load_config(path: str | Path = DEFAULT_CONFIG) -> dict:
         if not isinstance(cfg[name], dict):
             raise ValueError(f"{name} must be a mapping")
 
+    # Older custom YAMLs predate these Judge request controls. Inherit only
+    # the newly introduced keys from the canonical YAML, not hardcoded values.
+    if any(key not in cfg["judge"] for key in ("timeout", "retries")):
+        defaults = yaml.safe_load(DEFAULT_CONFIG.read_text(encoding="utf-8"))["judge"]
+        for key in ("timeout", "retries"):
+            cfg["judge"].setdefault(key, defaults[key])
+    for (section, key), value in (overrides or {}).items():
+        if section not in cfg or key not in cfg[section]:
+            raise ValueError(f"Unknown Stage2 override: {section}.{key}")
+        cfg[section][key] = value
+    if overrides and ("rollout", "num_generations") in overrides:
+        cfg["rollout"]["max_num_seqs"] = max(cfg["rollout"]["max_num_seqs"], cfg["rollout"]["num_generations"])
+
     paths = cfg["paths"]
     if set(paths) != {"model", "train_parquet", "output_dir"}:
         raise ValueError("Invalid paths configuration")
@@ -50,7 +63,7 @@ def load_config(path: str | Path = DEFAULT_CONFIG) -> dict:
         paths[key] = repo_path(paths[key])
 
     judge = cfg["judge"]
-    if set(judge) != {"registry", "model", "api_key_env", "enable_thinking", "workers"}:
+    if set(judge) != {"registry", "model", "api_key_env", "enable_thinking", "workers", "timeout", "retries"}:
         raise ValueError("Invalid judge configuration")
     judge["registry"] = repo_path(judge["registry"])
     registry = yaml.safe_load(judge["registry"].read_text(encoding="utf-8"))
@@ -62,6 +75,8 @@ def load_config(path: str | Path = DEFAULT_CONFIG) -> dict:
         raise ValueError("Judge base_url must be HTTPS")
     if type(judge["enable_thinking"]) is not bool or not 1 <= judge["workers"] <= 16:
         raise ValueError("Invalid judge thinking/workers setting")
+    if not isinstance(judge["timeout"], (int, float)) or judge["timeout"] <= 0 or type(judge["retries"]) is not int or judge["retries"] < 0:
+        raise ValueError("Invalid Judge timeout/retries")
     if not isinstance(judge["api_key_env"], str) or not judge["api_key_env"].isidentifier():
         raise ValueError("Invalid judge API key env name")
 
@@ -154,12 +169,14 @@ def load_config(path: str | Path = DEFAULT_CONFIG) -> dict:
         raise ValueError("MAESTRO uses token-normalized DAPO-style GRPO loss")
     if train["optim"] != "adamw_8bit":
         raise ValueError("Single-GPU profile uses 8-bit AdamW optimizer")
-    for key in ("epochs", "save_steps", "logging_steps"):
+    if type(train["epochs"]) not in (int, float) or train["epochs"] <= 0:
+        raise ValueError("Invalid training.epochs")
+    for key in ("save_steps", "logging_steps"):
         if type(train[key]) is not int or train[key] < 1:
             raise ValueError(f"Invalid training.{key}")
     if type(train["max_steps"]) is not int or (train["max_steps"] != -1 and train["max_steps"] < 1):
         raise ValueError("max_steps must be -1 (epochs) or positive")
-    if train["learning_rate"] <= 0 or train["kl_coef"] < 0 or not 0 <= train["clip_range"] < 1:
+    if train["learning_rate"] <= 0 or train["kl_coef"] < 0 or not 0 <= train["clip_range"] < 1 or train["max_grad_norm"] <= 0 or train["weight_decay"] < 0:
         raise ValueError("Invalid learning rate / KL / clipping")
     if not 0 <= train["warmup_ratio"] < 1:
         raise ValueError("Invalid warmup_ratio")
