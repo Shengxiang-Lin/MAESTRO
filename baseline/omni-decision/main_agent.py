@@ -136,7 +136,7 @@ class OmniDecisionMainAgent(BaseMainAgent):
         return False, reason
 
     async def _before_execute(self, decision, response):
-        if self.attempt == self.max_attempts and decision.get("action") == "delegate_task":
+        if self.attempt >= self.max_attempts and decision.get("action") == "delegate_task":
             def validate_final(candidate):
                 answer = (candidate.get("params") or {}).get("answer")
                 if candidate.get("action") != "complete" or not isinstance(answer, str) or not answer.strip():
@@ -165,7 +165,7 @@ class OmniDecisionMainAgent(BaseMainAgent):
             self._feedback = ""
             return decision, response
         self._feedback = reason
-        if self.attempt == self.max_attempts:
+        if self.attempt >= self.max_attempts:
             answer = (decision.get("params") or {}).get("answer")
             if isinstance(answer, str) and answer.strip():
                 self._gate["forced_answer"] = True

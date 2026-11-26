@@ -10,7 +10,7 @@ def norm(value):
     return " ".join(value.casefold().split())
 
 
-NUMBER = re.compile(r"(?<![\w.])[-+−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][-+]?\d+)?(?![\d.])")
+NUMBER = re.compile(r"(?<![\w.+−-])[-+−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][-+]?\d+)?(?!\d|[.,]\d|[eE][-+]?\d)")
 
 
 def numeric_result_supported(value, excerpts):

@@ -203,6 +203,8 @@ class LedgerTests(unittest.TestCase):
         self.assertFalse(numeric_result_supported("77", ["77.5"]))
         self.assertTrue(numeric_result_supported("-77", ["Result: −77"]))
         self.assertTrue(numeric_result_supported("0.005", ["5e-3"]))
+        self.assertTrue(numeric_result_supported("7180", ["Result: 7180."]))
+        self.assertFalse(numeric_result_supported("180", ["Result: 7,180"]))
 
     def test_control_view_excludes_partial_and_historical_events(self):
         for i in range(10):
