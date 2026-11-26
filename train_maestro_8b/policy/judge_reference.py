@@ -168,12 +168,15 @@ def _report_blocks(prompt):
         return []
     history = prompt.split("==== SUBTASK HISTORY ====", 1)[1].split("==== AVAILABLE TOOLS (for SubAgents) ====", 1)[0]
     blocks = []
-    attempts = list(re.finditer(r"(?m)^\[Attempt (\d+)\][^\n]*\n", history))
+    attempts = list(re.finditer(r"(?m)^\[Attempt (\d+)\]([^\n]*)\n", history))
     for i, attempt in enumerate(attempts):
         chunk = history[attempt.end():attempts[i + 1].start() if i + 1 < len(attempts) else len(history)]
         chunk = re.sub(r"\n---\nSummary: \d+/\d+ subtasks done\s*$", "", chunk)
         batch = re.split(r"(?m)^  \[\d+\] ([^\n]*)\n", chunk)
-        for header, report in zip(batch[1::2], batch[2::2]):
+        pairs = list(zip(batch[1::2], batch[2::2]))
+        if not pairs and " | Model: " in attempt[2]:
+            pairs = [(attempt[2], chunk)]
+        for slot, (header, report) in enumerate(pairs, 1):
             match = re.search(r"(?m)^[ \t]*[├└]─ Task: ", report)
             if match is None:
                 continue
@@ -186,7 +189,7 @@ def _report_blocks(prompt):
                 continue
             fields = {k: v.strip() for k, v in zip(keys, parts[2::2])}
             blocks.append({"instruction": parts[0].strip(), "round": int(attempt[1]),
-                           "status": status_match[1], **fields})
+                           "status": status_match[1], "slot": slot, **fields})
     return blocks
 
 
@@ -271,6 +274,8 @@ def _public_findings(task, report):
                 "at least", ">=", "minimum", "no less than", "greater than or equal", "or more"
             )):
                 continue
+            if node["op"] == "filter_eq" and not any(x in instruction for x in ("equal", "=", "matching", "matches")):
+                continue
             filters[field].append((scope, node["op"], limit))
     for field, conditions in filters.items():
         for value in public_filter_values(text, field):
@@ -294,7 +299,8 @@ def _claim_view(claim):
             if k in claim and claim[k] not in (None, [], "")}
 
 
-def historical_assessment(scene, state, snapshot, visible_prompt):
+def historical_assessment(scene, state, snapshot, visible_prompt, *, audit=None):
+    audit = audit if audit is not None else defaultdict(int)
     tasks = _task_map(scene)
     goals = {g["task_id"]: g for g in state.get("actionable", [])}
     repairs = {tid: g for tid, g in goals.items() if g.get("kind") == "repair"}
@@ -313,10 +319,42 @@ def historical_assessment(scene, state, snapshot, visible_prompt):
             report = None
         if report:
             mapped[tid] = report
+    # Snapshot events and the renderer preserve delivery order in the latest
+    # batch. Require exact round, contiguous slots, equal cardinality,
+    # distinct tasks, compatible status and explicit source scope wherever
+    # a source ID occurs. This also covers source-free synthesis reports.
+    latest_round = snapshot.get("main_can_act_from_round", 1) - 1
+    events = snapshot.get("report_events", [])
+    batch = [x for x in reports if x["round"] == latest_round]
+    event_tasks = [e.get("macro_task_id") for e in events]
+    all_sources = {sid for t in tasks.values() for sid in t.get("source_ids", [])}
+    def compatible(event, report):
+        tid = event.get("macro_task_id")
+        if tid not in tasks or event.get("status") != report["status"]:
+            return False
+        mentioned = {sid for sid in all_sources if _literal(report["instruction"], sid)}
+        # Source-free tasks may mention their parents' sources in prose;
+        # do not override a conflicting positive source match.
+        expected = set(tasks[tid].get("source_ids", []))
+        return not expected or not mentioned or expected <= mentioned
+    if (events and len(events) == len(batch) and len(set(event_tasks)) == len(events)
+            and [x["slot"] for x in batch] == list(range(1, len(batch) + 1))
+            and all(compatible(e, b) for e, b in zip(events, batch))
+            and all(mapped.get(tid, b)["round"] != latest_round
+                    or mapped.get(tid, b)["slot"] == b["slot"]
+                    for tid, b in zip(event_tasks, batch))):
+        mapped.update(zip(event_tasks, batch))
+        audit["aligned_latest_batch_reports"] += len(batch)
+    else:
+        for tid in event_tasks:
+            if tid in mapped and mapped[tid]["round"] < latest_round:
+                mapped.pop(tid)
     def add(issue):
         # Exact duplicates only; never merge different subjects/values/scopes.
         if issue not in issues:
             issues.append(issue)
+        else:
+            audit["merged_duplicate_issues"] += 1
     # Use actual delivered claims even when repair is currently blocked.
     families = {"disputed": "cross_report_contradiction",
                 "intra_report_conflict": "intra_report_inconsistency",
@@ -334,14 +372,15 @@ def historical_assessment(scene, state, snapshot, visible_prompt):
         affected = _unique(c.get("report_task_id") for c in claims if c.get("report_task_id"))
         values = {_json(c.get("value")) for c in claims}
         kind = families[status]
-        if status in {"disputed", "intra_report_conflict"} and (
-                len(values) < 2 or (status == "disputed" and len(affected) < 2)):
+        if not claims or (status in {"disputed", "intra_report_conflict"} and (
+                len(values) < 2 or (status == "disputed" and len(affected) < 2))):
             # A state label without its two active witnesses is a concern,
             # not a proven contradiction. Keep it separate from typed issues.
             unresolved.append({"tasks": affected, "reference_status": status,
                                "subject": claim_state.get("subject"),
                                "attribute": claim_state.get("attribute"),
-                               "reports": [_claim_view(c) for c in claims]})
+                               "reports": [_claim_view(c) for c in claims],
+                               "affected_goals": _unique(d for t in affected for d in _descendants(t, tasks))})
             continue
         add({
             "type": kind, "subject": claim_state.get("subject"),
@@ -366,10 +405,14 @@ def historical_assessment(scene, state, snapshot, visible_prompt):
                             and {str(c["value"]) for c in x.get("reports", []) if "value" in c}
                                 == set(finding["observed_values"])]
             if len(matching) == 1:
-                matching[0].setdefault("visible_witnesses", []).append(finding["witness"])
+                witnesses = matching[0].setdefault("visible_witnesses", [])
+                if finding["witness"] not in witnesses:
+                    witnesses.append(finding["witness"])
+                audit["merged_duplicate_issues"] += 1
                 continue
             issue = {k: v for k, v in finding.items() if k != "witness"}
-            issue.update(affected_tasks=[tid], affected_goals=_descendants(tid, tasks),
+            issue.update(affected_tasks=[tid], affected_outputs=_fields(tasks[tid]),
+                         affected_goals=_descendants(tid, tasks),
                          report_round=report["round"], visible_witnesses=[finding["witness"]])
             add(issue)
     # Reuse the environment's public-only joint checks when report mapping is
@@ -403,7 +446,9 @@ def historical_assessment(scene, state, snapshot, visible_prompt):
     # action or inventing a fault family.
     covered = {tid for issue in issues for tid in issue.get("affected_tasks", [])}
     for tid, goal in repairs.items():
-        if tid not in covered and not any(tid in x["tasks"] for x in unresolved):
+        if tid in covered:
+            audit["suppressed_generic_repair_hints"] += 1
+        elif not any(tid in x["tasks"] for x in unresolved):
             unresolved.append({"tasks": [tid], "affected_outputs": goal.get("target_fields", _fields(tasks[tid])),
                                "affected_goals": _descendants(tid, tasks),
                                "reference_status": "requires_evidence_review"})

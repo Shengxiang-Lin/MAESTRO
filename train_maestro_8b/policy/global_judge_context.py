@@ -80,7 +80,7 @@ def _scene_for(branch: str, scenes: dict[str, dict]) -> dict:
 
 
 def build_global_context(scene: dict, state: dict, snapshot: dict | None,
-                         *, round_number: int, visible_prompt: str = "") -> dict:
+                         *, round_number: int, visible_prompt: str = "", audit=None) -> dict:
     if state.get("decision_round") != round_number:
         raise ValueError("Decision state / Global Judge round mismatch")
     if snapshot is not None:
@@ -93,7 +93,7 @@ def build_global_context(scene: dict, state: dict, snapshot: dict | None,
     tasks = graph.get("tasks")
     if not isinstance(tasks, list) or not tasks:
         raise ValueError("Global Judge requires a Macro DAG")
-    history = historical_assessment(scene, state, snapshot or {}, visible_prompt)
+    history = historical_assessment(scene, state, snapshot or {}, visible_prompt, audit=audit)
     remaining = remaining_work(scene, state, visible_prompt)
     return {
         "schema": SCHEMA,
@@ -126,6 +126,10 @@ def load_global_contexts(*, scenes_path: str | Path,
     snapshots = index_claim_snapshots(claim_states_path)
     contexts, count, visible_modes = {}, Counter(), Counter()
     issue_families = Counter()
+    for key in ("merged_duplicate_issues", "suppressed_generic_repair_hints",
+                "aligned_latest_batch_reports", "issues_with_explicit_witness",
+                "issues_without_explicit_witness", "unlocalized_concerns"):
+        count[key] = 0
     private_chars, visible_chars, judge_visible_chars = [], [], []
     delegate_chars, complete_chars, modules = [], [], {}
     from train_maestro_8b.policy.global_judge import (
@@ -151,7 +155,7 @@ def load_global_contexts(*, scenes_path: str | Path,
         count["round_one_no_report" if snap is None else "with_observed_evidence"] += 1
         visible = prompts[sample]
         context = build_global_context(scene, private_states[sample], snap,
-                                       round_number=rnd, visible_prompt=visible)
+                                       round_number=rnd, visible_prompt=visible, audit=count)
         contexts[sample] = context
         for name in ("historical_assessment", "remaining_work"):
             modules.setdefault(name, []).append(len(compact_json(context[name])))
