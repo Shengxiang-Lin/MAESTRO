@@ -1,17 +1,17 @@
-"""Native stable TRL AsyncGRPO + PEFT. Independent of the synchronous Unsloth backend."""
+"""Native TRL AsyncGRPO + PEFT (stable or experimental API)."""
 from __future__ import annotations
 
 import argparse
 from dataclasses import fields
 from importlib.metadata import version
+from importlib import import_module
 import json
 import os
 from pathlib import Path
 
 from train_maestro_8b.policy import grpo_runtime as runtime
 
-TRL_VERSION = "1.18.0"
-VLLM_VERSION = "0.32.0"
+# Capability profiles follow upstream v1.15 and v1.18, not local package pins.
 
 
 def parser():
@@ -48,18 +48,16 @@ def config(args):
     return cfg
 
 
-def training_kwargs(cfg, args):
+def training_kwargs(cfg, args, *, profile="stable"):
     r, t, m = cfg["rollout"], cfg["training"], cfg["model"]
-    return dict(
+    result = dict(
         output_dir=str(cfg["paths"]["output_dir"]), dtype="bfloat16", bf16=True,
         num_generations=r["num_generations"], max_completion_length=r["max_completion_tokens"],
         temperature=r["temperature"], top_p=r["top_p"], top_k=0,
         vllm_server_base_url=f"http://127.0.0.1:{args.server_port}",
         token_budget=m["max_seq_length"],
-        max_concurrent_rollouts=args.max_concurrent_rollouts,
         max_staleness=args.max_staleness, weight_sync_steps=1,
-        epsilon=t["clip_range"], epsilon_high=0.28, score_centering=False,
-        vllm_importance_sampling_clip_min=0.5, vllm_importance_sampling_clip_max=5.0,
+        epsilon=t["clip_range"], epsilon_high=0.28,
         per_device_train_batch_size=1, gradient_accumulation_steps=args.grad_accum,
         learning_rate=args.lr, num_train_epochs=args.epochs, max_steps=args.max_steps,
         lr_scheduler_type="constant", warmup_steps=0,
@@ -71,14 +69,56 @@ def training_kwargs(cfg, args):
         ddp_find_unused_parameters=False,
     )
 
+    if profile == "stable":
+        result.update(max_concurrent_rollouts=args.max_concurrent_rollouts,
+                      score_centering=False, vllm_importance_sampling_clip_min=0.5,
+                      vllm_importance_sampling_clip_max=5.0)
+    elif profile == "experimental":
+        # Upstream 1.15 uses old-policy token logprobs and clipped GRPO,
+        # but not the newer importance-ratio masking / score centering.
+        result.update(max_inflight_tasks=args.max_concurrent_rollouts,
+                      queue_maxsize=max(32, 2 * args.max_concurrent_rollouts))
+    else:
+        raise ValueError("Unknown native async API profile: " + profile)
+    return result
+
+
+def detect_profile(config_class):
+    names = {f.name for f in fields(config_class)}
+    modern = {"max_concurrent_rollouts", "score_centering",
+              "vllm_importance_sampling_clip_min", "vllm_importance_sampling_clip_max"}
+    legacy = {"max_inflight_tasks", "queue_maxsize"}
+    if modern <= names:
+        return "stable"
+    if legacy <= names and not (modern & names):
+        return "experimental"
+    raise RuntimeError("Unsupported AsyncGRPOConfig capabilities; inspect the installed TRL interface")
+
 
 def check_versions():
-    for package, required in (("trl", TRL_VERSION), ("vllm", VLLM_VERSION)):
-        actual = version(package)
-        if actual != required:
-            raise RuntimeError(f"Async profile requires {package}=={required}, found {actual}; use a separate environment")
-    from trl import AsyncGRPOConfig, AsyncGRPOTrainer
-    return AsyncGRPOConfig, AsyncGRPOTrainer
+    from packaging.version import Version
+    trl_v, vllm_v = version("trl"), version("vllm")
+    if Version(trl_v) < Version("1.15.0"):
+        raise RuntimeError(f"TRL {trl_v} predates the supported async profiles (>=1.15)")
+    module_name = "trl" if Version(trl_v) >= Version("1.18.0") else "trl.experimental.async_grpo"
+    module = import_module(module_name)
+    Config, Trainer = module.AsyncGRPOConfig, module.AsyncGRPOTrainer
+    profile = detect_profile(Config)
+    minimum = "0.23.0" if profile == "stable" else "0.22.0"
+    if Version(vllm_v) < Version(minimum):
+        raise RuntimeError(f"Native {profile} async requires vLLM>={minimum}, found {vllm_v}")
+    tf_v = version("transformers")
+    if Version(tf_v) < Version("5.2.0"):
+        raise RuntimeError(f"Native async requires Transformers>=5.2.0, found {tf_v}")
+    actual = {"trl": trl_v, "vllm": vllm_v, "transformers": tf_v,
+              "profile": profile, "trainer": module_name + ".AsyncGRPOTrainer",
+              "importance_ratio_masking": profile == "stable"}
+    print("[MAESTRO/Async] detected " + json.dumps(actual), flush=True)
+    if profile == "experimental":
+        print("[MAESTRO/Async] Native experimental trainer: upstream v1.15 hardcodes FlashAttention 3; "
+              "Blackwell (RTX 6000D) may require stable TRL with FA4. "
+              "No kernel monkeypatch or synthetic fallback is applied.", flush=True)
+    return Config, Trainer, actual
 
 
 def prepare(cfg, args):
@@ -116,8 +156,8 @@ def prepare(cfg, args):
 def main(argv=None):
     args = parser().parse_args(argv)
     cfg = config(args)
-    kwargs = training_kwargs(cfg, args)
-    Config, Trainer = check_versions()
+    Config, Trainer, actual = check_versions()
+    kwargs = training_kwargs(cfg, args, profile=actual["profile"])
     unknown = set(kwargs) - {f.name for f in fields(Config)}
     if unknown:
         raise RuntimeError(f"Installed AsyncGRPOConfig does not support: {sorted(unknown)}")
@@ -148,7 +188,7 @@ def main(argv=None):
     if trainer.is_world_process_zero():
         tokenizer.save_pretrained(str(dest))
         (cfg["paths"]["output_dir"] / "stage2_async_training.json").write_text(json.dumps({
-            "trainer": "trl.AsyncGRPOTrainer", "trl": TRL_VERSION, "vllm": VLLM_VERSION,
+            **actual,
             "rubric_version": RUBRIC_VERSION, "reference_kl": 0, "training_args": kwargs,
             "selected_rows": len(rows), "global_step": trainer.state.global_step,
             "source": str(cfg["paths"]["train_parquet"]),
