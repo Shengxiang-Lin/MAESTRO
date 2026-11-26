@@ -16,16 +16,22 @@ Stage2 train/val/test use only reviewed, scorable Untrusted next decisions. Trus
 
 ## Native asynchronous Stage 2 (separate pilot profile)
 
-Uses the official stable TRL 1.18.0 AsyncGRPO trainer, vLLM 0.32.0 and native
-PEFT BF16 LoRA. It does not import Unsloth or modify the synchronous trainer.
-Install into a separate CUDA-compatible environment, never upgrade an active
-synchronous training environment:
+Uses official native TRL AsyncGRPO with PEFT BF16 LoRA. The stable API (1.18+)
+and experimental API (1.15+) are selected by installed configuration capabilities.
+The existing TRL 1.15.0 / vLLM 0.27.1 pair can pass interface preflight without
+upgrading packages. Run async-check first. Neither profile imports Unsloth.
+The pinned requirements below are optional for a fresh stable-profile environment;
+do not upgrade an active synchronous training environment:
 
     python -m pip install -r train_maestro_8b/requirements-async.txt
     python -m pip check
 
-The native trainer loads architecture-specific attention kernels from the
-Hugging Face Hub (Blackwell: FA4); ensure the machine has access or cached kernels.
+The stable trainer loads architecture-specific attention kernels from the Hub
+(Blackwell: FA4). Experimental TRL 1.15 hardcodes FA3, which may fail on
+Blackwell / RTX 6000D. A successful async-check does not validate CUDA kernels;
+if FA3 fails, prefer upgrading TRL to a stable FA4-capable release rather than
+patching the attention implementation. Both vLLM 0.27.1 and 0.32.0 require one
+API server when dynamic LoRA loading is enabled.
 Use the same local model and prepared Stage 2 data as the synchronous YAML.
 Set the Judge API key (DASHSCOPE_API_KEY by default) in the shell.
 
@@ -47,8 +53,11 @@ parallelism (not replicas); multiple training GPUs use replicated data parallel.
 Do not assume multi-GPU memory sharding or scaling. Use --help for all overrides.
 
 The profile uses the existing v7 evaluator and strict full-group alignment,
-official versioned LoRA sync, max_staleness=1, masked importance sampling,
-clipped objective (score_centering=False), epsilon 0.2/0.28, no reference KL,
+official versioned LoRA sync, max_staleness=1, clipped objective, epsilon
+0.2/0.28, no reference KL. Stable profile additionally enables importance-ratio
+masking and disables score centering; experimental profile instead uses
+upstream max_inflight_tasks and bounded queue with ordinary clipped ratios.
+Both use
 constant LR 5e-6, token-budget packing. These are explicit pilot choices,
 not an exact reproduction of the synchronous DAPO+KL objective. The trainer
 may drop zero-variance groups or stale samples; optimizer steps do not map

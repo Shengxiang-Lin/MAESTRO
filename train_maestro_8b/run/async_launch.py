@@ -47,6 +47,7 @@ def assert_idle_gpus(ids):
 
 def server_command(cfg, args, rollout):
     m, r = cfg["model"], cfg["rollout"]
+    # Runtime adapter updates require a single API server in vLLM 0.27.1 and 0.32.0.
     return [
         sys.executable, "-m", "vllm.entrypoints.cli.main", "serve", str(cfg["paths"]["model"]),
         "--host", "127.0.0.1", "--port", str(args.server_port), "--dtype", "bfloat16",
@@ -54,7 +55,7 @@ def server_command(cfg, args, rollout):
         "--gpu-memory-utilization", str(r["gpu_memory_utilization"]),
         "--max-num-seqs", str(max(r["max_num_seqs"], args.max_concurrent_rollouts)),
         "--weight-transfer-config", '{"backend":"nccl"}', "--logprobs-mode", "processed_logprobs",
-        "--api-server-count", "8", "--enable-lora", "--max-lora-rank", str(m["lora_rank"]),
+        "--api-server-count", "1", "--enable-lora", "--max-lora-rank", str(m["lora_rank"]),
         "--max-loras", str(args.max_staleness + 2),
     ] + (["--enforce-eager"] if r["enforce_eager"] else [])
 
@@ -116,8 +117,10 @@ def main(argv=None):
             train_args += ["--" + key.replace("_", "-"), str(val)]
     base = [sys.executable, "-m", "train_maestro_8b.policy.async_backend"]
     # Preflight without reserving a GPU or starting an HTTP service.
-    subprocess.run(base + train_args + ["--check"],
-                   env={**os.environ, "CUDA_VISIBLE_DEVICES": ""}, check=True)
+    result = subprocess.run(base + train_args + ["--check"],
+                            env={**os.environ, "CUDA_VISIBLE_DEVICES": ""})
+    if result.returncode:
+        raise SystemExit(result.returncode)
     if args.command == "check":
         return
     assert_idle_gpus(args.rollout_gpus + args.train_gpus)
