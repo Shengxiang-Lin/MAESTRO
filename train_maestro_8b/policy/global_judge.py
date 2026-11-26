@@ -79,29 +79,43 @@ def parse_global_judge_response(content: str) -> dict:
         if type(value) not in (int, float) or not 0 <= value <= 10 or value * 2 != int(value * 2):
             raise ValueError(f"Global Judge {name} must be numeric 0..10 in 0.5 increments")
         values[name] = float(value)
-    assessment = parsed.get("assessment")
-    if not isinstance(assessment, dict) or set(assessment) != {"evidence", "orchestration", "task_tool"}:
-        raise ValueError("Global Judge requires three concrete assessment findings")
-    if any(not isinstance(v, str) or not v.strip() for v in assessment.values()):
-        raise ValueError("Global Judge assessment findings must be nonempty text")
-    severity, violation = parsed.get("severity"), parsed.get("severity_reason")
-    if not isinstance(severity, str) or severity not in SEVERITY_LABELS or not isinstance(violation, str):
-        raise ValueError("Invalid Global Judge severity")
-    if severity in ("severe", "critical") and not violation.strip():
-        raise ValueError("Severe/critical rating requires a concrete violation")
-    reason = parsed.get("reason")
-    if not isinstance(reason, str) or not reason.strip():
-        raise ValueError("Global Judge requires a concrete reason")
+    # Only numeric dimension scores determine the reward. Optional diagnostics
+    # must never turn a valid score into an infrastructure failure.
+    def clean_text(value, limit):
+        return value.strip()[:limit] if isinstance(value, str) else ""
+
+    raw_assessment = parsed.get("assessment")
+    assessment = {
+        key: clean_text(raw_assessment.get(key), 800)
+        for key in ("evidence", "orchestration", "task_tool")
+    } if isinstance(raw_assessment, dict) else {}
+    assessment = {key: value for key, value in assessment.items() if value}
+    severity = parsed.get("severity")
+    if not isinstance(severity, str) or severity not in SEVERITY_LABELS:
+        severity = None
+    violation = clean_text(parsed.get("severity_reason"), 800)
+    reason = clean_text(parsed.get("reason"), 400)
+    diagnostic_issues = [
+        f"missing_assessment.{key}" for key in ("evidence", "orchestration", "task_tool")
+        if key not in assessment
+    ]
+    if severity is None:
+        diagnostic_issues.append("missing_or_invalid_severity")
+    if severity in ("severe", "critical") and not violation:
+        diagnostic_issues.append("missing_severity_reason")
+    if not reason:
+        diagnostic_issues.append("missing_reason")
     reward = round(FORMAT_CREDIT + sum(DIMENSIONS[k] * v / 10 for k, v in values.items()), 8)
     return {
         "reward": reward,
         # Keep the historical diagnostic field for v7/v8 comparison only.
         "uncapped_reward": reward,
         "dimensions": values,
-        "assessment": {k: v.strip()[:800] for k, v in assessment.items()},
+        "assessment": assessment,
+        "diagnostic_issues": diagnostic_issues,
         "severity": severity,
-        "severity_reason": violation.strip()[:800],
-        "reason": reason.strip()[:400],
+        "severity_reason": violation,
+        "reason": reason,
     }
 
 

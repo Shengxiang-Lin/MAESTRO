@@ -122,7 +122,7 @@ def check_versions():
     return Config, Trainer, actual
 
 
-def prepare(cfg, args):
+def prepare(cfg, args, *, skip_failed_groups=False):
     from train_maestro_8b.policy.trl_reward_adapter import (
         load_private_states, select_scorable_rows, prompt_lookup,
     )
@@ -146,6 +146,7 @@ def prepare(cfg, args):
     reward = AsyncGlobalReward(
         prompts=prompts, contexts=contexts, num_generations=cfg["rollout"]["num_generations"],
         diagnostics_path=paths["output_dir"] / "reward_diagnostics.jsonl",
+        skip_failed_groups=skip_failed_groups,
         judge_kwargs=dict(registry_path=str(j["registry"]), model=j["model"],
                           api_key_env=j["api_key_env"], workers=j["workers"], timeout=j["timeout"],
                           retries=j["retries"], cache_path=str(paths["output_dir"] / "judge_cache_v8.jsonl")),
@@ -164,7 +165,7 @@ def main(argv=None):
         raise RuntimeError(f"Installed AsyncGRPOConfig does not support: {sorted(unknown)}")
     from transformers import AutoTokenizer
     tokenizer = AutoTokenizer.from_pretrained(str(cfg["paths"]["model"]))
-    rows, dataset_rows, reward = prepare(cfg, args)
+    rows, dataset_rows, reward = prepare(cfg, args, skip_failed_groups=actual["profile"] == "stable")
     runtime.check_prompt_lengths(rows, tokenizer, cfg["rollout"]["max_prompt_tokens"])
     if not os.environ.get(cfg["judge"]["api_key_env"]):
         raise RuntimeError("Missing Judge API key: " + cfg["judge"]["api_key_env"])

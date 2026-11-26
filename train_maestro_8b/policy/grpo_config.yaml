@@ -69,6 +69,6 @@ training:
   loss_type: dapo
   optim: adamw_8bit
   max_grad_norm: 1.0
-  save_steps: 50
+  save_steps: 10
   logging_steps: 1
   seed: 42

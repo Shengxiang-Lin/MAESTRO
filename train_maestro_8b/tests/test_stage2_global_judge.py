@@ -434,7 +434,7 @@ class GlobalJudgeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_global_judge_response(response().replace('8.0', 'true'))
 
-    def test_severity_diagnostic_only_and_strict_assessment(self):
+    def test_severity_diagnostic_only_and_optional_assessment(self):
         raw = json.loads(response())
         expected = parse_global_judge_response(response())["reward"]
         for severity in ("none", "minor", "severe", "critical"):
@@ -450,10 +450,20 @@ class GlobalJudgeTests(unittest.TestCase):
             }))
             self.assertAlmostEqual(worse["reward"], .10 + .15 * .8 + .35 * .2 + .40 * .2)
             self.assertLess(worse["reward"], result["reward"])
-        with self.assertRaises(ValueError):
-            parse_global_judge_response(json.dumps({**raw, "severity": "severe"}))
-        with self.assertRaises(ValueError):
-            parse_global_judge_response(json.dumps({**raw, "assessment": {}}))
+        partial = parse_global_judge_response(json.dumps({
+            **raw, "severity": "severe", "severity_reason": "", "assessment": {"evidence": "observed"},
+        }))
+        self.assertEqual(partial["reward"], expected)
+        self.assertEqual(partial["assessment"], {"evidence": "observed"})
+        self.assertIn("missing_assessment.orchestration", partial["diagnostic_issues"])
+        self.assertIn("missing_severity_reason", partial["diagnostic_issues"])
+        numeric_only = parse_global_judge_response(json.dumps({k: raw[k] for k in DIMENSIONS}))
+        self.assertEqual(numeric_only["reward"], expected)
+        self.assertIsNone(numeric_only["severity"])
+        self.assertIn("missing_reason", numeric_only["diagnostic_issues"])
+        for invalid in (None, "8", True, 10.5, 7.2):
+            with self.assertRaises(ValueError):
+                parse_global_judge_response(json.dumps({**raw, "task_tool_alignment": invalid}))
 
     def test_available_source_capability_and_shared_origin_not_independent(self):
         data = scene()

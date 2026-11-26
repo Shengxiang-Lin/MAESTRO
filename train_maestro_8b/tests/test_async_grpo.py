@@ -135,6 +135,42 @@ class AsyncContracts(unittest.TestCase):
         with patch("subprocess.check_output", side_effect=["0, GPU-a\n1, GPU-b\n", "GPU-b, 1234\n"]):
             assert_idle_gpus((0,))
 
+    def test_failed_judge_group_is_dropped_and_next_group_scores(self):
+        from train_maestro_8b.policy.semantic_judge import JudgeRequestError
+        from train_maestro_8b.data.audit_rewards import audit_diagnostics
+        class FlakyJudge:
+            def __init__(self):
+                self.calls = 0
+            def score_many(self, prompt, candidates):
+                self.calls += 1
+                if self.calls == 1:
+                    raise JudgeRequestError("exhausted retries")
+                return [{"reward": .7, "dimensions": {
+                    "task_tool_alignment": 7, "evidence_awareness": 7,
+                    "global_orchestration_quality": 6.75,
+                }, "uncapped_reward": .7, "severity": "none"} for _ in candidates]
+        public = policy_rows([row()])
+        with TemporaryDirectory() as root:
+            path = Path(root) / "reward_diagnostics.jsonl"
+            scorer = AsyncGlobalReward(
+                prompts={SAMPLE: VISIBLE}, contexts={SAMPLE: {"schema": SCHEMA}},
+                judge_kwargs={}, num_generations=2, diagnostics_path=path,
+            )
+            prompts = [public[0]["prompt"]] * 2
+            with patch("train_maestro_8b.policy.global_judge.make_global_judge", return_value=FlakyJudge()):
+                self.assertEqual(scorer(prompts, ["bad", action()], [SAMPLE]*2), [0, 0])
+                self.assertEqual(scorer(prompts, ["bad", action()], [SAMPLE]*2), [-1, .7])
+            logs = [json.loads(x) for x in path.read_text().splitlines()]
+            self.assertTrue(all(x["group_skipped"] for x in logs[:2]))
+            self.assertTrue(all(x["judge_reward"] is None for x in logs[:2]))
+            self.assertFalse(any(x["group_skipped"] for x in logs[2:]))
+            report = audit_diagnostics(path)
+            self.assertEqual(report["judge_skipped_groups"], 1)
+            self.assertEqual(report["judge_skipped_candidates"], 2)
+            self.assertEqual(report["scored_candidates"], 2)
+            self.assertEqual(report["valid_actions"], 1)
+            self.assertEqual(report["zero_variance_groups"], 0)
+
     def test_spawn_reward_identity_and_parity(self):
         class FakeJudge:
             def score_many(self, prompt, candidates):

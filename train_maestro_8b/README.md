@@ -74,6 +74,7 @@ constant LR 5e-6, token-budget packing. These are explicit pilot choices,
 not an exact reproduction of the synchronous DAPO+KL objective. The trainer
 may drop zero-variance groups or stale samples; optimizer steps do not map
 one-to-one to prompts. No custom sampling, loss or queue implementation.
+Stable async drops an entire group with eight zero placeholders when the Judge exhausts its retries; no candidate in that group is used for training. Diagnostic fields are optional; all three numeric scores remain mandatory. The audit excludes skipped groups from reward statistics, although native rollout reward metrics include the zero placeholders. Experimental async and synchronous trainers remain fail-fast for exhausted Judge requests. Checkpoints are saved every 10 optimizer steps (two retained); async launch does not yet implement resume.
 The diagnostics record *scored* groups, not necessarily trained groups
 (trainer_step is null in the child worker).
 

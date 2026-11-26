@@ -24,6 +24,9 @@ def audit_diagnostics(path: str | Path) -> dict:
     severity, invalid = Counter(), Counter()
     rewards, valid_rewards, uncapped = [], [], []
     capped = cached = 0
+    skipped_groups = set()
+    skipped_candidates = 0
+    diagnostic_issues = Counter()
     rubric_version = None
     supported = {RUBRIC_VERSION, "maestro.global_evidence_orchestration_judge.v7"}
     for file in files:
@@ -39,13 +42,19 @@ def audit_diagnostics(path: str | Path) -> dict:
                 reward = float(row["reward"])
                 if not -1 <= reward <= 1:
                     raise ValueError("Invalid reward")
+                group_key = (str(file), row["batch_id"], row["group_index"])
+                if row.get("group_skipped"):
+                    skipped_groups.add(group_key)
+                    skipped_candidates += 1
+                    continue
                 rewards.append(reward)
-                groups[(str(file), row["batch_id"], row["group_index"])].append(row)
+                groups[group_key].append(row)
+                diagnostic_issues.update(row.get("diagnostic_issues", []))
                 if not row["valid"]:
                     invalid[row["reason"]] += 1
                     continue
                 valid_rewards.append(reward)
-                s = row["severity"]
+                s = row.get("severity") or "unknown"
                 severity[s] += 1
                 raw = float(row["uncapped_reward"])
                 uncapped.append(raw)
@@ -53,7 +62,7 @@ def audit_diagnostics(path: str | Path) -> dict:
                 cached += int(bool(row.get("judge_cached")))
                 for key in DIMENSIONS:
                     dimensions[key].append(float(row["judge_dimensions"][key]))
-    if not rewards:
+    if not rewards and not skipped_candidates:
         raise ValueError("Empty reward diagnostics")
     variances = [pstdev([r["reward"] for r in rows]) for rows in groups.values()]
     valid_variances = []
@@ -67,7 +76,11 @@ def audit_diagnostics(path: str | Path) -> dict:
     return {
         "rubric_version": rubric_version,
         "files": len(files),
-        "candidates": len(rewards),
+        "candidates": len(rewards) + skipped_candidates,
+        "scored_candidates": len(rewards),
+        "judge_skipped_candidates": skipped_candidates,
+        "judge_skipped_groups": len(skipped_groups),
+        "diagnostic_issues": dict(diagnostic_issues),
         "valid_actions": len(valid_rewards),
         "invalid_reasons": dict(invalid),
         "reward": stats(rewards),
@@ -79,7 +92,7 @@ def audit_diagnostics(path: str | Path) -> dict:
         "cached_actions": cached,
         "groups": len(groups),
         "zero_variance_groups": sum(v <= 1e-8 for v in variances),
-        "mean_group_std": round(mean(variances), 6),
+        "mean_group_std": round(mean(variances), 6) if variances else None,
         "groups_with_at_least_two_valid_actions": len(valid_variances),
         "zero_variance_valid_only_groups": sum(v <= 1e-8 for v in valid_variances),
         "mean_valid_only_group_std": round(mean(valid_variances), 6) if valid_variances else None,

@@ -203,7 +203,8 @@ def make_stage2_reward_function(*, private_states: dict[str, dict],
                                 prompts: dict[str, str], judge,
                                 num_generations: int = 8,
                                 diagnostics_path: str | Path | None = None,
-                                global_contexts: dict[str, dict]):
+                                global_contexts: dict[str, dict],
+                                skip_failed_groups: bool = False):
     """One scalar per candidate; no exact evidence binding or teacher imitation."""
     if type(num_generations) is not int or num_generations < 2:
         raise ValueError("Invalid Stage2 GRPO group size")
@@ -250,18 +251,29 @@ def make_stage2_reward_function(*, private_states: dict[str, dict],
             )
             structural_reasons = [o1_contract_reason(text) for text in texts]
             eligible = [i for i, reason in enumerate(structural_reasons) if reason is None]
-            semantic = judge.score_many(
-                reference_prompt, [texts[i] for i in eligible],
-            ) if eligible else []
-            if len(semantic) != len(eligible):
+            from train_maestro_8b.policy.semantic_judge import JudgeRequestError
+            judge_failure = None
+            try:
+                semantic = judge.score_many(
+                    reference_prompt, [texts[i] for i in eligible],
+                ) if eligible else []
+            except JudgeRequestError as exc:
+                if not skip_failed_groups:
+                    raise
+                # Native stable AsyncGRPO drops constant-reward groups before
+                # training. Never mix artificial zero with real or invalid -1
+                # rewards: the whole preference group is unscorable.
+                judge_failure = str(exc)
+                semantic = []
+            if judge_failure is None and len(semantic) != len(eligible):
                 raise RuntimeError("Global Judge returned misaligned rewards")
             scored = [{
-                "reward": -1.0 if reason else None,
+                "reward": 0.0 if judge_failure is not None else (-1.0 if reason else None),
                 "valid": reason is None, "reason": reason,
                 "judge_reward": None,
                 "judge_dimensions": None, "judge_cached": None,
                 "judge_reason": None, "severity": None, "severity_reason": None,
-                "uncapped_reward": None, "assessment": None,
+                "uncapped_reward": None, "assessment": None, "diagnostic_issues": [],
             } for reason in structural_reasons]
             for i, result in zip(eligible, semantic):
                 value = float(result["reward"])
@@ -276,6 +288,7 @@ def make_stage2_reward_function(*, private_states: dict[str, dict],
                     "severity_reason": result.get("severity_reason"),
                     "uncapped_reward": result.get("uncapped_reward"),
                     "assessment": result.get("assessment"),
+                    "diagnostic_issues": result.get("diagnostic_issues", []),
                 })
             for offset, (result, raw, normalized_result) in enumerate(zip(scored, raw_texts, normalized)):
                 rewards.append(float(result["reward"]))
@@ -293,6 +306,9 @@ def make_stage2_reward_function(*, private_states: dict[str, dict],
                     "severity_reason": result.get("severity_reason"),
                     "uncapped_reward": result.get("uncapped_reward"),
                     "assessment": result.get("assessment"),
+                    "diagnostic_issues": result.get("diagnostic_issues", []),
+                    "group_skipped": judge_failure is not None,
+                    "judge_failure": judge_failure,
                     "action_type": (
                         json.loads(normalized_result[0]).get("action")
                         if o1_contract_reason(normalized_result[0]) is None
@@ -311,6 +327,11 @@ def make_stage2_reward_function(*, private_states: dict[str, dict],
                 "reward_mean": round(sum(values) / len(values), 6),
                 "reward_std": round(pstdev(values), 6),
                 "invalid_reasons": dict(reasons),
+                "group_skipped": judge_failure is not None,
+                "judge_failure": judge_failure,
+                "diagnostic_issues": dict(Counter(
+                    issue for result in scored for issue in result["diagnostic_issues"]
+                )),
             }, ensure_ascii=False), flush=True)
         if len(rewards) != n:
             raise RuntimeError("Reward alignment mismatch")
