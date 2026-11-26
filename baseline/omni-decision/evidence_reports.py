@@ -1,8 +1,8 @@
 """Delivered O1 tool observations as transient critic input, without oracle state."""
 from copy import deepcopy
+import re
 
 OBSERVATION_CHARS = 8000
-WINDOW_CHARS = 16000
 
 
 def render_output(value):
@@ -37,28 +37,42 @@ def tool_observations(sub_result, report_id):
     return observations
 
 
-def review_windows(reports):
-    """Split rather than truncate long observations; no source text is discarded."""
+def review_batches(reports):
+    """Jointly review each delivered round, splitting only on token budget."""
+    prepared = []
     for report in reports:
         report = {k: v for k, v in report.items() if k != "trace_summary"}
-        observations = report.get("observations", [])
-        if not observations:
-            yield [report]
-            continue
-        # Conclusions are redundant claims when the actual observations are present.
-        report = {k: v for k, v in report.items() if k not in ("result", "summary")}
-        window, size = [], 0
-        for observation in observations:
-            if window and size + len(observation["text"]) > WINDOW_CHARS:
-                yield [{**report, "observations": window}]
-                window, size = [], 0
-            window.append(observation)
-            size += len(observation["text"])
-        if window:
-            yield [{**report, "observations": window}]
+        if report.get("observations"):
+            report = {k: v for k, v in report.items() if k not in ("result", "summary")}
+        prepared.append(report)
+    if prepared:
+        yield prepared
 
 
-def planner_report(report):
+def source_spans(text):
+    """Source-local span IDs; concatenation reproduces every source character."""
+    cuts = [0, *(m.end() for m in re.finditer(r"\n+|(?<=[.!?])\s+", text)), len(text)]
+    spans = []
+    for left, right in zip(cuts, cuts[1:]):
+        for offset in range(left, right, 800):
+            spans.append(text[offset:min(offset + 800, right)])
+    return {f"s{i}": value for i, value in enumerate(spans, 1)}
+
+
+def numbered_reports(reports):
+    out = []
+    for report in reports:
+        item = deepcopy(report)
+        for observation in item.get("observations", []):
+            observation["spans"] = source_spans(observation.pop("text", ""))
+        if not item.get("observations"):
+            text = str(item.pop("result", "")) + " " + str(item.pop("summary", ""))
+            item["report_spans"] = source_spans(text)
+        out.append(item)
+    return out
+
+
+def planner_report_metadata(report):
     return {k: report[k] for k in ("id", "task", "status") if k in report}
 
 

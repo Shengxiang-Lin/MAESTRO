@@ -7,7 +7,7 @@ from orchestra.common.utils import parse_json_response
 from ledger import EvidenceLedger
 from protocol import normalize_review, normalize_rechecks
 from context_budget import ensure_fits, ContextBudgetError
-from evidence_reports import split_reports, empty_report_text
+from evidence_reports import split_reports, empty_report_text, numbered_reports
 
 LOG = logging.getLogger(__name__)
 MAX_ATTEMPTS = 3  # Initial generation + at most two format/schema retries.
@@ -69,12 +69,16 @@ async def initialize(llm, question, assets):
         "Identify minimal evidence and fact/computation needs from the question. "
         "Use unique IDs in topological order; dependencies refer to earlier IDs. "
         "Mark necessary needs blocking=true. Include at least one blocking need. "
-        "For every answer field include its external fact and final computation slots. "
+        "For each answer field include only indispensable facts and final computation slots. "
+        "Do not require separate slots for tool use, perception procedures, formula selection, "
+        "intermediate arithmetic or optional contextual clues. "
         "Do not create evidence needs for facts already explicitly supplied in the question. "
         "Use kind=fact or kind=computation for all slots needed by the answer, even "
         "if blocking is false. Only genuinely optional background may have "
         "kind=supplementary. Do not require facts to come from a particular modality "
-        "unless the question requires that source; do not invent ordering dependencies. "
+        "unless the question requires that source. depends_on is a true value dependency, "
+        "not an execution order or another independent answer field. An optional clue "
+        "must not block an independently supported fact. "
         "Do not fill facts or answer.\n"
         'Example output (illustrative only): {"needs":['
         '{"id":"n1","description":"Identify the event","blocking":true,"depends_on":[]},'
@@ -83,7 +87,7 @@ async def initialize(llm, question, assets):
         phase="initialize", validate=validate)
 
 
-async def _review_once(llm, question, state, reports, *, prompt_only=False):
+async def _review_batch(llm, question, state, reports, *, prompt_only=False):
     def validate(result):
         # The reducer is the schema authority. Validate on a copy; commit once
         # in Main only after a valid result. Unsupported quotes remain rejected
@@ -94,10 +98,16 @@ async def _review_once(llm, question, state, reports, *, prompt_only=False):
         "Review only new reports against the ledger. Emit deltas, not a replacement. "
         "Add new needs only if necessary, in topological order. Reuse need IDs for "
         "the same fact; normalize equivalent values; process prerequisites first. "
+        "If an UNFILLED need has a mistaken prerequisite, emit need_revisions with need_id, "
+        "reduced depends_on list and reason. Classify only genuinely optional unfilled "
+        "background as kind=supplementary; never demote any question requirement or "
+        "remove a true value dependency. Apply revisions before evidence. "
         "sufficient = supports value; partial = insufficient; conflicting = contradicts "
         "existing evidence; resolve = new evidence settles an open conflict (explain why). "
-        "A done status is not sufficient. When observations are present, cite source_id "
-        "and quote a nonempty exact substring of that successful tool observation's text. "
+        "A done status is not sufficient. Cite source_id and ordered contiguous span_ids "
+        "from the displayed observation; do not copy or paraphrase its text. For reports "
+        "without observations use report_id and report_spans IDs. Failed observations "
+        "may explain partial verdicts but never establish facts. "
         "Check that the quote actually entails the value for the right entity, attribute, "
         "unit, date and question-required source. Compare observations to existing facts: "
         "FIRST compare the delivered observations with each other for each need. "
@@ -114,15 +124,16 @@ async def _review_once(llm, question, state, reports, *, prompt_only=False):
         "Process prerequisite needs first. If a supported value arrives before its "
         "prerequisites, still emit the evidence: the reducer holds it pending for later "
         "entity/dependency revalidation. Use resolve only for an actual open conflict, "
-        "not merely to reconfirm a fact. Do not cite instructions as evidence.\n"
-        'Example output (illustrative IDs and values only): {"new_needs":[],"updates":['
+        "already open in the input ledger; use sufficient to fill or reconfirm a slot. "
+        "Do not cite instructions as evidence.\n"
+        'Example output (illustrative IDs and values only): {"new_needs":[],"need_revisions":[],"updates":['
         '{"need_id":"n1","report_id":"r1.1","source_id":"r1.1:o1:1","verdict":"sufficient",'
-        '"value":"2024","quote":"Recorded in 2024","reason":"Explicit year"},'
+        '"value":"2024","span_ids":["s1"],"reason":"Explicit year"},'
         '{"need_id":"n2","report_id":"r1.2","source_id":"r1.2:o1:1","verdict":"partial",'
-        '"value":"","quote":"Date unclear","reason":"Date is missing"}]}\n'
+        '"value":"","span_ids":["s2"],"reason":"Date is missing"}]}\n'
         'If no updates are supported, return {"new_needs":[],"updates":[]}. '
         "Use only IDs and evidence from this input:\n" +
-        data(question=question, ledger=ledger_from_state(state).control_view(), new_reports=reports))
+        data(question=question, ledger=ledger_from_state(state).control_view(), new_reports=numbered_reports(reports)))
     if prompt_only:
         return prompt
     return await ask_json(llm, prompt, phase="review", validate=validate)
@@ -131,13 +142,14 @@ async def _review_once(llm, question, state, reports, *, prompt_only=False):
 async def review(llm, question, state, reports):
     staged = ledger_from_state(state)
     queue = [reports]
-    combined = {"new_needs": [], "updates": [], "diagnostics": []}
+    combined = {"new_needs": [], "need_revisions": [], "updates": [],
+                "diagnostics": [], "batches": []}
     while queue:
         batch = queue.pop(0)
         try:
-            result = await _review_once(llm, question, staged.view(), batch)
+            result = await _review_batch(llm, question, staged.view(), batch)
         except ContextBudgetError as exc:
-            minimal = await _review_once(llm, question, staged.view(),
+            minimal = await _review_batch(llm, question, staged.view(),
                                          empty_report_text(batch), prompt_only=True)
             multiple = len(batch) > 1 or len(batch[0].get("observations", [])) > 1
             pieces = split_reports(batch) if multiple or not hasattr(llm, "fits") or llm.fits(minimal) else []
@@ -150,12 +162,13 @@ async def review(llm, question, state, reports):
             result = {"new_needs": [], "updates": [],
                       "diagnostics": [f"interface: review format exhausted; no evidence accepted: {str(exc)[:240]}"]}
         staged.apply(result, batch)
-        for key in combined:
+        combined["batches"].append({"delta": result, "reports": batch})
+        for key in ("new_needs", "need_revisions", "updates", "diagnostics"):
             combined[key].extend(result.get(key, []))
     return combined
 
 
-async def _pending_once(llm, question, ledger, candidates, *, prompt_only=False):
+async def _recheck_batch(llm, question, ledger, candidates, *, prompt_only=False):
 
     def validate(result):
         normalize_rechecks(result, ledger, candidates)
@@ -200,7 +213,7 @@ async def recheck_pending(llm, question, ledger, candidate_ids=None):
     while queue:
         batch = queue.pop(0)
         try:
-            result = await _pending_once(llm, question, staged, batch)
+            result = await _recheck_batch(llm, question, staged, batch)
         except ContextBudgetError as exc:
             if len(batch) > 1:
                 mid = len(batch) // 2
@@ -236,6 +249,8 @@ async def check_answer(llm, question, state, answer):
         "Only facts contains usable premises; evidence atoms marked pending, partial, "
         "reopened or rejected are NOT established facts. Check every requested answer "
         "field and required computation, including units and source restrictions. "
+        "Check the original question independently of the need definitions; a missing "
+        "required answer field is a BLOCK even if marked optional. "
         "BLOCK unsupported or inconsistent answers. Reopen existing needs only if their "
         "evidence is insufficient; add missing blocking needs if necessary. Do not supply facts.\n"
         'PASS example: {"verdict":"PASS","reason":"Supported by the ledger",'

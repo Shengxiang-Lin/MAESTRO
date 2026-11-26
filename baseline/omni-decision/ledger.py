@@ -32,6 +32,42 @@ class EvidenceLedger:
             self.needs[key] = {"description": desc, "blocking": blocking, "kind": kind,
                                "depends_on": list(dict.fromkeys(deps))}
 
+    def revise_needs(self, revisions):
+        """Repair only unfilled slots; never rewrite a committed fact or conflict."""
+        if not isinstance(revisions, list):
+            raise ValueError("need_revisions must be a list")
+        staged = deepcopy(self.needs)
+        seen = set()
+        for item in revisions:
+            key = item.get("need_id")
+            if (key not in staged or key in seen or key in self.facts
+                    or key in self.conflicts or not isinstance(item.get("reason"), str)
+                    or not item["reason"].strip()):
+                raise ValueError("revision requires an unfilled need and rationale")
+            need = staged[key]
+            deps = item.get("depends_on", need["depends_on"])
+            if (not isinstance(deps, list) or any(d not in need["depends_on"] for d in deps)
+                    or len(set(deps)) != len(deps)):
+                raise ValueError("revision may only remove dependencies")
+            kind = item.get("kind", need["kind"])
+            if kind not in (need["kind"], "supplementary"):
+                raise ValueError("revision may only classify optional background")
+            need["depends_on"] = list(deps)
+            if kind == "supplementary":
+                need["kind"], need["blocking"] = kind, False
+            seen.add(key)
+        if revisions:
+            if not any(n["blocking"] for n in staged.values()):
+                raise ValueError("at least one blocking need must remain")
+            for key, need in staged.items():
+                if need["blocking"] or need["kind"] != "supplementary":
+                    if any(staged[d]["kind"] == "supplementary" and not staged[d]["blocking"]
+                           for d in need["depends_on"]):
+                        raise ValueError("required need cannot depend on optional background")
+            self.needs = staged
+            self.issues.extend(f"{item['need_id']}: need revised: {item['reason']}"
+                               for item in revisions)
+
     def usable(self, key):
         fact = self.facts.get(key)
         return bool(fact and key not in self.conflicts and all(
@@ -54,12 +90,22 @@ class EvidenceLedger:
         usable = {k: deepcopy(v) for k, v in self.facts.items() if self.usable(k)}
         support = {v["evidence_id"] for v in usable.values()}
         support.update(e for ids in self.conflicts.values() for e in ids)
+        latest = {}
+        open_ids = set(self.required_open()) | set(self.conflicts)
+        for atom in self.evidence:
+            if atom["need_id"] in open_ids:
+                latest[atom["need_id"]] = {
+                    "verdict": atom["verdict"], "state": atom["state"],
+                    "reason": atom["reason"][:500], "report_id": atom["report_id"],
+                    "source_id": atom["source"]["id"],
+                }
         return {"needs": deepcopy(self.needs), "facts": usable,
                 "evidence": [{k: deepcopy(v) for k, v in e.items() if k != "source_context"}
                              for e in self.evidence if e["id"] in support],
                 "conflicts": deepcopy(self.conflicts),
                 "open_needs": [k for k in self.needs if not self.usable(k)],
                 "required_open": self.required_open(), "ready": self.ready(),
+                "latest_judgments": latest,
                 "pending": [{k: e[k] for k in ("id", "need_id", "value", "source")}
                             for e in self.pending_candidates()], "issues": self.issues[-5:]}
 
@@ -88,7 +134,14 @@ class EvidenceLedger:
     def apply(self, verdict, reports):
         # Atomic delta; malformed responses never partially mutate the ledger.
         staged = deepcopy(self)
+        if "batches" in verdict:
+            # Replay the exact reviewed fragments in their original order.
+            for batch in verdict["batches"]:
+                staged.apply(batch["delta"], batch["reports"])
+            self.__dict__.update(staged.__dict__)
+            return
         staged.add_needs(verdict.get("new_needs", []))
+        staged.revise_needs(verdict.get("need_revisions", []))
         updates = verdict.get("updates")
         if not isinstance(updates, list):
             raise ValueError("updates must be a list")
@@ -139,7 +192,7 @@ class EvidenceLedger:
             source = next((o for o in observations if o["id"] == source_id), None)
             if source is None:
                 raise ValueError("updates with tool observations require a valid source_id")
-            observed = source["text"] if source.get("success") else ""
+            observed = source["text"] if source.get("success") or label == "partial" else ""
             provenance = {k: deepcopy(v) for k, v in source.items() if k != "text"}
         else:
             # Historical/report-only callers remain readable, explicitly labeled.

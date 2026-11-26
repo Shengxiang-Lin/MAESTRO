@@ -1,14 +1,7 @@
 """Offline regression tests for real O1 parsing and critic retry behavior."""
 import asyncio
 import json
-import sys
 import unittest
-from pathlib import Path
-
-HERE = Path(__file__).resolve().parent
-for p in (HERE.parent.parent, HERE):
-    if str(p) not in sys.path:
-        sys.path.insert(0, str(p))
 
 from critic import initialize, review, check_answer, CriticOutputError
 from ledger import EvidenceLedger

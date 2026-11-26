@@ -1,15 +1,8 @@
 """Mocked online integration tests (repository Python dependencies required)."""
 import asyncio
 import json
-import sys
 import unittest
-from pathlib import Path
 from unittest.mock import patch
-
-HERE = Path(__file__).resolve().parent
-for p in (HERE.parent.parent, HERE.parent, HERE):
-    if str(p) not in sys.path:
-        sys.path.insert(0, str(p))
 
 from main_agent import OmniDecisionMainAgent
 
@@ -43,14 +36,14 @@ class PlannerTests(unittest.TestCase):
                          "value":"April 3","quote":"April 3","verdict":"conflicting"}]},
         ])
         async def run():
-            await agent._refresh()
+            await agent._refresh_ledger()
             agent.task_entries.append({"attempt":1,"result":"April 2","status":"done"})
-            await agent._refresh()
+            await agent._refresh_ledger()
             self.assertTrue(agent._ledger.ready())
-            await agent._refresh()
+            await agent._refresh_ledger()
             self.assertEqual(len(fake.prompts), 2)
             agent.task_entries.append({"attempt":2,"result":"April 3","status":"done"})
-            await agent._refresh()
+            await agent._refresh_ledger()
             self.assertEqual([r["id"] for r in agent._latest], ["r2.1"])
             self.assertFalse(agent._ledger.ready())
         asyncio.run(run())
@@ -113,15 +106,15 @@ class PlannerTests(unittest.TestCase):
                           "reason":"Quote refers to the now-confirmed entity A"}]},
         ])
         async def run():
-            await agent._refresh()
+            await agent._refresh_ledger()
             agent.task_entries.append({"attempt":1,"result":"A was published in 1994"})
-            await agent._refresh()
+            await agent._refresh_ledger()
             self.assertFalse(agent._ledger.ready())
             agent.task_entries.append({"attempt":2,"result":"A"})
-            await agent._refresh()
+            await agent._refresh_ledger()
             self.assertTrue(agent._ledger.ready())
             self.assertEqual([r["id"] for r in agent._latest], ["r2.1"])
-            await agent._refresh()
+            await agent._refresh_ledger()
             self.assertEqual(len(fake.prompts), 4)
         asyncio.run(run())
 
@@ -179,6 +172,17 @@ class PlannerTests(unittest.TestCase):
             self.assertNotIn("WRONG_REPORT_CLAIM", fake.prompts[3])
             self.assertNotIn("WRONG_REPORT_CLAIM", fake.prompts[4])
         asyncio.run(run())
+
+    def test_final_delegation_is_revised_to_completion(self):
+        agent, fake = self.agent([{"action":"complete","params":{"answer":"best supported"}}],
+                                 attempt=3)
+        agent._ledger.add_needs([{"id":"n1","description":"date"}])
+        action, _ = asyncio.run(agent._before_execute(
+            {"action":"delegate_task","params":{"tasks":[{"task_instruction":"retry"}]}}, "raw"))
+        self.assertEqual(action["action"], "complete")
+        self.assertTrue(agent._gate["forced_answer"])
+        self.assertFalse(agent._gate["passed"])
+        self.assertEqual(len(fake.prompts), 1)
 
     def test_last_attempt_forced(self):
         agent, _ = self.agent([], attempt=3)

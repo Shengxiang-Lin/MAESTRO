@@ -4,7 +4,7 @@ import unittest
 from copy import deepcopy
 from types import SimpleNamespace
 from ledger import EvidenceLedger
-from critic import review, recheck_pending, _pending_once
+from critic import review, recheck_pending, _recheck_batch
 from context_budget import BudgetedLLM, ContextBudgetError
 
 
@@ -77,6 +77,45 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(result['updates'],[])
         self.assertTrue(result['diagnostics'])
 
+    def test_span_reference_resolves_exact_original_text(self):
+        item = {**self.update, "span_ids":["s1"]}
+        item.pop("quote")
+        self.run_review([item])
+        self.assertTrue(self.ledger.ready())
+        self.assertEqual(self.ledger.evidence[0]["quote"], "Published in 2024")
+
+    def test_unknown_span_rejected(self):
+        item = {**self.update, "span_ids":["s99"]}
+        item.pop("quote")
+        result = self.run_review([item])
+        self.assertFalse(self.ledger.ready())
+        self.assertTrue(result["diagnostics"])
+
+    def test_resolve_without_conflict_is_normalized_to_positive_judgment(self):
+        result = self.run_review([{**self.update, "verdict":"resolve",
+                                  "reason":"Source gives the year"}])
+        self.assertTrue(self.ledger.ready())
+        self.assertEqual(result["updates"][0]["verdict"], "sufficient")
+
+    def test_same_round_conflict_cannot_be_silently_resolved(self):
+        other = {"id":"r1.2","observations":[{"id":"r1.2:o1:1",
+                     "text":"Published in 2025","success":True}]}
+        fake = FakeLLM({"updates":[self.update, {**self.update,
+                     "report_id":"r1.2","source_id":"r1.2:o1:1","value":"2025",
+                     "quote":"2025","verdict":"resolve","reason":"Different date"}]})
+        result = asyncio.run(review(fake,"year?",self.ledger.view(),[self.report,other]))
+        self.ledger.apply(result,[self.report,other])
+        self.assertIn("n1", self.ledger.conflicts)
+        self.assertFalse(self.ledger.ready())
+
+    def test_prerequisite_updates_sorted_topologically(self):
+        self.ledger.add_needs([{"id":"n2","description":"month","depends_on":["n1"]}])
+        self.report["observations"][0]["text"] = "Published in May 2024"
+        self.run_review([{**self.update,"need_id":"n2","value":"May","quote":"May"},
+                         self.update])
+        self.assertTrue(self.ledger.ready())
+        self.assertEqual(self.ledger.facts["n2"]["dependencies"], {"n1":"2024"})
+
     def pending(self):
         l=EvidenceLedger();l.add_needs([{'id':'n1','description':'entity'},
              {'id':'n2','description':'year','depends_on':['n1']},
@@ -105,7 +144,7 @@ class ProtocolTests(unittest.TestCase):
 
     def test_pending_source_context_sent_once_and_never_truncated(self):
         l=self.pending(); candidates=l.pending_candidates();text=candidates[0]['source_context']
-        prompt=asyncio.run(_pending_once(FakeLLM({}), 'year?',l,candidates,prompt_only=True))
+        prompt=asyncio.run(_recheck_batch(FakeLLM({}), 'year?',l,candidates,prompt_only=True))
         payload=json.loads(prompt[prompt.rfind('\n{')+1:])
         self.assertEqual(list(payload['sources'].values()),[text])
         self.assertTrue(all('source_context' not in e for e in payload['candidates']))
@@ -116,7 +155,7 @@ class ProtocolTests(unittest.TestCase):
         agent=OmniDecisionMainAgent.model_construct(llm=fake,instruction='year?',
             meta={},task_entries=[],mask_model_names=False)
         agent._ledger=self.pending();agent._initialized=True
-        asyncio.run(agent._refresh())
+        asyncio.run(agent._refresh_ledger())
         self.assertEqual(len(fake.prompts),1)
         self.assertEqual(len(agent._ledger.pending_candidates()),2)
 
@@ -157,9 +196,9 @@ class BudgetTests(unittest.TestCase):
         ledger=EvidenceLedger();ledger.add_needs([{'id':'n1','description':'fact'}])
         fake=SizedLLM({'updates':[]})
         result=asyncio.run(review(fake,'question',ledger.view(),[report]))
-        chunks=[json.loads(p[p.rfind('\n{')+1:])['new_reports'][0]['observations'][0]['text']
+        chunks=[json.loads(p[p.rfind('\n{')+1:])['new_reports'][0]['observations'][0]['spans']
                 for p in fake.prompts]
-        self.assertEqual(''.join(chunks),text)
+        self.assertEqual(''.join(''.join(chunk.values()) for chunk in chunks),text)
         self.assertTrue(all(fake.fits(p) for p in fake.prompts))
 
 

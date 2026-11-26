@@ -34,5 +34,5 @@ max_tasks: null
 max_attempts: 10
 max_concurrency: 10
 
-result_folder: "logs/omnigaia_final/omni_decision_omnigaia"
-trajectory_folder: "logs/omnigaia_final/omni_decision_omnigaia/trajectories"
+result_folder: "logs/omnigaia_final/omni_decision/omnigaia"
+trajectory_folder: "logs/omnigaia_final/omni_decision/omnigaia/trajectories"

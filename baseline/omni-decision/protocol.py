@@ -3,6 +3,7 @@ import json
 import logging
 from copy import deepcopy
 from ledger import norm
+from evidence_reports import source_spans
 
 
 def normalize_review(result, state, reports):
@@ -12,7 +13,7 @@ def normalize_review(result, state, reports):
     if not isinstance(result.get("new_needs", []), list):
         raise ValueError("new_needs must be a list")
     staged = ledger_from_state(state)
-    out = {"new_needs": [], "updates": [], "diagnostics": []}
+    out = {"new_needs": [], "need_revisions": [], "updates": [], "diagnostics": []}
     for need in result.get("new_needs", []):
         try:
             staged.add_needs([need])
@@ -20,9 +21,20 @@ def normalize_review(result, state, reports):
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             logging.getLogger(__name__).warning("Rejected need: %s; raw=%r", exc, need)
             out["diagnostics"].append(f"interface: rejected need: {str(exc)[:240]}")
+    revisions = result.get("need_revisions", [])
+    try:
+        staged.revise_needs(revisions)
+        out["need_revisions"] = revisions
+    except (ValueError, TypeError, KeyError, AttributeError) as exc:
+        out["diagnostics"].append(f"interface: rejected need revisions: {str(exc)[:240]}")
     by_report = {r["id"]: r for r in reports}
     sources = {o["id"]: (r, o) for r in reports for o in r.get("observations", [])}
-    for original in result["updates"]:
+    order = {key: i for i, key in enumerate(staged.needs)}
+    originals = sorted(result["updates"], key=lambda item:
+                       order.get(str(item.get("need_id")), len(order))
+                       if isinstance(item, dict) else len(order))
+    preexisting_conflicts = set(staged.conflicts)
+    for original in originals:
         item = deepcopy(original)
         try:
             if not isinstance(item, dict):
@@ -41,15 +53,51 @@ def normalize_review(result, state, reports):
                               and norm(quote) in norm(o["text"])]
                 if len(candidates) == 1:
                     item["source_id"] = candidates[0]
+            rid, sid = item.get("report_id"), item.get("source_id")
+            if rid not in by_report:
+                raise ValueError("unknown report_id")
+            report = by_report[rid]
+            if report.get("observations"):
+                if sid not in sources or sources[sid][0]["id"] != rid:
+                    raise ValueError("unknown or ambiguous source_id")
+                source = sources[sid][1]
+                text = source["text"]
+                if not source.get("success") and item.get("verdict") != "partial":
+                    raise ValueError("failed observation cannot establish a fact")
+            else:
+                text = " ".join(str(report.get(k, "")) for k in ("result", "summary"))
+            if "span_ids" in item:
+                ids = item.pop("span_ids")
+                spans = source_spans(text)
+                if (not isinstance(ids, list) or not ids
+                        or any(not isinstance(i, str) or i not in spans for i in ids)
+                        or len(set(ids)) != len(ids)):
+                    raise ValueError("unknown or duplicate span_id")
+                positions = [int(i[1:]) for i in ids]
+                if positions != list(range(positions[0], positions[0] + len(positions))):
+                    raise ValueError("span_ids must be contiguous and ordered")
+                item["quote"] = "".join(spans[i] for i in ids)
+            # Resolve is an evidence-sufficient judgment plus a legal conflict
+            # transition. Without a pre-existing conflict, treat it as sufficient;
+            # a different value still opens a conflict in the reducer.
+            if item.get("verdict") == "resolve" and item.get("need_id") not in preexisting_conflicts:
+                if not isinstance(item.get("reason"), str) or not item["reason"].strip():
+                    raise ValueError("resolution requires an evidence rationale")
+                item["verdict"] = "sufficient"
             value = item.get("value", "")
             if value is not None and not isinstance(value, str):
                 item["value"] = json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False)
             # No fabricated quote, fuzzy match, invented ID or changed verdict.
             if not isinstance(item.get("quote"), str) or not item["quote"].strip():
-                raise ValueError("missing exact source quote")
+                raise ValueError("missing exact source quote or span_ids")
+            if norm(item["quote"]) not in norm(text):
+                raise ValueError("unsupported source quote")
             if item.get("verdict") != "partial" and not str(item.get("value") or "").strip():
                 raise ValueError("missing non-partial value")
+            before = len(staged.evidence)
             staged.apply({"updates": [item]}, reports)
+            if len(staged.evidence) == before:
+                raise ValueError("reducer rejected source reference")
             out["updates"].append(item)
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             logging.getLogger(__name__).warning("Rejected update: %s; raw=%r", exc, original)
