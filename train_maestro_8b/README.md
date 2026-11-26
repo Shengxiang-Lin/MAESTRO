@@ -38,14 +38,26 @@ Set the Judge API key (DASHSCOPE_API_KEY by default) in the shell.
     bash train_maestro_8b/run/pipeline.sh async-check
     bash train_maestro_8b/run/pipeline.sh async-pilot
 
-Pilot defaults: 32 input prompts, 5 optimizer steps, GPU 0 rollout and GPU 1
+Pilot defaults: 32 input prompts, 5 optimizer steps, 32 concurrent rollouts, GPU 0 rollout and GPU 1
 training, port 8001, output workspace/maestro_8b/checkpoints/stage2-global-v7-async-pilot.
 The launcher checks physical GPU indices and refuses GPUs with active compute processes.
 Do not launch on GPUs already occupied by the synchronous job. Outputs and
 Judge caches are separate. A completed or failed output directory is not reused.
 Pass --output-dir for retries. The launcher manages its own vLLM process only.
 
-    bash train_maestro_8b/run/pipeline.sh async-grpo --epochs 1
+    nohup bash train_maestro_8b/run/pipeline.sh async-grpo > logs/stage2_async_grpo_c32.log 2>&1 &
+
+Full training defaults: 1 epoch, 32 concurrent rollouts (also vLLM max_num_seqs),
+GPU 0 rollout / GPU 1 learner, max_staleness=1, 8 generations, grad accumulation 8.
+Default full-run output is workspace/maestro_8b/checkpoints/stage2-global-v7-async-c32;
+other concurrency settings use -async-c<N>. Existing -async-grpo outputs remain untouched.
+Use a fresh --output-dir for another run of the same concurrency. This is a fresh
+base-model run, not checkpoint resume. The native optimizer-step ceiling remains
+unchanged; line-oriented [MAESTRO/Async progress] reports the actual consumed
+prompt-group count (including native dropped groups on stable TRL), distinct
+trained and dropped-only groups, optimizer step, elapsed time and ETA estimated
+after the first step. Explicit --max-steps uses step-based progress instead.
+The regular Trainer metric dictionaries remain in the log.
 
 Optional topology, pending GPU validation: --rollout-gpus 0 --train-gpus 1,2
 or --rollout-gpus 0,1 --train-gpus 2,3. Multiple rollout GPUs use tensor

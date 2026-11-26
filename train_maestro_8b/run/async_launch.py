@@ -90,6 +90,11 @@ def wait_ready(proc, port, timeout):
     raise TimeoutError("Async vLLM startup timeout; inspect vllm.log")
 
 
+def default_output_dir(command, concurrency):
+    stem = "workspace/maestro_8b/checkpoints/stage2-global-v7-async-"
+    return stem + (f"c{concurrency}" if command == "grpo" else "pilot")
+
+
 def main(argv=None):
     p = backend.parser()
     # Launcher supplies an independent output path when none is specified.
@@ -106,7 +111,7 @@ def main(argv=None):
         if not args.max_train_rows:
             args.max_train_rows = 32
     if not args.output_dir:
-        args.output_dir = "workspace/maestro_8b/checkpoints/stage2-global-v7-async-" + ("pilot" if args.command != "grpo" else "grpo")
+        args.output_dir = default_output_dir(args.command, args.max_concurrent_rollouts)
     cfg = backend.config(args)
     dest = cfg["paths"]["output_dir"]
     train_args = []
