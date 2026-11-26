@@ -68,6 +68,9 @@ GRPO_JUDGE_TIMEOUT="${GRPO_JUDGE_TIMEOUT:-90}"
 GRPO_JUDGE_RETRIES="${GRPO_JUDGE_RETRIES:-2}"
 GRPO_JUDGE_CACHE_JSONL="${GRPO_JUDGE_CACHE_JSONL:-$RUN_ROOT/judge_cache_${STAGE2_TRAINER}_${DA_REWARD_MODE}_v2.jsonl}"
 GRPO_VLLM_MEMORY_UTILIZATION="${GRPO_VLLM_MEMORY_UTILIZATION:-0.70}"
+GRPO_VLLM_STARTUP_TIMEOUT="${GRPO_VLLM_STARTUP_TIMEOUT:-600}"
+GRPO_AUTO_SERVE="${GRPO_AUTO_SERVE:-1}"
+GRPO_VLLM_STATE_DIR="${GRPO_VLLM_STATE_DIR:-$RUN_ROOT/rollout_service}"
 SKIP_COMPLETED="${SKIP_COMPLETED:-1}"
 GRPO_RESUME_FROM="${GRPO_RESUME_FROM:-}"
 
@@ -85,12 +88,13 @@ Usage: bash train_maestro_8b/run/pipeline.sh COMMAND
   all            Stage1 export/train -> Stage2 preflight/pilot/GRPO (warm-start)
   stage2         Warm-start GRPO from existing Stage1 checkpoint
   prepare-grpo   Prepare Stage2 data
-  serve-vllm     Start dedicated rollout server
+  serve-vllm     Start dedicated rollout server in foreground (manual mode)
+  stop-vllm      Stop the automatically managed rollout server
   plan-gpus      Inspect Stage2 device placement
-  preflight      Verify Stage2 inputs
+  preflight      Verify Stage2 inputs and ensure rollout server is ready
   judge          Probe reward Judge
   pilot          Stage2 smoke test
-  grpo           Stage2 only (pure GRPO unless STAGE1_BELIEF_ADAPTER is set)
+  grpo           Stage2 preflight + auto rollout server + GRPO (pure unless adapter set)
   audit-pilot    Inspect recent rewards
   status         Show checkpoints
 Stage1: BELIEF_DATA, BELIEF_CKPT, BELIEF_MAX_LENGTH, BELIEF_LR,
@@ -179,7 +183,7 @@ init_stage2_da_args() {
     --save_steps "$GRPO_SAVE_STEPS"
   )
   # Optional CLI overrides must never make this initializer fail under
-  # `set -e` when the final value is empty (the default dual-GPU setup).
+  # `set -e` when the final value is empty.
   if [[ -n "$STAGE1_BELIEF_ADAPTER" ]]; then
     stage2_da_args+=(--stage1_belief_adapter "$STAGE1_BELIEF_ADAPTER")
   fi
@@ -192,17 +196,34 @@ init_stage2_da_args() {
   return 0
 }
 stage2_da_launch() {
+  stage2_da_preflight
   python -m train_maestro_8b.run.launch_grpo --role train \
     --config "$DA_GRPO_CONFIG" --model "$MODEL" -- "$@"
 }
 stage2_da_serve() {
   need_model
   python -m train_maestro_8b.run.launch_grpo --role serve \
-    --config "$DA_GRPO_CONFIG" --model "$MODEL"
+    --config "$DA_GRPO_CONFIG" --model "$MODEL" \
+    --gpu-memory-utilization "$GRPO_VLLM_MEMORY_UTILIZATION" --num-generations "$GRPO_GENERATIONS"
+}
+stage2_da_service() {
+  python -m train_maestro_8b.run.launch_grpo --role "$1" \
+    --config "$DA_GRPO_CONFIG" --model "$MODEL" \
+    --state-dir "$GRPO_VLLM_STATE_DIR" --startup-timeout "$GRPO_VLLM_STARTUP_TIMEOUT" \
+    --gpu-memory-utilization "$GRPO_VLLM_MEMORY_UTILIZATION" --num-generations "$GRPO_GENERATIONS"
+}
+stage2_da_preflight() {
+  stage2_da_check
+  case "$GRPO_AUTO_SERVE" in
+    1) stage2_da_service ensure ;;
+    0) stage2_da_service health ;;
+    *) die "GRPO_AUTO_SERVE must be 0 or 1" ;;
+  esac
 }
 stage2_da_plan() {
   python -m train_maestro_8b.run.launch_grpo --role serve \
-    --config "$DA_GRPO_CONFIG" --model "$MODEL" --dry-run
+    --config "$DA_GRPO_CONFIG" --model "$MODEL" --dry-run \
+    --gpu-memory-utilization "$GRPO_VLLM_MEMORY_UTILIZATION" --num-generations "$GRPO_GENERATIONS"
   init_stage2_da_args
   python -m train_maestro_8b.run.launch_grpo --role train \
     --config "$DA_GRPO_CONFIG" --model "$MODEL" --dry-run -- "${stage2_da_args[@]}" \
@@ -293,7 +314,7 @@ stage2_evidence() {
   DA_DATA="$RUN_ROOT/stage2_evidence"
   DA_GRPO_CKPT="$RUN_ROOT/checkpoints/stage2-evidence-$DA_REWARD_MODE-v2-untrusted-grpo"
   DA_PILOT_CKPT="$RUN_ROOT/checkpoints/stage2-evidence-$DA_REWARD_MODE-v2-untrusted-pilot"
-  prepare_grpo; stage2_da_check; stage2_da_pilot; stage2_da_grpo; status
+  prepare_grpo; stage2_da_pilot; stage2_da_grpo; status
 }
 case "${1:-help}" in
   all) belief_export; belief_train; stage2_evidence ;;
@@ -303,7 +324,8 @@ case "${1:-help}" in
   prepare-grpo) prepare_grpo ;;
   serve-vllm) stage2_da_serve ;;
   plan-gpus) stage2_da_plan ;;
-  preflight) stage2_da_check ;;
+  stop-vllm) stage2_da_service stop ;;
+  preflight) stage2_da_preflight ;;
   pilot) stage2_da_pilot ;;
   grpo) stage2_da_grpo ;;
   judge) stage2_da_judge ;;
