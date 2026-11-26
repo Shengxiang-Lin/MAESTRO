@@ -215,3 +215,48 @@ class CERTests(unittest.TestCase):
         ex=local_consistency([side(a),side(b)],tasks,"m")
         self.assertFalse(ex["contrastive_eligible"])
         self.assertNotIn("consistent",ex["answers"][0].lower())
+
+    def test_closed_natural_case_list(self):
+        from train_maestro_8b.evidence.public_comparison import result_projection
+        r=report("done","Three dossier identifiers match both clues:\n- Dossier-ab12\n- Dossier-cd34\n- Dossier-ef56")
+        self.assertEqual(len(result_projection(r,["case_id"])),3)
+        r["finish_result"]["result"]="Three dossier identifiers match both clues:\n- Dossier-ab12\n- Dossier-cd34"
+        self.assertIsNone(result_projection(r,["case_id"]))
+        r["finish_result"]["result"]="Two examples: Dossier-ab12, Dossier-cd34"
+        self.assertIsNone(result_projection(r,["case_id"]))
+
+    def test_observation_list_literal_entity_binding(self):
+        from train_maestro_8b.evidence.public_comparison import result_projection
+        fields=["entity_final","observation_id","observation_year"]
+        for text in ("Two observation records for Stonehaven County are: OBS-AB12 (2025), and OBS-CD34 (2026).",
+                     "Two observation records from Stonehaven County were retrieved, spanning years 2025 through 2026.\n\n- OBS-AB12: 2025\n- OBS-CD34: 2026"):
+            rows=result_projection(report("done",text),fields)
+            self.assertEqual(rows,[{"entity_final":"Stonehaven County","observation_id":"OBS-AB12","observation_year":2025},
+                                   {"entity_final":"Stonehaven County","observation_id":"OBS-CD34","observation_year":2026}])
+        r=report("done","Three observation records for Stonehaven County are: OBS-AB12 (2025), OBS-CD34 (2026).")
+        self.assertIsNone(result_projection(r,fields))
+        r=report("done","OBS-AB12 (2025), OBS-CD34 (2026).")
+        r["task_instruction"]="Lookup Stonehaven County."
+        self.assertIsNone(result_projection(r,fields))
+
+    def test_lowercase_entity_and_opaque_reference(self):
+        from train_maestro_8b.evidence.public_comparison import result_projection,literal_result_reference
+        self.assertEqual(result_projection(report("done","river ecology"),["entity_final"]),[{"entity_final":"river ecology"}])
+        self.assertIsNone(result_projection(report("done","No matching records found"),["entity_final"]))
+        r=report("done","A narrative response which cannot be parsed into a complete record.")
+        self.assertIn(r["finish_result"]["result"],literal_result_reference(r))
+        self.assertIsNone(result_projection(r,["entity_final"]))
+
+    def test_ratio_uses_same_public_assignment_not_clean_oracle(self):
+        from train_maestro_8b.evidence.public_comparison import assigned_ratio_comparison
+        a=report("done","3.99")
+        b=report("done","4.99","For the ratio calculation, I used 319 and 80, rounded to 2 decimal places, and reported 4.99.")
+        instruction="Calculate the ratio (319 / 80), round the result to two decimal places, and return the number."
+        a["task_instruction"]=b["task_instruction"]=instruction
+        answers=assigned_ratio_comparison([a,b],["answer"])
+        self.assertIn("It agrees",answers[0])
+        self.assertIn("It disagrees",answers[1])
+        a["task_instruction"]=b["task_instruction"]="Calculate the ratio and round to two decimal places."
+        self.assertIsNone(assigned_ratio_comparison([a,b],["answer"]))
+        a["task_instruction"]=b["task_instruction"]=instruction.replace("319 / 80","80 / 319")
+        self.assertIsNone(assigned_ratio_comparison([a,b],["answer"]))
