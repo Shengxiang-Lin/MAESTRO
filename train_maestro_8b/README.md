@@ -34,6 +34,7 @@ Set the Judge API key (DASHSCOPE_API_KEY by default) in the shell.
 
 Pilot defaults: 32 input prompts, 5 optimizer steps, GPU 0 rollout and GPU 1
 training, port 8001, output workspace/maestro_8b/checkpoints/stage2-global-v7-async-pilot.
+The launcher checks physical GPU indices and refuses GPUs with active compute processes.
 Do not launch on GPUs already occupied by the synchronous job. Outputs and
 Judge caches are separate. A completed or failed output directory is not reused.
 Pass --output-dir for retries. The launcher manages its own vLLM process only.

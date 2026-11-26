@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import fields
 from importlib.metadata import version
 import json
 import os
@@ -117,6 +118,9 @@ def main(argv=None):
     cfg = config(args)
     kwargs = training_kwargs(cfg, args)
     Config, Trainer = check_versions()
+    unknown = set(kwargs) - {f.name for f in fields(Config)}
+    if unknown:
+        raise RuntimeError(f"Installed AsyncGRPOConfig does not support: {sorted(unknown)}")
     from transformers import AutoTokenizer
     tokenizer = AutoTokenizer.from_pretrained(str(cfg["paths"]["model"]))
     rows, dataset_rows, reward = prepare(cfg, args)
@@ -125,7 +129,7 @@ def main(argv=None):
         raise RuntimeError("Missing Judge API key: " + cfg["judge"]["api_key_env"])
     print("[MAESTRO/Async] " + json.dumps(kwargs), flush=True)
     if args.check:
-        print("[MAESTRO/Async] CPU data and API preflight passed; GPU/kernel compatibility not tested.", flush=True)
+        print("[MAESTRO/Async] Data, tokenizer, dependency/interface and Judge key preflight passed; no API call or GPU/kernel test performed.", flush=True)
         return
     from datasets import Dataset
     from peft import LoraConfig

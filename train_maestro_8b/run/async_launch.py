@@ -17,7 +17,7 @@ from train_maestro_8b.policy import async_backend as backend
 
 def gpu_ids(value):
     ids = value.split(",")
-    if not ids or any(not x.isdecimal() for x in ids) or len(set(ids)) != len(ids):
+    if not ids or any(not x.isdecimal() for x in ids) or len(set(map(int, ids))) != len(ids):
         raise argparse.ArgumentTypeError("Use unique comma-separated physical GPU indices")
     return tuple(int(x) for x in ids)
 
@@ -25,6 +25,24 @@ def gpu_ids(value):
 def validate_topology(rollout, training):
     if not rollout or not training or set(rollout) & set(training):
         raise ValueError("Rollout and training GPU sets must be disjoint")
+
+
+def assert_idle_gpus(ids):
+    """Fail closed rather than compete with another active CUDA job."""
+    def query(option, fields):
+        output = subprocess.check_output(
+            ["nvidia-smi", option + "=" + fields, "--format=csv,noheader,nounits"],
+            text=True,
+        )
+        return [tuple(x.strip() for x in line.split(",")) for line in output.splitlines() if line.strip()]
+
+    index_to_uuid = {int(i): uuid for i, uuid in query("--query-gpu", "index,uuid")}
+    if not set(ids) <= set(index_to_uuid):
+        raise ValueError("Requested physical GPU index is not visible to nvidia-smi")
+    selected = {index_to_uuid[i] for i in ids}
+    busy = [(uuid, pid) for uuid, pid in query("--query-compute-apps", "gpu_uuid,pid") if uuid in selected]
+    if busy:
+        raise RuntimeError(f"Requested GPUs already have compute processes: {busy}; stop the existing job or use idle GPUs")
 
 
 def server_command(cfg, args, rollout):
@@ -102,6 +120,7 @@ def main(argv=None):
                    env={**os.environ, "CUDA_VISIBLE_DEVICES": ""}, check=True)
     if args.command == "check":
         return
+    assert_idle_gpus(args.rollout_gpus + args.train_gpus)
     if args.startup_timeout <= 0:
         raise ValueError("Invalid startup timeout")
     with socket.socket() as sock:

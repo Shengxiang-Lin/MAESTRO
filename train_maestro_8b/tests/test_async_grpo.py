@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from train_maestro_8b.policy.async_backend import parser, config, training_kwargs
 from train_maestro_8b.policy.async_reward import AsyncGlobalReward, policy_rows
-from train_maestro_8b.run.async_launch import gpu_ids, validate_topology, server_command
+from train_maestro_8b.run.async_launch import gpu_ids, validate_topology, server_command, assert_idle_gpus
 from train_maestro_8b.tests.test_stage2_trl_reward import SAMPLE, VISIBLE, action, row
 from train_maestro_8b.policy.global_judge_context import SCHEMA
 
@@ -35,6 +35,13 @@ class AsyncContracts(unittest.TestCase):
         validate_topology((0, 2), (1, 3))
         with self.assertRaises(ValueError):
             validate_topology((0, 1), (1, 2))
+
+    def test_busy_gpu_guard(self):
+        with patch("subprocess.check_output", side_effect=["0, GPU-a\n1, GPU-b\n", "GPU-b, 1234\n"]):
+            with self.assertRaisesRegex(RuntimeError, "already have compute processes"):
+                assert_idle_gpus((0, 1))
+        with patch("subprocess.check_output", side_effect=["0, GPU-a\n1, GPU-b\n", "GPU-b, 1234\n"]):
+            assert_idle_gpus((0,))
 
     def test_spawn_reward_identity_and_parity(self):
         class FakeJudge:
