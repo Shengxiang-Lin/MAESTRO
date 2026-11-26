@@ -236,6 +236,120 @@ class GlobalContextTests(unittest.TestCase):
                           for r in packed["reference_observations"]],
                          [r["values"] for r in rows])
 
+    def test_compact_visible_exact_template_preserves_actual_history_and_constraints(self):
+        import ast
+        from train_maestro_8b.policy.judge_visible import (
+            _NAMES, _template_parts, compact_visible_prompt,
+        )
+        parts = _template_parts()
+        self.assertIsNotNone(parts, "frozen renderer must match current repo")
+        question = "Which record is correct?\nUser-provided image description: blue sign."
+        history = ('[Attempt 1] Parallel Batch\nTask: verify registry\n'
+                   'Result: "Approved"\nSummary: "Pending"\n'
+                   'Trace summary:\n  Retrieved before revision; source A.')
+        schema = {"type": "object", "properties": {"query": {
+            "type": "string", "description": "Required upstream key",
+            "enum": ["A", "B"]}}, "required": ["query"]}
+        tools = "Tool Name: GoogleSearchAction\nDescription: Search facts.\nParameters: " + json.dumps(schema, indent=2)
+        fields = {
+            "task_type": "Task Type: Multi-source investigation",
+            "category": "Category: general",
+            "modal_inputs": "Multimodal Inputs:\n  - Type: text, ID: A, Path: workspace://A",
+            "models": "| Model | Input $/1K | Output $/1K |\n| model_1 | $0.10000 | $0.20000 |",
+            "attempt": "2", "max_attempts": "5", "remaining": "3",
+            "question": question, "history": history, "tools": tools, "sub_models": "['model_1']",
+        }
+        names = iter(_NAMES)
+        prompt = "".join(p.value if isinstance(p, ast.Constant) else fields[next(names)]
+                         for p in parts).strip()
+        compact, mode = compact_visible_prompt(prompt)
+        self.assertEqual(mode, "compact_o1_v1")
+        self.assertLess(len(compact), len(prompt))
+        self.assertIn(question, compact)
+        self.assertIn(history, compact)
+        self.assertIn(fields["modal_inputs"], compact)
+        self.assertIn(fields["models"], compact)
+        self.assertIn("Attempt 2/5; remaining 3 attempts", compact)
+        self.assertIn("Search facts.", compact)
+        self.assertEqual(json.loads(compact.split("Parameters: ")[1]), schema)
+        self.assertNotIn("Examples of good phased parallel decomposition", compact)
+        self.assertNotIn("==== OUTPUT FORMAT ====", compact)
+        full = build_global_context(scene(), state(), claim_record(), round_number=3)
+        self.assertEqual(json.loads(build_global_judge_prompt(prompt, full))["main_visible_prompt"], compact)
+        for modified in (prompt.replace(question, question + "\n==== SUBTASK HISTORY ===="),
+                         prompt.replace("Examples of good phased parallel decomposition:", "New mandatory instruction:"),
+                         prompt.replace("Remaining 3 attempts", "Remaining 4 attempts")):
+            self.assertEqual(compact_visible_prompt(modified)[0], modified)
+        self.assertEqual(compact_visible_prompt(VISIBLE)[0], VISIBLE)
+
+    def test_semantic_graph_preserves_operator_wiring_and_tool_order(self):
+        from train_maestro_8b.policy.judge_graph import compact_task_graph
+        chain = [{
+            "id": "m1_op1", "op": "lookup_by_key", "inputs": ["parent_op"],
+            "source_id": "A", "input_key_field": "entity", "source_key_field": "key",
+            "evidence_acquisition": {
+                "version": "maestro.evidence_acquisition.o1.v2",
+                "execution_mode": "simulated_no_tool_execution",
+                "source_id": "A", "operator": "lookup_by_key",
+                "upstream_key_field": "entity", "source_key_field": "key",
+                "strategy": "search_then_extract",
+                "tool": "ExtractUrlContentAction", "input_binding": "discover.selected_result.url",
+                "tool_steps": [
+                    {"step_id": "discover", "tool": "GoogleSearchAction", "depends_on": [],
+                     "input_binding": "upstream_key_query", "output": "search_result"},
+                    {"step_id": "extract", "tool": "ExtractUrlContentAction",
+                     "depends_on": ["discover"], "input_binding": "discover.selected_result.url",
+                     "output": "page_facts"},
+                ],
+            },
+        }, {"id": "m1_op2", "op": "filter_eq", "inputs": ["m1_op1"],
+            "field": "status", "value": "approved"},
+           {"id": "m1_op3", "op": "project", "inputs": ["m1_op2"], "fields": ["key"]}]
+        graph = {"tasks": [{"task_id": "M1", "depends_on": ["P"], "source_ids": ["A"],
+                            "outputs": {"typed_relation": ["key"]}, "operator_chain": chain}],
+                 "terminal_task_id": "M1"}
+        before = deepcopy(graph)
+        compact = compact_task_graph(graph)
+        self.assertEqual(graph, before)
+        task = compact["tasks"][0]
+        self.assertEqual(task["depends_on"], ["P"])
+        actual = task["operator_chain"]
+        if isinstance(actual, dict):
+            omitted = {tuple(x) for x in actual.get("omitted", [])}
+            actual = [{k: v for j, (k, v) in enumerate(zip(actual["columns"], row))
+                       if (i, j) not in omitted} for i, row in enumerate(actual["rows"])]
+        self.assertEqual(actual[1:], chain[1:])
+        self.assertEqual(actual[0]["id"], chain[0]["id"])
+        self.assertEqual(actual[0]["inputs"], chain[0]["inputs"])
+        acq = actual[0]["evidence_acquisition"]
+        self.assertEqual(acq["tool_steps"], chain[0]["evidence_acquisition"]["tool_steps"])
+        self.assertEqual(acq["strategy"], "search_then_extract")
+        self.assertNotIn("version", acq)
+        self.assertNotIn("execution_mode", acq)
+
+    def test_reference_ids_only_omit_exact_reconstructible_duplicates(self):
+        from train_maestro_8b.policy.judge_graph import compact_reference_ids
+        source = {
+            "source_id": "source_A",
+            "reference_observations": [
+                {"observation_id": f"source_A.OBS{i:03d}", "fact_refs": [f"source_A:F{i:03d}"],
+                 "values": {"status": i}, "evidence_origin_id": f"origin:{i}"}
+                for i in range(1, 20)
+            ],
+        }
+        original = {"evaluator_only_reference": {"reference_source_facts_for_available_sources": [source]}}
+        focused = compact_reference_ids(original)
+        packed = focused["evaluator_only_reference"]["reference_source_facts_for_available_sources"][0]
+        self.assertIn("observation_id_rule", packed)
+        for row, prior in zip(packed["reference_observations"], source["reference_observations"]):
+            self.assertEqual(row["fact_refs"], prior["fact_refs"])
+            self.assertEqual(row["values"], prior["values"])
+            self.assertEqual(row["evidence_origin_id"], prior["evidence_origin_id"])
+            self.assertEqual(row["fact_refs"][0].replace(":F", ".OBS"), prior["observation_id"])
+            self.assertNotIn("observation_id", row)
+        source["reference_observations"][0]["observation_id"] = "unrelated"
+        self.assertEqual(compact_reference_ids(original), original)
+
     def test_future_claim_and_duplicate_or_missing_snapshot_fail(self):
         with tempfile.TemporaryDirectory() as temp:
             file = Path(temp) / "claim.jsonl"
@@ -268,6 +382,10 @@ class GlobalContextTests(unittest.TestCase):
             self.assertIn("observed_evidence", summary["context_module_chars"])
             self.assertIn("v3_wire_context_chars", summary)
             self.assertIn("reference_scope_counts", summary)
+            self.assertIn("v4_wire_context_chars", summary)
+            self.assertIn("judge_visible_prompt_chars", summary)
+            self.assertIn("judge_input_chars_without_candidate", summary)
+            self.assertLess(summary["system_rubric_chars"]["v5"], summary["system_rubric_chars"]["v4"])
             self.assertEqual(contexts[SAMPLE]["decision_round"], 3)
             b.write_text("")
             with self.assertRaisesRegex(ValueError, "Missing pre-decision"):
