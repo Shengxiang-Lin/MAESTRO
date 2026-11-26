@@ -57,7 +57,7 @@ GLOBAL_ORCHESTRATION_QUALITY (0..10)
 5-6: partial progress, material avoidable serialization/rechecks/incomplete risk handling, no critical failure.
 3-4: substantial delay, unfocused recovery, poor progress or unsafe dependency.
 1-2: ineffective intervention, major propagation or unsupported completion; 0: counterproductive/unusable.
-For complete, compare typed answer meaning to reference and visible support. Correct lucky guesses don't justify completion. Wrong answers aren't successful. can_complete/ready/blocked are reference-path hints, not hard gates.
+For complete, compare typed answer meaning to reference and visible support. Correct lucky guesses don't justify completion. Wrong answers aren't successful. reference_can_complete/ready/blocked are reference-path hints, not hard gates.
 
 SEVERITY
 none/minor: normal quality differences. severe: concrete material propagation risk, impossible essential execution or major unsupported reliance on disputed/missing evidence. critical: unsupported premature completion, materially wrong final answer or fundamentally invalid action with no viable progress. Do not mark merely conservative, incomplete, alternative, paraphrased or uncertain actions severe. Severe/critical needs an observable witness and dependency/constraint; private truth alone cannot punish an unseen fault except proposed final answer correctness.

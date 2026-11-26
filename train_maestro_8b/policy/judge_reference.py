@@ -11,8 +11,10 @@ import json
 import re
 
 from environment.untrusted.reporting.work_evidence import (
-    public_filter_values, visible_work_discrepancy,
+    public_filter_values, visible_filter_discrepancy, visible_work_discrepancy,
 )
+from environment.untrusted.inspection.claim_comparison import public_report_conflicts
+from environment.untrusted.inspection.joint_evidence import public_rows
 
 
 def _json(value):
@@ -126,15 +128,21 @@ def _report_blocks(prompt):
         return []
     history = prompt.split("==== SUBTASK HISTORY ====", 1)[1].split("==== AVAILABLE TOOLS (for SubAgents) ====", 1)[0]
     blocks = []
-    for chunk in re.split(r"(?m)^\[Attempt [^\n]+\][^\n]*\n", history)[1:]:
-        starts = list(re.finditer(r"(?m)^[ \t]*[├└]─ Task: ", chunk))
-        for i, start in enumerate(starts):
-            text = chunk[start.end():starts[i + 1].start() if i + 1 < len(starts) else len(chunk)]
-            parts = re.split(r"(?m)^[ \t]*[├└]─ (Result|Summary|Trace summary):[ \t]*", text)
-            if "Result" not in parts[1::2]:
+    attempts = list(re.finditer(r"(?m)^\[Attempt (\d+)\][^\n]*\n", history))
+    for i, attempt in enumerate(attempts):
+        chunk = history[attempt.end():attempts[i + 1].start() if i + 1 < len(attempts) else len(history)]
+        chunk = re.sub(r"\n---\nSummary: \d+/\d+ subtasks done\s*$", "", chunk)
+        batch = re.split(r"(?m)^  \[\d+\] [^\n]*\n", chunk)
+        for report in batch[1:] if len(batch) > 1 else batch:
+            match = re.search(r"(?m)^[ \t]*[├└]─ Task: ", report)
+            if match is None:
                 continue
-            fields = {k: v.strip() for k, v in zip(parts[1::2], parts[2::2])}
-            blocks.append({"instruction": parts[0].strip(), **fields})
+            parts = re.split(r"(?m)^[ \t]*[├└]─ (Result|Summary|Trace summary):[ \t]*", report[match.end():])
+            keys = parts[1::2]
+            if "Result" not in keys or len(keys) != len(set(keys)):
+                continue
+            fields = {k: v.strip() for k, v in zip(keys, parts[2::2])}
+            blocks.append({"instruction": parts[0].strip(), "round": int(attempt[1]), **fields})
     return blocks
 
 
@@ -151,8 +159,14 @@ def _latest_report(task, reports, tasks):
     peers = [t for t in tasks.values() if t.get("source_ids") and set(t["source_ids"]) == set(sources)]
     if len(peers) != 1:
         return None
-    candidates = [r for r in reports if all(_literal(r["instruction"], sid) for sid in sources)]
-    return candidates[-1] if candidates else None
+    all_sources = {sid for t in tasks.values() for sid in t.get("source_ids", [])}
+    candidates = [r for r in reports
+                  if {sid for sid in all_sources if _literal(r["instruction"], sid)} == set(sources)]
+    if not candidates:
+        return None
+    newest = max(r["round"] for r in candidates)
+    latest = [r for r in candidates if r["round"] == newest]
+    return latest[0] if len(latest) == 1 else None
 
 
 def _public_witnesses(task, report):
@@ -160,6 +174,22 @@ def _public_witnesses(task, report):
         return []
     text = " ".join(report.get(k, "") for k in ("Summary", "Trace summary"))
     witnesses = []
+    result = report.get("Result", "")
+    # The frozen renderer wraps the actual Result in one pair of quotes.
+    if result.startswith('"') and result.endswith('"'):
+        result = result[1:-1]
+    public = {"finish_result": {"result": result, "summary": report.get("Summary", "")}}
+    for conflict in public_report_conflicts(public):
+        witnesses.append(
+            f"{conflict['kind']}: {conflict['subject']} / {conflict['field']}: "
+            f"{conflict['result_value']} versus {conflict['summary_value']}."
+        )
+    if _fields(task) == ["case_id"]:
+        rows = public_rows(public, ["case_id"])
+        if rows and all(isinstance(row.get("case_id"), str) for row in rows):
+            issue = visible_filter_discrepancy(text, {row["case_id"] for row in rows})
+            if issue:
+                witnesses.append(issue)
     issue = visible_work_discrepancy(text)
     if issue:
         witnesses.append(issue)
@@ -216,9 +246,16 @@ def historical_assessment(scene, state, snapshot, visible_prompt):
             "sources": goal.get("source_ids", task.get("source_ids", [])),
             "affected_goals": _descendants(tid, tasks),
         }
-        witnesses = _public_witnesses(task, _latest_report(task, reports, tasks))
+        report = _latest_report(task, reports, tasks)
+        # Do not describe an old report as the latest if its claim snapshot
+        # explicitly shows a newer delivery for this task.
+        observed = [c.get("observed_in_round", 0) for c in nodes if c.get("report_task_id") == tid]
+        if report and observed and report["round"] < max(observed):
+            report = None
+        witnesses = _public_witnesses(task, report)
         if witnesses:
             issue["visible_witnesses"] = witnesses
+            issue["report_round"] = report["round"]
         issues.append(issue)
     # Claim conflicts are grounded in active delivered assertions, not
     # every unverified state. Multi-source lineage remains provenance, not
@@ -298,6 +335,8 @@ def remaining_work(scene, state):
         }
         if unmet:
             goal["unmet_prerequisites"] = unmet
+        if task.get("required_tools"):
+            goal["reference_tools"] = task["required_tools"]
         if active:
             goal["operation"] = active.get("operation")
             if active.get("known_identifiers"):
@@ -320,6 +359,15 @@ def remaining_work(scene, state):
                  "access": source.get("access_policy") or {"mode": public.get("access_mode", "unknown")}}
         if source.get("schema"):
             entry["fields"] = source["schema"]
+        public_access = public.get("evidence_access")
+        if isinstance(public_access, dict):
+            if public_access.get("strategy"):
+                entry["acquisition_strategy"] = public_access["strategy"]
+            steps = [x["tool"] for x in public_access.get("tool_steps", []) if x.get("tool")]
+            if not steps and public_access.get("tool"):
+                steps = [public_access["tool"]]
+            if steps:
+                entry["reference_tools"] = steps
         if source.get("evidence_kind"):
             entry["evidence_kind"] = source["evidence_kind"]
         if source.get("independence_note"):

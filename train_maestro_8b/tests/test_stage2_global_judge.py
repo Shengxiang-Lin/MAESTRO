@@ -184,6 +184,7 @@ class GlobalContextTests(unittest.TestCase):
         issue = ctx["historical_assessment"]["observable_issues"][0]
         self.assertIn("crossing", issue["visible_witnesses"][0])
         self.assertIn("shoreline", issue["visible_witnesses"][0])
+        self.assertEqual(issue["report_round"], 2)
         self.assertIn("source_A: cue", ctx["remaining_work"]["goals"][0]["goal"])
         data["gold_answer"] = [{"secret": "HIDDEN_FUTURE"}]
         data["world"]["sources"]["source_A"]["observations"] = [
