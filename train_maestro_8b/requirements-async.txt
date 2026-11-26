@@ -1,0 +1,12 @@
+# Separate environment: stable TRL native asynchronous GRPO (not Unsloth).
+trl[vllm,kernels]==1.18.0
+vllm==0.32.0
+transformers==5.15.1
+peft==0.20.0
+accelerate
+pyarrow
+PyYAML
+requests
+pydantic>=2,<3
+openai
+tqdm

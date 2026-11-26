@@ -29,7 +29,7 @@ jobs:
           bash -n train_maestro_8b/run/pipeline.sh
           bash train_maestro_8b/run/pipeline.sh help
           bash train_maestro_8b/run/pipeline.sh status
-          python -m unittest train_maestro_8b.tests.test_pipeline_shell_routing train_maestro_8b.tests.test_orchestration_reward train_maestro_8b.tests.test_stage2_da train_maestro_8b.tests.test_stage2_dataset train_maestro_8b.tests.test_stage2_distributed train_maestro_8b.tests.test_grpo_independence train_maestro_8b.tests.test_stage2_trl_reward train_maestro_8b.tests.test_stage2_global_judge -v
+          python -m unittest train_maestro_8b.tests.test_pipeline_shell_routing train_maestro_8b.tests.test_orchestration_reward train_maestro_8b.tests.test_stage2_da train_maestro_8b.tests.test_stage2_dataset train_maestro_8b.tests.test_stage2_distributed train_maestro_8b.tests.test_grpo_independence train_maestro_8b.tests.test_stage2_trl_reward train_maestro_8b.tests.test_stage2_global_judge train_maestro_8b.tests.test_async_grpo -v
   evidence-gradients:
     runs-on: ubuntu-latest
     timeout-minutes: 20
