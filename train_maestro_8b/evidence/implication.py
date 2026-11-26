@@ -19,7 +19,7 @@ from environment.untrusted.reporting.work_evidence import (
 
 
 from .public_comparison import (dump, returned_statement, clean_summary_statement,
-    consistent_identifier_summary, reported_lookup_key, claimed_filter_process)
+    consistent_identifier_summary, typed_summary_agreement, reported_lookup_key, claimed_filter_process)
 
 
 
@@ -205,7 +205,7 @@ def local_consistency(sides, tasks, tid):
     # not the unknown number of sources actually examined.
     if bad_reason.startswith("The report claims independent verification"):
         c = work_text(reports[0])
-        if c.strip() and not re.search(r"\b(?:independent(?:ly)?|two|2|separate|multiple|both|second|corroborat\w*|cross-check\w*|cross-verif\w*)\b", c, re.I):
+        if c.strip() and not re.search(r"\b(?:independent(?:ly)?|two|2|separate|multiple|both|second|pair|several|double|corroborat\w*|cross-check\w*|cross-verif\w*)\b", c, re.I):
             query = f"What independent-source verification, if any, is claimed by the Summary and trace of {label(sides[0], tid)}, and what does their stated support establish?"
             clean = clean_summary_statement(reports[0])
             if clean:
@@ -218,12 +218,28 @@ def local_consistency(sides, tasks, tid):
     # 'no discrepancy detected'. Require a same-field disagreement on bad.
     agrees = consistent_identifier_summary(reports[0], fields)
     from environment.untrusted.inspection.claim_comparison import public_report_conflicts
-    if agrees and any(x["field"] == "case_id" and x.get("kind") != "intra_result_conflict"
-                      for x in public_report_conflicts(reports[1])):
+    conflicts = public_report_conflicts(reports[1])
+    if conflicts and conflicts[0].get("kind") != "intra_result_conflict":
+        conflict = conflicts[0]
+        if conflict["field"] != "case_id" or not agrees:
+            agrees = typed_summary_agreement(reports[0], tasks[tid], conflict)
+    else:
+        agrees = None
+    if agrees:
         ex = example(query, [agrees, bad_reason], [None, None], "local_consistency")
         ex["contrastive_eligible"] = True
         ex["reference_basis"] = "direct_relation"
         return ex
+    # For local arithmetic whose operands also exist in the delivered
+    # prefix, reuse the same public derivation as joint evidence learning.
+    # No private product or guessed operands are consulted.
+    if (bad_reason.startswith(("The report states a ", "The reported count "))
+            and tasks[tid].get("operator_chain") and tasks[tid].get("depends_on")):
+        common = set(sides[0]["reports"]) & set(sides[1]["reports"])
+        derivation = joint_derivation(sides, tasks, tid, common)
+        if derivation and derivation["contrastive_eligible"]:
+            derivation["method"] = "local_derivation"
+            return derivation
     # If comparable delivered projections actually differ, the clean Result
     # is a valid rejected candidate under the untrusted history. This is a
     # weaker comparison than direct verification of the internal operation.
@@ -344,6 +360,10 @@ def joint(sides, scene, tasks, tid, refs):
                               "The reported sets do not yield one unique candidate; they do not identify which report is wrong.")
                            for x in common]
                 return example(query, answers, common, "joint_intersection")
+    return joint_derivation(sides, tasks, tid, refs)
+
+
+def joint_derivation(sides, tasks, tid, refs):
     task = tasks[tid]
     answers, meanings, fields = [], [], []
     for side in sides:

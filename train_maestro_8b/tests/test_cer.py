@@ -175,6 +175,7 @@ class CERTests(unittest.TestCase):
                  f"Looked up the record using {key}.")
         r["task_instruction"]="Query "+key
         self.assertEqual(reported_lookup_key(r,key),set())
+        self.assertEqual(reported_lookup_key(report("done","No records for "+key),key),set())
         r=report("done","Stonehaven Valley",
                  f"Retrieved the record for entity {key}, but returned a different record.")
         self.assertEqual(reported_lookup_key(r,key),set())

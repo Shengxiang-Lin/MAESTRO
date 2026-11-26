@@ -9,7 +9,7 @@ import json
 import re
 
 from environment.untrusted.inspection.joint_evidence import public_rows
-from environment.untrusted.reporting.surface import delivered_records
+from environment.untrusted.inspection.visible_claim_extraction import extract_visible_claims
 
 _ID = r"(?:Dossier|Case|ENT|PRJ|EVT|OBS|KEY1|KEY2|MK|REG)-[A-Za-z0-9-]+"
 _CASE = r"(?:Dossier|Case)-[A-Za-z0-9-]+"
@@ -94,7 +94,7 @@ def consistent_identifier_summary(report, fields):
         return None
     rows = result_projection(report, fields)
     summary = finish(report).get("summary") or ""
-    if not rows or not isinstance(summary, str) or _UNCERTAIN.search(summary):
+    if not rows or not isinstance(summary, str) or _UNCERTAIN.search(summary) or re.search(r"\b(?:not|no|never|excluded|rejected)\b", summary, re.I):
         return None
     if not re.search(r"\b(?:identified|returned|matching|matched|records|result|dossiers)\b", summary, re.I):
         return None
@@ -104,6 +104,38 @@ def consistent_identifier_summary(report, fields):
     if mentioned and mentioned == values:
         return "The Result and Summary name the same returned case identifiers: " + dump([r["case_id"] for r in rows]) + "."
     return None
+
+
+
+def typed_summary_agreement(report, task, conflict):
+    """Require same subject, field and visible scope on both surfaces."""
+    field = conflict.get("field")
+    subject = conflict.get("subject")
+    if not isinstance(field, str) or not isinstance(subject, str):
+        return None
+    sources = task.get("source_ids", [])
+    nodes, _ = extract_visible_claims(report, output_fields=task["outputs"]["typed_relation"],
+                                      source_id=sources[0] if len(sources) == 1 else None)
+    groups = {}
+    for node in nodes:
+        if node.get("attribute") != field or node.get("value") is None:
+            continue
+        name = node.get("subject")
+        if not isinstance(name, str) or name.casefold() != subject.casefold():
+            continue
+        surface = node.get("surface")
+        if surface not in ("result", "summary"):
+            continue
+        key = (name, dump(node.get("valid_scope")))
+        groups.setdefault(key, {"result": set(), "summary": set()})[surface].add(dump(node["value"]))
+    # Do not select the first value from ambiguous scope or competing claims.
+    if len(groups) != 1:
+        return None
+    (name, _), values = next(iter(groups.items()))
+    if len(values["result"]) != 1 or values["result"] != values["summary"]:
+        return None
+    return (f"For {name}, the Result and Summary both report {field.replace('_', ' ')} = "
+            + next(iter(values["result"])) + ". Their reported values agree on this field.")
 
 
 def reported_lookup_key(report, incoming):
@@ -118,7 +150,7 @@ def reported_lookup_key(report, incoming):
     texts = [f.get("result") or "", f.get("summary") or ""]
     if any(not isinstance(t, str) for t in texts):
         return set()
-    if any(_UNCERTAIN.search(t) or re.search(r"\b(?:but|however|supersedes|wrong|different)\b", t, re.I) for t in texts):
+    if any(_UNCERTAIN.search(t) or re.search(r"\b(?:but|however|supersedes|wrong|different|not|no|never|unmatched)\b", t, re.I) for t in texts):
         return set()
     # Competing identifiers with the same prefix must not be hidden by
     # searching only for the expected key.
