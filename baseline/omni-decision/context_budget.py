@@ -1,11 +1,32 @@
 """Local-model transport budget; never truncate evidence or change a verdict."""
 from functools import lru_cache
 from pathlib import Path
+from collections.abc import Mapping
+from numbers import Integral
 import os
 
 
 class ContextBudgetError(ValueError):
     pass
+
+
+def count_token_ids(encoded):
+    """Count one prompt, not BatchEncoding fields or a tensor's batch axis."""
+    if isinstance(encoded, Mapping):
+        if "input_ids" not in encoded:
+            raise ContextBudgetError("tokenizer result has no input_ids")
+        encoded = encoded["input_ids"]
+    if hasattr(encoded, "tolist"):
+        encoded = encoded.tolist()
+    if not isinstance(encoded, (list, tuple)):
+        raise ContextBudgetError("unsupported tokenizer token-ID representation")
+    if encoded and isinstance(encoded[0], (list, tuple)):
+        if len(encoded) != 1:
+            raise ContextBudgetError("expected one prompt, received multiple token sequences")
+        encoded = encoded[0]
+    if not all(isinstance(token, Integral) for token in encoded):
+        raise ContextBudgetError("tokenizer input_ids must contain integer token IDs")
+    return len(encoded)
 
 
 @lru_cache(maxsize=4)
@@ -46,7 +67,7 @@ class BudgetedLLM:
         messages.append({"role": "user", "content": prompt})
         cfg = getattr(self.inner, "config", None)
         kwargs = (getattr(cfg, "extra_body", None) or {}).get("chat_template_kwargs", {})
-        return len(self.tokenizer.apply_chat_template(
+        return count_token_ids(self.tokenizer.apply_chat_template(
             messages, tokenize=True, add_generation_prompt=True, **kwargs))
 
     def fits(self, prompt, *, retry_margin=512):
