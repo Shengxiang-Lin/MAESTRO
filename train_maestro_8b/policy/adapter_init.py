@@ -42,7 +42,7 @@ def validate_adapter_keys(current: dict, source: dict,
     return actual
 
 
-def load_stage1_belief_adapter(policy, adapter_directory, *,
+def load_stage1_adapter(policy, adapter_directory, *,
                                stage2_model: str, rank: int,
                                alpha: int) -> dict:
     import torch

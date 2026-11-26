@@ -25,7 +25,7 @@ This checks the Stage1 adapter and shares its Scene split. Warm-start runs use w
 
 ## Pure GRPO control (no warm-start)
 
-    unset STAGE1_BELIEF_ADAPTER
+    unset STAGE1_ADAPTER
     bash train_maestro_8b/run/pipeline.sh prepare-grpo
     bash train_maestro_8b/run/pipeline.sh grpo
 

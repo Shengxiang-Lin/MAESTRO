@@ -16,6 +16,7 @@ import shutil
 
 from tqdm.auto import tqdm
 
+from train_maestro_8b.data.contracts import REVIEWED_MODES
 from environment.data_export.audit import audit_output
 from environment.data_export.source_io import digest, read_jsonl
 from environment.data_export.splits import load_splits, make_splits
@@ -27,9 +28,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_SOURCE = ROOT / "environment/data/unified"
 DEFAULT_OUTPUT = ROOT / "workspace/maestro_8b/stage2_da"
 SPLITS = ("train", "val", "test")
-REVIEWED_MODES = frozenset({
-    "llm_reviewed", "llm_reviewed_completion", "llm_reviewed_contract_frozen",
-})
+
 REWARD_MODES = ("global",)
 SCHEMA = "maestro.stage2_grpo_prepared.v3"
 DECISION_SOURCE = "untrusted"

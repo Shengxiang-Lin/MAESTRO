@@ -72,7 +72,7 @@ def make_lora_backbone(model_name: str, *, load_in_4bit: bool,
     count = check_checkpointing(backbone)
     print(f"[MAESTRO/Stage1] Unsloth decoder checkpointing: {count} modules",
           flush=True)
-    return policy, backbone, tokenizer
+    return policy, tokenizer
 
 
 
@@ -122,11 +122,13 @@ class CERDataset(Dataset):
                 if row.get("schema") != SCHEMA:
                     raise ValueError("wrong CER data schema; run evidence-export")
                 reference = row["clean_reference"]
-                rank = bool(reference["ranking_eligible"] and ranking)
+                eligible = bool(reference["ranking_eligible"])
+                rank = bool(eligible and ranking)
                 prefix = wrap_context(tokenizer, row["history"], row["evidence_query"])
                 answers = {"supported": row["implication"], "counterfactual": reference["implication"]}
-                candidates = {key: target_sequence(tokenizer, prefix, answers[key])
-                              for key in candidate_keys(rank, action=False)}
+                evidence_tokens = {key: target_sequence(tokenizer, prefix, answers[key])
+                                   for key in candidate_keys(eligible, action=False)}
+                candidates = {key: evidence_tokens[key] for key in candidate_keys(rank, action=False)}
                 # Validate action references even for the pure CER ablation.
                 action_tokens = action_sequence(tokenizer, row["orchestration"])
                 if action:
@@ -135,7 +137,7 @@ class CERDataset(Dataset):
                 # silently truncate the real orchestration prompt or JSON.
                 if len(action_tokens[0]) > max_length:
                     self.action_overlong += 1
-                if max(len(action_tokens[0]), *(len(x[0]) for x in candidates.values())) > max_length:
+                if max(len(action_tokens[0]), *(len(x[0]) for x in evidence_tokens.values())) > max_length:
                     self.overlong += 1
                     continue
                 self.rows.append({"rank": rank, "candidates": candidates,
@@ -235,7 +237,7 @@ def main(argv=None):
         raise ValueError("nonempty checkpoint directory; use a fresh path")
     torch.manual_seed(args.seed)
     random.seed(args.seed)
-    policy, backbone, tokenizer = make_lora_backbone(
+    policy, tokenizer = make_lora_backbone(
         args.model, load_in_4bit=not args.bf16_full, rank=args.lora_rank,
         alpha=args.lora_alpha, max_length=args.max_length,
         attention_backend=args.attention_backend, seed=args.seed)

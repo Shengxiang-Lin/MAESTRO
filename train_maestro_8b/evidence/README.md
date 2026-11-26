@@ -33,3 +33,5 @@ the trainer does not consume these files. Validation reports Untrusted NLL,
 action NLL, CF loss, one-way pair accuracy and margin, not free-generation exact match or task success.
 
 Natural delivery parsing accepts complete counted/bulleted candidate sets, explicit entity-bound observation lists, and whole short entity labels. A verbatim opaque Result reference is separately audited as literal_delivery; it is never sufficient for ranking. Explicit identical ratio assignments can support a direct comparison independently of report formatting. No upstream key or missing filter value is filled from task instructions alone.
+
+Stage2 accepts the v3 joint and v2 pure-CER adapters (the latter is an intentional comparison). Historical Belief/RiskKV checkpoint schemas are retired. Explicit warm-start override is STAGE1_ADAPTER / --stage1_adapter; normal `stage2` derives it from EVIDENCE_CKPT.

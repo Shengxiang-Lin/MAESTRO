@@ -56,7 +56,7 @@ class PipelineShellRoutingTests(unittest.TestCase):
                 "DA_PILOT_CKPT": str(base / "pilot"),
                 "DA_REWARD_MODE": "global",
                 "SKIP_COMPLETED": "0",
-                "STAGE1_BELIEF_ADAPTER": "",
+                "STAGE1_ADAPTER": "",
                 "DA_MICRO_BATCH": "",
                 "DA_GRAD_ACCUM": "",
                 "TEST_REAL_PYTHON": sys.executable,
@@ -122,7 +122,7 @@ class PipelineShellRoutingTests(unittest.TestCase):
                 "GRPO_EPOCHS": "2",
                 "GRPO_JUDGE_WORKERS": "3",
                 "TEST_REAL_PYTHON": sys.executable,
-                "STAGE1_BELIEF_ADAPTER": "/tmp/test-adapter",
+                "STAGE1_ADAPTER": "/tmp/test-adapter",
                 "PATH": str(bin_dir) + os.pathsep + env.get("PATH", ""),
             })
             result = subprocess.run(
@@ -133,7 +133,7 @@ class PipelineShellRoutingTests(unittest.TestCase):
             self.assertIn("--judge_model qwen3.7-flash", result.stdout)
             self.assertIn("--micro_batch_size 2", result.stdout)
             self.assertIn("--gradient_accumulation_steps 16", result.stdout)
-            self.assertIn("--stage1_belief_adapter /tmp/test-adapter", result.stdout)
+            self.assertIn("--stage1_adapter /tmp/test-adapter", result.stdout)
             self.assertIn("--epochs 2", result.stdout)
             self.assertIn("--judge_workers 3", result.stdout)
             self.assertIn("--micro-batch-size 2", result.stdout)

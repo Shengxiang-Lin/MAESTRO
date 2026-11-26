@@ -138,15 +138,15 @@ def train_stage2(cfg: dict, *, resume: str | None, args):
         random_state=cfg["training"]["seed"],
     )
     stage1_warmstart = None
-    if args.stage1_belief_adapter:
-        from train_maestro_8b.policy.belief_init import load_stage1_belief_adapter
-        stage1_warmstart = load_stage1_belief_adapter(
-            policy, args.stage1_belief_adapter,
+    if args.stage1_adapter:
+        from train_maestro_8b.policy.adapter_init import load_stage1_adapter
+        stage1_warmstart = load_stage1_adapter(
+            policy, args.stage1_adapter,
             stage2_model=args.model,
             rank=model_cfg["lora_rank"],
             alpha=model_cfg["lora_alpha"],
         )
-        print("[MAESTRO/Stage2] Stage1 belief warm-start: " +
+        print("[MAESTRO/Stage2] Stage1 LoRA warm-start: " +
               json.dumps(stage1_warmstart, ensure_ascii=False), flush=True)
     training_config = GRPOConfig(**runtime.build_grpo_kwargs(cfg))
     trainer = GRPOTrainer(
@@ -266,9 +266,7 @@ def run(args):
         "rollout": "trl_vllm_" + cfg["distributed"]["vllm_mode"],
         "distributed": cfg["distributed"],
         "batch_plan": runtime.batch_plan(cfg),
-        "stage1_risk_head": False,
-        "riskkv": False,
-        "stage1_belief_adapter": str(args.stage1_belief_adapter) if args.stage1_belief_adapter else None,
+        "stage1_adapter": str(args.stage1_adapter) if args.stage1_adapter else None,
         "reward": "global",
         "rubric_version": "maestro.global_evidence_orchestration_judge.v7",
         "reward_formula": "0.10*format+0.15*task_tool+0.35*evidence_awareness+0.40*global_orchestration",
@@ -292,7 +290,7 @@ def main(argv=None):
         p.add_argument("--" + dest, type=converter, default=None,
                        help="Override the value in grpo_config.yaml")
     p.add_argument("--max_train_rows", type=int, default=0)
-    p.add_argument("--stage1_belief_adapter", default=None,
+    p.add_argument("--stage1_adapter", default=None,
                    help="Optional Stage1 PEFT adapter directory; loads weights into the existing LoRA")
     p.add_argument("--scenes_file", default=None,
                    help="Prepared private Scene path, inferred from train_file")

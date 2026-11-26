@@ -9,7 +9,7 @@ if [[ -f "$RUN_DIR/config.env" ]]; then
   declare -A _explicit=()
   while IFS= read -r _key; do
     case "$_key" in
-      GRPO_*|DA_*|EVIDENCE_*|MODEL|RUN_ROOT|STAGE1_BELIEF_ADAPTER|STAGE2_TRAINER|SKIP_COMPLETED)
+      GRPO_*|DA_*|EVIDENCE_*|MODEL|RUN_ROOT|STAGE1_ADAPTER|STAGE2_TRAINER|SKIP_COMPLETED)
         _explicit["$_key"]="${!_key}" ;;
     esac
   done < <(compgen -e)
@@ -51,7 +51,7 @@ EVIDENCE_CF_WEIGHT="${EVIDENCE_CF_WEIGHT:-0.3}"
 EVIDENCE_ACTION_WEIGHT="${EVIDENCE_ACTION_WEIGHT:-1.0}"
 EVIDENCE_TEMPERATURE="${EVIDENCE_TEMPERATURE:-1.0}"
 EVIDENCE_BF16_FULL="${EVIDENCE_BF16_FULL:-1}"
-STAGE1_BELIEF_ADAPTER="${STAGE1_BELIEF_ADAPTER:-}"
+STAGE1_ADAPTER="${STAGE1_ADAPTER:-}"
 
 GRPO_JUDGE_CACHE_JSONL="${GRPO_JUDGE_CACHE_JSONL:-$RUN_ROOT/judge_cache_${STAGE2_TRAINER}_${DA_REWARD_MODE}_v7.jsonl}"
 GRPO_VLLM_STARTUP_TIMEOUT="${GRPO_VLLM_STARTUP_TIMEOUT:-600}"
@@ -190,8 +190,8 @@ init_stage2_da_args() {
   )
   # Optional CLI overrides must never make this initializer fail under
   # `set -e` when the final value is empty.
-  if [[ -n "$STAGE1_BELIEF_ADAPTER" ]]; then
-    stage2_da_args+=(--stage1_belief_adapter "$STAGE1_BELIEF_ADAPTER")
+  if [[ -n "$STAGE1_ADAPTER" ]]; then
+    stage2_da_args+=(--stage1_adapter "$STAGE1_ADAPTER")
   fi
   return 0
 }
@@ -321,7 +321,7 @@ stage2_evidence() {
   need "$EVIDENCE_CKPT/manifest.json"
   need "$EVIDENCE_CKPT/adapter/adapter_model.safetensors"
   need "$EVIDENCE_DATA/splits.json"
-  STAGE1_BELIEF_ADAPTER="$EVIDENCE_CKPT/adapter"
+  STAGE1_ADAPTER="$EVIDENCE_CKPT/adapter"
   DA_SPLIT_MAP="$EVIDENCE_DATA/splits.json"
   DA_DATA="$RUN_ROOT/stage2_evidence"
   DA_GRPO_CKPT="$RUN_ROOT/checkpoints/stage2-cer-$DA_REWARD_MODE-v7-untrusted-grpo"

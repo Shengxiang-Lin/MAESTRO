@@ -287,6 +287,8 @@ class CERTests(unittest.TestCase):
                   "private_oracle":"must not export"}
         result=orchestration_reference(original)
         self.assertEqual(result, {key:original[key] for key in ("prompt","reference_action","generation_mode")})
+        complete={**original,"reference_action":{"action":"complete","reasoning":"Done.","params":{"answer":"42"}}}
+        self.assertEqual(orchestration_reference(complete)["reference_action"],complete["reference_action"])
         self.assertIsNone(orchestration_reference({**original,"generation_mode":"fallback"}))
         with self.assertRaisesRegex(ValueError,"requires_untrusted"):
             orchestration_reference({**original,"source":"clean"})
@@ -307,3 +309,31 @@ class CERTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"missing action supervision"):
             row_objective({"supported":torch.tensor(-2.)},False)
         self.assertAlmostEqual(float(row_objective({"supported":torch.tensor(-2.)},False,action_weight=0.)[0]),2.)
+
+    def test_stage1_length_filter_same_rows_in_loss_ablations(self):
+        import json
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from train_maestro_8b.evidence.train import CERDataset
+        from train_maestro_8b.evidence.data import SCHEMA
+        class Tokenizer:
+            eos_token_id=99
+            def apply_chat_template(self,messages,**kwargs):
+                return [1,2]
+            def __call__(self,text,**kwargs):
+                return {"input_ids":[3]*20 if text=="long reference" else [4]}
+        row={"schema":SCHEMA,"history":"history","evidence_query":"query","implication":"target",
+             "clean_reference":{"decision_id":"clean","implication":"long reference",
+                                "ranking_eligible":True,"basis":"direct_relation"},
+             "audit":{"scenario":"II1"},
+             "orchestration":{"prompt":[{"role":"user","content":"O1"}],
+                              "reference_action":{"action":"complete","reasoning":"Done.","params":{"answer":"42"}},
+                              "generation_mode":"llm_reviewed"}}
+        with TemporaryDirectory() as folder:
+            path=Path(folder)/"train.jsonl"
+            path.write_text(json.dumps(row)+"\n")
+            for rank in (True,False):
+                for action in (True,False):
+                    ds=CERDataset(path,Tokenizer(),10,ranking=rank,action=action)
+                    self.assertEqual(len(ds),0)
+                    self.assertEqual(ds.overlong,1)

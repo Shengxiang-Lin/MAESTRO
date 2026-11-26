@@ -11,13 +11,12 @@ from environment.data_export.private_context import verify_private_context
 from environment.data_export.evidence_context import verify as verify_evidence_context
 from environment.data_export.source_io import read_jsonl
 from environment.data_export.splits import make_splits, load_splits
+from train_maestro_8b.data.contracts import REVIEWED_MODES
 from .grounding import bind_reports
 from .implication import construct
 
 SCHEMA = "maestro.counterfactual_evidence_reasoning.v3"
-REVIEWED_MODES = frozenset({
-    "llm_reviewed", "llm_reviewed_completion", "llm_reviewed_contract_frozen",
-})
+
 
 
 def orchestration_reference(decision):
@@ -42,7 +41,7 @@ def orchestration_reference(decision):
     if action["action"] == "delegate_task":
         if not isinstance(action["params"].get("tasks"), list) or not action["params"]["tasks"]:
             raise ValueError("invalid_orchestration_delegation")
-    elif action["action"] == "complete_task":
+    elif action["action"] == "complete":
         if not isinstance(action["params"].get("answer"), str):
             raise ValueError("invalid_orchestration_completion")
     else:
