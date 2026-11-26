@@ -148,6 +148,9 @@ def main(argv=None):
         return 0
     if args.role == "train":
         require_healthy_server(cfg)
+    elif args.role == "serve":
+        from train_maestro_8b.run.flashinfer_compat import patch_flashinfer_fd_exchange
+        patch_flashinfer_fd_exchange()
     # Replace the launcher process; preserve exit status and Ctrl-C signals.
     os.execvpe(cmd[0], cmd, env)
 

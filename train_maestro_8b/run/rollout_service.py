@@ -16,6 +16,8 @@ import subprocess
 import time
 from urllib.request import urlopen
 
+from train_maestro_8b.run.flashinfer_compat import patch_flashinfer_fd_exchange
+
 
 @contextmanager
 def locked(directory: Path):
@@ -130,6 +132,7 @@ def ensure_server(cfg: dict, cmd: list[str], env: dict, directory: Path, *, time
                 "Stop it manually or explicitly set GRPO_AUTO_SERVE=0 for an existing vLLM."
             )
         path.unlink(missing_ok=True)
+        patch_flashinfer_fd_exchange()
         with log.open("ab") as output:
             child = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL,
                                      stdout=output, stderr=subprocess.STDOUT,

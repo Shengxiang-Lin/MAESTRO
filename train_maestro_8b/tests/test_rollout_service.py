@@ -12,6 +12,9 @@ class ManagedRolloutTests(unittest.TestCase):
         self.cfg = {"distributed": {"server_host": "127.0.0.1", "server_port": 8000}}
         self.cmd = ["vllm", "serve", "/model"]
         self.env = {"CUDA_VISIBLE_DEVICES": "0"}
+        compat = patch.object(service, "patch_flashinfer_fd_exchange")
+        self.compat = compat.start()
+        self.addCleanup(compat.stop)
 
     def test_start_and_reuse_healthy_owned_service(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -26,6 +29,7 @@ class ManagedRolloutTests(unittest.TestCase):
                 service.ensure_server(self.cfg, self.cmd, self.env, root, timeout=1)
                 service.ensure_server(self.cfg, self.cmd, self.env, root, timeout=1)
                 spawn.assert_called_once()
+                self.compat.assert_called_once()
                 self.assertTrue(spawn.call_args.kwargs["start_new_session"])
                 self.assertEqual(service.read_state(root / "service.json")["pid"], 123)
                 with self.assertRaisesRegex(RuntimeError, "configuration changed"):
@@ -39,6 +43,7 @@ class ManagedRolloutTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "unmanaged"):
                 service.ensure_server(self.cfg, self.cmd, self.env, Path(tmp), timeout=1)
             spawn.assert_not_called()
+            self.compat.assert_not_called()
             kill.assert_not_called()
 
     def test_startup_failure_cleans_owned_service(self):
