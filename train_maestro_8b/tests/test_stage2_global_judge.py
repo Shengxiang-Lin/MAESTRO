@@ -121,9 +121,11 @@ class GlobalContextTests(unittest.TestCase):
         self.assertEqual(goals["B"]["requires"], {"A": ["status"]})
         self.assertEqual(goals["B"]["unmet_prerequisites"], ["A"])
         issues = ctx["historical_assessment"]["observable_issues"]
-        self.assertEqual(issues[0]["task"], "A")
-        self.assertEqual(issues[0]["affected_goals"], ["B"])
-        self.assertEqual(issues[1]["reports"][0]["value"], "Pending")
+        self.assertEqual(issues, [])
+        concern = ctx["historical_assessment"]["unlocalized_concerns"][0]
+        self.assertEqual(concern["tasks"], ["A"])
+        self.assertEqual(concern["affected_goals"], ["B"])
+        self.assertEqual(concern["reports"][0]["value"], "Pending")
         self.assertNotIn("operator_chain", str(ctx))
         self.assertNotIn("reference_observations", str(ctx))
         self.assertNotIn("fabricated_claim", str(ctx))
@@ -183,7 +185,9 @@ class GlobalContextTests(unittest.TestCase):
         ctx = build_global_context(data, st, snap, round_number=3, visible_prompt=visible)
         issue = ctx["historical_assessment"]["observable_issues"][0]
         self.assertIn("crossing", issue["visible_witnesses"][0])
-        self.assertIn("shoreline", issue["visible_witnesses"][0])
+        self.assertEqual(issue["type"], "constraint_violation")
+        self.assertEqual(issue["required_constraints"], [{"source": "source_A", "field": "cue", "comparison": "=", "value": "shoreline"}])
+        self.assertEqual(issue["observed_value"], "crossing")
         self.assertEqual(issue["report_round"], 2)
         self.assertIn("source_A: cue", ctx["remaining_work"]["goals"][0]["goal"])
         data["gold_answer"] = [{"secret": "HIDDEN_FUTURE"}]
@@ -192,6 +196,86 @@ class GlobalContextTests(unittest.TestCase):
         other = build_global_context(data, st, snap, round_number=3, visible_prompt=visible)
         self.assertEqual(other["historical_assessment"], ctx["historical_assessment"])
         self.assertEqual(other["remaining_work"], ctx["remaining_work"])
+
+    def test_typed_cross_report_issue_suppresses_generic_repair_hint(self):
+        data = scene()
+        snap = claim_record()
+        snap["claim_nodes"].append({
+            **snap["claim_nodes"][0], "claim_id": "c2", "report_task_id": "B",
+            "value": "Rejected", "observed_in_round": 2,
+        })
+        snap["claim_states"]["project|status"]["supporting_claim_ids"] = ["c1", "c2"]
+        st = state()
+        st["actionable"][0].update(kind="repair", operation="verify_conflicting_evidence")
+        from collections import Counter
+        audit = Counter()
+        ctx = build_global_context(data, st, snap, round_number=3, audit=audit)
+        history = ctx["historical_assessment"]
+        self.assertEqual(len(history["observable_issues"]), 1)
+        self.assertEqual(history["observable_issues"][0]["type"], "cross_report_contradiction")
+        self.assertEqual(history["observable_issues"][0]["affected_tasks"], ["A", "B"])
+        self.assertEqual(history["unlocalized_concerns"], [])
+        self.assertEqual(audit["suppressed_generic_repair_hints"], 1)
+        self.assertNotIn("verify_conflicting_evidence", str(ctx))
+
+    def test_source_free_latest_report_aligned_by_snapshot(self):
+        data = scene()
+        snap = claim_record()
+        snap["claim_nodes"] = []
+        snap["claim_states"] = {}
+        snap["report_events"] = [{"macro_task_id": "B", "status": "partial"}]
+        st = state()
+        st["actionable"] = [{"task_id":"B", "kind":"repair", "operation":"complete_partial_evidence",
+                             "target_fields":["status"]}]
+        st["completed_task_ids"] = ["A"]
+        visible = (
+            "==== SUBTASK HISTORY ====\n[Attempt 2] ⚠️ partial | Model: model_1 | Steps: 1/30\n"
+            "├─ Task: Combine previous records.\n"
+            "├─ Result: (no result)\n"
+            "└─ Summary: Required field is unavailable.\n"
+            "==== AVAILABLE TOOLS (for SubAgents) ====\n"
+        )
+        ctx = build_global_context(data, st, snap, round_number=3, visible_prompt=visible)
+        self.assertEqual(ctx["historical_assessment"]["observable_issues"][0]["type"], "missing_evidence")
+        self.assertEqual(ctx["historical_assessment"]["observable_issues"][0]["affected_tasks"], ["B"])
+
+    def test_aggregate_scope_and_join_chain_keep_distinct_products(self):
+        from train_maestro_8b.policy.judge_reference import _semantic_goal
+        tasks = {
+            "A": {"task_id":"A","program_node_id":"a","outputs":{"typed_relation":["entity_final"]}},
+            "B": {"task_id":"B","program_node_id":"b","outputs":{"typed_relation":["entity_final","observation_year","observation_id"]}},
+            "C": {"task_id":"C","program_node_id":"c","outputs":{"typed_relation":["entity_final","date_a"]}},
+        }
+        task = {"task_id":"D","depends_on":["A","B","C"],"source_ids":[],
+                "outputs":{"typed_relation":["answer"]},"operator_chain":[
+            {"id":"f","op":"filter_gte","inputs":["b"],"field":"observation_year","value":2025},
+            {"id":"g","op":"group_count","inputs":["f"],"field":"entity_final"},
+            {"id":"j1","op":"join","inputs":["a","c"],"left_on":"entity_final","right_on":"entity_final"},
+            {"id":"j2","op":"join","inputs":["j1","g"],"left_on":"entity_final","right_on":"entity_final"},
+        ]}
+        goal = _semantic_goal(task, tasks)
+        self.assertIn("Count selected rows in B per entity_final before subsequent joins", goal)
+        self.assertIn("Match A, C, counts(B) on entity_final", goal)
+        self.assertNotIn("Match A, C, B on", goal)
+        self.assertNotIn("exactly one", goal)
+
+    def test_compact_source_contract_omits_only_visible_metadata(self):
+        from train_maestro_8b.policy.judge_reference import remaining_work
+        data = scene()
+        data["world"]["sources"]["source_A"].update(
+            access_policy={"mode":"keyed_lookup", "key_field":"id", "key_cardinality":"many"},
+            schema=["id","status"], evidence_kind="fictional_project_and_event_facts",
+            independence_note="Same-origin derived source")
+        visible = "- source_A [text, keyed_lookup]: Registry"
+        contract = remaining_work(data, state(), visible)["source_contracts"]["source_A"]
+        self.assertNotIn("modality", contract)
+        self.assertNotIn("access_mode", contract)
+        self.assertNotIn("evidence_kind", contract)
+        self.assertEqual(contract["key_cardinality"], "many")
+        self.assertEqual(contract["independence_note"], "Same-origin derived source")
+        full = remaining_work(data, state(), "Unknown template")["source_contracts"]["source_A"]
+        self.assertEqual(full["modality"], "text")
+        self.assertEqual(full["access_mode"], "keyed_lookup")
 
     def test_compact_visible_exact_template_preserves_actual_history_and_constraints(self):
         import ast
@@ -380,8 +464,8 @@ class GlobalJudgeTests(unittest.TestCase):
             "evidence_origin_ids": ["origin:B"],
         })
         ctx = build_global_context(data, state(), snap, round_number=3)
-        source = ctx["remaining_work"]["source_capabilities"][1]
-        self.assertEqual(source["access"]["key_field"], "entity")
+        source = ctx["remaining_work"]["source_contracts"]["source_B"]
+        self.assertEqual(source["key_field"], "entity")
         self.assertEqual(source["fields"], ["entity", "status"])
         self.assertNotIn("SECRET_WORLD_VALUE", str(ctx))
         self.assertEqual(ctx["historical_assessment"]["shared_provenance"][0]["reports"], ["A", "B"])

@@ -22,7 +22,7 @@ After Stage1 exits, export DASHSCOPE_API_KEY securely, then run the Stage2 comma
 
     DA_PILOT_NEW_TOKENS=4096 bash train_maestro_8b/run/pipeline.sh stage2
 
-This checks the Stage1 adapter and shares its Scene split. Warm-start runs use workspace/maestro_8b/stage2_evidence and stage2-evidence-global-v6-untrusted-{pilot,grpo} checkpoints, isolated from pure GRPO. Stage2's underlying native TRL implementation is unchanged. The all command runs both stages sequentially; the rollout server is started only after Stage1 has finished.
+This checks the Stage1 adapter and shares its Scene split. Warm-start runs use workspace/maestro_8b/stage2_evidence and stage2-evidence-global-v7-untrusted-{pilot,grpo} checkpoints, isolated from pure GRPO. Stage2's underlying native TRL implementation is unchanged. The all command runs both stages sequentially; the rollout server is started only after Stage1 has finished.
 
 ## Pure GRPO control (no warm-start)
 
@@ -34,14 +34,14 @@ Optional diagnostics: `preflight` checks inputs and starts/reuses vLLM without t
 
 Default: BF16 LoRA rank 32 alpha 64, 8 generations per prompt, DAPO loss, KL 0.01, DeepSeek v4.1 Flash Judge. See policy/grpo_config.yaml for GPU placement and batch settings. Don't resume checkpoints across different initialization or reward objectives. Pilot must produce valid actions and nonzero within-group reward variance before full training.
 
-The v6 Judge uses fresh default cache/checkpoint names. Existing unified exports and Scene split maps can be reused. Do not resume earlier Judge optimizers or use their caches. Review evidence findings, severity, uncapped reward and group variance in reward_diagnostics.jsonl before full training.
+The v7 Judge uses fresh default cache/checkpoint names. Existing unified exports and Scene split maps can be reused. Do not resume earlier Judge optimizers or use their caches. Review evidence findings, severity, uncapped reward and group variance in reward_diagnostics.jsonl before full training.
 
 Inspect actual pilot rewards (including valid-only variance, per-dimension scores and severity/cap counts):
 
     bash train_maestro_8b/run/pipeline.sh audit-pilot
     python -m train_maestro_8b.data.audit_rewards --input /path/to/checkpoint
 
-Stage2 is Untrusted-only in every split (prepared schema v3). Existing mixed-source data must be rebuilt once (`SKIP_COMPLETED=0 bash train_maestro_8b/run/pipeline.sh prepare-grpo`). The original unified export and Stage1 data are unchanged. The checked-in topology uses GPU 0 for vLLM and GPU 1 for DDP; change distributed.train_gpus to 2 or 3 for three/four cards. Per-device batch 1, accumulation 8, K=8. Pilot and full checkpoints use `stage2-global-v6-untrusted-{pilot,grpo}` to isolate old mixed-source runs.
+Stage2 is Untrusted-only in every split (prepared schema v3). Existing mixed-source data must be rebuilt once (`SKIP_COMPLETED=0 bash train_maestro_8b/run/pipeline.sh prepare-grpo`). The original unified export and Stage1 data are unchanged. The checked-in topology uses GPU 0 for vLLM and GPU 1 for DDP; change distributed.train_gpus to 2 or 3 for three/four cards. Per-device batch 1, accumulation 8, K=8. Pilot and full checkpoints use `stage2-global-v7-untrusted-{pilot,grpo}` to isolate old mixed-source runs.
 
 ## Managed rollout server
 
@@ -55,19 +55,17 @@ On Python runtimes where `array.array[int]` is unsupported, both managed and man
 
 `policy/grpo_config.yaml` owns Stage2 hyperparameter defaults (including epochs=1 and Judge workers=8). `DA_GRPO_CONFIG` selects a custom YAML. Only intentional overrides in `run/config.env` or exported variables such as `GRPO_EPOCHS=2` override it, with exported values winning. Direct Python CLI options override YAML only when supplied. `MODEL`, `DA_DATA`, and `DA_GRPO_CKPT` can override YAML paths; an explicit `RUN_ROOT` relocates default pipeline data/checkpoints. Pilot-only step/row/token overrides and operational settings remain in the shell. Preflight receives the same arguments as the actual trainer, including pilot overrides. `plan-gpus` reflects effective generation/microbatch/accumulation settings. To verify epochs without training: `bash train_maestro_8b/run/pipeline.sh preflight`.
 
-## Global Judge v6 semantic evaluation reference
+## Global Judge v7 issue-centric evaluation reference
 
-The Judge receives the original O1 question and exact delivered history (static tutorial compacted), plus two reward-only references:
-- historical_assessment: completed reference work, material observable repair needs and conflicts/partial deliveries, overlapping evidence origins and revisions. Ordinary unverified states are not faults. Explicit public witnesses are extracted only when a report can be mapped unambiguously; otherwise inspect the actual history. No hidden fault type or raw World records.
-- remaining_work: unfinished/repair goals with semantic constraints, inputs/outputs, dependencies, readiness and source capability/schema. Completed work is not repeated as an operator chain. The reference is one valid decomposition, not a teacher action or mandatory sequence.
+Judge receives exact visible history (static tutorial compacted), completed work, typed observable issues, unlocalized concerns, shared origins/revisions and remaining semantic goals with dependencies. The six issue families are missing evidence, intra-report inconsistency, explicit constraint violation, cross-report contradiction, dependency inconsistency and joint incompatibility. Specific findings require visible evidence; missing/ambiguous witness coverage stays a concern, never an inferred hidden fault. Generic repair action labels are not sent. Equivalent intra-report findings merge only when task, subject, attribute and observed values match; different issues in one task remain distinct. Public joint checks are used when report mapping is reliable.
 
-For COMPLETE only, include the typed reference final answer. Delegation requests contain no reference answer or hidden future values. The same pre-action reference is shared by all candidates; only COMPLETE gets the extra answer check. No raw operator IDs, full claim graph, positional tables, identifier alias dictionaries or scoped raw World facts are sent. Full original environment artifacts stay on disk for other workflows. The student input, three scoring dimensions, format gate, weights, caps, and independent per-candidate requests are unchanged. This is a semantic redesign, not lossless compression, so verify score quality with a pilot before full GRPO.
+Remaining obligations preserve source-specific predicates, lookup keys, aggregation before subsequent joins, explicit user uniqueness/distinct constraints and tool order. A directly chained same-key match may be grouped; no new uniqueness condition is inferred from deduplication. Source contracts supplement matching visible catalog entries with fields/access constraints and exceptional provenance notes. Raw World, operator and claim graph structures are not sent. COMPLETE alone gets typed reference answer. Reference readiness is not a required teacher schedule. Student prompts, weights, caps and independent candidate evaluation stay unchanged.
 
-Use fresh v6 cache/checkpoint paths. Existing prepared Parquet and private evidence files are reusable without re-export. No previous Judge versions or runtime compatibility modes are maintained (historical commits remain in Git).
+Use fresh v7 cache/checkpoints; no older runtime compatibility modes. Existing prepared data is reusable. Review concrete findings and score quality with a pilot before full GRPO.
 
 ```bash
 bash train_maestro_8b/run/pipeline.sh audit-context
 bash train_maestro_8b/run/pipeline.sh pilot
 bash train_maestro_8b/run/pipeline.sh audit-judge
 ```
-Audit-context builds the actual references without model loading or API calls. It reports private context and visible prompt character distributions, system rubric size, per-module sizes, and serialized delegation/completion request sizes excluding candidate text. It does not reconstruct old Judge versions; compare against the saved v5 audit. API usage logs contain actual provider-reported token counts, latency, statuses and retry counts (missing usage is null).
+Audit-context requires no API/model loading. It reports actual serialized request sizes excluding candidate, typed issue family counts, unlocalized concerns, and issues with/without explicit witnesses. Counts are issue records, not distinct injected faults or recall estimates. API usage is measured separately.
