@@ -98,6 +98,7 @@ Usage: bash train_maestro_8b/run/pipeline.sh COMMAND
   pilot          Stage2 smoke test
   grpo           Stage2 preflight + auto rollout server + GRPO (pure unless adapter set)
   audit-pilot    Inspect recent rewards
+  audit-context  Inspect raw/compact Judge context lengths without starting vLLM
   audit-judge    Summarize measured Judge API token usage
   status         Show checkpoints
 Stage1: BELIEF_DATA, BELIEF_CKPT, BELIEF_MAX_LENGTH, BELIEF_LR,
@@ -344,6 +345,7 @@ case "${1:-help}" in
   grpo) stage2_da_grpo ;;
   judge) stage2_da_judge ;;
   audit-pilot) python -m train_maestro_8b.data.audit_rewards --input "$DA_PILOT_CKPT" ;;
+  audit-context) init_stage2_da_args; stage2_da_check "${stage2_da_args[@]}" --output_dir "$DA_GRPO_CKPT" ;;
   audit-judge) python -m train_maestro_8b.data.audit_judge_usage --cache "$GRPO_JUDGE_CACHE_JSONL" ;;
   status) status ;;
   help|-h|--help) usage ;;

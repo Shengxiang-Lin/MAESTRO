@@ -323,6 +323,43 @@ class GlobalJudgeTests(unittest.TestCase):
         self.assertNotIn("PRIVATE_ORACLE_NEVER_SEND", str(judge.calls))
         self.assertEqual([json.loads(x) for x in judge.calls[0][1]], [json.loads(candidate)])
 
+    def test_usage_keeps_billable_retries_and_missing_usage_distinct(self):
+        from train_maestro_8b.policy.semantic_judge import SemanticJudge
+        from train_maestro_8b.data.audit_judge_usage import summarize
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"TEST_JUDGE_KEY": "token"}):
+            cache = Path(temp) / "global.rank01.jsonl"
+            judge = SemanticJudge(
+                model="fake", base_url="https://localhost/v1", api_key_env="TEST_JUDGE_KEY",
+                retries=2, cache_path=str(cache), rubric_version=RUBRIC_VERSION,
+                system_rubric="rubric", response_parser=parse_global_judge_response,
+                user_payload=lambda prompt, candidate: {"prompt": prompt, "candidate": candidate},
+            )
+            class FakeResponse:
+                def __init__(self, payload):
+                    self.payload = payload
+                def raise_for_status(self):
+                    pass
+                def json(self):
+                    return self.payload
+            import requests
+            attempts = [
+                requests.Timeout("timeout"),
+                FakeResponse({"choices": [{"message": {"content": "invalid"}}],
+                              "usage": {"prompt_tokens": 100, "completion_tokens": 5, "total_tokens": 105}}),
+                FakeResponse({"choices": [{"message": {"content": response()}}],
+                              "usage": {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120}}),
+            ]
+            with patch("train_maestro_8b.policy.semantic_judge.requests.post", side_effect=attempts), \
+                 patch("train_maestro_8b.policy.semantic_judge.time.sleep"):
+                judge.score_many("private prompt", ["candidate"])
+            result = summarize(Path(temp) / "global.jsonl")
+            self.assertEqual(result["http_attempts"], 3)
+            self.assertEqual(result["prompt_tokens"]["sum"], 200)
+            self.assertEqual(result["prompt_tokens"]["missing_attempts"], 1)
+            self.assertEqual(result["total_tokens"]["sum"], 225)
+            self.assertEqual(result["status_counts"]["success"], 1)
+            self.assertNotIn("private prompt", cache.with_suffix(".usage.jsonl").read_text())
+
     def test_api_request_contains_reference_not_teacher_or_hidden_fault_label(self):
         with tempfile.TemporaryDirectory() as temp, patch.dict(
             os.environ, {"TEST_JUDGE_KEY": "token"},

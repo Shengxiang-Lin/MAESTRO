@@ -296,7 +296,7 @@ def load_global_contexts(*, scenes_path: str | Path,
         "mean_private_context_chars": round(sum(context_chars) / max(1, len(context_chars))),
         "private_context_chars": lengths(context_chars),
         "wire_context_chars": lengths(wire_chars),
-        "mean_context_savings_pct": round(100 * (1 - sum(wire_chars) / max(1, sum(context_chars))), 2),
+        "mean_context_savings_pct": round(100 * (1 - sum(wire_chars) / sum(context_chars)), 2) if context_chars else 0.0,
         "main_visible_prompt_chars": lengths(visible_chars),
         "context_module_chars": {name: {k: lengths(v) for k, v in stats.items()}
                                  for name, stats in modules.items()},

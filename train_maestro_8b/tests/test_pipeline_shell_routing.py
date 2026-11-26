@@ -65,6 +65,7 @@ class PipelineShellRoutingTests(unittest.TestCase):
             env.pop("GRPO_JUDGE_MODEL", None)
             for action, expected in (
                 ("preflight", "--check"),
+                ("audit-context", "--check"),
                 ("judge", "--test_judge"),
                 ("pilot", "--max_train_rows"),
                 ("grpo", "--epochs"),

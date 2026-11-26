@@ -245,6 +245,13 @@ def run(args):
         print("[MAESTRO/Stage2] global-v3 Judge HTTP OK: " +
               json.dumps(result, ensure_ascii=False), flush=True)
         return
+    if args.resume_from_checkpoint:
+        from train_maestro_8b.policy.global_judge import RUBRIC_VERSION
+        checkpoint = Path(args.resume_from_checkpoint).expanduser().resolve()
+        for folder in (checkpoint, checkpoint.parent):
+            manifest = folder / "stage2_da_training.json"
+            if manifest.is_file() and json.loads(manifest.read_text(encoding="utf-8")).get("rubric_version") != RUBRIC_VERSION:
+                raise ValueError("Cannot resume an optimizer trained with a different Judge rubric; start a fresh v3 run")
     print("[MAESTRO/Stage2] backend=Unsloth+TRL/vLLM; risk_head=off; "
           "reward=global-v3; formatter=Qwen3_chat_template", flush=True)
     train_stage2(
