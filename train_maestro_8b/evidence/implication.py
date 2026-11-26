@@ -78,7 +78,7 @@ def delivery(sides, tasks, tid):
         rows = view._public_rows_for(tid) if isinstance(result, str) and result.strip() else None
         missing = sorted(f for f in fields if rows and all(f in x and x[f] is None for x in rows))
         present = sorted(f for f in fields if rows and all(f in x and x[f] is not None for x in rows))
-        if status == "missing" or not result:
+        if status == "missing" or not isinstance(result, str) or not result.strip():
             answer = "No usable final Result was delivered for this investigation. The requested findings cannot be established from this handoff."
             meaning = ("missing",)
         elif status in ("done", "partial") and isinstance(result, str):
@@ -112,39 +112,52 @@ def scope(sides, tasks, tid):
     bad = PublicReports(tasks, sides[1]["reports"])
     if not bad._visible_scope_issue(tid):
         return None
+    by_field = {}
     for op in task.get("operator_chain", []):
         kind, field, limit = op.get("op"), op.get("field"), op.get("value")
-        if kind not in ("filter_eq", "filter_gte") or not field:
-            continue
+        if kind in ("filter_eq", "filter_gte") and isinstance(field, str) and type(limit) in (str, int, float):
+            pair = (kind, limit)
+            if pair not in by_field.setdefault(field, []):
+                by_field[field].append(pair)
+    for field, predicates in by_field.items():
         answers, meanings = [], []
+        def satisfies(x, p):
+            kind, limit = p
+            return x == limit if kind == "filter_eq" else (
+                type(x) in (int, float) and type(limit) in (int, float) and x >= limit)
         for side in sides:
             view = PublicReports(tasks, side["reports"])
             report = side["reports"][tid]
             instruction = report["task_instruction"].casefold().replace("_", " ")
-            if field.replace("_", " ").casefold() not in instruction or not re.search(
-                    r"(?<![\w.])" + re.escape(str(limit).casefold()) + r"(?![\w.])", instruction):
+            if (field.replace("_", " ").casefold() not in instruction
+                    or any(not re.search(r"(?<![\w.])" + re.escape(str(limit).casefold()) + r"(?![\w.])", instruction)
+                           for _, limit in predicates)):
                 answers.append(None); meanings.append(None); continue
-            if kind == "filter_gte" and not any(p in instruction for p in (
+            if any(k == "filter_gte" for k, _ in predicates) and not any(p in instruction for p in (
                     "at least", "greater than or equal", "no less than", "not less than", ">=", "or more", "minimum")):
                 answers.append(None); meanings.append(None); continue
-            if kind == "filter_eq" and not any(p in instruction for p in ("equal", "equals", "=", "matching", "match")):
+            if any(k == "filter_eq" for k, _ in predicates) and not any(p in instruction for p in ("equal", "equals", "=", "matching", "match")):
                 answers.append(None); meanings.append(None); continue
             vals = [x[field] for x in (view._public_rows_for(tid) or []) if x.get(field) is not None]
             vals += public_filter_values(work_text(report), field)
-            vals = sorted({dump(x) for x in vals})
-            if not vals:
+            values = [json.loads(v) for v in sorted({dump(x) for x in vals})]
+            if not values:
                 answers.append(None); meanings.append(None); continue
-            values = [json.loads(v) for v in vals]
-            flags = [x == limit if kind == "filter_eq" else (
-                type(x) in (int, float) and type(limit) in (int, float) and x >= limit) for x in values]
-            relation = "equals" if kind == "filter_eq" else "is at least"
-            conclusion = "All explicitly reported values satisfy this predicate." if all(flags) else "At least one explicitly reported value violates this predicate."
-            answers.append(f"The assignment requires {field.replace('_', ' ')} {relation} {dump(limit)}. The report states {dump(values)}. {conclusion}")
-            meanings.append(tuple(flags))
-        if meanings[1] is not None and not all(meanings[1]):
-            query = f"Compare the explicitly reported {field.replace('_', ' ')} values in {label(sides[0], tid)} with its assigned filter. What follows from the delivered evidence?"
+            # A field can be filtered by different values in different sources.
+            # Without source binding we can only disprove a value that fails
+            # EVERY assigned predicate, not one that fails an unrelated filter.
+            invalid = [v for v in values if not any(satisfies(v, p) for p in predicates)]
+            requirements = " or ".join(("equals " if k == "filter_eq" else "is at least ") + dump(v) for k,v in predicates)
+            conclusion = (f"{dump(invalid)} satisfy none of the assigned predicates." if invalid else
+                          "Every explicitly reported value satisfies at least one of the assigned predicates.")
+            if len(predicates) > 1:
+                conclusion += " This comparison alone does not establish each value's source-specific scope."
+            answers.append(f"The assignment filters {field.replace('_', ' ')} with the requirement {requirements}. The reported values are {dump(values)}. {conclusion}")
+            meanings.append((bool(invalid), tuple(dump(x) for x in values)))
+        if meanings[1] is not None and meanings[1][0]:
+            query = f"Compare the explicitly reported {field.replace('_', ' ')} values in {label(sides[0], tid)} with its assigned filter requirements. What follows from the delivered evidence?"
             ex = example(query, answers, meanings, "scope")
-            ex["contrastive_eligible"] = bool(meanings[0] and all(meanings[0]))
+            ex["contrastive_eligible"] = bool(meanings[0] and not meanings[0][0])
             return ex
     return None
 
@@ -165,7 +178,7 @@ def local_consistency(sides, tasks, tid):
     answers = [factual(reason(s)) for s in sides]
     if not answers[1]:
         return None
-    query = f"Compare the Result, Summary and trace of {label(sides[0], tid)}. Explain any explicitly demonstrated inconsistency using the reported facts, without proposing an action."
+    query = f"Compare the Result, Summary and trace of {label(sides[0], tid)}. Explain one explicitly demonstrated inconsistency using the reported facts, without proposing an action."
     ex = example(query, answers, [None, None], "local_consistency")
     return ex
 
@@ -195,7 +208,7 @@ def cross_claim(sides, tasks, tid, refs, snapshot):
                     source_id=sources[0] if len(sources) == 1 else None)
                 found = {dump(n["value"]) for n in nodes
                          if (n["subject"], n["attribute"], n["valid_scope"]) == identity
-                         and n.get("surface") == "result" and n.get("value") is not None}
+                         and n.get("surface") in ("result", "summary") and n.get("value") is not None}
                 if len(found) != 1:
                     break
                 values.append(next(iter(found)))

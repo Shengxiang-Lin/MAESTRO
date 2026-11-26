@@ -38,7 +38,7 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
         raise ValueError("non_unique_fault_pair")
     split = load_splits(Path(split_map), scenes) if split_map else make_splits(scenes, seed=seed)
     mapping = split["scene_to_split"]
-    by_scenario, by_split = defaultdict(Counter), defaultdict(Counter)
+    by_scenario, by_split, by_split_scenario = defaultdict(Counter), defaultdict(Counter), defaultdict(Counter)
     rows = defaultdict(list)
     seen = set()
     from tqdm.auto import tqdm
@@ -57,7 +57,7 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
         tid = info["macro_task_id"]
         scenario = (case["untrusted"].get("observable_scenario") or {}).get("scenario_id") or "unknown"
         split_name = mapping[sid]
-        counters = (by_scenario[scenario], by_split[split_name])
+        counters = (by_scenario[scenario], by_split[split_name], by_split_scenario[f'{split_name}/{scenario}'])
         def add(key, n=1):
             for counter in counters:
                 counter[key] += n
@@ -100,6 +100,8 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
                          "witness_report_refs": sorted({(r["round"], r["task_id"]) for i in issues for r in i.get("report_refs", [])})}}
         rows[split_name].append(row)
         add("exported_rows"); add("prediction_targets", len(contexts)); add("ranking_pairs", int(ranking))
+        add("prediction_only_rows", int(not ranking)); add("clean_targets", int(bool(ex["answers"][0])))
+        add("untrusted_targets", int(bool(ex["answers"][1])))
         add("method:" + ex["method"])
     if len(seen) != len(pairs) or seen != set(sidecars):
         raise ValueError("missing_published_pair")
@@ -112,8 +114,17 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
                "manifest_sha256": sha256((source / "manifest.json").read_bytes()).hexdigest(),
                "original_pairs": len(pairs), "counts": {k: len(rows[k]) for k in ("train", "val", "test")},
                "coverage_by_scenario": {k: dict(v) for k, v in sorted(by_scenario.items())},
-               "coverage_by_split": {k: dict(v) for k, v in sorted(by_split.items())}}
-    for name, obj in (("summary.json", summary), ("splits.json", split)):
+               "coverage_by_split": {k: dict(v) for k, v in sorted(by_split.items())},
+               "coverage_by_split_and_scenario": {k: dict(v) for k, v in sorted(by_split_scenario.items())}}
+    # Deterministic train-only inspection samples; never expose held-out answers
+    # in the preview used for method tuning.
+    import random
+    rng = random.Random(seed)
+    grouped = defaultdict(list)
+    for row in rows["train"]:
+        grouped[row["audit"]["scenario"]].append(row)
+    preview = {k: rng.sample(v, min(3, len(v))) for k, v in sorted(grouped.items())}
+    for name, obj in (("summary.json", summary), ("splits.json", split), ("examples.json", preview)):
         (output / name).write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(summary, ensure_ascii=False, indent=2), flush=True)
     if any(not rows[k] for k in ("train", "val", "test")):
