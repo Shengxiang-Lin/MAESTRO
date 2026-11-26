@@ -13,7 +13,7 @@ from train_maestro_8b.policy.global_judge_context import SCHEMA as CONTEXT_SCHEM
 from train_maestro_8b.policy.semantic_judge import SemanticJudge
 from train_maestro_8b.policy.judge_context_wire import encode_context
 
-RUBRIC_VERSION = "maestro.global_evidence_orchestration_judge.v3"
+RUBRIC_VERSION = "maestro.global_evidence_orchestration_judge.v4"
 DIMENSIONS = {
     "task_tool_alignment": 0.15,
     "evidence_awareness": 0.35,
@@ -59,7 +59,20 @@ recovery_reference may index claim_states via observable_issue_state_rows
 (the insufficient states) and currently_feasible_goals via
 candidate_repair_goal_rows (repair goals). Indices are zero-based in the
 original row order, whether represented as lists or tables. Reference repair
-rows are not mandatory actions. No facts or visibility boundaries change.
+rows are not mandatory actions. Encoding itself preserves the supplied facts.
+
+REFERENCE SCOPE (evaluator only, not Main observations)
+Every publicly available source remains listed, but some keyed lookup sources
+provide only rows associated with keys visible before this decision, or no
+rows until a key is known. reference_scope gives total and included row
+counts. Omitted rows are UNKNOWN to this request, not absent from the source.
+Do not penalize an alternative lookup or combined retrieve-then-derive plan
+merely because its rows are omitted. Use source schema/access policy, visible
+prerequisites and task semantics to assess feasibility. Do not assume a
+specific unseen outcome. For scoped rows, value_columns names the fields of
+any values array in order; otherwise values is a named object. Source metadata
+may be in source_catalog; evidence_kind/independence_note clarify provenance.
+Private reference rows and final answer still never establish Main visibility.
 
 ASSESS BEFORE SCORING (return concise factual findings)
 1. Identify the objective and relevant delivered claims/relations.
