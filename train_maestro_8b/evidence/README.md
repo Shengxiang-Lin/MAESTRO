@@ -32,3 +32,5 @@ regeneration or LLM calls are required. clean_val.jsonl and clean_test.jsonl
 contain separate grounded held-out reference examples for future evaluation;
 the trainer does not consume these files. Validation reports Untrusted NLL,
 one-way pair accuracy and margin, not free-generation exact match or task success.
+
+Natural delivery parsing accepts complete counted/bulleted candidate sets, explicit entity-bound observation lists, and whole short entity labels. A verbatim opaque Result reference is separately audited as literal_delivery; it is never sufficient for ranking. Explicit identical ratio assignments can support a direct comparison independently of report formatting. No upstream key or missing filter value is filled from task instructions alone.

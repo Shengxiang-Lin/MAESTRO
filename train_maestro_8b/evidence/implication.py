@@ -19,7 +19,8 @@ from environment.untrusted.reporting.work_evidence import (
 
 
 from .public_comparison import (dump, returned_statement, clean_summary_statement,
-    consistent_identifier_summary, typed_summary_agreement, reported_lookup_key, claimed_filter_process)
+    consistent_identifier_summary, typed_summary_agreement, reported_lookup_key, claimed_filter_process,
+    result_projection, literal_result_reference, assigned_ratio_comparison)
 
 
 
@@ -136,11 +137,12 @@ def scope(sides, tasks, tid):
                            for _, limit in predicates)):
                 answers.append(None); meanings.append(None); continue
             if any(k == "filter_gte" for k, _ in predicates) and not any(p in instruction for p in (
-                    "at least", "greater than or equal", "no less than", "not less than", ">=", "or more", "minimum")):
+                    "at least", "greater than or equal", "no less than", "not less than", ">=", "or more", "minimum", "or later", "onwards", "or after", "in or after")):
                 answers.append(None); meanings.append(None); continue
-            if any(k == "filter_eq" for k, _ in predicates) and not any(p in instruction for p in ("equal", "equals", "=", "matching", "match")):
+            if any(k == "filter_eq" for k, _ in predicates) and not any(p in instruction for p in ("equal", "equals", "=", "matching", "match", " is ", " with ", " where ", "having")):
                 answers.append(None); meanings.append(None); continue
-            vals = [x[field] for x in (view._public_rows_for(tid) or []) if x.get(field) is not None]
+            projected = result_projection(report, task["outputs"]["typed_relation"])
+            vals = [x[field] for x in (view._public_rows_for(tid) or projected or []) if x.get(field) is not None]
             vals += public_filter_values(work_text(report), field)
             values = [json.loads(v) for v in sorted({dump(x) for x in vals})]
             if not values:
@@ -168,15 +170,23 @@ def scope(sides, tasks, tid):
                 fields = task["outputs"]["typed_relation"]
                 statements, rows = zip(*(returned_statement(s["reports"][tid], fields) for s in sides))
                 process = claimed_filter_process(sides[0]["reports"][tid], field, predicates)
-                clean = " ".join(x for x in (statements[0], process) if x)
+                raw_reference = literal_result_reference(sides[0]["reports"][tid]) if not statements[0] else None
+                clean = " ".join(x for x in (statements[0] or raw_reference, process) if x)
+                if clean:
+                    clean += " The Result or stated procedure alone does not establish each retained record\u0027s filter value."
                 if clean:
                     ex["answers"][0] = clean
-                    ex["reference_basis"] = "reported_projection" if statements[0] else "reported_process"
+                    ex["reference_basis"] = "reported_projection" if statements[0] else ("literal_delivery" if raw_reference else "reported_process")
                 if statements[0] and statements[1]:
                     ex["answers"][1] = statements[1] + " " + answers[1]
                     ex["contrastive_eligible"] = rows[0] != rows[1]
                     query += " Include the delivered Result and distinguish the reported procedure from the actual field values."
                     ex["query"] = query
+                elif clean:
+                    bad_delivery = statements[1] or literal_result_reference(sides[1]["reports"][tid])
+                    if bad_delivery:
+                        ex["answers"][1] = bad_delivery + " " + answers[1]
+                    ex["query"] += " Describe the delivered Result and distinguish it from independently verified filter values."
             return ex
     return None
 
@@ -230,6 +240,10 @@ def local_consistency(sides, tasks, tid):
         ex["contrastive_eligible"] = True
         ex["reference_basis"] = "direct_relation"
         return ex
+    ratio = assigned_ratio_comparison(reports, fields)
+    if ratio:
+        query = f"Recompute the ratio explicitly assigned in {label(sides[0], tid)} and compare it with the delivered Result."
+        return example(query, ratio, [True, False], "local_assigned_ratio")
     # For local arithmetic whose operands also exist in the delivered
     # prefix, reuse the same public derivation as joint evidence learning.
     # No private product or guessed operands are consulted.
@@ -317,6 +331,10 @@ def lookup(sides, tasks, tid, refs):
             report = side["reports"][tid]
             incoming = view._public_key_values(parent, field)
             outgoing = view._public_key_values(tid, op["source_key_field"]) or view._public_key_values(tid, field)
+            projected = result_projection(report, task["outputs"]["typed_relation"])
+            if not outgoing and projected:
+                outgoing = {str(row[key]) for row in projected for key in (op["source_key_field"], field)
+                            if key in row and row[key] is not None}
             explicit = public_lookup_keys(work_text(report), field)
             if outgoing and explicit and outgoing != explicit:
                 answers.append(None); meanings.append(None); continue
@@ -340,10 +358,20 @@ def lookup(sides, tasks, tid, refs):
                 if statements[0]:
                     ex["answers"][0] = statements[0] + " The projected output alone does not establish the returned lookup key."
                     ex["reference_basis"] = "reported_projection"
+                else:
+                    raw = literal_result_reference(sides[0]["reports"][tid])
+                    if raw:
+                        ex["answers"][0] = raw + " This quoted delivery alone is not a verified binding to the upstream lookup key."
+                        ex["reference_basis"] = "literal_delivery"
                 if statements[0] and statements[1]:
                     ex["answers"][1] = statements[1] + " " + answers[1]
                     ex["query"] += " Include the actual delivered Result and distinguish the lookup request from the returned identity."
                     ex["contrastive_eligible"] = rows[0] != rows[1]
+                if ex["answers"][0] and not statements[0]:
+                    bad_delivery = statements[1] or literal_result_reference(sides[1]["reports"][tid])
+                    if bad_delivery:
+                        ex["answers"][1] = bad_delivery + " " + answers[1]
+                    ex["query"] += " Describe the delivered Result as well as any explicitly established key relationship."
             return ex
     return None
 
