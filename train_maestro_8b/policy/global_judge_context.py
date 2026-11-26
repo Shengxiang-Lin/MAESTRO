@@ -14,6 +14,8 @@ from collections import Counter
 import json
 from pathlib import Path
 
+from train_maestro_8b.policy.judge_context_wire import compact_json, encode_context
+
 SCHEMA = "maestro.global_evidence_context.v2"
 CLAIM_SCHEMA = "claim_source_dependency"
 _CLAIM_FIELDS = (
@@ -265,11 +267,39 @@ def load_global_contexts(*, scenes_path: str | Path,
         )
     if len(contexts) != len(rows):
         raise ValueError("Duplicate Global Judge sample_id")
-    context_chars = [len(json.dumps(ctx, ensure_ascii=False, separators=(",", ":")))
-                     for ctx in contexts.values()]
+    context_chars = [len(compact_json(ctx)) for ctx in contexts.values()]
+    wire_chars, modules, visible_chars = [], {}, []
+    for row in rows:
+        meta = json.loads(row["extra_info_json"])
+        ctx = contexts[meta["sample_id"]]
+        wire = encode_context(ctx)
+        wire_chars.append(len(compact_json(wire)))
+        visible_chars.append(sum(len(m.get("content", "")) for m in row.get("prompt", [])))
+        for name, value in ctx.items():
+            if name in ("schema", "decision_round"):
+                continue
+            stats = modules.setdefault(name, {"raw": [], "wire": []})
+            stats["raw"].append(len(compact_json(value)))
+            stats["wire"].append(len(compact_json(wire[name])))
+        stats = modules.setdefault("identifier_aliases", {"raw": [], "wire": []})
+        stats["raw"].append(0)
+        stats["wire"].append(len(compact_json(wire.get("identifier_aliases", {}))))
+    def lengths(values):
+        ordered = sorted(values)
+        n = len(ordered)
+        return {"mean": round(sum(ordered) / max(1, n)),
+                "p50": ordered[(n - 1) // 2] if n else 0,
+                "p95": ordered[(95 * n + 99) // 100 - 1] if n else 0,
+                "max": max(ordered, default=0)}
     return contexts, {
         "max_private_context_chars": max(context_chars, default=0),
         "mean_private_context_chars": round(sum(context_chars) / max(1, len(context_chars))),
+        "private_context_chars": lengths(context_chars),
+        "wire_context_chars": lengths(wire_chars),
+        "mean_context_savings_pct": round(100 * (1 - sum(wire_chars) / sum(context_chars)), 2) if context_chars else 0.0,
+        "main_visible_prompt_chars": lengths(visible_chars),
+        "context_module_chars": {name: {k: lengths(v) for k, v in stats.items()}
+                                 for name, stats in modules.items()},
         "rows": len(contexts), "claim_snapshots": len(snapshots),
         "source_scenes": len(scenes), **dict(count),
     }

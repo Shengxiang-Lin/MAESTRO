@@ -11,8 +11,9 @@ import json
 
 from train_maestro_8b.policy.global_judge_context import SCHEMA as CONTEXT_SCHEMA
 from train_maestro_8b.policy.semantic_judge import SemanticJudge
+from train_maestro_8b.policy.judge_context_wire import encode_context
 
-RUBRIC_VERSION = "maestro.global_evidence_orchestration_judge.v2"
+RUBRIC_VERSION = "maestro.global_evidence_orchestration_judge.v3"
 DIMENSIONS = {
     "task_tool_alignment": 0.15,
     "evidence_awareness": 0.35,
@@ -46,6 +47,19 @@ INFORMATION BOUNDARY
   infer a fault from private disagreement alone. No future recovery occurred.
   A source not yet reported can be requested if available. Uncertain or
   unsupported alternatives require calibrated judgment, not automatic failure.
+
+CONTEXT ENCODING
+The private context may use compact tables: columns names the fields, each
+rows array is one record in that order, and omitted pairs [row,column] mark
+absent rather than null fields (zero-based). Ordinary JSON lists also occur.
+identifier_aliases maps short @id identifiers to exact original IDs; use
+this mapping to match origins, reports, facts and edges across tables and
+the visible prompt. Aliases are references, not new evidence.
+recovery_reference may index claim_states via observable_issue_state_rows
+(the insufficient states) and currently_feasible_goals via
+candidate_repair_goal_rows (repair goals). Indices are zero-based in the
+original row order, whether represented as lists or tables. Reference repair
+rows are not mandatory actions. No facts or visibility boundaries change.
 
 ASSESS BEFORE SCORING (return concise factual findings)
 1. Identify the objective and relevant delivered claims/relations.
@@ -207,7 +221,7 @@ def build_global_judge_prompt(visible_prompt: str, context: dict) -> str:
         raise ValueError("Global Judge requires complete private global context")
     return json.dumps({
         "main_visible_prompt": visible_prompt,
-        "evaluator_only_global_context": context,
+        "evaluator_only_global_context": encode_context(context),
     }, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 

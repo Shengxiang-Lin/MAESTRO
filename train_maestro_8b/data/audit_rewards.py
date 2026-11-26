@@ -1,4 +1,4 @@
-"""Inspect actual Global Judge v2 rollout rewards, not teacher similarity.
+"""Inspect actual Global Judge v3 rollout rewards, not teacher similarity.
 
 Run with a checkpoint directory or an explicit reward_diagnostics JSONL.
 No LLM/GPU calls. Variance measures preference signal, not scoring accuracy.
@@ -31,7 +31,7 @@ def audit_diagnostics(path: str | Path) -> dict:
                     continue
                 row = json.loads(line)
                 if row.get("rubric_version") != RUBRIC_VERSION:
-                    raise ValueError("Do not mix old reward schemas with Global Judge v2")
+                    raise ValueError("Do not mix old reward schemas with Global Judge v3")
                 reward = float(row["reward"])
                 if not -1 <= reward <= 1:
                     raise ValueError("Invalid reward")

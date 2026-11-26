@@ -242,7 +242,7 @@ def make_stage2_reward_function(*, private_states: dict[str, dict],
             raw_texts = [completion_text(item) for item in completions[lo:lo + num_generations]]
             normalized = [normalize_action(text) for text in raw_texts]
             texts = [item[0] for item in normalized]
-            from train_maestro_8b.policy.global_judge import build_global_judge_prompt
+            from train_maestro_8b.policy.global_judge import RUBRIC_VERSION, build_global_judge_prompt
             if sample_id not in global_contexts:
                 raise ValueError("Missing exact global Judge context: " + sample_id)
             reference_prompt = build_global_judge_prompt(
@@ -283,7 +283,7 @@ def make_stage2_reward_function(*, private_states: dict[str, dict],
                     "batch_id": batch_id, "trainer_step": step,
                     "group_index": lo // num_generations, "candidate_index": offset,
                     "sample_id": sample_id, "reward_mode": "global",
-                    "rubric_version": "maestro.global_evidence_orchestration_judge.v2",
+                    "rubric_version": RUBRIC_VERSION,
                     "valid": bool(result["valid"]), "reason": result.get("reason"),
                     "format_reward": float(result["valid"]), "judge_reward": result["judge_reward"],
                     "reward": result["reward"], "judge_dimensions": result["judge_dimensions"],
