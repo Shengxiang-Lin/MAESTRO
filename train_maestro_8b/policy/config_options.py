@@ -73,7 +73,7 @@ def shell_defaults(config, run_root=None):
     values["MODEL"] = cfg["paths"]["model"]
     values["DA_DATA"] = (Path(run_root) / "stage2_da" if run_root
                          else cfg["paths"]["train_parquet"].parent)
-    values["DA_GRPO_CKPT"] = (Path(run_root) / "checkpoints/stage2-global-v7-untrusted-grpo"
+    values["DA_GRPO_CKPT"] = (Path(run_root) / "checkpoints/stage2-global-v8-untrusted-grpo"
                               if run_root else cfg["paths"]["output_dir"])
     for key, value in values.items():
         print(f'{key}=${{{key}:-{shlex.quote(str(value))}}}')
