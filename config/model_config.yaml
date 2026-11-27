@@ -294,7 +294,7 @@ models:
     served_model_name: "local-qwen3.5-9b"
     host: "127.0.0.1"
     port: 8807
-    gpus: [1]
+    gpus: [2]
     tensor_parallel_size: 1
     dtype: "bfloat16"
     gpu_memory_utilization: 0.90
@@ -317,8 +317,8 @@ models:
     model_path: "${QWEN35_9B_MODEL_PATH}"
     served_model_name: "local-qwen3.5-9b-1"
     host: "127.0.0.1"
-    port: 8807
-    gpus: [2]
+    port: 8809
+    gpus: [1]
     tensor_parallel_size: 1
     dtype: "bfloat16"
     gpu_memory_utilization: 0.90
