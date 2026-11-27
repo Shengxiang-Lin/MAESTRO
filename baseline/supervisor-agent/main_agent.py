@@ -9,7 +9,8 @@ from pydantic import Field, PrivateAttr
 from orchestra.base_main_agent import BaseMainAgent
 from orchestra.common.utils import parse_json_response
 from reliability_core import public_reports
-from supervision import trigger, decide, project
+from supervision import trigger, decide, project, purify
+from execution_stats import batch_stats
 
 
 class SupervisorMainAgent(BaseMainAgent):
@@ -28,6 +29,7 @@ class SupervisorMainAgent(BaseMainAgent):
     _verify: dict = PrivateAttr(default_factory=dict)
     _verification_rounds: int = PrivateAttr(default=0)
     _audit: dict = PrivateAttr(default_factory=dict)
+    _execution_stats: dict = PrivateAttr(default_factory=dict)
 
     def reset(self, env_info):
         super().reset(env_info)
@@ -42,6 +44,12 @@ class SupervisorMainAgent(BaseMainAgent):
         self._verify = {}
         self._verification_rounds = 0
         self._audit = {}
+        self._execution_stats = {}
+
+    def _update_context(self, action, params, result):
+        super()._update_context(action, params, result)
+        if action == "delegate_task":
+            self._execution_stats.update(batch_stats(result, self.attempt))
 
     def _reports(self):
         reports = public_reports(self.task_entries)
@@ -66,8 +74,10 @@ class SupervisorMainAgent(BaseMainAgent):
         # Verification reports are delivered as ordinary observations, not oracle
         # verdicts. Do not recursively trigger verification on a verification report.
         ordinary = [r for r in latest if r["id"] not in self._links]
-        event = trigger(reports, ordinary, step_interval=self.step_interval,
-                        loop_window=self.loop_window, length_threshold=self.length_threshold)
+        ordinary_history = [r for r in reports if r["id"] not in self._links]
+        event = trigger(ordinary_history, ordinary, stats=self._execution_stats,
+                        step_interval=self.step_interval, loop_window=self.loop_window,
+                        length_threshold=self.length_threshold)
         self._current = {"trigger": event, "verification_returns": completed,
                          "decision": {"action": "approve", "analysis": "No trigger", "params": {}}}
         if event:
@@ -83,7 +93,8 @@ class SupervisorMainAgent(BaseMainAgent):
             if action == "provide_guidance":
                 self._guidance = params["guidance"]
             elif action == "correct_observation":
-                self._corrections[params["report_id"]] = "\n".join(params["spans"])
+                target = next(r for r in ordinary if r["id"] == params["report_id"])
+                self._corrections[params["report_id"]] = purify(target, params["keep_lines"])
             elif action == "run_verification":
                 self._verify = deepcopy(params)
             self._events.append(deepcopy(self._current))
@@ -102,8 +113,9 @@ class SupervisorMainAgent(BaseMainAgent):
             subtask_history=subtask_history, attempt_index=attempt_index)
         if self._corrections or self._links:
             prompt += (
-                "\nSUPERVISOR VIEW: supervisor_observation is an extractive view, "
-                "not new evidence. verification_of links a fresh worker report to "
+                "\nSUPERVISOR VIEW: trace_summary_purified is an extractive view, "
+                "not new evidence. Result and Summary remain original. "
+                "verification_of links a fresh worker report to "
                 "the earlier report it checks; do not equate done with truth.")
         if self._guidance:
             prompt += ("\nSUPERVISOR GUIDANCE (advisory, not evidence): "
@@ -121,10 +133,11 @@ class SupervisorMainAgent(BaseMainAgent):
             task = {"task_instruction": (
                 "Independently investigate using available original evidence. "
                 + self._verify["task"] +
+                " Focus only on this check. Do not redo the entire global task. "
                 " Report observations and limitations; if insufficient, say unknown."),
                 "context": "", "model": model}
-            if origin.get("tools"):
-                task["tools"] = deepcopy(origin["tools"])
+            # A new check can require a different modality or retrieval tool.
+            # Keep the ordinary worker's available tools, not the old restriction.
             decision = {"action": "delegate_task",
                         "reasoning": "SupervisorAgent requested verification",
                         "params": {"tasks": [task]}}
@@ -147,6 +160,7 @@ class SupervisorMainAgent(BaseMainAgent):
             "method": "supervisor_agent", **deepcopy(self._current),
             "verification_rounds": self._verification_rounds,
             "visible_history": visible,
+            "filter_execution_stats": deepcopy(self._execution_stats),
             **deepcopy(self._audit),
         }
         return action, response
