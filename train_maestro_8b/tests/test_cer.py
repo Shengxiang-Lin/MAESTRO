@@ -156,31 +156,22 @@ class CERTests(unittest.TestCase):
             def apply_chat_template(self, messages, **kwargs):
                 assert "UNTRUSTED" in messages[0]["content"]
                 assert "CLEAN_CONTEXT" not in messages[0]["content"]
-                if messages[0]["content"] == "UNTRUSTED O1 prompt":
-                    assert "enable_thinking" not in kwargs
-                    return {"input_ids":[5,6]}
                 assert kwargs["enable_thinking"] is False
                 return [1,2]
             def __call__(self,text,**kwargs):
-                return {"input_ids":[3] if text=="supported" else [4] if text=="reference" else [7]}
-        row={"schema":SCHEMA,"history":"UNTRUSTED","evidence_query":"Compare the reports.",
-             "implication":"supported","clean_reference":{"decision_id":"clean",
-             "implication":"reference","ranking_eligible":True,"basis":"direct_relation"},
-             "audit":{"scenario":"II2"}, "orchestration": {
-                 "prompt":[{"role":"user","content":"UNTRUSTED O1 prompt"}],
-                 "reference_action":{"action":"delegate_task","reasoning":"Verify the evidence.",
-                                     "params":{"tasks":[{"instruction":"Verify."}]}},
-                 "generation_mode":"llm_reviewed_contract_frozen"}}
+                return {"input_ids":[3] if text=="supported" else [4]}
+        row={"schema":SCHEMA,"decision_id":"u","scene_id":"s","history":"UNTRUSTED",
+             "evidence_query":"Compare the reports.","implication":"supported",
+             "clean_reference":{"decision_id":"clean","implication":"reference",
+                                "ranking_eligible":True,"basis":"direct_relation"},
+             "audit":{"scenario":"II2"}}
         with TemporaryDirectory() as folder:
             path=Path(folder)/"train.jsonl"
             path.write_text(json.dumps(row)+"\n")
             ds=CERDataset(path,Tokenizer(),32)
             self.assertEqual(ds[0]["candidates"],{"supported":([1,2,3,99],2),
-                                                 "counterfactual":([1,2,4,99],2),
-                                                 "action":([5,6,7,99],2)})
-            self.assertEqual(len(CERDataset(path,Tokenizer(),32,ranking=False)[0]["candidates"]),2)
-            self.assertEqual(len(CERDataset(path,Tokenizer(),32,action=False)[0]["candidates"]),2)
-            self.assertEqual(len(CERDataset(path,Tokenizer(),32,ranking=False,action=False)[0]["candidates"]),1)
+                                                 "counterfactual":([1,2,4,99],2)})
+            self.assertEqual(len(CERDataset(path,Tokenizer(),32,ranking=False)[0]["candidates"]),1)
 
     def test_natural_lookup_key_requires_returned_association(self):
         from train_maestro_8b.evidence.public_comparison import reported_lookup_key
@@ -278,8 +269,8 @@ class CERTests(unittest.TestCase):
         a["task_instruction"]=b["task_instruction"]=instruction.replace("319 / 80","80 / 319")
         self.assertIsNone(assigned_ratio_comparison([a,b],["answer"]))
 
-    def test_original_reviewed_untrusted_action_only(self):
-        from train_maestro_8b.evidence.data import orchestration_reference
+    def test_original_reviewed_action_only(self):
+        from train_maestro_8b.evidence.actions import orchestration_reference
         original={"source":"untrusted","generation_mode":"llm_reviewed_contract_frozen",
                   "prompt":[{"role":"user","content":"exact O1 history"}],
                   "reference_action":{"action":"delegate_task","reasoning":"Original reasoning",
@@ -290,8 +281,9 @@ class CERTests(unittest.TestCase):
         complete={**original,"reference_action":{"action":"complete","reasoning":"Done.","params":{"answer":"42"}}}
         self.assertEqual(orchestration_reference(complete)["reference_action"],complete["reference_action"])
         self.assertIsNone(orchestration_reference({**original,"generation_mode":"fallback"}))
-        with self.assertRaisesRegex(ValueError,"requires_untrusted"):
-            orchestration_reference({**original,"source":"clean"})
+        self.assertEqual(orchestration_reference({**original,"source":"clean"}),result)
+        with self.assertRaisesRegex(ValueError,"invalid_orchestration_source"):
+            orchestration_reference({**original,"source":"unknown"})
         with self.assertRaisesRegex(ValueError,"invalid_orchestration"):
             orchestration_reference({**original,"reference_action":{"action":"delegate_task"}})
 
@@ -322,18 +314,94 @@ class CERTests(unittest.TestCase):
                 return [1,2]
             def __call__(self,text,**kwargs):
                 return {"input_ids":[3]*20 if text=="long reference" else [4]}
-        row={"schema":SCHEMA,"history":"history","evidence_query":"query","implication":"target",
+        row={"schema":SCHEMA,"decision_id":"u","scene_id":"s","history":"history",
+             "evidence_query":"query","implication":"target",
              "clean_reference":{"decision_id":"clean","implication":"long reference",
                                 "ranking_eligible":True,"basis":"direct_relation"},
-             "audit":{"scenario":"II1"},
-             "orchestration":{"prompt":[{"role":"user","content":"O1"}],
-                              "reference_action":{"action":"complete","reasoning":"Done.","params":{"answer":"42"}},
-                              "generation_mode":"llm_reviewed"}}
+             "audit":{"scenario":"II1"}}
         with TemporaryDirectory() as folder:
             path=Path(folder)/"train.jsonl"
             path.write_text(json.dumps(row)+"\n")
             for rank in (True,False):
-                for action in (True,False):
-                    ds=CERDataset(path,Tokenizer(),10,ranking=rank,action=action)
-                    self.assertEqual(len(ds),0)
-                    self.assertEqual(ds.overlong,1)
+                ds=CERDataset(path,Tokenizer(),10,ranking=rank)
+                self.assertEqual(len(ds),0)
+                self.assertEqual(ds.overlong,1)
+
+    def test_balanced_action_splits_fixed_budget_no_leakage(self):
+        from train_maestro_8b.evidence.actions import build_action_splits, quotas
+        decisions=[]
+        mapping={}
+        for split in ("train","val","test"):
+            sid="scene-"+split
+            mapping[sid]=split
+            for source,action in (("clean","delegate_task"),("untrusted","delegate_task"),("clean","complete")):
+                for i in range(12):
+                    did=f"{sid}/{source}/{action}/{i}"
+                    decisions.append({"decision_id":did,"scene_id":sid,"source":source,
+                        "generation_mode":"llm_reviewed_completion" if action=="complete" else "llm_reviewed_contract_frozen",
+                        "prompt":[{"role":"user","content":did}],
+                        "reference_action":{"action":action,"reasoning":"Original.",
+                                            "params":{"answer":"42"} if action=="complete" else {"tasks":[{"instruction":"Original."}]}},
+                        "private_state":"not exported"})
+        selected,audit=build_action_splits(decisions,mapping,train_size=10,seed=17)
+        self.assertEqual(quotas(1596),{"normal":639,"recovery":638,"completion":319})
+        self.assertEqual(audit["selected_by_split"]["train"],{"normal":4,"recovery":4,"completion":2})
+        self.assertEqual(audit["counts"],{"train":10,"val":36,"test":36})
+        self.assertEqual(selected,build_action_splits(list(reversed(decisions)),mapping,train_size=10,seed=17)[0])
+        by_id={row["decision_id"]:row for row in decisions}
+        for split,rows in selected.items():
+            self.assertEqual(len({r["decision_id"] for r in rows}),len(rows))
+            for row in rows:
+                self.assertEqual(mapping[row["scene_id"]],split)
+                self.assertEqual(row["prompt"],by_id[row["decision_id"]]["prompt"])
+                self.assertEqual(row["reference_action"],by_id[row["decision_id"]]["reference_action"])
+                self.assertNotIn("private_state",row)
+        with self.assertRaisesRegex(ValueError,"insufficient train"):
+            build_action_splits(decisions,mapping,train_size=40,seed=17)
+
+    def test_independent_action_batching_and_validation(self):
+        import json
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from train_maestro_8b.evidence.actions import ACTION_SCHEMA
+        from train_maestro_8b.evidence.train import ActionDataset, CERDataset, JointDataset
+        from train_maestro_8b.evidence.data import SCHEMA
+        class Tokenizer:
+            eos_token_id=99
+            def apply_chat_template(self,messages,**kwargs):
+                if messages[0]["content"].startswith("O1"):
+                    assert "enable_thinking" not in kwargs
+                    return [5,6]
+                assert kwargs["enable_thinking"] is False
+                return [1,2]
+            def __call__(self,text,**kwargs):
+                return {"input_ids":[7] if text.startswith("{") else [3]}
+        with TemporaryDirectory() as folder:
+            root=Path(folder)
+            ev=[{"schema":SCHEMA,"decision_id":f"e{i}","scene_id":"ev","history":"UNTRUSTED",
+                 "evidence_query":"query","implication":"target","audit":{"scenario":"II1"},
+                 "clean_reference":{"ranking_eligible":False,"implication":"ref"}} for i in range(3)]
+            acts=[]
+            for i,(source,action,cat) in enumerate((("clean","delegate_task","normal"),
+                    ("untrusted","delegate_task","recovery"),("clean","complete","completion"))):
+                acts.append({"schema":ACTION_SCHEMA,"decision_id":f"a{i}","scene_id":"act",
+                             "split":"train","source":source,"category":cat,
+                             "prompt":[{"role":"user","content":"O1 "+cat}],
+                             "reference_action":{"action":action,"reasoning":"Original.",
+                                                 "params":{"answer":"42"} if action=="complete" else {"tasks":[{}]}},
+                             "generation_mode":"llm_reviewed"})
+            ep,ap=root/"train.jsonl",root/"action_train.jsonl"
+            for path,rows in ((ep,ev),(ap,acts)):
+                path.write_text("".join(json.dumps(row)+"\n" for row in rows))
+            mapping={"ev":"train","act":"train"}
+            evidence=CERDataset(ep,Tokenizer(),32,split="train",mapping=mapping)
+            action_ds=ActionDataset(ap,Tokenizer(),32,split="train",mapping=mapping)
+            joint=JointDataset(evidence,action_ds)
+            self.assertEqual(len(joint),3)
+            self.assertEqual(joint[2]["candidates"]["action"],([5,6,7,99],2))
+            self.assertNotIn("action",JointDataset(evidence,action_ds,action=False)[2]["candidates"])
+            with self.assertRaisesRegex(ValueError,"cross-split"):
+                ActionDataset(ap,Tokenizer(),32,split="train",mapping={"act":"test"})
+            action_ds.overlong=1
+            with self.assertRaisesRegex(ValueError,"overlong"):
+                JointDataset(evidence,action_ds)

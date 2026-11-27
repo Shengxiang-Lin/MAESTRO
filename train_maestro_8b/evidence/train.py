@@ -13,7 +13,8 @@ from torch.utils.data import Dataset
 from torch.utils.checkpoint import checkpoint
 
 from dataset.tokenization import extract_token_ids
-from .data import SCHEMA, orchestration_reference
+from .data import SCHEMA
+from .actions import distribution, validate_action_row
 from .objectives import candidate_keys, row_objective, sequence_score
 
 TARGET_MODULES = ["q_proj","k_proj","v_proj","o_proj","gate_proj","up_proj","down_proj"]
@@ -76,7 +77,7 @@ def make_lora_backbone(model_name: str, *, load_in_4bit: bool,
 
 
 
-CHECKPOINT_SCHEMA = "maestro.stage1_cer_checkpoint.v3"
+CHECKPOINT_SCHEMA = "maestro.stage1_cer_checkpoint.v4"
 
 
 def wrap_context(tokenizer, history, query):
@@ -101,26 +102,27 @@ def target_sequence(tokenizer, prefix, answer):
 def action_sequence(tokenizer, reference):
     # Use the actual O1 user prompt and the same default chat template as
     # Stage2 GRPO. The only target is the original JSON decision plus EOS.
-    validated = orchestration_reference({**reference, "source": "untrusted"})
-    if validated is None:
-        raise ValueError("unreviewed orchestration target")
+    validated = validate_action_row(reference)
     prefix = extract_token_ids(tokenizer.apply_chat_template(
         validated["prompt"], tokenize=True, add_generation_prompt=True))
     return target_sequence(tokenizer, prefix, json.dumps(validated["reference_action"], ensure_ascii=False))
 
 
 class CERDataset(Dataset):
-    def __init__(self, path, tokenizer, max_length, *, ranking=True, action=True):
+    """Evidence only; the clean implication is never a context."""
+    def __init__(self, path, tokenizer, max_length, *, ranking=True, split=None, mapping=None):
         self.rows = []
         self.overlong = 0
         self.ranking_pairs = 0
-        self.action_targets = 0
-        self.action_overlong = 0
+        seen = set()
         with Path(path).open(encoding="utf-8") as f:
             for line in f:
                 row = json.loads(line)
                 if row.get("schema") != SCHEMA:
                     raise ValueError("wrong CER data schema; run evidence-export")
+                if row["decision_id"] in seen or (mapping is not None and mapping.get(row["scene_id"]) != split):
+                    raise ValueError("duplicate or cross-split evidence row")
+                seen.add(row["decision_id"])
                 reference = row["clean_reference"]
                 eligible = bool(reference["ranking_eligible"])
                 rank = bool(eligible and ranking)
@@ -128,22 +130,13 @@ class CERDataset(Dataset):
                 answers = {"supported": row["implication"], "counterfactual": reference["implication"]}
                 evidence_tokens = {key: target_sequence(tokenizer, prefix, answers[key])
                                    for key in candidate_keys(eligible, action=False)}
-                candidates = {key: evidence_tokens[key] for key in candidate_keys(rank, action=False)}
-                # Validate action references even for the pure CER ablation.
-                action_tokens = action_sequence(tokenizer, row["orchestration"])
-                if action:
-                    candidates["action"] = action_tokens
-                # Keep the same paired rows across loss ablations; do not
-                # silently truncate the real orchestration prompt or JSON.
-                if len(action_tokens[0]) > max_length:
-                    self.action_overlong += 1
-                if max(len(action_tokens[0]), *(len(x[0]) for x in evidence_tokens.values())) > max_length:
+                if max(len(x[0]) for x in evidence_tokens.values()) > max_length:
                     self.overlong += 1
                     continue
+                candidates = {key: evidence_tokens[key] for key in candidate_keys(rank, action=False)}
                 self.rows.append({"rank": rank, "candidates": candidates,
                                   "scenario": row["audit"]["scenario"]})
                 self.ranking_pairs += rank
-                self.action_targets += int(action)
 
     def __len__(self):
         return len(self.rows)
@@ -152,55 +145,117 @@ class CERDataset(Dataset):
         return self.rows[index]
 
 
+class ActionDataset(Dataset):
+    """Independent original O1 prompts and reviewed action completions."""
+    def __init__(self, path, tokenizer, max_length, *, split, mapping=None):
+        self.rows = []
+        self.overlong = 0
+        seen = set()
+        with Path(path).open(encoding="utf-8") as f:
+            for line in f:
+                row = validate_action_row(json.loads(line), split=split)
+                if row["decision_id"] in seen or (mapping is not None and mapping.get(row["scene_id"]) != split):
+                    raise ValueError("duplicate or cross-split action row")
+                seen.add(row["decision_id"])
+                tokens = action_sequence(tokenizer, row)
+                if len(tokens[0]) > max_length:
+                    self.overlong += 1
+                    continue
+                self.rows.append({"category": row["category"], "tokens": tokens})
+        self.counts = distribution(self.rows)
+
+    def __len__(self):
+        return len(self.rows)
+
+    def __getitem__(self, index):
+        return self.rows[index]
+
+
+class JointDataset(Dataset):
+    """Zip independently selected rows for batching only, not semantic pairing."""
+    def __init__(self, evidence, actions, *, action=True):
+        if evidence.overlong or actions.overlong or len(evidence) != len(actions):
+            raise ValueError("Stage1 training budget mismatch or overlong rows; increase max_length or re-export; no silent truncation or resampling")
+        if not len(evidence) or not all(actions.counts.values()):
+            raise ValueError("empty Stage1 training data or missing action category")
+        self.evidence, self.actions, self.action = evidence, actions, action
+        self.ranking_pairs = evidence.ranking_pairs
+        self.action_targets = len(actions) if action else 0
+
+    def __len__(self):
+        return len(self.evidence)
+
+    def __getitem__(self, index):
+        item = self.evidence[index]
+        return {**item, "candidates": {**item["candidates"], **(
+            {"action": self.actions[index]["tokens"]} if self.action else {})}}
+
 def collate(items):
     return {"cer_items": items}
 
 
-def score_row(model, item, *, attention_backend="sdpa", cf_weight=.3, temperature=1., action_weight=1.):
+def score_candidate(model, tokens, prefix, *, attention_backend="sdpa"):
     base = model.get_base_model()
     backbone, head = base.model, base.lm_head
-    device = next(backbone.parameters()).device
-    scores = {}
-    for key, (tokens, prefix) in item["candidates"].items():
-        ids = torch.tensor(tokens, dtype=torch.long, device=device)
-        def run(ids, prefix=prefix):
-            return sequence_score(backbone, head, ids, prefix,
-                                  attention_context=lambda: safe_attention_context(attention_backend))
-        # Recompute each candidate rather than retaining long-context activations.
-        # Non-reentrant checkpoint recomputes each candidate for exact gradients.
-        scores[key] = checkpoint(run, ids, use_reentrant=False) if torch.is_grad_enabled() else run(ids)
+    ids = torch.tensor(tokens, dtype=torch.long, device=next(backbone.parameters()).device)
+    def run(ids):
+        return sequence_score(backbone, head, ids, prefix,
+                              attention_context=lambda: safe_attention_context(attention_backend))
+    # Recompute each candidate instead of retaining long-context activations.
+    return checkpoint(run, ids, use_reentrant=False) if torch.is_grad_enabled() else run(ids)
+
+
+def score_row(model, item, *, attention_backend="sdpa", cf_weight=.3, temperature=1., action_weight=1.):
+    scores = {key: score_candidate(model, *tokens, attention_backend=attention_backend)
+              for key, tokens in item["candidates"].items()}
     return row_objective(scores, item["rank"],
                          cf_weight=cf_weight, temperature=temperature, action_weight=action_weight)
 
 
-def evaluate(model, dataset, **kwargs):
+def evaluate(model, dataset, actions, *, attention_backend="sdpa", cf_weight=.3,
+             temperature=1., action_weight=1.):
+    """Evaluate each held-out pool once, normalizing by its own sample count."""
     from tqdm.auto import tqdm
     was_training = model.training
     model.eval()
     totals = defaultdict(float)
     groups = defaultdict(lambda: defaultdict(float))
+    action_groups = defaultdict(list)
     try:
         with torch.no_grad():
             for item in tqdm(dataset, desc="CER validation", unit="row"):
-                loss, pred, cf, action, margins = score_row(model, item, **kwargs)
+                loss, pred, cf, _, margins = score_row(
+                    model, item, attention_backend=attention_backend,
+                    cf_weight=cf_weight, temperature=temperature, action_weight=0.)
                 for acc in (totals, groups[item["scenario"]]):
                     acc["rows"] += 1
                     acc["loss"] += float(loss)
                     acc["prediction_nll"] += float(pred)
-                    acc["action_nll"] += float(action)
                     acc["cf_loss"] += float(cf)
                     if margins.numel():
                         acc["ranking_pairs"] += 1
                         acc["ranking_correct"] += int((margins > 0).sum())
                         acc["margin"] += float(margins.mean())
+            for item in tqdm(actions, desc="Action validation", unit="row"):
+                nll = -float(score_candidate(model, *item["tokens"], attention_backend=attention_backend))
+                action_groups[item["category"]].append(nll)
         def finish(acc):
             n, pairs = int(acc["rows"]), int(acc["ranking_pairs"])
             return {"rows": n, "loss": acc["loss"]/n, "prediction_nll": acc["prediction_nll"]/n,
-                    "action_nll": acc["action_nll"]/n, "cf_loss": acc["cf_loss"]/n,
-                    "ranking_pairs": pairs,
+                    "cf_loss": acc["cf_loss"]/n, "ranking_pairs": pairs,
                     "pairwise_accuracy": acc["ranking_correct"]/pairs if pairs else None,
                     "mean_margin": acc["margin"]/pairs if pairs else None}
-        return {**finish(totals), "by_scenario": {k: finish(v) for k, v in sorted(groups.items())}}
+        evidence = finish(totals)
+        action_rows = sum(len(v) for v in action_groups.values())
+        if not action_rows:
+            raise ValueError("empty action evaluation pool")
+        action_nll = sum(sum(v) for v in action_groups.values()) / action_rows
+        return {**evidence, "evidence_loss": evidence["loss"],
+                "loss": evidence["loss"] + action_weight * action_nll,
+                "action_rows": action_rows, "action_nll": action_nll,
+                "by_scenario": {k: finish(v) for k, v in sorted(groups.items())},
+                "by_action_category": {k: {"rows": len(v), "action_nll": sum(v)/len(v)}
+                                       for k, v in sorted(action_groups.items())}}
     finally:
         model.train(was_training)
 
@@ -242,18 +297,28 @@ def main(argv=None):
         alpha=args.lora_alpha, max_length=args.max_length,
         attention_backend=args.attention_backend, seed=args.seed)
     from transformers import TrainingArguments, Trainer, TrainerCallback
-    train = CERDataset(args.train_file, tokenizer, args.max_length,
-                       ranking=args.cf_weight > 0, action=args.action_weight > 0)
-    val = CERDataset(args.val_file, tokenizer, args.max_length, ranking=True)
-    if not len(train) or not len(val):
-        raise ValueError("empty CER train/val after length filtering")
+    data_root = Path(args.train_file).resolve().parent
+    if Path(args.val_file).resolve().parent != data_root:
+        raise ValueError("Stage1 train/val must share one exported data directory")
+    mapping = json.loads((data_root / "splits.json").read_text())["scene_to_split"]
+    evidence_train = CERDataset(args.train_file, tokenizer, args.max_length,
+                                ranking=args.cf_weight > 0, split="train", mapping=mapping)
+    val = CERDataset(args.val_file, tokenizer, args.max_length, ranking=True, split="val", mapping=mapping)
+    train_actions = ActionDataset(data_root / "action_train.jsonl", tokenizer, args.max_length,
+                                  split="train", mapping=mapping)
+    val_actions = ActionDataset(data_root / "action_val.jsonl", tokenizer, args.max_length,
+                                split="val", mapping=mapping)
+    train = JointDataset(evidence_train, train_actions, action=args.action_weight > 0)
+    if not len(val) or not all(val_actions.counts.values()):
+        raise ValueError("empty validation data or missing action category")
     if args.cf_weight > 0 and not train.ranking_pairs:
         raise ValueError("no verified counterfactual ranking pairs in train")
-    print(json.dumps({"train": len(train), "val": len(val), "train_overlong": train.overlong,
-                      "val_overlong": val.overlong, "train_ranking_pairs": train.ranking_pairs,
-                      "val_ranking_pairs": val.ranking_pairs,
-                      "train_action_targets": train.action_targets, "val_action_targets": val.action_targets,
-                      "train_action_overlong": train.action_overlong, "val_action_overlong": val.action_overlong}), flush=True)
+    print(json.dumps({"train": len(train), "val": len(val),
+                      "train_overlong": evidence_train.overlong, "val_overlong": val.overlong,
+                      "train_ranking_pairs": train.ranking_pairs, "val_ranking_pairs": val.ranking_pairs,
+                      "train_action_targets": train.action_targets, "val_action_targets": len(val_actions),
+                      "train_action_categories": train_actions.counts, "val_action_categories": val_actions.counts,
+                      "train_action_overlong": train_actions.overlong, "val_action_overlong": val_actions.overlong}), flush=True)
     params = [v for k,v in policy.named_parameters() if v.requires_grad]
     if not params or any("lora_" not in k for k,v in policy.named_parameters() if v.requires_grad):
         raise RuntimeError("only LoRA may be trainable")
@@ -276,9 +341,11 @@ def main(argv=None):
                     "lora_alpha": args.lora_alpha, "lora_target_modules": TARGET_MODULES,
                     "steps": step, "validation": validation, "config": vars(args),
                     "train_samples": len(train), "val_samples": len(val),
-                    "objective": "joint_untrusted_evidence_ranking_and_orchestration",
+                    "objective": "joint_evidence_ranking_and_stratified_orchestration",
                     "train_action_targets": train.action_targets,
-                    "val_action_targets": val.action_targets}
+                    "val_action_targets": len(val_actions),
+                    "train_action_categories": train_actions.counts,
+                    "val_action_categories": val_actions.counts}
         (directory/"manifest.json").write_text(json.dumps(manifest, indent=2)+"\n", encoding="utf-8")
 
     class CheckGradient(TrainerCallback):
@@ -320,7 +387,8 @@ def main(argv=None):
 
         def evaluate(self, eval_dataset=None, ignore_keys=None, metric_key_prefix="eval"):
             with self.accelerator.autocast():
-                score = evaluate(self.model, self.eval_dataset if eval_dataset is None else eval_dataset, **kw)
+                score = evaluate(self.model, self.eval_dataset if eval_dataset is None else eval_dataset,
+                                 val_actions, **kw)
             validation.append({"epoch": self.state.epoch, "step": self.state.global_step, **score})
             metrics = {f"{metric_key_prefix}_{k}":v for k,v in score.items() if isinstance(v,(int,float))}
             self.log(metrics)
