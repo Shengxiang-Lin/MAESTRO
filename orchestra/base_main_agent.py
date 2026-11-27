@@ -225,6 +225,11 @@ class BaseMainAgent(BaseAgent):
         """Optional decision guard; default leaves original O1 policy unchanged."""
         return decision, response
 
+    async def _generate_step_decision(self, prompt):
+        """Optional method-local generation/format hook; default O1 unchanged."""
+        response = await self.llm(prompt)
+        return parse_json_response(response), response
+
     async def step(self, observation, history, **kwargs) -> tuple:
         del observation, history, kwargs
         self.attempt += 1
@@ -240,8 +245,7 @@ class BaseMainAgent(BaseAgent):
             f"\n{'=' * 80}\n[MainAgent Attempt {self.attempt}] PROMPT:\n"
             f"{prompt}\n{'=' * 80}\n",
         )
-        response = await self.llm(prompt)
-        decision = parse_json_response(response)
+        decision, response = await self._generate_step_decision(prompt)
         if not isinstance(decision, dict):
             return {"action": "error", "error": "Invalid Main-Agent JSON"}, response
 
