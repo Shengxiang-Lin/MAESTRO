@@ -1,16 +1,17 @@
-# SupervisorAgent (training-free, O1-adapted)
+# SupervisorAgent (training-free, feedback-level O1 adaptation)
 
 Paper: Lin et al., [Stop Wasting Your Tokens: Towards Efficient Runtime Multi-Agent Systems](https://arxiv.org/abs/2510.26585), ICLR 2026.
 Original code: https://github.com/LINs-lab/SupervisorAgent.
 
-Independent adaptation of the paper's runtime filter, context aggregation and graded intervention (Sec. 4, Appendix A.3), not an official reproduction.
+Independent adaptation of the runtime filter, context aggregation and graded intervention (Sec. 4, Appendix A.3), not an official reproduction or worker-step callback.
 
-- Observe only delivered Main-visible Sub-Agent reports, trace summaries and actual dispatch instructions/context. No hidden worker trace, simulator labels or answer.
-- CPU filter prioritizes incomplete/explicit error, repeated task+result and periodic strategy checks, then long observations. GAIA defaults: 8 rounds, 5-round loop window, 3000 characters; periods are O1 rounds rather than internal worker steps. O1 already summarizes worker completions, so ordinary short successful reports do not automatically trigger the paper's special completion purification hook.
-- No trigger: no Supervisor LLM call. Trigger: one structured decision by the same metered Main LLM (up to two format retries), using recent task-local history and intervention context.
-- approve: pass through; provide_guidance: add advisory note; correct_observation: replace observation text with verbatim selected spans while retaining task and status; prompt explicitly requires preservation of result values, evidence and caveats. Original logs are untouched. This conservative extractive adaptation cannot invent factual corrections and can still lose relevant details.
-- run_verification: actual O1 worker delegation with original available tools, neutral task and empty inherited context, then expose the fresh report linked to its target. Verification consumes an ordinary O1 round, capped at three and disallowed on the final attempt. Verification is not guaranteed truth. A verification report is not recursively supervised. The standard Main planner is still called on intervention rounds; its proposal is overridden when verification is selected, and all calls are metered.
-- No evidence ledger, lineage graph, confidence estimator, extra model weights, or finish gate. The original Main action schema and task budgets remain unchanged.
+- Main and Supervisor LLMs receive only delivered reports, trace summaries, dispatch context and coarse trigger reasons. The CPU filter alone derives non-semantic counts from completed worker traces (steps, exact repeated actions, invalid actions, structured tool failures). Raw step arguments, observations and internal reasoning never enter either LLM prompt through this filter. The numeric counts are stored in audit records.
+- Error signals take priority: incomplete/explicit error or at least min(3, loop_window) consecutive structured failures. Inefficiency: at least loop_window repetitions of the exact tool and parameters, at least min(3, loop_window) invalid actions, repeated Main task/result batches, or crossing a cumulative ordinary-worker step interval. Long feedback is checked next. Repetition and failure signals are not proof of factual error.
+- GAIA defaults remain 8 (aggregate completed ordinary-worker steps, not Main rounds), 5 (loop window), 3000 characters. A parallel batch triggers at most once even across multiple periods. Verification returns do not contribute to recursive filter triggers or the ordinary-worker step clock. Missing traces use reported step counts when available, without inventing failures.
+- No trigger: no Supervisor LLM call. Trigger: one structured decision by the same metered Main LLM (up to two format retries). Exhausted malformed decisions produce an explicit diagnostic and no intervention; this is not confirmation of the original report. Transport exceptions are not disguised as successful supervision.
+- approve: pass through; provide_guidance: advisory note for the next Main decision; correct_observation: select exact numbered trace-summary lines only, retaining Result and Summary verbatim and protecting lines containing numerical values, source references and explicit limitations/failures. This conservative extraction may still lose unrecognized facts; approve when safe shortening is unavailable.
+- run_verification: request one narrow independent check with ordinary worker tools and empty inherited context; do not inherit the previous tool restriction. Fresh reports are linked to their targets, not treated as oracle verdicts. Verification consumes an ordinary O1 round, capped at three and disallowed on the final attempt. Main proposal override behavior is unchanged.
+- No changes to shared Runner, Sub-Agent policy, tool budgets, model configuration, evidence ledger or finish gate. This feedback-level method cannot stop an already executing worker loop and is not equivalent to the paper's real-time per-step callback.
 
 Run from repository root:
 
@@ -18,8 +19,8 @@ Run from repository root:
       --config baseline/supervisor-agent/config/omnigaia/final/supervisor_omnigaia_qwen3_8b_qwen37_flash.yaml \
       --max-tasks 3 --max-concurrency 1
 
-Remove the smoke-test flags for the frozen final split. MM-BrowseComp uses the same entrypoint and its own final YAML.
+Remove the smoke-test flags for the frozen final split. Archive old logs before rerunning. MM-BrowseComp uses the same entrypoint and its own final YAML.
 
-    python -m unittest discover -s baseline/supervisor-agent -p 'test_*.py' -v
+    PYTHONPATH=baseline/supervisor-agent:baseline python -m unittest discover -s baseline/supervisor-agent -p 'test_*.py' -v
 
-Trace decision_record includes trigger, intervention, proposed Main action, visible history and verification links/round count. Compare success, latency, tokens, costs, trigger rate and intervention counts. The filter cannot reliably detect plausible but silently wrong reports; this is a limitation of rule-triggered supervision, not a hidden semantic critic.
+Trace decision_record includes filter_execution_stats (pre-decision audit only), execution_stats_after_action (including the just-completed delegation), trigger, intervention, diagnostics, proposed Main action, visible history and verification links/round count. Compare accuracy, latency, total calls/tokens, trigger rate and intervention counts. The filter has additional execution-derived signals compared with a strictly text-only adaptation; disclose this in experimental comparisons. Live evaluation is needed to establish benefit.
