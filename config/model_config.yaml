@@ -112,7 +112,7 @@ models:
     tensor_parallel_size: 1
     dtype: "bfloat16"
     gpu_memory_utilization: 0.80
-    max_model_len: 16384
+    max_model_len: 32768
     max_num_seqs: 4
     max_num_batched_tokens: 4096
     reasoning_parser: "qwen3"
@@ -146,8 +146,8 @@ models:
     gpu_memory_utilization: 0.80
     max_model_len: 16384
     max_num_seqs: 2
-    max_num_batched_tokens: 4096
-    max_completion_tokens: 4096
+    max_num_batched_tokens: 8192
+    max_completion_tokens: 8192
     temperature: 0.6
     top_p: 0.95
     reasoning_parser: "qwen3"
@@ -174,10 +174,10 @@ models:
     tensor_parallel_size: 1
     dtype: "bfloat16"
     gpu_memory_utilization: 0.80
-    max_model_len: 16384
+    max_model_len: 32768
     max_num_seqs: 2
-    max_num_batched_tokens: 4096
-    max_completion_tokens: 4096
+    max_num_batched_tokens: 8192
+    max_completion_tokens: 8192
     temperature: 0.6
     top_p: 0.95
     reasoning_parser: "qwen3"
@@ -197,7 +197,7 @@ models:
   qwen3-8b-maestro-stage1-lora:
     backend: vllm
     model_path: "base_models/Qwen3-8B"
-    lora_adapter_path: "workspace/maestro_8b/final_cer_2000_joint/checkpoints/joint-epoch2-bf16/adapter"
+    lora_adapter_path: "workspace/maestro_8b/final_cer_2000_paired/checkpoints/paired-epoch2-bf16/adapter"
     served_model_name: "qwen3-8b-maestro-stage1-lora"
     lora_base_served_name: "qwen3-8b-maestro-stage1-base"
     max_lora_rank: 32
@@ -207,10 +207,10 @@ models:
     tensor_parallel_size: 1
     dtype: "bfloat16"
     gpu_memory_utilization: 0.90
-    max_model_len: 16384
+    max_model_len: 32768
     max_num_seqs: 4
-    max_num_batched_tokens: 4096
-    max_completion_tokens: 4096
+    max_num_batched_tokens: 8192
+    max_completion_tokens: 8192
     temperature: 0.6
     top_p: 0.95
     reasoning_parser: "qwen3"
@@ -242,10 +242,10 @@ models:
     tensor_parallel_size: 1
     dtype: "bfloat16"
     gpu_memory_utilization: 0.90
-    max_model_len: 16384
+    max_model_len: 32768
     max_num_seqs: 4
-    max_num_batched_tokens: 4096
-    max_completion_tokens: 4096
+    max_num_batched_tokens: 8192
+    max_completion_tokens: 8192
     temperature: 0.6
     top_p: 0.95
     reasoning_parser: "qwen3"
