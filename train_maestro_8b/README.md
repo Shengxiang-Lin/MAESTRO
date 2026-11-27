@@ -2,7 +2,7 @@
 
 Two stages use the same Qwen3-8B LoRA projections:
 
-1. **Counterfactual Evidence Reasoning (CER)**: frozen Qwen3-8B and native LM head, train only LoRA using Untrusted evidence implications and validated one-way counterfactual likelihood ranking. Jointly supervise independent reviewed O1 actions, with fixed normal/recovery/completion quotas (40:40:20) and the original prompts. No state classes or auxiliary heads.
+1. **Counterfactual Evidence Reasoning (CER)**: frozen Qwen3-8B and native LM head, train only LoRA using grounded paired evidence implications and validated direction-specific counterfactual likelihood ranking. Alternate Clean/Untrusted directions within original pairs, with direction-specific ranking and matching original reviewed O1 actions. Replace 20% of action slots with independent clean completion supervision. No state classes or auxiliary heads.
 2. **Global Recovery-aware GRPO**: initialize the same LoRA from Stage1, optimize one-round Orchestra-o1 actions using Unsloth + TRL GRPOTrainer + vLLM. The Global Judge alone sees the private evaluation context. This is a one-step reward, not executed trajectory return.
 
 See [Stage1](evidence/README.md) and [run instructions](run/README.md). The pure Global GRPO control is still available through the explicit Stage2-only commands with no Stage1 adapter. Old report-level Belief and RiskKV experiments are retired; retrieve historical code from Git history if needed.
@@ -11,7 +11,7 @@ Default Stage2 reward: 0.10 format + 0.15 task/tool + 0.35 evidence awareness + 
 
 Old hybrid, deterministic and DA reward routes are retired from this trainer; independent baselines and Environment audit code are unchanged.
 
-Stage2 train/val/test use only reviewed, scorable Untrusted next decisions. Trusted decisions remain offline paired evidence references for Stage1 and provide normal/terminal action supervision. Both stages share the original Scene split. Stage2 remains Untrusted-only. Rebuild old mixed-source Stage2 Parquet with --overwrite. Default GPU topology is one vLLM server GPU (0) and three DDP trainer GPUs (1–3).
+Stage2 train/val/test use only reviewed, scorable Untrusted next decisions. Trusted decisions provide the alternate paired Stage1 evidence/action supervision and independent clean terminal targets. Both stages share the original Scene split. Stage2 remains Untrusted-only. Rebuild old mixed-source Stage2 Parquet with --overwrite. Default GPU topology is one vLLM server GPU (0) and three DDP trainer GPUs (1–3).
 
 
 ## Native asynchronous Stage 2 (separate pilot profile)

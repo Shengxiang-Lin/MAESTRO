@@ -92,7 +92,7 @@ need_model() { [[ -d "$MODEL" ]] || die "Set MODEL to an existing Qwen3-8B direc
 usage() {
   cat <<'EOF'
 Usage: bash train_maestro_8b/run/pipeline.sh COMMAND
-  evidence-export  Frozen Unified -> paired evidence + stratified reviewed actions
+  evidence-export  Frozen Unified -> paired evidence/actions + clean terminal pool
   evidence-train   Joint evidence, ranking and orchestration LoRA training
   all            Stage1 export/train -> Stage2 preflight/pilot/GRPO (warm-start)
   stage2         Warm-start GRPO from existing Stage1 checkpoint
