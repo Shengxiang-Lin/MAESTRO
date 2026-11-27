@@ -405,3 +405,48 @@ class CERTests(unittest.TestCase):
             action_ds.overlong=1
             with self.assertRaisesRegex(ValueError,"overlong"):
                 JointDataset(evidence,action_ds)
+
+    def test_free_generation_completion_diagnostics(self):
+        from train_maestro_8b.evidence.evaluate_actions import summarize
+        def result(category, ref, pred, valid=True):
+            return {"category":category,"reference_action":ref,"predicted_action":pred,
+                    "valid_o1_action":valid,"parseable_json":valid}
+        rows=[result("completion","complete","complete"),
+              result("completion","complete","delegate_task"),
+              result("completion","complete",None,False),
+              result("normal","delegate_task","complete"),
+              result("recovery","delegate_task","delegate_task")]
+        report=summarize(rows)
+        self.assertAlmostEqual(report["complete_recall"],1/3)
+        self.assertAlmostEqual(report["premature_completion_proxy"],.5)
+        self.assertEqual(report["valid_action_rate"],.8)
+        self.assertEqual(report["by_category"]["normal"]["premature_completion_proxy"],1.)
+        self.assertEqual(report["by_category"]["recovery"]["premature_completion_proxy"],0.)
+
+    def test_heldout_action_generation_rejects_training_and_cross_split(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from train_maestro_8b.evidence.actions import ACTION_SCHEMA
+        from train_maestro_8b.evidence.evaluate_actions import load_rows
+        with TemporaryDirectory() as folder:
+            root=Path(folder)
+            (root/"splits.json").write_text(json.dumps({"scene_to_split":{"v":"val"}}))
+            rows=[]
+            for source,action,cat in (("clean","delegate_task","normal"),
+                    ("untrusted","delegate_task","recovery"),("clean","complete","completion")):
+                rows.append({"schema":ACTION_SCHEMA,"decision_id":cat,"scene_id":"v",
+                             "split":"val","source":source,"category":cat,
+                             "prompt":[{"role":"user","content":"O1"}],
+                             "reference_action":{"action":action,"reasoning":"Original.",
+                                                 "params":{"answer":"42"} if action=="complete" else {"tasks":[{}]}},
+                             "generation_mode":"llm_reviewed"})
+            file=root/"action_val.jsonl"
+            file.write_text("".join(json.dumps(row)+"\n" for row in rows))
+            self.assertEqual(len(load_rows(root,"val",1,42)),3)
+            with self.assertRaisesRegex(ValueError,"held-out"):
+                load_rows(root,"train",1,42)
+            rows[0]["scene_id"]="train"
+            file.write_text("".join(json.dumps(row)+"\n" for row in rows))
+            with self.assertRaisesRegex(ValueError,"cross-split"):
+                load_rows(root,"val",1,42)
