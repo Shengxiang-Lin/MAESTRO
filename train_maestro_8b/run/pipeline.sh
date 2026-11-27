@@ -92,7 +92,7 @@ need_model() { [[ -d "$MODEL" ]] || die "Set MODEL to an existing Qwen3-8B direc
 usage() {
   cat <<'EOF'
 Usage: bash train_maestro_8b/run/pipeline.sh COMMAND
-  evidence-export  Frozen Unified -> paired evidence + reviewed Untrusted actions
+  evidence-export  Frozen Unified -> paired evidence + stratified reviewed actions
   evidence-train   Joint evidence, ranking and orchestration LoRA training
   all            Stage1 export/train -> Stage2 preflight/pilot/GRPO (warm-start)
   stage2         Warm-start GRPO from existing Stage1 checkpoint
@@ -129,6 +129,8 @@ evidence_export() {
 evidence_train() {
   need_model
   need "$EVIDENCE_DATA/train.jsonl"; need "$EVIDENCE_DATA/val.jsonl"
+  need "$EVIDENCE_DATA/action_train.jsonl"; need "$EVIDENCE_DATA/action_val.jsonl"
+  need "$EVIDENCE_DATA/splits.json"
   local extra=()
   if [[ "$EVIDENCE_BF16_FULL" == "1" ]]; then extra+=(--bf16_full); else extra+=(--load_in_4bit); fi
   python -m train_maestro_8b.evidence.train \
