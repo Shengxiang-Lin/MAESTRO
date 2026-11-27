@@ -9,7 +9,7 @@ from pydantic import Field, PrivateAttr
 from orchestra.base_main_agent import BaseMainAgent
 from reliability_core import public_reports
 from lineage import LineageGraph
-from governance import atomize, screen, verify
+from governance import atomize, screen, verify, structured, GovernanceOutputError, record
 
 
 class GBGMainAgent(BaseMainAgent):
@@ -24,6 +24,7 @@ class GBGMainAgent(BaseMainAgent):
     _selected: list = PrivateAttr(default_factory=list)
     _rounds: int = PrivateAttr(default=0)
     _audit: dict = PrivateAttr(default_factory=dict)
+    _diagnostics: list = PrivateAttr(default_factory=list)
 
     def reset(self, env_info):
         super().reset(env_info)
@@ -34,6 +35,7 @@ class GBGMainAgent(BaseMainAgent):
         self._selected = []
         self._rounds = 0
         self._audit = {}
+        self._diagnostics = []
 
     async def _refresh(self):
         reports = [r for r in public_reports(self.task_entries)
@@ -47,15 +49,16 @@ class GBGMainAgent(BaseMainAgent):
                 if report["status"] != "done":
                     self._graph.adjudicate(cid, report, "unresolved", "")
                 else:
-                    result = await verify(self.llm, self._graph.nodes[cid], report)
-                    self._graph.adjudicate(cid, report, result["verdict"], result["quote"])
+                    result = await verify(self.llm, self._graph.nodes[cid], report, self._diagnostics)
+                    self._graph.adjudicate(cid, report, result["verdict"], result["quote"],
+                                           result.get("provenance"))
             else:
                 ordinary.append(report)
         if ordinary:
-            atoms = await atomize(self.llm, self.instruction, ordinary)
+            atoms = await atomize(self.llm, self.instruction, ordinary, self._diagnostics)
             ids = self._graph.ingest(ordinary, atoms)
             if ids:
-                self._graph.screen(ids, await screen(self.llm, self._graph, ids))
+                self._graph.screen(ids, await screen(self.llm, self._graph, ids, self._diagnostics))
         self._seen.update(r["id"] for r in reports)
         # Leave at least one Main attempt for a final answer. All verification
         # batches consume the same O1 round budget; no hidden extra workers.
@@ -76,7 +79,10 @@ class GBGMainAgent(BaseMainAgent):
         return prompt + (
             "\nMESSAGE GOVERNANCE: The subtask history contains only screened atomic "
             "messages. Confirmed means supported by governance, not guaranteed truth. "
-            "Unverified and high-risk-unverified are tentative. Withheld claims are unavailable; do not invent "
+            "Verification questions and report task descriptions are scope metadata, not facts. "
+            "Unverified and high-risk-unverified are tentative. A report with no usable atoms "
+            "does not supply an answer; reacquire evidence if needed. "
+            "Withheld claims are unavailable; do not invent "
             "or rely on them. A worker done status alone is not sufficient. "
             "Continue normal O1 planning using available facts; request additional "
             "observations when necessary. No separate evidence-closure gate."
@@ -95,10 +101,51 @@ class GBGMainAgent(BaseMainAgent):
                         "tools. " + node["question"] +
                         " Report the observed evidence and answer; if insufficient say unknown."),
                     "context": "", "model": model}
-            if original.get("tools"):
-                task["tools"] = deepcopy(original["tools"])
+            # A reported claim may need a different modality/tool from the
+            # original assignment. Let the normal O1 worker choose its tools.
             tasks.append(task)
         return tasks
+
+    async def _generate_step_decision(self, prompt):
+        """GBG-only bounded planner format repair; other O1 methods unchanged."""
+        def validate(decision):
+            action, params = decision.get("action"), decision.get("params")
+            if action not in ("complete","delegate_task") or not isinstance(params,dict):
+                raise ValueError("invalid Main action or params")
+            if action == "complete":
+                if not isinstance(params.get("answer"),str) or not params["answer"].strip():
+                    raise ValueError("complete requires a nonempty answer")
+            else:
+                tasks = params.get("tasks")
+                if not isinstance(tasks,list) or not tasks:
+                    raise ValueError("delegate_task requires nonempty tasks")
+                models = self.masked_sub_models or self.sub_models
+                for task in tasks:
+                    if (not isinstance(task,dict) or not isinstance(task.get("task_instruction"),str)
+                            or not task["task_instruction"].strip()):
+                        raise ValueError("task_instruction must be nonempty")
+                    if task.get("model") not in models:
+                        if len(models) == 1 and not task.get("model"):
+                            task["model"] = models[0]
+                        else:
+                            raise ValueError("use a configured worker model")
+                    if "context" in task and not isinstance(task["context"],str):
+                        raise ValueError("context must be a string")
+                    if "tools" in task and (not isinstance(task["tools"],list)
+                            or any(not isinstance(t,str) for t in task["tools"])):
+                        raise ValueError("tools must be names")
+        try:
+            # The O1 prompt is already the full planner instruction, not
+            # untrusted report content. Do not prepend the Critic role rule.
+            return await structured(self.llm, prompt, validate, "main",
+                                    rule="", return_raw=True)
+        except GovernanceOutputError as exc:
+            record(self._diagnostics, "main", exc)
+            # If an actual governance intervention was already selected,
+            # execute it even if the superseded planner proposal is malformed.
+            if self._selected:
+                return {"action":"error","params":{}}, str(exc)
+            return None, str(exc)
 
     async def _before_execute(self, decision, response):
         self._audit = {"proposed_action": deepcopy(decision), "intervened": False}
@@ -120,6 +167,7 @@ class GBGMainAgent(BaseMainAgent):
         return decision, response
 
     async def step(self, observation, history, **kwargs):
+        self._diagnostics = []
         await self._refresh()
         before = self._graph.view()
         self._audit = {}
@@ -131,6 +179,7 @@ class GBGMainAgent(BaseMainAgent):
             "lineage_after_action": self._graph.view(),
             "governed_history": self._graph.projection(self._selected),
             "verification_rounds": self._rounds,
+            "governance_diagnostics": deepcopy(self._diagnostics),
             **deepcopy(self._audit),
         }
         return action, response

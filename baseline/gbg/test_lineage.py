@@ -8,9 +8,9 @@ def report(rid, text, status="done", trace="Fresh observation"):
     return {"id": rid, "result": text, "status": status, "trace_summary": trace}
 
 
-def atom(rid, text, important=True):
+def atom(rid, text, important=True, uncertain=False):
     return {"report_id": rid, "quote": text, "kind": "factuality",
-            "important": important, "question": "What is the observed value?"}
+            "important": important, "uncertain": uncertain, "question": "What is the observed value?"}
 
 
 def relations(cid, supports=(), contradicts=(), depends_on=()):
@@ -22,19 +22,40 @@ class LineageTests(unittest.TestCase):
     def setUp(self):
         self.g = LineageGraph()
 
-    def add(self, rid, text, important=True, **refs):
-        ids = self.g.ingest([report(rid, text)], [atom(rid, text, important)])
+    def add(self, rid, text, important=True, uncertain=False, **refs):
+        ids = self.g.ingest([report(rid, text)], [atom(rid, text, important, uncertain)])
         self.g.screen(ids, [relations(ids[0], **refs)])
         return ids[0]
 
     def test_new_claim_unverified_and_policy(self):
-        a = self.add("r1.1", "Honda")
+        a = self.add("r1.1", "Honda", uncertain=True)
         b = self.add("r1.2", "Other detail", important=False)
         self.assertFalse(self.g.confirmed(a))
         self.assertEqual(self.g.candidates("speed", 2, 10), [])
         self.assertEqual(self.g.candidates("balanced", 2, 10), [a])
         self.assertEqual(self.g.candidates("strict", 2, 10), [a, b])
         self.assertEqual(self.g.projection([a])[0]["atoms"], [])
+
+    def test_balanced_does_not_verify_every_important_fact(self):
+        a = self.add("r1.1", "Honda")
+        self.assertEqual(self.g.candidates("balanced", 2, 10), [])
+        self.assertEqual(self.g.candidates("strict", 2, 10), [a])
+        b = self.add("r2.1", "Founded in 1948", depends_on=[a])
+        self.assertEqual(self.g.candidates("balanced", 2, 10), [a])
+        self.assertFalse(self.g.confirmed(b))
+
+    def test_balanced_conflict_has_priority(self):
+        a = self.add("r1.1", "Honda", uncertain=True)
+        b = self.add("r2.1", "Toyota", contradicts=[a])
+        self.assertEqual(set(self.g.candidates("balanced", 2, 2)), {a,b})
+
+    def test_unresolved_return_visible_without_releasing_claim(self):
+        a = self.add("r1.1", "Honda", uncertain=True)
+        self.g.adjudicate(a, report("r2.1", "Unknown"), "unresolved", "")
+        row = self.g.projection()[-1]
+        self.assertEqual(row["verification"], [{"claim_id":a,"verdict":"unresolved"}])
+        self.assertEqual(row["atoms"], [])
+        self.assertFalse(self.g.confirmed(a))
 
     def test_agreement_not_confirmation(self):
         a = self.add("r1.1", "Toyota")

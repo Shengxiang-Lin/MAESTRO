@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "baseline/gbg/**"
+      - "orchestra/base_main_agent.py"
       - "baseline/omni-decision/**"
       - "baseline/supervisor-agent/**"
       - "baseline/reliability_*.py"
@@ -31,7 +32,7 @@ jobs:
         run: python -m unittest discover -s baseline -p 'test_reliability_baselines.py' -v
 
       - name: GBG CPU tests
-        run: python -m unittest discover -s baseline/gbg -p 'test_*.py' -v
+        run: PYTHONPATH=baseline/gbg:baseline python -m unittest discover -s baseline/gbg -p 'test_*.py' -v
 
       - name: SupervisorAgent CPU tests
         run: python -m unittest discover -s baseline/supervisor-agent -p 'test_*.py' -v

@@ -44,6 +44,8 @@ class LineageGraph:
                 "report_id": rid, "text": atom["quote"],
                 "kind": atom["kind"], "important": atom["important"],
                 "question": atom["question"], "state": "yellow",
+                "uncertain": atom.get("uncertain", False),
+                "provenance": deepcopy(atom.get("provenance", {})),
                 "supports": [], "contradicts": [], "depends_on": [],
                 "attempts": 0, "exhausted": False,
             }
@@ -106,6 +108,7 @@ class LineageGraph:
         if policy not in ("speed", "balanced", "strict"):
             raise ValueError("unknown policy")
         selected = []
+        reused = {p for node in self.nodes.values() for p in node["depends_on"]}
         for cid, node in self.nodes.items():
             if node["attempts"] >= retries or node["exhausted"]:
                 continue
@@ -118,15 +121,28 @@ class LineageGraph:
             elif node["state"] == "yellow" and node["contradicts"] and policy != "speed":
                 rank = 1
             elif node["state"] == "yellow" and (
-                    policy == "strict" or (policy == "balanced" and node["important"])):
+                    policy == "strict" or (policy == "balanced" and node["important"]
+                    and (node.get("uncertain", False) or cid in reused))):
                 rank = 2
             else:
                 continue
             if node["question"].strip():
-                selected.append((rank, cid))
-        return [cid for _, cid in sorted(selected, key=lambda x: x[0])[:limit]]
+                selected.append((rank, node["attempts"], cid))
+        # Do not spend a parallel batch on exact duplicate claims.
+        picked, seen = [], set()
+        for _, _, cid in sorted(selected, key=lambda x: x[:2]):
+            key = norm(self.nodes[cid]["text"])
+            # A bare number/name can refer to different tasks.
+            scope = norm(self.nodes[cid]["question"])
+            if (key, scope) in seen:
+                continue
+            seen.add((key, scope))
+            picked.append(cid)
+            if len(picked) >= limit:
+                break
+        return picked
 
-    def adjudicate(self, cid, report, verdict, quote):
+    def adjudicate(self, cid, report, verdict, quote, provenance=None):
         """A fresh worker observation is a fallible verification anchor."""
         node = self.nodes[cid]
         if verdict not in ("supported", "refuted", "unresolved"):
@@ -137,8 +153,11 @@ class LineageGraph:
                  or report.get("trace_summary") == "N/A")):
             verdict = "unresolved"
         event = {"claim_id": cid, "report_id": report["id"],
-                 "verdict": verdict, "quote": quote}
+                 "verdict": verdict, "quote": quote,
+                 "provenance": deepcopy(provenance or {})}
         self.verification_events.append(event)
+        self.reports.setdefault(report["id"], {"status": report["status"], "atoms": [],
+                                               "task": report.get("task", "")})
         if verdict == "supported":
             node["state"] = "green"
             node["verified"] = True
@@ -156,6 +175,7 @@ class LineageGraph:
             self.nodes[new] = {
                 "report_id": report["id"], "text": quote, "kind": node["kind"],
                 "important": node["important"], "question": "",
+                "uncertain": False, "provenance": deepcopy(provenance or {}),
                 "state": "green", "verified": True, "supports": [],
                 "contradicts": [cid] if verdict == "refuted" else [],
                 "depends_on": ([cid] if verdict == "supported" else
@@ -179,9 +199,13 @@ class LineageGraph:
                     continue
                 node = self.nodes[cid]
                 state = ("confirmed" if self.confirmed(cid) else
-                         "high-risk-unverified" if node["attempts"] or node["contradicts"]
+                         "high-risk-unverified" if node["attempts"] or node["contradicts"] or node.get("uncertain")
                          else "unverified")
-                atoms.append({"id": cid, "status": state, "text": node["text"]})
+                atoms.append({"id": cid, "status": state, "text": node["text"],
+                              "verification_question": node["question"]})
             rows.append({"report_id": rid, "worker_status": report["status"],
-                         "atoms": atoms, "withheld_count": withheld})
+                         "task": report.get("task", ""),
+                         "atoms": atoms, "withheld_count": withheld,
+                         "verification": [{"claim_id": e["claim_id"], "verdict":e["verdict"]}
+                                          for e in self.verification_events if e["report_id"] == rid]})
         return rows
