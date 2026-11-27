@@ -11,12 +11,31 @@ from environment.data_export.private_context import verify_private_context
 from environment.data_export.evidence_context import verify as verify_evidence_context
 from environment.data_export.source_io import read_jsonl
 from environment.data_export.splits import make_splits, load_splits
-from .actions import build_action_splits
+from .actions import action_record, build_action_splits
 from .grounding import bind_reports
 from .implication import construct
 
-SCHEMA = "maestro.counterfactual_evidence_reasoning.v4"
+SCHEMA = "maestro.counterfactual_evidence_reasoning.v5"
 
+
+
+def reverse_ranking(example):
+    """Only reverse a verified public incompatibility, never detector silence.
+
+    Explicit unequal semantic values and distinct delivered projections
+    contradict in both contexts. A provenance claim present on one side
+    and explicitly absent on the other is also reversible. Other direct
+    local-consistency text without structured symmetric proof stays
+    prediction-only in the clean direction.
+    """
+    answers = example["answers"]
+    if not example["contrastive_eligible"] or not all(answers) or answers[0] == answers[1]:
+        return False
+    basis = example.get("reference_basis")
+    semantic = example.get("semantic", (None, None))
+    if basis == "direct_relation":
+        return all(value is not None for value in semantic) and semantic[0] != semantic[1]
+    return basis in {"reported_projection", "reported_support_claim"}
 
 
 def export(source, output, *, seed=17, split_map=None, overwrite=False):
@@ -41,7 +60,7 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
     split = load_splits(Path(split_map), scenes) if split_map else make_splits(scenes, seed=seed)
     mapping = split["scene_to_split"]
     by_scenario, by_split, by_split_scenario = defaultdict(Counter), defaultdict(Counter), defaultdict(Counter)
-    rows, clean_eval = defaultdict(list), defaultdict(list)
+    rows = defaultdict(list)
     pair_audit = []
     seen = set()
     from tqdm.auto import tqdm
@@ -100,21 +119,35 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
             reject("no_verified_implication")
             continue
         clean_answer, untrusted_answer = ex["answers"]
-        ranking = bool(ex["contrastive_eligible"] and clean_answer
-                       and clean_answer != untrusted_answer)
-        basis = ex.get("reference_basis", "unresolved") if clean_answer else "unresolved"
+        if not clean_answer:
+            reject("no_verified_clean_implication")
+            continue
+        action_clean, action_untrusted = (action_record(item, split_name) for item in (dc, du))
+        if action_clean is None or action_untrusted is None:
+            reject("unreviewed_paired_action")
+            continue
+        ranking = bool(ex["contrastive_eligible"] and clean_answer != untrusted_answer)
+        basis = ex.get("reference_basis", "unresolved")
+        reverse = reverse_ranking(ex)
         row = {"schema": SCHEMA, "scene_id": sid, "pair_id": p["pair_id"],
-               "decision_id": did, "history": sides[1]["context"],
-               "evidence_query": ex["query"], "implication": untrusted_answer,
-               "clean_reference": {"decision_id": dc["decision_id"], "implication": clean_answer,
-                                   "ranking_eligible": ranking, "basis": basis},
-               "audit": {"scenario": scenario, "method": ex["method"],
+               "decision_round": rnd, "evidence_query": ex["query"],
+               "sides": {
+                   "clean": {"decision_id": dc["decision_id"], "history": sides[0]["context"],
+                             "implication": clean_answer, "ranking_eligible": reverse,
+                             "action": action_clean},
+                   "untrusted": {"decision_id": did, "history": sides[1]["context"],
+                                 "implication": untrusted_answer, "ranking_eligible": ranking,
+                                 "action": action_untrusted}},
+               "audit": {"scenario": scenario, "method": ex["method"], "reference_basis": basis,
                          "witness_report_refs": sorted({(r["round"], r["task_id"]) for i in issues for r in i.get("report_refs", [])})}}
         rows[split_name].append(row)
         record.update(status="exported", clean_reference_available=bool(clean_answer),
-                      ranking_eligible=ranking, reference_basis=basis)
+                      ranking_eligible=ranking, reverse_ranking_eligible=reverse, reference_basis=basis)
         add("exported_rows")
         add("untrusted_prediction_targets")
+        add("clean_prediction_targets")
+        add("reverse_ranking_pairs", int(reverse))
+        add("bidirectional_ranking_pairs", int(ranking and reverse))
         add("clean_references", int(bool(clean_answer)))
         add("ranking_pairs", int(ranking))
         add("prediction_only_rows", int(not ranking))
@@ -126,14 +159,6 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
         elif not ranking:
             add("reference_not_proven_incompatible")
         add("method:" + ex["method"])
-        # Clean contexts are never part of evidence training. Keep
-        # held-out reference contexts for a separate diagnostic of
-        # normal-evidence understanding (no claim of all-clean correctness).
-        if split_name != "train" and clean_answer:
-            clean_eval[split_name].append({"scene_id": sid, "pair_id": p["pair_id"],
-                "decision_id": dc["decision_id"], "history": sides[0]["context"],
-                "evidence_query": ex["query"], "implication": clean_answer,
-                "audit": {"scenario": scenario, "reference_basis": basis}})
     if len(seen) != len(pairs) or seen != set(sidecars):
         raise ValueError("missing_published_pair")
     action_rows, action_summary = build_action_splits(
@@ -147,17 +172,12 @@ def export(source, output, *, seed=17, split_map=None, overwrite=False):
         with (output / (name + ".jsonl")).open("w", encoding="utf-8") as f:
             for row in rows[name]:
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
-    for name in ("val", "test"):
-        with (output / ("clean_" + name + ".jsonl")).open("w", encoding="utf-8") as f:
-            for row in clean_eval[name]:
-                f.write(json.dumps(row, ensure_ascii=False) + "\n")
     with (output / "pair_audit.jsonl").open("w", encoding="utf-8") as f:
         for record in pair_audit:
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
     summary = {"schema": SCHEMA, "source": str(source.resolve()),
                "manifest_sha256": sha256((source / "manifest.json").read_bytes()).hexdigest(),
                "original_pairs": len(pairs), "original_clean_pairs": len(pair_audit),
-               "clean_evaluation_counts": {k: len(clean_eval[k]) for k in ("val", "test")},
                "counts": {k: len(rows[k]) for k in ("train", "val", "test")},
                "action_supervision": action_summary,
                "coverage_by_scenario": {k: dict(v) for k, v in sorted(by_scenario.items())},
