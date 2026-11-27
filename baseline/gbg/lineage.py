@@ -201,7 +201,8 @@ class LineageGraph:
                 state = ("confirmed" if self.confirmed(cid) else
                          "high-risk-unverified" if node["attempts"] or node["contradicts"] or node.get("uncertain")
                          else "unverified")
-                atoms.append({"id": cid, "status": state, "text": node["text"]})
+                atoms.append({"id": cid, "status": state, "text": node["text"],
+                              "verification_question": node["question"]})
             rows.append({"report_id": rid, "worker_status": report["status"],
                          "task": report.get("task", ""),
                          "atoms": atoms, "withheld_count": withheld,

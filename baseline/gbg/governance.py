@@ -23,7 +23,7 @@ def record(diagnostics, phase, reason):
         diagnostics.append({"phase": phase, "reason": str(reason)[:500]})
 
 
-async def structured(llm, prompt, validate, phase, *, rule=RULE):
+async def structured(llm, prompt, validate, phase, *, rule=RULE, return_raw=False):
     correction = ""
     for i in range(3):
         raw = await llm(rule + prompt + correction)
@@ -32,7 +32,7 @@ async def structured(llm, prompt, validate, phase, *, rule=RULE):
             if not isinstance(result, dict):
                 raise ValueError("expected object")
             validate(result)
-            return result
+            return (result, raw) if return_raw else result
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             LOG.warning("gbg %s format %s/3: %s; raw=%r", phase, i+1, exc, raw)
             if i == 2:
@@ -83,7 +83,6 @@ def resolve_excerpt(item, lookup, reports):
         if positions != list(range(positions[0], positions[-1]+1)):
             raise ValueError("select one contiguous excerpt")
         source = str(report.get(field) or "")
-        first, last = spans[str(positions[0])], spans[str(positions[-1])]
         # Reconstruct from actual offsets, even if the same sentence repeats.
         cursor, start, end = 0, None, None
         for i, span in spans.items():
@@ -99,6 +98,8 @@ def resolve_excerpt(item, lookup, reports):
         if start is None or end is None:
             raise ValueError("missing excerpt")
         return report, source[start:end], {"field":field,"span_ids":[str(i) for i in positions]}
+    if sid:
+        raise ValueError("unknown source ID")
     # Exact legacy quotes remain valid. Expand them to their containing sentence
     # when uniquely located, instead of passing an isolated number to the planner.
     rid, quote = item.get("report_id"), item.get("quote")
@@ -108,10 +109,30 @@ def resolve_excerpt(item, lookup, reports):
     for field in ("summary", "result", "trace_summary"):
         for r, f, spans in lookup.values():
             if r["id"] == rid and f == field:
-                matches = [s for s in spans.values() if norm(quote) in norm(s)]
+                pattern = r"(?<!\w)" + re.escape(norm(quote)) + r"(?!\w)"
+                matches = [s for s in spans.values() if re.search(pattern, norm(s))]
                 if len(matches) == 1:
                     return report, matches[0], {"field":field}
     return report, quote, {}
+
+
+def complete_numeric_excerpt(report, quote, provenance, lookup):
+    """Recover context for an isolated scalar only from unambiguous same-report text."""
+    if not re.fullmatch(r"[\s$€£¥+−\-\d.,%]+", quote) or not re.search(r"\d", quote):
+        return quote, provenance, False
+    pattern = r"(?<![\w.,+−-])" + re.escape(norm(quote)) + r"(?!\w|[.,]\d)"
+    matches = []
+    for r, field, spans in lookup.values():
+        if r["id"] != report["id"] or field != "summary":
+            continue
+        for idx, span in spans.items():
+            if re.search(pattern, norm(span)) and norm(span) != norm(quote):
+                matches.append((span, {"field":field, "span_ids":[idx]}))
+    if len(matches) == 1:
+        return *matches[0], False
+    # Keep the literal report value, but don't pretend the number alone
+    # carries an independent semantic assertion.
+    return quote, provenance, True
 
 
 async def atomize(llm, question, reports, diagnostics=None):
@@ -156,13 +177,14 @@ async def atomize(llm, question, reports, diagnostics=None):
                     or type(item.get("uncertain", False)) is not bool
                     or not isinstance(item.get("question"), str)):
                 raise ValueError("invalid atom fields")
+            quote, provenance, bare = complete_numeric_excerpt(report, quote, provenance, lookup)
             key = (report["id"], norm(quote))
             if key in seen:
                 continue
             seen.add(key)
             valid.append({"report_id":report["id"], "quote":quote,
                           "kind":item["kind"],"important":item["important"],
-                          "uncertain":item.get("uncertain",False),
+                          "uncertain":item.get("uncertain",False) or bare,
                           "question":item["question"],"provenance":provenance})
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             record(diagnostics, "atomize_item", exc)
@@ -256,4 +278,8 @@ async def verify(llm, claim, report, diagnostics=None):
         return {"verdict":"unresolved","quote":""}
     _, quote, provenance = resolve_excerpt({**output,"report_id":report["id"]},
                                           lookup,{report["id"]:report})
+    quote, provenance, bare = complete_numeric_excerpt(report, quote, provenance, lookup)
+    if bare:
+        record(diagnostics, "verify", "isolated number lacks semantic context")
+        return {"verdict":"unresolved","quote":""}
     return {"verdict":output["verdict"],"quote":quote,"provenance":provenance}

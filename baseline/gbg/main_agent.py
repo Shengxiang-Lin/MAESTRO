@@ -79,6 +79,7 @@ class GBGMainAgent(BaseMainAgent):
         return prompt + (
             "\nMESSAGE GOVERNANCE: The subtask history contains only screened atomic "
             "messages. Confirmed means supported by governance, not guaranteed truth. "
+            "Verification questions and report task descriptions are scope metadata, not facts. "
             "Unverified and high-risk-unverified are tentative. A report with no usable atoms "
             "does not supply an answer; reacquire evidence if needed. "
             "Withheld claims are unavailable; do not invent "
@@ -136,8 +137,8 @@ class GBGMainAgent(BaseMainAgent):
         try:
             # The O1 prompt is already the full planner instruction, not
             # untrusted report content. Do not prepend the Critic role rule.
-            decision = await structured(self.llm, prompt, validate, "main", rule="")
-            return decision, json.dumps(decision, ensure_ascii=False)
+            return await structured(self.llm, prompt, validate, "main",
+                                    rule="", return_raw=True)
         except GovernanceOutputError as exc:
             record(self._diagnostics, "main", exc)
             # If an actual governance intervention was already selected,
