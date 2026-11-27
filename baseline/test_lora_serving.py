@@ -81,6 +81,47 @@ class TestOnlineLoRA(unittest.TestCase):
             "data/OmniGAIA/splits/final_100_ids.txt",
         )
 
+
+    def test_maestro_joint_stage1_final_config(self):
+        """Use the final paired baseline tasks and a separate registered adapter."""
+        registry = yaml.safe_load(
+            (ROOT / "config/model_config.yaml").read_text(encoding="utf-8")
+        )["models"]
+        name = "qwen3-8b-maestro-stage1-lora"
+        service = registry[name]
+        self.assertEqual(service["backend"], "vllm")
+        self.assertEqual(service["model_path"], "base_models/Qwen3-8B")
+        self.assertEqual(
+            service["lora_adapter_path"],
+            "workspace/maestro_8b/final_cer_2000_joint/checkpoints/joint-epoch2-bf16/adapter",
+        )
+        self.assertEqual(service["served_model_name"], name)
+        self.assertEqual(service["max_lora_rank"], 32)
+        self.assertEqual(service["gpus"], [1])
+        self.assertEqual(service["port"], 8813)
+        self.assertNotIn(service["port"], [
+            cfg.get("port") for key, cfg in registry.items() if key != name
+        ])
+        self.assertEqual(service["dtype"], "bfloat16")
+        self.assertEqual(service["max_model_len"], 16384)
+        self.assertEqual(service["max_completion_tokens"], 4096)
+        self.assertEqual(service["reasoning_parser"], "qwen3")
+        self.assertTrue(service["extra_body"]["chat_template_kwargs"]["enable_thinking"])
+        self.assertTrue(service["auto_start"])
+        self.assertTrue(service["shutdown_on_exit"])
+        directory = ROOT / "baseline/orchestra-o1/config/omnigaia/final"
+        stem = "orchestra_o1_omnigaia_maestro_stage1_qwen37_flash"
+        actual = yaml.safe_load((directory / (stem + ".yaml")).read_text(encoding="utf-8"))
+        base = yaml.safe_load((directory / "orchestra_o1_omnigaia_qwen3_8b_qwen37_flash.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(actual, {
+            **base,
+            "main_model": name,
+            "result_folder": "logs/omnigaia_final/" + stem,
+            "trajectory_folder": "logs/omnigaia_final/" + stem + "/trajectories",
+        })
+        self.assertEqual(actual["task_ids_file"], "data/OmniGAIA/splits/final_100_ids.txt")
+        self.assertNotIn("models", actual)
+
     def test_adapter_rank_validation_and_launch_command(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
