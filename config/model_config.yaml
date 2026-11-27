@@ -191,6 +191,41 @@ models:
       chat_template_kwargs:
         enable_thinking: true
 
+  # MAESTRO Stage1 Joint CER: original Qwen3-8B + evidence/action LoRA.
+  # Paths are repository-relative; launch from the repository root.
+  # Use a free GPU; the base model and other 8B services cannot share GPU 1.
+  qwen3-8b-maestro-stage1-lora:
+    backend: vllm
+    model_path: "base_models/Qwen3-8B"
+    lora_adapter_path: "workspace/maestro_8b/final_cer_2000_joint/checkpoints/joint-epoch2-bf16/adapter"
+    served_model_name: "qwen3-8b-maestro-stage1-lora"
+    lora_base_served_name: "qwen3-8b-maestro-stage1-base"
+    max_lora_rank: 32
+    host: "127.0.0.1"
+    port: 8813
+    gpus: [1]
+    tensor_parallel_size: 1
+    dtype: "bfloat16"
+    gpu_memory_utilization: 0.90
+    max_model_len: 16384
+    max_num_seqs: 4
+    max_num_batched_tokens: 4096
+    max_completion_tokens: 4096
+    temperature: 0.6
+    top_p: 0.95
+    reasoning_parser: "qwen3"
+    enforce_eager: true
+    reuse_existing: true
+    auto_start: true
+    startup_timeout: 900
+    shutdown_on_exit: true
+    log_file: "logs/vllm/qwen3-8b-maestro-stage1-lora.log"
+    env:
+      VLLM_USE_FLASHINFER_SAMPLER: "0"
+    extra_body:
+      chat_template_kwargs:
+        enable_thinking: true
+
   # MAESTRO Stage2 Global-GRPO: original Qwen3-8B + PEFT LoRA checkpoint.
   # Paths are repository-relative; launch the benchmark from the repo root.
   # For a different training step, change lora_adapter_path here.
