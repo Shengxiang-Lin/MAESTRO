@@ -174,11 +174,17 @@ async def decide(llm, parser, *, question, reports, latest, event, can_verify,
                  dispatch_context, prior_events):
     # Only task-local Main-visible history, no hidden worker thoughts or oracle.
     # Bound history size with a recent report window; target reports always included.
+    # Number target trace lines in place, rather than duplicating the
+    # observation text. Exclude latest reports from the recent-history copy.
+    latest_view = deepcopy(latest)
+    for r in latest_view:
+        if r["id"] in event["report_ids"]:
+            r["trace_summary_lines"] = trace_lines(r)
+            r.pop("trace_summary", None)
+    fresh = {r["id"] for r in latest}
     context = {
-        "global_task": question, "trigger": event, "latest_reports": latest,
-        "target_trace_lines": {r["id"]: trace_lines(r) for r in latest
-                               if r["id"] in event["report_ids"]},
-        "recent_history": reports[-12:],
+        "global_task": question, "trigger": event, "latest_reports": latest_view,
+        "recent_history": [r for r in reports if r["id"] not in fresh][-12:],
         "dispatch_context": {r["id"]: dispatch_context.get(r["id"], {}) for r in reports[-12:]},
         "previous_interventions": prior_events[-5:],
         "allowed_actions": allowed_actions(event, can_verify),
@@ -192,7 +198,7 @@ async def decide(llm, parser, *, question, reports, latest, event, can_verify,
         "provide_guidance gives concise advice for the NEXT Main decision. "
         "correct_observation only removes redundant trace-summary lines from one "
         "triggered report; Result and Summary remain unchanged. Choose keep_lines "
-        "by ID, retaining unique facts, evidence and limitations. If no safe "
+        "by ID in trace_summary_lines, retaining unique facts, evidence and limitations. If no safe "
         "reduction exists, approve. run_verification requests ONE narrow, independent "
         "check of the missing or questionable fact using available tools, without "
         "proposing its expected value or repeating the whole original question. "

@@ -155,12 +155,14 @@ class SupervisorMainAgent(BaseMainAgent):
         await self._refresh()
         self._audit = {}
         visible = self._format_subtask_history()
+        filter_stats = deepcopy(self._execution_stats)
         action, response = await super().step(observation, history, **kwargs)
         action["decision_record"] = {
             "method": "supervisor_agent", **deepcopy(self._current),
             "verification_rounds": self._verification_rounds,
             "visible_history": visible,
-            "filter_execution_stats": deepcopy(self._execution_stats),
+            "filter_execution_stats": filter_stats,
+            "execution_stats_after_action": deepcopy(self._execution_stats),
             **deepcopy(self._audit),
         }
         return action, response
