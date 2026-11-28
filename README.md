@@ -58,6 +58,10 @@ MAESTRO/
 │   ├── prospective.py                 # MAESTRO-specific logic
 │   ├── routing.py
 │   └── state.py
+├── train_maestro/                     # configurable two-stage Main-Agent training
+│   ├── evidence/                     # Stage1 evidence SFT + CF ranking
+│   ├── policy/                       # Stage2 GRPO
+│   └── run/                          # shared training entrypoints
 ├── baseline/
 │   └── orchestra-o1/
 │       ├── orchestra_o1/
@@ -65,7 +69,7 @@ MAESTRO/
 │       │   └── prompts/               # O1-specific Main-Agent prompt
 │       ├── bench_orchestra_o1_omnigaia.py
 │       ├── bench_qwen/                # local-Qwen O1 evaluation/training helpers
-│       ├── train_qwen3_8b/            # O1 Main-Agent training
+│       ├── train/            # O1 Main-Agent training
 │       └── config/                    # O1 configs by dataset and stage
 │           ├── omnigaia/pretest/      # Frozen 60-task pretest
 │           ├── omnigaia/final/        # Frozen 100-task final evaluation
@@ -194,6 +198,16 @@ config/benchmarks/orchestra_omnigaia_local_vllm.example.yaml
 
 This requires vLLM to be installed in the Python environment selected by `python_executable`, or in the current Python environment when `python_executable` is omitted.
 
+## Train MAESTRO
+
+See [training instructions](train_maestro/run/README.md). The shared training
+package is independent of model size. Select the base model through MODEL
+(or paths.model in train_maestro/policy/grpo_config.yaml); use a distinct
+RUN_ROOT for each experiment. The default workspace is workspace/maestro.
+Existing local data, checkpoints and logs are not moved by git pull; continue
+to point RUN_ROOT at their actual directory when reusing them. A new base
+architecture requires tokenizer, LoRA and GPU smoke tests before full training.
+
 ## Run MAESTRO
 
 ```bash
@@ -240,10 +254,10 @@ python baseline/orchestra-o1/bench_orchestra_o1_omnigaia.py \
 
 The older `baseline/orchestra-o1/bench_qwen/bench_qwen_omnigaia.py` launcher remains available for compatibility, but it now reuses the same root `config/model_config.yaml`; there is no second local-Qwen model registry to maintain.
 
-## Train the Orchestra-o1 Qwen3-8B Main Agent
+## Train the Orchestra-o1 Main Agent
 
 ```bash
-bash baseline/orchestra-o1/train_qwen3_8b/grpo/train_grpo_qwen3_8b.sh
+bash baseline/orchestra-o1/train/grpo/train_grpo.sh
 ```
 
 Set `VERL_DIR`, `MODEL_PATH`, and optionally `DATA_DIR` before training. The training code remains with the O1 baseline because it trains the O1 Main-Agent policy.

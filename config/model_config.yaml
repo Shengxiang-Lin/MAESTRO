@@ -191,15 +191,15 @@ models:
       chat_template_kwargs:
         enable_thinking: true
 
-  # MAESTRO Stage1 Joint CER: original Qwen3-8B + evidence/action LoRA.
+  # MAESTRO Stage1 CER: explicitly selected base + evidence LoRA.
   # Paths are repository-relative; launch from the repository root.
-  # Use a free GPU; the base model and other 8B services cannot share GPU 1.
-  qwen3-8b-maestro-stage1-lora:
+  # Use a free GPU; set MODEL and the stage-specific adapter path before serving.
+  maestro-stage1-lora:
     backend: vllm
-    model_path: "base_models/Qwen3-8B"
-    lora_adapter_path: "workspace/maestro_8b/final_cer_2000_paired/checkpoints/paired-epoch2-bf16/adapter"
-    served_model_name: "qwen3-8b-maestro-stage1-lora"
-    lora_base_served_name: "qwen3-8b-maestro-stage1-base"
+    model_path: "${MODEL}"
+    lora_adapter_path: "${MAESTRO_STAGE1_ADAPTER_PATH}"
+    served_model_name: "maestro-stage1-lora"
+    lora_base_served_name: "maestro-stage1-base"
     max_lora_rank: 32
     host: "127.0.0.1"
     port: 8813
@@ -219,23 +219,22 @@ models:
     auto_start: true
     startup_timeout: 900
     shutdown_on_exit: true
-    log_file: "logs/vllm/qwen3-8b-maestro-stage1-lora.log"
+    log_file: "logs/vllm/maestro-stage1-lora.log"
     env:
       VLLM_USE_FLASHINFER_SAMPLER: "0"
     extra_body:
       chat_template_kwargs:
         enable_thinking: true
 
-  # MAESTRO Stage2 Global-GRPO: original Qwen3-8B + PEFT LoRA checkpoint.
+  # MAESTRO Stage2 Global-GRPO: explicitly selected base + policy LoRA.
   # Paths are repository-relative; launch the benchmark from the repo root.
-  # For a different training step, change lora_adapter_path here.
-  qwen3-8b-maestro-grpo-lora:
+  # Set MODEL and MAESTRO_STAGE2_ADAPTER_PATH for the chosen experiment.
+  maestro-stage2-lora:
     backend: vllm
-    model_path: "base_models/Qwen3-8B"
-    #lora_adapter_path: "workspace/maestro_8b/checkpoints/stage2-global-grpo/checkpoint-200"
-    lora_adapter_path: "workspace/maestro_8b/checkpoints/stage2-global-v8-async-c32-r2/final_adapter"
-    served_model_name: "qwen3-8b-maestro-grpo-lora"
-    lora_base_served_name: "qwen3-8b-maestro-grpo-base"
+    model_path: "${MODEL}"
+    lora_adapter_path: "${MAESTRO_STAGE2_ADAPTER_PATH}"
+    served_model_name: "maestro-stage2-lora"
+    lora_base_served_name: "maestro-stage2-base"
     max_lora_rank: 32
     host: "127.0.0.1"
     port: 8812
@@ -255,7 +254,7 @@ models:
     auto_start: true
     startup_timeout: 900
     shutdown_on_exit: true
-    log_file: "logs/vllm/qwen3-8b-maestro-grpo-lora.log"
+    log_file: "logs/vllm/maestro-stage2-lora.log"
     env:
       VLLM_USE_FLASHINFER_SAMPLER: "0"
     extra_body:

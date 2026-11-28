@@ -30,7 +30,7 @@ class TestOnlineLoRA(unittest.TestCase):
                 self.assertEqual(cfg["max_lora_rank"], 32)
                 self.assertEqual(cfg["reasoning_parser"], "qwen3")
                 self.assertTrue(cfg["extra_body"]["chat_template_kwargs"]["enable_thinking"])
-                self.assertEqual(cfg["max_completion_tokens"], 4096)
+                self.assertEqual(cfg["max_completion_tokens"], 8192)
 
     def test_pretest_and_final_benchmarks_choose_the_correct_adapter(self):
         for phase in ("pretest", "final"):
@@ -50,21 +50,21 @@ class TestOnlineLoRA(unittest.TestCase):
                 )
 
     def test_maestro_global_grpo_uses_shared_model_registry(self):
-        """Final benchmark selects a registered LoRA without local overrides."""
+        """Final benchmark selects a registered LoRA with explicit model/adapter paths."""
         registry = yaml.safe_load(
             (ROOT / "config/model_config.yaml").read_text(encoding="utf-8")
         )["models"]
-        name = "qwen3-8b-maestro-grpo-lora"
+        name = "maestro-stage2-lora"
         service = registry[name]
-        self.assertEqual(service["model_path"], "base_models/Qwen3-8B")
+        self.assertEqual(service["model_path"], "${MODEL}")
         self.assertEqual(
             service["lora_adapter_path"],
-            "workspace/maestro_8b/checkpoints/stage2-global-grpo/checkpoint-200",
+            "${MAESTRO_STAGE2_ADAPTER_PATH}",
         )
-        self.assertEqual(service["gpus"], [2])
+        self.assertEqual(service["gpus"], [1])
         self.assertEqual(service["port"], 8812)
         self.assertEqual(service["gpu_memory_utilization"], 0.90)
-        self.assertEqual(service["max_model_len"], 16384)
+        self.assertEqual(service["max_model_len"], 32768)
         self.assertTrue(
             service["extra_body"]["chat_template_kwargs"]["enable_thinking"]
         )
@@ -82,18 +82,18 @@ class TestOnlineLoRA(unittest.TestCase):
         )
 
 
-    def test_maestro_joint_stage1_final_config(self):
+    def test_maestro_stage1_final_config(self):
         """Use the final paired baseline tasks and a separate registered adapter."""
         registry = yaml.safe_load(
             (ROOT / "config/model_config.yaml").read_text(encoding="utf-8")
         )["models"]
-        name = "qwen3-8b-maestro-stage1-lora"
+        name = "maestro-stage1-lora"
         service = registry[name]
         self.assertEqual(service["backend"], "vllm")
-        self.assertEqual(service["model_path"], "base_models/Qwen3-8B")
+        self.assertEqual(service["model_path"], "${MODEL}")
         self.assertEqual(
             service["lora_adapter_path"],
-            "workspace/maestro_8b/final_cer_2000_joint/checkpoints/joint-epoch2-bf16/adapter",
+            "${MAESTRO_STAGE1_ADAPTER_PATH}",
         )
         self.assertEqual(service["served_model_name"], name)
         self.assertEqual(service["max_lora_rank"], 32)
@@ -103,8 +103,8 @@ class TestOnlineLoRA(unittest.TestCase):
             cfg.get("port") for key, cfg in registry.items() if key != name
         ])
         self.assertEqual(service["dtype"], "bfloat16")
-        self.assertEqual(service["max_model_len"], 16384)
-        self.assertEqual(service["max_completion_tokens"], 4096)
+        self.assertEqual(service["max_model_len"], 32768)
+        self.assertEqual(service["max_completion_tokens"], 8192)
         self.assertEqual(service["reasoning_parser"], "qwen3")
         self.assertTrue(service["extra_body"]["chat_template_kwargs"]["enable_thinking"])
         self.assertTrue(service["auto_start"])
