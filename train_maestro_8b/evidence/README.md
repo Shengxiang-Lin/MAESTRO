@@ -1,35 +1,34 @@
-# Stage 1 — Counterfactual Evidence Thinking (v6)
+# Stage 1 — Deterministic Counterfactual Evidence Thinking (v7)
 
-The input is the exact original O1 user message from unified/decisions.jsonl.
-Pair via views/decision_pairs.jsonl and reuse the existing Scene split.
-Ground evidence against the delivered pre-action history reconstructed from
-cases.jsonl. The frozen private sidecars locate and validate public witnesses
-offline; no private graph, fault label, future result, reference action,
-auxiliary Evidence Question or other-side history is passed to the student.
+The exact original O1 user message comes from unified/decisions.jsonl.
+Use views/decision_pairs.jsonl for same-Scene same-round pairing.
+Reconstruct delivered pre-action history from cases.jsonl and use frozen
+private sidecars to locate and verify public witnesses offline. No hidden
+graph, fault label, future result, reference action, auxiliary question,
+or other-side history enters the student prompt.
 
-A configurable offline author (default qwen3.7-plus) receives the original
-prompt, verified public statement and report locations. It writes a concise
-task-aware evidence analysis, preserving the verified statement verbatim.
-An independent review request checks factual grounding, uncertainty, task
-relevance and absence of action imitation. Both sides must pass; rejected
-pairs are audited, transport failure aborts without invented labels.
-The author and reviewer use the same configured model by default; this is
-not a proof of semantic correctness. Review a stratified train-only pilot
-before full export. Separate versioned API caches retain successful requests.
+Reuse the deterministic public implication verifier. For each side, the
+target is its verified statement with a shared, explicit locator such as
+"Evidence from round 2, report 1: ...". Do not invent task impact or
+additional conclusions. If a grounded statement is unavailable on either
+side, reject the pair and audit the reason. No external LLM calls, teacher
+or critic, generated reasoning, caches, or separate pilot.
 
-Train under Qwen3's thinking-enabled chat template. Predict the opening
-Thinking marker if the template has not already supplied it, natural-language
-analysis and closing marker. Do not append EOS or Action JSON. The native LM
-head is frozen; only LoRA receives gradients. SFT + direction-specific
-counterfactual sequence ranking; use the other side's analysis as a negative
-only when the public verifier establishes incompatibility. The verified
-statement is retained to preserve that proof; it does not establish all
-other reasoning claims. One side per pair per epoch, complementary next epoch.
-Validation scores both directions. Free generation and actual orchestration
-must be evaluated separately; likelihood is not task success.
+Score a partial Thinking sequence under the actual Qwen3 thinking-enabled
+chat template. Predict the opening marker only if the template does not
+already supply it, followed by the implication. No closing Thinking marker,
+EOS, or action JSON: the partial target does not prescribe when to stop
+thinking. This is local evidence supervision, not a full reasoning trace
+or proof that task relevance and action selection will generalize.
 
-No legacy action pools, auxiliary question inputs, action loss, completion
-replacement or old action diagnostic script. Stage2 continues to use the
-original unified data and Scene split. Existing v5/v4/v3/v2 adapter manifests
-remain loadable for historical comparisons; newly exported v6 data cannot
-be mixed with previous Stage1 data. See ../run/README.md.
+Train only LoRA with the original frozen LM head. Keep SFT plus verified
+direction-specific counterfactual ranking; another side's implication
+is a negative only where public incompatibility is established. One side
+per pair per epoch, switched in the next epoch. Default two epochs.
+Validation scores both directions; evaluate actual O1 generation separately.
+
+One export produces train/val/test JSONL, summary, pair audit, Scene split
+and examples.json (up to five train pairs per scenario). No action pools
+or teacher metadata. v7 must be exported from the original unified data,
+not older derived data. Stage2 data/reward remain unchanged; older adapter
+manifest schemas remain loadable for historical comparisons.

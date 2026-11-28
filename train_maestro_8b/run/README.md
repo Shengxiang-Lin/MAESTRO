@@ -4,31 +4,28 @@ Run from repository root. Set MODEL, DA_UNIFIED_DIR, RUN_ROOT and optionally DA_
 
 ## Stage1
 
-Use the existing frozen unified directory; no environment regeneration.
-Set DASHSCOPE_API_KEY in the shell. Pilot authors/reviews five train pairs
-per scenario and writes only pilot.jsonl, examples.json, summary.json,
-pair_audit.jsonl and splits.json (no train/val/test files).
+Reuse the frozen unified export. No API key, teacher requests, or GPU are
+required for data preparation. Keep the previous Scene split with DA_SPLIT_MAP.
 
     export DA_UNIFIED_DIR=environment/data/batches/final_500_2000/unified
-    export RUN_ROOT=workspace/maestro_8b/final_cer_2000_thinking
-    EVIDENCE_DATA="$RUN_ROOT/pilot" EVIDENCE_PILOT_PER_SCENARIO=5 bash train_maestro_8b/run/pipeline.sh evidence-export
-
-Inspect the pilot before exporting all pairs. Use the same teacher cache
-(default RUN_ROOT/evidence_teacher_cache) to reuse reviewed requests.
-
+    export RUN_ROOT=workspace/maestro_8b/final_cer_2000_partial
     bash train_maestro_8b/run/pipeline.sh evidence-export
     cat "$RUN_ROOT/stage1_cer/summary.json"
     bash train_maestro_8b/run/pipeline.sh evidence-check
+
+Inspect examples.json (up to five train pairs per scenario) before training.
+A separate API-based pilot no longer exists. Use a fresh output directory.
+For a short GPU smoke test:
+
     EVIDENCE_MAX_STEPS=20 EVIDENCE_CKPT="$RUN_ROOT/checkpoints/cer-smoke" bash train_maestro_8b/run/pipeline.sh evidence-train
 
-Train from the original base, not old adapters; use the previous Scene split
-via DA_SPLIT_MAP for comparisons. Default max length 12288, BF16 LoRA rank 32,
-LR 1e-5, batch 1, grad accumulation 2. Two complete epochs cover both paired
-directions. Only native Thinking tokens (including its closing boundary)
-are scored. No action sequence or EOS is supervised. EVIDENCE_CF_WEIGHT=0
-is the Thinking SFT-only ablation. Validation scores both directions.
-No silent truncation. Fresh output paths required. Real CUDA and teacher
-quality must be checked on the user's host.
+Train from the original base with two epochs (default), max length 12288,
+BF16 LoRA rank 32, LR 1e-5, batch 1, grad accumulation 2. Score the native
+Thinking opening marker if needed and the verified implication text only.
+No closing marker, action sequence or EOS is supervised.
+EVIDENCE_CF_WEIGHT=0 is the partial Thinking SFT-only ablation.
+Validation scores both directions; no silent truncation.
+Actual free generation and CUDA behavior require user-host validation.
 
 ## Stage2 full method
 

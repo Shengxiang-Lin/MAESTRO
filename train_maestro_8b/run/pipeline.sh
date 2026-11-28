@@ -51,16 +51,12 @@ EVIDENCE_DATA="${EVIDENCE_DATA:-$RUN_ROOT/stage1_cer}"
 EVIDENCE_CKPT="${EVIDENCE_CKPT:-$RUN_ROOT/checkpoints/stage1-cer}"
 EVIDENCE_MAX_LENGTH="${EVIDENCE_MAX_LENGTH:-12288}"
 EVIDENCE_ATTN_BACKEND="${EVIDENCE_ATTN_BACKEND:-sdpa}"
-EVIDENCE_EPOCHS="${EVIDENCE_EPOCHS:-1}"
+EVIDENCE_EPOCHS="${EVIDENCE_EPOCHS:-2}"
 EVIDENCE_MAX_STEPS="${EVIDENCE_MAX_STEPS:--1}"
 EVIDENCE_GRAD_ACCUM="${EVIDENCE_GRAD_ACCUM:-2}"
 EVIDENCE_BATCH_SIZE="${EVIDENCE_BATCH_SIZE:-1}"
 EVIDENCE_LR="${EVIDENCE_LR:-1e-5}"
 EVIDENCE_CF_WEIGHT="${EVIDENCE_CF_WEIGHT:-0.3}"
-EVIDENCE_TEACHER_MODEL="${EVIDENCE_TEACHER_MODEL:-qwen3.7-plus}"
-EVIDENCE_TEACHER_WORKERS="${EVIDENCE_TEACHER_WORKERS:-8}"
-EVIDENCE_PILOT_PER_SCENARIO="${EVIDENCE_PILOT_PER_SCENARIO:-0}"
-EVIDENCE_TEACHER_CACHE="${EVIDENCE_TEACHER_CACHE:-$RUN_ROOT/evidence_teacher_cache}"
 EVIDENCE_TEMPERATURE="${EVIDENCE_TEMPERATURE:-1.0}"
 EVIDENCE_BF16_FULL="${EVIDENCE_BF16_FULL:-1}"
 STAGE1_ADAPTER="${STAGE1_ADAPTER:-}"
@@ -95,9 +91,9 @@ need_model() { [[ -d "$MODEL" ]] || die "Set MODEL to an existing Qwen3-8B direc
 usage() {
   cat <<'EOF'
 Usage: bash train_maestro_8b/run/pipeline.sh COMMAND
-  evidence-export  Frozen Unified -> reviewed paired evidence Thinking
+  evidence-export  Frozen Unified -> deterministic paired evidence implications
   evidence-train   Evidence Thinking SFT + counterfactual ranking LoRA
-  evidence-check   Validate full v6 data and native tokenizer without model weights
+  evidence-check   Validate v7 data and native tokenizer without model weights
   all            Stage1 export/train -> Stage2 preflight/pilot/GRPO (warm-start)
   stage2         Warm-start GRPO from existing Stage1 checkpoint
   prepare-grpo   Prepare Stage2 data
@@ -117,8 +113,7 @@ Usage: bash train_maestro_8b/run/pipeline.sh COMMAND
   status         Show checkpoints
 Stage1: EVIDENCE_DATA, EVIDENCE_CKPT, EVIDENCE_MAX_LENGTH, EVIDENCE_LR,
         EVIDENCE_EPOCHS, EVIDENCE_MAX_STEPS, EVIDENCE_GRAD_ACCUM, EVIDENCE_ATTN_BACKEND,
-        EVIDENCE_BATCH_SIZE, EVIDENCE_CF_WEIGHT, EVIDENCE_TEACHER_MODEL,
-        EVIDENCE_TEACHER_WORKERS, EVIDENCE_PILOT_PER_SCENARIO, EVIDENCE_TEACHER_CACHE.
+        EVIDENCE_BATCH_SIZE, EVIDENCE_CF_WEIGHT.
 Both stages: MODEL, RUN_ROOT, DA_UNIFIED_DIR, DA_SPLIT_MAP, DA_SPLIT_SEED,
              GRPO_LORA_RANK, GRPO_LORA_ALPHA.
 EOF
@@ -129,10 +124,9 @@ evidence_export() {
   # Fresh output keeps old supervision and pilot previews isolated.
   python -m train_maestro_8b.evidence.data \
     --source-dir "$DA_UNIFIED_DIR" --output-dir "$EVIDENCE_DATA" \
-    --seed "$DA_SPLIT_SEED" --teacher-model "$EVIDENCE_TEACHER_MODEL" \
-    --workers "$EVIDENCE_TEACHER_WORKERS" --pilot-per-scenario "$EVIDENCE_PILOT_PER_SCENARIO" \
-    --cache-dir "$EVIDENCE_TEACHER_CACHE" "${extra[@]}"
+    --seed "$DA_SPLIT_SEED" "${extra[@]}"
 }
+
 evidence_train() {
   need_model
   need "$EVIDENCE_DATA/train.jsonl"; need "$EVIDENCE_DATA/val.jsonl"
