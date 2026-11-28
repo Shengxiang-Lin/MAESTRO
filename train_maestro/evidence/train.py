@@ -20,6 +20,7 @@ from .objectives import candidate_keys, row_objective, sequence_score
 from .token_cache import load_or_build
 from .checkpoints import (publish_checkpoint, resume_signature, select_resume,
                           verify_resume, write_manifest)
+from .config import load_config as load_evidence_config
 
 from train_maestro.policy import grpo_runtime as runtime
 
@@ -309,30 +310,31 @@ def resolve_model_config(args):
 
 
 def main(argv=None):
+    defaults = load_evidence_config()["training"]
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--config", default=str(runtime.DEFAULT_CONFIG))
     p.add_argument("--model", default=None, help="Override base model in shared config")
     p.add_argument("--train_file", required=True)
     p.add_argument("--val_file", required=True)
     p.add_argument("--output_dir", required=True)
-    p.add_argument("--max_length", type=int, default=12288)
-    p.add_argument("--attention_backend", choices=["sdpa", "flash_attention_2"], default="sdpa")
-    p.add_argument("--epochs", type=int, default=2)
-    p.add_argument("--max_steps", type=int, default=-1)
-    p.add_argument("--save_steps", type=int, default=100, help="Optimizer steps between native checkpoints")
-    p.add_argument("--save_total_limit", type=int, default=3, help="Keep the latest N native checkpoints")
+    p.add_argument("--max_length", type=int, default=defaults["max_length"])
+    p.add_argument("--attention_backend", choices=["sdpa", "flash_attention_2"], default=defaults["attention_backend"])
+    p.add_argument("--epochs", type=int, default=defaults["epochs"])
+    p.add_argument("--max_steps", type=int, default=defaults["max_steps"])
+    p.add_argument("--save_steps", type=int, default=defaults["save_steps"], help="Optimizer steps between native checkpoints")
+    p.add_argument("--save_total_limit", type=int, default=defaults["save_total_limit"], help="Keep the latest N native checkpoints")
     p.add_argument("--resume_from_checkpoint", default=None, help="latest or explicit newest checkpoint path in output_dir")
-    p.add_argument("--grad_accum", type=int, default=2)
-    p.add_argument("--batch_size", type=int, default=1)
-    p.add_argument("--lr", type=float, default=1e-5)
+    p.add_argument("--grad_accum", type=int, default=defaults["grad_accum"])
+    p.add_argument("--batch_size", type=int, default=defaults["batch_size"])
+    p.add_argument("--lr", type=float, default=defaults["lr"])
     p.add_argument("--lora_rank", type=int, default=None)
     p.add_argument("--lora_alpha", type=int, default=None)
-    p.add_argument("--cf_weight", type=float, default=.3)
-    p.add_argument("--temperature", type=float, default=1.)
+    p.add_argument("--cf_weight", type=float, default=defaults["cf_weight"])
+    p.add_argument("--temperature", type=float, default=defaults["temperature"])
     precision = p.add_mutually_exclusive_group()
-    precision.add_argument("--bf16_full", action="store_true", default=True)
+    precision.add_argument("--bf16_full", action="store_true", default=defaults["bf16_full"])
     precision.add_argument("--load_in_4bit", dest="bf16_full", action="store_false")
-    p.add_argument("--seed", type=int, default=17)
+    p.add_argument("--seed", type=int, default=defaults["seed"])
     p.add_argument("--check_only", action="store_true", help="Validate tokenization and data without loading weights")
     args = p.parse_args(argv)
     resolve_model_config(args)

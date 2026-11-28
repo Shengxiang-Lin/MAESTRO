@@ -43,3 +43,6 @@ Stage1 periodic native checkpoints default to every 100 optimizer steps with
 rolling retention of 3. Each contains adapter and optimizer/scheduler/RNG
 state plus a resume manifest; validation remains epoch-based. Final adapter
 and root manifest are unchanged. See the run README for resume controls.
+
+Stage1 training/data/runtime defaults live in `config.yaml` in this directory.
+Use the pipeline's named model profiles to avoid repeating shell exports.

@@ -1,0 +1,48 @@
+# Stage1 CER: one common dataset and independent model experiments.
+# All relative paths resolve from the repository root.
+default_profile: qwen3-8b
+
+paths:
+  unified_dir: environment/data/batches/final_500_2000/unified
+  split_map: workspace/maestro_8b/final_cer_2000_paired/stage1_cer/splits.json
+  experiment_root: workspace/maestro/final_cer_2000_v7
+  data_name: stage1_cer
+  checkpoint_name: cer-epoch1
+
+# Rank, alpha and target projections are owned by the shared GRPO YAML
+# selected in each profile; Stage1 and Stage2 use the same settings.
+profiles:
+  qwen3-8b:
+    model: base_models/Qwen3-8B
+    grpo_config: train_maestro/policy/grpo_config.yaml
+  qwen3.5-9b:
+    model: base_models/Qwen3.5-9B
+    grpo_config: train_maestro/policy/grpo_config.yaml
+
+training:
+  bf16_full: true
+  epochs: 1
+  max_steps: -1
+  max_length: 12288
+  lr: 0.00001
+  cf_weight: 0.3
+  temperature: 1.0
+  batch_size: 1
+  grad_accum: 2
+  attention_backend: sdpa
+  seed: 17
+  save_steps: 100
+  save_total_limit: 3
+
+data:
+  split_seed: 17
+
+smoke:
+  max_steps: 20
+  save_steps: 10
+  checkpoint_name: cer-smoke20
+
+runtime:
+  pythonunbuffered: "1"
+  pytorch_alloc_conf: expandable_segments:True
+  unsloth_disable_statistics: "1"

@@ -1,0 +1,166 @@
+"""Canonical Stage1 configuration and safe shell assignments."""
+from __future__ import annotations
+
+import argparse
+import math
+from pathlib import Path
+import shlex
+
+import yaml
+
+from train_maestro.policy import grpo_runtime as runtime
+
+DEFAULT_CONFIG = Path(__file__).with_name("config.yaml")
+
+# Python CLI field -> existing environment override.
+TRAINING_OPTIONS = {
+    "bf16_full": "EVIDENCE_BF16_FULL",
+    "epochs": "EVIDENCE_EPOCHS",
+    "max_steps": "EVIDENCE_MAX_STEPS",
+    "max_length": "EVIDENCE_MAX_LENGTH",
+    "lr": "EVIDENCE_LR",
+    "cf_weight": "EVIDENCE_CF_WEIGHT",
+    "temperature": "EVIDENCE_TEMPERATURE",
+    "batch_size": "EVIDENCE_BATCH_SIZE",
+    "grad_accum": "EVIDENCE_GRAD_ACCUM",
+    "attention_backend": "EVIDENCE_ATTN_BACKEND",
+    "seed": "EVIDENCE_SEED",
+    "save_steps": "EVIDENCE_SAVE_STEPS",
+    "save_total_limit": "EVIDENCE_SAVE_TOTAL_LIMIT",
+}
+
+
+def require_keys(mapping, keys, label):
+    if not isinstance(mapping, dict) or set(mapping) != set(keys):
+        raise ValueError(f"Invalid Stage1 {label} configuration; expected {sorted(keys)}")
+
+
+def simple_name(value):
+    return isinstance(value, str) and bool(value) and value not in (".", "..") and Path(value).name == value
+
+
+def load_config(path=DEFAULT_CONFIG):
+    cfg = yaml.safe_load(Path(path).expanduser().read_text(encoding="utf-8"))
+    require_keys(cfg, ("default_profile", "paths", "profiles", "training", "data", "smoke", "runtime"), "root")
+    require_keys(cfg["paths"], ("unified_dir", "split_map", "experiment_root", "data_name", "checkpoint_name"), "paths")
+    require_keys(cfg["training"], TRAINING_OPTIONS, "training")
+    require_keys(cfg["data"], ("split_seed",), "data")
+    require_keys(cfg["smoke"], ("max_steps", "save_steps", "checkpoint_name"), "smoke")
+    require_keys(cfg["runtime"], ("pythonunbuffered", "pytorch_alloc_conf", "unsloth_disable_statistics"), "runtime")
+    profiles = cfg["profiles"]
+    if not isinstance(profiles, dict) or cfg["default_profile"] not in profiles:
+        raise ValueError("Invalid Stage1 default profile")
+    for name, profile in profiles.items():
+        if not simple_name(name):
+            raise ValueError("Invalid Stage1 profile name")
+        require_keys(profile, ("model", "grpo_config"), f"profile {name}")
+        if any(not isinstance(v, str) or not v.strip() for v in profile.values()):
+            raise ValueError("Invalid Stage1 profile paths")
+    for key, value in cfg["paths"].items():
+        if key == "split_map" and value == "":
+            continue
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"Invalid Stage1 paths.{key}")
+    for value in (cfg["paths"]["data_name"], cfg["paths"]["checkpoint_name"], cfg["smoke"]["checkpoint_name"]):
+        if not simple_name(value):
+            raise ValueError("Invalid Stage1 output directory name")
+    if cfg["paths"]["checkpoint_name"] == cfg["smoke"]["checkpoint_name"]:
+        raise ValueError("Stage1 smoke output must differ from full training")
+    t = cfg["training"]
+    for key in ("epochs", "max_length", "batch_size", "grad_accum", "save_steps", "save_total_limit"):
+        if type(t[key]) is not int or t[key] < 1:
+            raise ValueError(f"Invalid Stage1 training.{key}")
+    if type(t["max_steps"]) is not int or (t["max_steps"] != -1 and t["max_steps"] < 1):
+        raise ValueError("Invalid Stage1 max_steps")
+    for key in ("lr", "temperature", "cf_weight"):
+        value = t[key]
+        if type(value) not in (float, int) or not math.isfinite(value) or value < 0 or (key != "cf_weight" and value == 0):
+            raise ValueError(f"Invalid Stage1 training.{key}")
+    if type(t["bf16_full"]) is not bool or t["attention_backend"] not in ("sdpa", "flash_attention_2"):
+        raise ValueError("Invalid Stage1 precision/attention backend")
+    for value in (t["seed"], cfg["data"]["split_seed"]):
+        if type(value) is not int or value < 0:
+            raise ValueError("Invalid Stage1 seed")
+    for key in ("max_steps", "save_steps"):
+        if type(cfg["smoke"][key]) is not int or cfg["smoke"][key] < 1:
+            raise ValueError(f"Invalid Stage1 smoke.{key}")
+    if any(not isinstance(v, str) for v in cfg["runtime"].values()):
+        raise ValueError("Stage1 runtime settings must be strings")
+    return cfg
+
+
+def profile_values(cfg, profile=None, *, smoke=False):
+    name = profile or cfg["default_profile"]
+    if name not in cfg["profiles"]:
+        raise ValueError(f"Unknown Stage1 profile {name!r}; choose {', '.join(cfg['profiles'])}")
+    chosen = cfg["profiles"][name]
+    paths = cfg["paths"]
+    root = runtime.repo_path(paths["experiment_root"])
+    run = root / name
+    model_cfg = runtime.repo_path(chosen["grpo_config"])
+    shared = runtime.load_config(model_cfg)
+    t = dict(cfg["training"])
+    checkpoint = paths["checkpoint_name"]
+    if smoke:
+        t.update(max_steps=cfg["smoke"]["max_steps"], save_steps=cfg["smoke"]["save_steps"])
+        checkpoint = cfg["smoke"]["checkpoint_name"]
+    values = {
+        "MODEL": runtime.repo_path(chosen["model"]),
+        "DA_GRPO_CONFIG": model_cfg,
+        "DA_UNIFIED_DIR": runtime.repo_path(paths["unified_dir"]),
+        "DA_SPLIT_MAP": runtime.repo_path(paths["split_map"]) if paths["split_map"] else "",
+        "DA_SPLIT_SEED": cfg["data"]["split_seed"],
+        "RUN_ROOT": run,
+        "EVIDENCE_DATA": root / paths["data_name"],
+        "EVIDENCE_CKPT": run / "checkpoints" / checkpoint,
+        "GRPO_LORA_RANK": shared["model"]["lora_rank"],
+        "GRPO_LORA_ALPHA": shared["model"]["lora_alpha"],
+        "PYTHONUNBUFFERED": cfg["runtime"]["pythonunbuffered"],
+        "PYTORCH_ALLOC_CONF": cfg["runtime"]["pytorch_alloc_conf"],
+        "UNSLOTH_DISABLE_STATISTICS": cfg["runtime"]["unsloth_disable_statistics"],
+    }
+    values.update({env: int(t[key]) if isinstance(t[key], bool) else t[key]
+                   for key, env in TRAINING_OPTIONS.items()})
+    return name, values
+
+
+def shell_defaults(path, profile=None, *, smoke=False):
+    cfg = load_config(path)
+    name, values = profile_values(cfg, profile, smoke=smoke)
+    # Explicit profiles are authoritative, so old exported paths and hyperparameters
+    # cannot silently mix different experiments. Unnamed invocations preserve the
+    # existing environment-override workflow.
+    print(f"STAGE1_PROFILE={shlex.quote(name)}")
+    if profile:
+        for key, value in values.items():
+            print(f"{key}={shlex.quote(str(value))}")
+    else:
+        # Legacy RUN_ROOT explicitly relocates its data/checkpoint. Without it,
+        # use the configured shared data directory and model-specific run root.
+        data_name = shlex.quote(cfg["paths"]["data_name"])
+        checkpoint = shlex.quote(cfg["smoke"]["checkpoint_name"] if smoke else cfg["paths"]["checkpoint_name"])
+        print('if [[ -n "${RUN_ROOT:-}" ]]; then')
+        print(f'  EVIDENCE_DATA=${{EVIDENCE_DATA:-"$RUN_ROOT"/{data_name}}}')
+        print(f'  EVIDENCE_CKPT=${{EVIDENCE_CKPT:-"$RUN_ROOT"/checkpoints/{checkpoint}}}')
+        print("fi")
+        for key, value in values.items():
+            # Let an explicitly empty split map select a new split.
+            # LoRA defaults are resolved later from the effective GRPO config.
+            if key in ("GRPO_LORA_RANK", "GRPO_LORA_ALPHA"):
+                continue
+            op = "-" if key == "DA_SPLIT_MAP" else ":-"
+            print(f"{key}=${{{key}{op}{shlex.quote(str(value))}}}")
+    print("export PYTHONUNBUFFERED PYTORCH_ALLOC_CONF UNSLOTH_DISABLE_STATISTICS")
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--config", default=str(DEFAULT_CONFIG))
+    p.add_argument("--profile")
+    p.add_argument("--smoke", action="store_true")
+    args = p.parse_args(argv)
+    shell_defaults(args.config, args.profile, smoke=args.smoke)
+
+
+if __name__ == "__main__":
+    main()

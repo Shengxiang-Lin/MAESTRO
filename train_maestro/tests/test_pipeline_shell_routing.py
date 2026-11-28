@@ -14,6 +14,82 @@ PIPELINE = ROOT / "train_maestro/run/pipeline.sh"
 
 
 class PipelineShellRoutingTests(unittest.TestCase):
+    def test_named_profiles_and_legacy_config(self):
+        import yaml
+        from train_maestro.evidence.config import DEFAULT_CONFIG, load_config, profile_values
+        cfg = load_config()
+        _, a = profile_values(cfg, "qwen3-8b")
+        _, b = profile_values(cfg, "qwen3.5-9b")
+        self.assertEqual(a["EVIDENCE_DATA"], b["EVIDENCE_DATA"])
+        self.assertNotEqual(a["EVIDENCE_CKPT"], b["EVIDENCE_CKPT"])
+        self.assertEqual(a["EVIDENCE_EPOCHS"], 1)
+        self.assertEqual(a["GRPO_LORA_RANK"], 32)
+        self.assertEqual(a["EVIDENCE_SAVE_STEPS"], 100)
+        _, smoke = profile_values(cfg, "qwen3.5-9b", smoke=True)
+        self.assertNotEqual(smoke["EVIDENCE_CKPT"], b["EVIDENCE_CKPT"])
+        self.assertEqual(smoke["EVIDENCE_MAX_STEPS"], 20)
+        with self.assertRaisesRegex(ValueError, "Unknown"):
+            profile_values(cfg, "unknown")
+        with TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            cfg["paths"]["experiment_root"] = str(base/"experiment")
+            cfg["paths"]["unified_dir"] = str(base/"source")
+            cfg["paths"]["split_map"] = str(base/"split.json")
+            for name in cfg["profiles"]:
+                model = base/name
+                model.mkdir()
+                cfg["profiles"][name]["model"] = str(model)
+            cfg["training"]["lr"] = 0.00002
+            config = base/"custom.yaml"
+            config.write_text(yaml.safe_dump(cfg))
+            data = base/"experiment"/"stage1_cer"
+            data.mkdir(parents=True)
+            for name in ("train.jsonl","val.jsonl","splits.json","summary.json"):
+                (data/name).write_text("mock")
+            (base/"bin").mkdir()
+            fake = base/"bin"/"python"
+            fake.write_text('#!/usr/bin/env bash\n'
+                'if [[ "$*" == "-m train_maestro.policy.config_options "* || "$*" == "-m train_maestro.evidence.config "* ]]; then exec "$TEST_REAL_PYTHON" "$@"; fi\n'
+                'printf "CMD %s\\n" "$*"\n'
+                'printf "ENV %s %s\\n" "$PYTHONUNBUFFERED" "$PYTORCH_ALLOC_CONF"\n')
+            fake.chmod(0o755)
+            env = {**os.environ,"TEST_REAL_PYTHON":sys.executable,
+                   "PATH":str(base/"bin")+os.pathsep+os.environ["PATH"],
+                   "EVIDENCE_CONFIG":str(config),"MODEL":"/stale/model",
+                   "RUN_ROOT":"/stale/run","EVIDENCE_DATA":"/stale/data",
+                   "EVIDENCE_CKPT":"/stale/checkpoint","EVIDENCE_EPOCHS":"9",
+                   "GRPO_LORA_RANK":"8","EVIDENCE_RESUME_FROM":"stale"}
+            def call(command, *extra):
+                return subprocess.run(["bash",str(PIPELINE),command,"qwen3.5-9b",*extra],
+                    cwd=ROOT,env=env,text=True,capture_output=True,timeout=20)
+            for command in ("evidence-export","evidence-check","evidence-train","evidence-smoke","evidence-resume"):
+                result = call(command)
+                self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+                self.assertNotIn("/stale/",result.stdout)
+                if command == "evidence-export":
+                    self.assertIn(f"--output-dir {data}",result.stdout)
+                    self.assertIn(f"--split-map {base/'split.json'}",result.stdout)
+                    continue
+                self.assertIn(f"--model {base/'qwen3.5-9b'}",result.stdout)
+                self.assertIn("--epochs 1",result.stdout)
+                self.assertIn("--lr 2e-05",result.stdout)
+                self.assertIn("--lora_rank 32",result.stdout)
+                self.assertIn("ENV 1 expandable_segments:True",result.stdout)
+                self.assertIn("cer-smoke20" if command=="evidence-smoke" else "cer-epoch1",result.stdout)
+                self.assertEqual("--resume_from_checkpoint latest" in result.stdout,command=="evidence-resume")
+            result = call("evidence-train","--background")
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+            self.assertIn("PID:",result.stdout)
+            log = Path(result.stdout.split("LOG: ",1)[1].strip())
+            self.assertEqual(log.parent,base/"experiment"/"qwen3.5-9b"/"logs")
+            # The child is a stub in this test; wait briefly for its stdout.
+            import time
+            for _ in range(100):
+                if "CMD " in log.read_text():
+                    break
+                time.sleep(.02)
+            self.assertIn("--epochs 1",log.read_text())
+
     def test_stage1_save_controls_reach_trainer(self):
         with TemporaryDirectory() as tmp:
             base = Path(tmp)
@@ -24,7 +100,7 @@ class PipelineShellRoutingTests(unittest.TestCase):
             (base/"bin").mkdir()
             fake=base/"bin"/"python"
             fake.write_text('#!/usr/bin/env bash\n'
-                'if [[ "$*" == "-m train_maestro.policy.config_options "* ]]; then exec "$TEST_REAL_PYTHON" "$@"; fi\n'
+                'if [[ "$*" == "-m train_maestro.policy.config_options "* || "$*" == "-m train_maestro.evidence.config "* ]]; then exec "$TEST_REAL_PYTHON" "$@"; fi\n'
                 'printf "%s\\n" "$*"\n')
             fake.chmod(0o755)
             env={**os.environ,"MODEL":str(base/"model"),"RUN_ROOT":str(base/"run"),
