@@ -18,6 +18,10 @@ profiles:
   qwen3.5-9b:
     model: base_models/Qwen3.5-9B
     grpo_config: train_maestro/policy/grpo_config.yaml
+    runtime:
+      # Avoid nested non-reentrant checkpoint failures in Unsloth 2026.11.9.
+      # Validated by the 20-step BF16 CER smoke on a single RTX 3090.
+      unsloth_block_compile: "0"
 
 training:
   bf16_full: true

@@ -53,9 +53,15 @@ def load_config(path=DEFAULT_CONFIG):
     for name, profile in profiles.items():
         if not simple_name(name):
             raise ValueError("Invalid Stage1 profile name")
-        require_keys(profile, ("model", "grpo_config"), f"profile {name}")
-        if any(not isinstance(v, str) or not v.strip() for v in profile.values()):
+        if not isinstance(profile, dict) or not {"model", "grpo_config"} <= set(profile) or set(profile) - {"model", "grpo_config", "runtime"}:
+            raise ValueError(f"Invalid Stage1 profile {name} configuration")
+        if any(not isinstance(profile[k], str) or not profile[k].strip() for k in ("model", "grpo_config")):
             raise ValueError("Invalid Stage1 profile paths")
+        overrides = profile.get("runtime", {})
+        if not isinstance(overrides, dict) or set(overrides) - {"unsloth_block_compile"}:
+            raise ValueError(f"Invalid Stage1 profile {name} runtime configuration")
+        if "unsloth_block_compile" in overrides and overrides["unsloth_block_compile"] not in ("0", "1"):
+            raise ValueError("Stage1 unsloth_block_compile must be the string \"0\" or \"1\"")
     for key, value in cfg["paths"].items():
         if key == "split_map" and value == "":
             continue
@@ -126,6 +132,9 @@ def profile_values(cfg, profile=None, *, smoke=False):
         "PYTHONUNBUFFERED": cfg["runtime"]["pythonunbuffered"],
         "PYTORCH_ALLOC_CONF": cfg["runtime"]["pytorch_alloc_conf"],
         "UNSLOTH_DISABLE_STATISTICS": cfg["runtime"]["unsloth_disable_statistics"],
+        # Keep this Stage1-only setting out of the exported environment until
+        # the evidence trainer is invoked (including the combined all route).
+        "EVIDENCE_UNSLOTH_BLOCK_COMPILE": chosen.get("runtime", {}).get("unsloth_block_compile", ""),
     }
     values.update({env: int(t[key]) if isinstance(t[key], bool) else t[key]
                    for key, env in TRAINING_OPTIONS.items()})
