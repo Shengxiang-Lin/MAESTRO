@@ -1,4 +1,4 @@
-# Orchestra-o1 Qwen3-8B training
+# Orchestra-o1 small-model training
 
 This directory owns the small-model training artifacts used by the Orchestra-o1 baseline. It is intentionally separated from the main `orchestra/` implementation.
 
@@ -12,7 +12,7 @@ This directory owns the small-model training artifacts used by the Orchestra-o1 
 
 All launchers should derive paths from this directory and the MAESTRO repository root. Do not hard-code a workstation path such as `/home/<user>/code/orchestra-o2/...`.
 
-Runtime scratch files should use `ORCHESTRA_TMP_DIR` (default: `<MAESTRO>/tmp`). Provider credentials must come from environment variables such as `DASHSCOPE_API_KEY`; never commit API keys into YAML or shell scripts.
+Set MODEL_PATH to the base model explicitly; the run name includes the selected model's directory name. Runtime scratch files should use `ORCHESTRA_TMP_DIR` (default: `<MAESTRO>/tmp`). Provider credentials must come from environment variables such as `DASHSCOPE_API_KEY`; never commit API keys into YAML or shell scripts.
 
 ## Evaluation
 

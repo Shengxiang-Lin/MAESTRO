@@ -28,6 +28,9 @@ jobs:
           # Fail on any stale tracked Python/package/path reference.
           legacy="train_maestro""_8b"
           if git grep -n -F "$legacy"; then exit 1; fi
+          legacy_o1="train_qwen3""_8b"
+          if git grep -n -F "$legacy_o1"; then exit 1; fi
+          bash -n baseline/orchestra-o1/train/grpo/train_grpo.sh
           python -m compileall -q train_maestro
           bash -n train_maestro/run/pipeline.sh
           bash train_maestro/run/pipeline.sh help

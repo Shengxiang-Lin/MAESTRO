@@ -1,8 +1,8 @@
-# OmniGAIA Final-100: MAESTRO Stage1 Joint CER (before Stage2 GRPO).
-# Matched to the Qwen3-8B / Qwen3.7-Flash O1 baseline.
+# OmniGAIA Final-100: MAESTRO Stage1 CER (before Stage2 GRPO).
+# Match the selected base-model O1 control, with Qwen3.7-Flash Sub-Agents.
 # Model, PEFT checkpoint, GPU and port are in config/model_config.yaml.
-# Launch from repository root; no adapter-path environment exports required.
-main_model: "qwen3-8b-maestro-stage1-lora"
+# Export MODEL and MAESTRO_STAGE1_ADAPTER_PATH before launching.
+main_model: "maestro-stage1-lora"
 sub_models:
   - "qwen3.7-flash"
 

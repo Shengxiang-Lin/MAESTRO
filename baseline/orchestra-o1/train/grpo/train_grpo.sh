@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# GRPO training for the Orchestra-o1 Main Agent (Qwen3-8B).
+# GRPO training for the Orchestra-o1 Main Agent.
 # Run from anywhere; paths are resolved relative to the MAESTRO repository.
 set -euo pipefail
 
@@ -7,17 +7,18 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BASELINE_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 PROJECT_DIR="$(cd "${BASELINE_ROOT}/../.." && pwd)"
 VERL_DIR="${VERL_DIR:-/path/to/verl}"
-MODEL_PATH="${MODEL_PATH:-/path/to/Qwen3-8B}"
+MODEL_PATH="${MODEL_PATH:?Set MODEL_PATH to the selected base model}"
 
 DATA_DIR="${DATA_DIR:-${PROJECT_DIR}/data/OmniGAIA/grpo_parquet}"
 TRAIN_PARQUET="${DATA_DIR}/train.parquet"
 EXPERT_JSONL="${DATA_DIR}/expert_decisions.jsonl"
-GRPO_DIR="${BASELINE_ROOT}/train_qwen3_8b/grpo"
+GRPO_DIR="${SCRIPT_DIR}"
 REWARD_FN="${GRPO_DIR}/reward_fn.py"
 
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
-EXP_NAME="qwen3_8b_main_agent_grpo_${TIMESTAMP}"
-PROJECT_NAME="grpo_orchestra_o1_qwen3_8b"
+MODEL_TAG="${MODEL_TAG:-$(basename "${MODEL_PATH%/}")}"
+EXP_NAME="${MODEL_TAG}_main_agent_grpo_${TIMESTAMP}"
+PROJECT_NAME="grpo_orchestra_o1"
 CKPT_DIR="${GRPO_DIR}/output/${EXP_NAME}"
 LOG_DIR="${GRPO_DIR}/logs"
 mkdir -p "${CKPT_DIR}" "${LOG_DIR}"
