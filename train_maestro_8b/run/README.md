@@ -4,16 +4,31 @@ Run from repository root. Set MODEL, DA_UNIFIED_DIR, RUN_ROOT and optionally DA_
 
 ## Stage1
 
+Use the existing frozen unified directory; no environment regeneration.
+Set DASHSCOPE_API_KEY in the shell. Pilot authors/reviews five train pairs
+per scenario and writes only pilot.jsonl, examples.json, summary.json,
+pair_audit.jsonl and splits.json (no train/val/test files).
+
+    export DA_UNIFIED_DIR=environment/data/batches/final_500_2000/unified
+    export RUN_ROOT=workspace/maestro_8b/final_cer_2000_thinking
+    EVIDENCE_DATA="$RUN_ROOT/pilot" EVIDENCE_PILOT_PER_SCENARIO=5 bash train_maestro_8b/run/pipeline.sh evidence-export
+
+Inspect the pilot before exporting all pairs. Use the same teacher cache
+(default RUN_ROOT/evidence_teacher_cache) to reuse reviewed requests.
+
     bash train_maestro_8b/run/pipeline.sh evidence-export
-    cat workspace/maestro_8b/stage1_cer/summary.json
-    EVIDENCE_MAX_STEPS=20 EVIDENCE_BF16_FULL=0 EVIDENCE_CKPT=workspace/maestro_8b/checkpoints/cer-smoke bash train_maestro_8b/run/pipeline.sh evidence-train
+    cat "$RUN_ROOT/stage1_cer/summary.json"
+    bash train_maestro_8b/run/pipeline.sh evidence-check
+    EVIDENCE_MAX_STEPS=20 EVIDENCE_CKPT="$RUN_ROOT/checkpoints/cer-smoke" bash train_maestro_8b/run/pipeline.sh evidence-train
 
-Inspect evidence coverage and action_supervision counts in summary.json. Re-export schema v5 into a fresh run root using the previous splits.json. Complementary sampling alternates the two paired histories across epochs; 20% of matching action slots are replaced by reviewed clean terminal actions. Only Unified Dataset is read. Then train from the original base with a fresh output path:
-
-    mkdir -p workspace/maestro_8b/logs
-    nohup env PYTHONUNBUFFERED=1 CUDA_VISIBLE_DEVICES=1 EVIDENCE_BF16_FULL=0 EVIDENCE_EPOCHS=3 bash train_maestro_8b/run/pipeline.sh evidence-train > workspace/maestro_8b/logs/stage1-cer.log 2>&1 &
-
-Default max length 12288, one epoch, LoRA LR 1e-5, NF4 optional (EVIDENCE_BF16_FULL=0); batch size 1, gradient accumulation 2. CER scores only answer tokens with the original frozen LM head. A validated direction evaluates two evidence candidates under its selected history; other directions evaluate one. Every training item additionally scores the corresponding reviewed O1 action, or a clean terminal replacement, with its original policy prompt; activation recomputation reduces memory at additional compute cost. GPU throughput and memory need empirical verification. EVIDENCE_CF_WEIGHT=0 disables ranking; EVIDENCE_ACTION_WEIGHT=1.0 adds action NLL by default, and 0 disables action supervision for a pure CER ablation. Re-export old datasets to schema v5. Validation uses both evidence directions and all reviewed held-out actions and reports NLL by category. Use evidence.evaluate_actions for free-generation completion diagnostics. Per-epoch validated adapters and the final adapter are saved. No extra head or state labels.
+Train from the original base, not old adapters; use the previous Scene split
+via DA_SPLIT_MAP for comparisons. Default max length 12288, BF16 LoRA rank 32,
+LR 1e-5, batch 1, grad accumulation 2. Two complete epochs cover both paired
+directions. Only native Thinking tokens (including its closing boundary)
+are scored. No action sequence or EOS is supervised. EVIDENCE_CF_WEIGHT=0
+is the Thinking SFT-only ablation. Validation scores both directions.
+No silent truncation. Fresh output paths required. Real CUDA and teacher
+quality must be checked on the user's host.
 
 ## Stage2 full method
 

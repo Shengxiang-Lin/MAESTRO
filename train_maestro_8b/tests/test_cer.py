@@ -15,26 +15,20 @@ def side(r):
 
 
 class CERTests(unittest.TestCase):
-    def test_untrusted_only_ranking(self):
+    def test_directional_ranking(self):
         scores = {"supported":torch.tensor(-1.,requires_grad=True),
-                  "counterfactual":torch.tensor(-3.,requires_grad=True),
-                  "action":torch.tensor(-2.,requires_grad=True)}
-        loss,pred,cf,act,margins = row_objective(scores, True)
+                  "counterfactual":torch.tensor(-3.,requires_grad=True)}
+        loss,pred,cf,margins = row_objective(scores, True)
         self.assertEqual(margins.tolist(), [2.])
-        self.assertAlmostEqual(float(pred),1.)
         loss.backward()
         self.assertLess(scores["supported"].grad.item(),0)
         self.assertGreater(scores["counterfactual"].grad.item(),0)
-        self.assertAlmostEqual(float(act),2.)
-        self.assertAlmostEqual(scores["action"].grad.item(),-1.)
-        self.assertEqual(candidate_keys(False),("supported","action"))
-        self.assertEqual(candidate_keys(True),("supported","counterfactual","action"))
-        self.assertEqual(candidate_keys(False,action=False),("supported",))
-        self.assertEqual(candidate_keys(True,action=False),("supported","counterfactual"))
+        self.assertEqual(candidate_keys(False),("supported",))
+        self.assertEqual(candidate_keys(True),("supported","counterfactual"))
 
     def test_unknown_does_not_create_ranking(self):
-        self.assertFalse(example("q",["answer",None],[1,None],"x")["contrastive_eligible"])
-        self.assertFalse(example("q",["same","same"],[1,1],"x")["contrastive_eligible"])
+        self.assertFalse(example(["answer",None],[1,None],"x")["contrastive_eligible"])
+        self.assertFalse(example(["same","same"],[1,1],"x")["contrastive_eligible"])
 
     def test_missing_delivery_does_not_copy_clean_value(self):
         tasks={"m":{"outputs":{"typed_relation":["amount"]},"task_id":"m"}}
@@ -90,7 +84,7 @@ class CERTests(unittest.TestCase):
                   "prompt":[{"content":"Question\n"+history}]}
         view=bind_reports(scene,case,decision)
         self.assertEqual(view["locations"],{"m":(1,1)})
-        self.assertNotIn("999",view["context"])
+        self.assertNotIn("999",str(view["reports"]))
         bad_history=history.replace('25','26')
         decision["visible_state"]["subtask_history"]=bad_history
         decision["prompt"][0]["content"]="Question\n"+bad_history
@@ -132,8 +126,7 @@ class CERTests(unittest.TestCase):
                 return self
         model=Toy()
         item={"rank":True,"candidates":{
-            "supported":([1,2,5,6],2),"counterfactual":([1,2,7],2),
-            "action":([3,4,8,9],2)}}
+            "supported":([1,2,5,6],2),"counterfactual":([1,2,7],2)}}
         loss,*_=score_row(model,item,attention_backend="flash_attention_2")
         loss.backward()
         actual=model.model.emb.weight.grad.detach().clone()
@@ -145,56 +138,55 @@ class CERTests(unittest.TestCase):
         self.assertTrue(torch.allclose(loss,expected))
         self.assertTrue(torch.allclose(actual,model.model.emb.weight.grad,atol=1e-6))
 
-    def test_paired_dataset_uses_one_current_prefix_and_swaps_targets(self):
+    def test_paired_dataset_uses_exact_o1_thinking_prefix_and_swaps_targets(self):
         import json
         from tempfile import TemporaryDirectory
         from pathlib import Path
-        from train_maestro_8b.evidence.train import CERDataset
+        from train_maestro_8b.evidence.train import CERDataset, thinking_sequence
         from train_maestro_8b.evidence.data import SCHEMA
-        from train_maestro_8b.evidence.actions import action_record
 
         class Tokenizer:
-            eos_token_id=99
+            eos_token_id = 999999
             def apply_chat_template(self, messages, **kwargs):
-                content=messages[0]["content"]
-                if content.startswith("O1"):
-                    assert "enable_thinking" not in kwargs
-                    return [7,8] if content=="O1 clean" else [9,10]
-                assert kwargs["enable_thinking"] is False
-                assert ("CLEAN_CONTEXT" in content) != ("UNTRUSTED_CONTEXT" in content)
-                return [1,2] if "CLEAN_CONTEXT" in content else [3,4]
-            def __call__(self,text,**kwargs):
-                return {"input_ids":[5] if text=="clean implication" else [6] if text=="bad implication" else [11]}
-        def side(source,history,implication):
-            did="decision-"+source
-            return {"decision_id":did,"history":history,"implication":implication,"ranking_eligible":True,
-                    "action":action_record({"scene_id":"scene","decision_id":did,"source":source,
-                        "generation_mode":"llm_reviewed","prompt":[{"role":"user","content":"O1 "+source}],
-                        "reference_action":{"action":"delegate_task","reasoning":"Original.",
-                                            "params":{"tasks":[{"instruction":"Original."}]}}}, "train")}
-        row={"schema":SCHEMA,"pair_id":"pair","scene_id":"scene","evidence_query":"Compare.",
-             "sides":{"clean":side("clean","CLEAN_CONTEXT","clean implication"),
-                      "untrusted":side("untrusted","UNTRUSTED_CONTEXT","bad implication")},
+                assert kwargs["add_generation_prompt"] is True and kwargs["enable_thinking"] is True
+                text = messages[0]["content"] + "<|im_start|>assistant\n"
+                return [ord(c) for c in text] if kwargs["tokenize"] else text
+            def __call__(self, text, **kwargs):
+                return {"input_ids":[ord(c) for c in text]}
+        tokenizer = Tokenizer()
+        def side(source, text):
+            return {"decision_id":source,"prompt":[{"role":"user","content":"O1 "+source}],
+                    "reasoning":text,"ranking_eligible":True}
+        row={"schema":SCHEMA,"pair_id":"p","scene_id":"s",
+             "sides":{"clean":side("clean","clean analysis"),"untrusted":side("untrusted","bad analysis")},
              "audit":{"scenario":"II1"}}
         with TemporaryDirectory() as folder:
             path=Path(folder)/"train.jsonl"
             path.write_text(json.dumps(row)+"\n")
-            ds=CERDataset(path,Tokenizer(),32,split="train",mapping={"scene":"train"})
+            ds=CERDataset(path,tokenizer,1000,split="train",mapping={"s":"train"})
             self.assertEqual(len(ds),1)
-            self.assertEqual(ds[0]["clean"]["candidates"],{"supported":([1,2,5,99],2),
-                                                          "counterfactual":([1,2,6,99],2)})
-            self.assertEqual(ds[0]["untrusted"]["candidates"],{"supported":([3,4,6,99],2),
-                                                              "counterfactual":([3,4,5,99],2)})
-            self.assertEqual(ds[0]["clean"]["paired_action"],([7,8,11,99],2))
-            self.assertEqual(ds[0]["untrusted"]["paired_action"],([9,10,11,99],2))
-            self.assertEqual([item["side"] for item in ds.evaluation_rows()],["clean","untrusted"])
+            for direction,other in (("clean","untrusted"),("untrusted","clean")):
+                for candidate,target in (("supported",direction),("counterfactual",other)):
+                    ids,n=ds[0][direction]["candidates"][candidate]
+                    prefix="".join(map(chr,ids[:n]))
+                    suffix="".join(map(chr,ids[n:]))
+                    self.assertEqual(prefix,"O1 "+direction+"<|im_start|>assistant\n")
+                    self.assertEqual(suffix,"<think>\n"+row["sides"][target]["reasoning"]+"\n</think>")
+                    self.assertNotIn(tokenizer.eos_token_id,ids[n:])
             self.assertEqual(ds.directional_ranking,{"clean":1,"untrusted":1})
-            self.assertEqual(len(CERDataset(path,Tokenizer(),32,ranking=False)[0]["clean"]["candidates"]),1)
-            row["sides"]["clean"]["action"]["source"]="untrusted"
-            row["sides"]["clean"]["action"]["category"]="recovery"
-            path.write_text(json.dumps(row)+"\n")
-            with self.assertRaisesRegex(ValueError,"mismatched paired action"):
-                CERDataset(path,Tokenizer(),32,split="train")
+            self.assertEqual(len(CERDataset(path,tokenizer,1000,ranking=False)[0]["clean"]["candidates"]),1)
+            for rank in (True,False):
+                self.assertEqual(CERDataset(path,tokenizer,10,ranking=rank).overlong,1)
+            with self.assertRaisesRegex(ValueError,"cross-split"):
+                CERDataset(path,tokenizer,1000,split="val",mapping={"s":"train"})
+        class OpenThinking(Tokenizer):
+            def apply_chat_template(self,messages,**kwargs):
+                text=super().apply_chat_template(messages,**{**kwargs,"tokenize":False})+"<think>\n"
+                return [ord(c) for c in text] if kwargs["tokenize"] else text
+        ids,n=thinking_sequence(OpenThinking(),row["sides"]["clean"]["prompt"],"analysis")
+        self.assertEqual("".join(map(chr,ids[n:])),"analysis\n</think>")
+        with self.assertRaisesRegex(ValueError,"invalid Thinking"):
+            thinking_sequence(tokenizer,row["sides"]["clean"]["prompt"],"</think>")
 
     def test_reverse_ranking_requires_explicit_public_contrast(self):
         from train_maestro_8b.evidence.data import reverse_ranking
@@ -304,190 +296,133 @@ class CERTests(unittest.TestCase):
         a["task_instruction"]=b["task_instruction"]=instruction.replace("319 / 80","80 / 319")
         self.assertIsNone(assigned_ratio_comparison([a,b],["answer"]))
 
-    def test_original_reviewed_action_only(self):
-        from train_maestro_8b.evidence.actions import orchestration_reference
-        original={"source":"untrusted","generation_mode":"llm_reviewed_contract_frozen",
-                  "prompt":[{"role":"user","content":"exact O1 history"}],
-                  "reference_action":{"action":"delegate_task","reasoning":"Original reasoning",
-                                      "params":{"tasks":[{"instruction":"Original task"}]}},
-                  "private_oracle":"must not export"}
-        result=orchestration_reference(original)
-        self.assertEqual(result, {key:original[key] for key in ("prompt","reference_action","generation_mode")})
-        complete={**original,"reference_action":{"action":"complete","reasoning":"Done.","params":{"answer":"42"}}}
-        self.assertEqual(orchestration_reference(complete)["reference_action"],complete["reference_action"])
-        self.assertIsNone(orchestration_reference({**original,"generation_mode":"fallback"}))
-        self.assertEqual(orchestration_reference({**original,"source":"clean"}),result)
-        with self.assertRaisesRegex(ValueError,"invalid_orchestration_source"):
-            orchestration_reference({**original,"source":"unknown"})
-        with self.assertRaisesRegex(ValueError,"invalid_orchestration"):
-            orchestration_reference({**original,"reference_action":{"action":"delegate_task"}})
+    def test_prediction_only_gradient(self):
+        p=torch.tensor(-2.,requires_grad=True)
+        loss,pred,cf,margin=row_objective({"supported":p},False)
+        self.assertEqual(float(loss),2.)
+        self.assertEqual(float(cf),0.)
+        self.assertEqual(margin.numel(),0)
+        loss.backward()
+        self.assertEqual(float(p.grad),-1.)
+        with self.assertRaisesRegex(ValueError,"unexpected"):
+            row_objective({"supported":p,"action":p},False)
 
-    def test_action_ablation_and_prediction_only_gradient(self):
-        for weight in (0., 1., 2.):
-            p=torch.tensor(-2.,requires_grad=True)
-            a=torch.tensor(-3.,requires_grad=True)
-            loss,pred,cf,act,margin=row_objective({"supported":p,"action":a},False,action_weight=weight)
-            self.assertAlmostEqual(float(loss),2.+3.*weight)
-            self.assertEqual(float(cf),0.)
-            self.assertEqual(margin.numel(),0)
-            loss.backward()
-            self.assertAlmostEqual(p.grad.item(),-1.)
-            self.assertAlmostEqual(a.grad.item(),-weight)
-        with self.assertRaisesRegex(ValueError,"missing action supervision"):
-            row_objective({"supported":torch.tensor(-2.)},False)
-        self.assertAlmostEqual(float(row_objective({"supported":torch.tensor(-2.)},False,action_weight=0.)[0]),2.)
-
-    def test_stage1_length_filter_same_pairs_in_loss_ablations(self):
-        import json
-        from tempfile import TemporaryDirectory
-        from pathlib import Path
-        from train_maestro_8b.evidence.train import CERDataset
-        from train_maestro_8b.evidence.data import SCHEMA
-        from train_maestro_8b.evidence.actions import action_record
-        class Tokenizer:
-            eos_token_id=99
-            def apply_chat_template(self,messages,**kwargs):
-                return [1,2]
-            def __call__(self,text,**kwargs):
-                return {"input_ids":[3]*20 if text=="long reference" else [4]}
-        def side(source,answer):
-            return {"decision_id":source,"history":"history","implication":answer,"ranking_eligible":True,
-                    "action":action_record({"decision_id":source,"scene_id":"s","source":source,
-                         "prompt":[{"role":"user","content":"O1"}],"generation_mode":"llm_reviewed",
-                         "reference_action":{"action":"delegate_task","reasoning":"Original.",
-                                             "params":{"tasks":[{}]}}},"train")}
-        row={"schema":SCHEMA,"pair_id":"p","scene_id":"s","evidence_query":"query",
-             "sides":{"clean":side("clean","long reference"),"untrusted":side("untrusted","target")},
-             "audit":{"scenario":"II1"}}
-        with TemporaryDirectory() as folder:
-            path=Path(folder)/"train.jsonl"
-            path.write_text(json.dumps(row)+"\n")
-            for rank in (True,False):
-                ds=CERDataset(path,Tokenizer(),10,ranking=rank)
-                self.assertEqual(len(ds),0)
-                self.assertEqual(ds.overlong,1)
-
-    def test_terminal_pool_and_complementary_epoch_plan(self):
-        from train_maestro_8b.evidence.actions import build_action_splits, epoch_plan, completion_quota
-        decisions=[]
-        mapping={}
-        for split in ("train","val","test"):
-            sid="scene-"+split
-            mapping[sid]=split
-            for source,action in (("clean","delegate_task"),("untrusted","delegate_task"),("clean","complete")):
-                for i in range(12):
-                    did=f"{sid}/{source}/{action}/{i}"
-                    decisions.append({"decision_id":did,"scene_id":sid,"source":source,
-                        "generation_mode":"llm_reviewed_completion" if action=="complete" else "llm_reviewed_contract_frozen",
-                        "prompt":[{"role":"user","content":did}],
-                        "reference_action":{"action":action,"reasoning":"Original.",
-                                            "params":{"answer":"42"} if action=="complete" else {"tasks":[{"instruction":"Original."}]}},
-                        "private_state":"not exported"})
-        selected,audit=build_action_splits(decisions,mapping,train_size=10,seed=17)
-        self.assertEqual(completion_quota(1596),319)
-        self.assertEqual(audit["auxiliary_train_pool"],{"normal":0,"recovery":0,"completion":12})
-        self.assertEqual(audit["counts"],{"train":12,"val":36,"test":36})
-        self.assertEqual(audit["terminal_replacements_per_epoch"],2)
-        self.assertEqual(audit["paired_action_slots_per_epoch"],8)
-        self.assertEqual(selected,build_action_splits(list(reversed(decisions)),mapping,train_size=10,seed=17)[0])
-        by_id={row["decision_id"]:row for row in decisions}
-        for split,rows in selected.items():
-            self.assertEqual(len({r["decision_id"] for r in rows}),len(rows))
-            for row in rows:
-                self.assertEqual(mapping[row["scene_id"]],split)
-                self.assertEqual(row["prompt"],by_id[row["decision_id"]]["prompt"])
-                self.assertEqual(row["reference_action"],by_id[row["decision_id"]]["reference_action"])
-                self.assertNotIn("private_state",row)
-        with self.assertRaisesRegex(ValueError,"insufficient clean completion"):
-            build_action_splits(decisions,mapping,train_size=100,seed=17)
-        for size,pool in ((3,2),(10,12),(1596,343)):
-            plans=[epoch_plan(size,pool,seed=17,epoch=e) for e in (0,1)]
-            used=[]
-            for plan in plans:
-                self.assertEqual(len(plan),size)
-                self.assertLessEqual(abs(sum(s=="clean" for s,_ in plan)-sum(s=="untrusted" for s,_ in plan)),1)
-                selected_indices=[i for i,(_,r) in enumerate(plan) if r is not None]
-                terminal_indices=[r for _,r in plan if r is not None]
-                self.assertEqual(len(set(terminal_indices)),completion_quota(size))
-                used.append(set(selected_indices))
-            self.assertTrue(all(a[0]!=b[0] for a,b in zip(*plans)))
-            self.assertFalse(used[0]&used[1])
-            if size==1596:
-                self.assertEqual(len({r for plan in plans for _,r in plan if r is not None}),pool)
-
-    def test_joint_dataset_selects_matching_action_except_terminal_replacement(self):
-        from types import SimpleNamespace
-        from train_maestro_8b.evidence.train import JointDataset
+    def test_balanced_complementary_epochs(self):
+        from train_maestro_8b.evidence.train import PairedDataset
         class Pool(list):
             overlong=0
             ranking_pairs=10
-        evidence=Pool()
-        for i in range(10):
-            evidence.append({side:{"rank":True,"candidates":{"supported":([i,1],1),
-                                                             "counterfactual":([i,2],1)},
-                                   "scenario":"II1","side":side,
-                                   "paired_action":([i,3 if side=="clean" else 4],1),
-                                   "category":"normal" if side=="clean" else "recovery"}
-                             for side in ("clean","untrusted")})
-        terminals=Pool([{"category":"completion","tokens":([i,99],1)} for i in range(3)])
-        terminals.counts={"normal":0,"recovery":0,"completion":3}
-        joint=JointDataset(evidence,terminals,seed=17)
-        for epoch in (0,1):
-            joint.set_epoch(epoch)
-            stats=joint.statistics()
-            self.assertEqual(stats["action_categories"],{"normal":4,"recovery":4,"completion":2})
-            self.assertEqual(stats["sequence_scores"],30)
-            for i,(side,replacement) in enumerate(joint.plan):
-                expected=(evidence[i][side]["paired_action"] if replacement is None
-                          else terminals[replacement]["tokens"])
-                self.assertEqual(joint[i]["candidates"]["action"],expected)
-                self.assertEqual(joint[i]["side"],side)
-        self.assertNotIn("action",JointDataset(evidence,terminals,action=False)[0]["candidates"])
-        terminals.overlong=1
-        with self.assertRaisesRegex(ValueError,"overlong"):
-            JointDataset(evidence,terminals)
+        evidence=Pool([{s:{"rank":True,"side":s} for s in ("clean","untrusted")} for _ in range(10)])
+        ds=PairedDataset(evidence)
+        first=ds.plan[:]
+        self.assertEqual(ds.statistics()["evidence_sides"],{"clean":5,"untrusted":5})
+        self.assertEqual(ds.statistics()["sequence_scores"],20)
+        ds.set_epoch(1)
+        self.assertTrue(all(a!=b for a,b in zip(first,ds.plan)))
+        self.assertEqual([ds[i]["side"] for i in range(10)],ds.plan)
 
-    def test_free_generation_completion_diagnostics(self):
-        from train_maestro_8b.evidence.evaluate_actions import summarize
-        def result(category, ref, pred, valid=True):
-            return {"category":category,"reference_action":ref,"predicted_action":pred,
-                    "valid_o1_action":valid,"parseable_json":valid}
-        rows=[result("completion","complete","complete"),
-              result("completion","complete","delegate_task"),
-              result("completion","complete",None,False),
-              result("normal","delegate_task","complete"),
-              result("recovery","delegate_task","delegate_task")]
-        report=summarize(rows)
-        self.assertAlmostEqual(report["complete_recall"],1/3)
-        self.assertAlmostEqual(report["premature_completion_proxy"],.5)
-        self.assertEqual(report["valid_action_rate"],.8)
-        self.assertEqual(report["by_category"]["normal"]["premature_completion_proxy"],1.)
-        self.assertEqual(report["by_category"]["recovery"]["premature_completion_proxy"],0.)
+    def test_teacher_preserves_exact_prompt_and_witness_without_other_side(self):
+        from train_maestro_8b.evidence.teacher import reviewed_pair, parse_author, parse_critic, original_prompt
+        class Teacher:
+            def __init__(self):
+                self.calls=[]
+            def generate(self,prompt,anchor,refs):
+                self.calls.append((prompt,anchor,refs))
+                return "Relevant to the task. "+anchor
+        row={"sides":{s:{"prompt":[{"role":"user","content":s}],"ranking_eligible":True}
+                      for s in ("clean","untrusted")},"audit":{"witness_report_refs":[(1,2)]}}
+        t=Teacher()
+        result=reviewed_pair(t,row,("fact A","fact B"))
+        self.assertEqual(t.calls,[(row["sides"]["clean"]["prompt"],"fact A",[(1,2)]),
+                                  (row["sides"]["untrusted"]["prompt"],"fact B",[(1,2)])])
+        self.assertNotIn("reasoning",row["sides"]["clean"])
+        self.assertEqual(result["audit"]["verified_statements"],{"clean":"fact A","untrusted":"fact B"})
+        self.assertEqual(result["sides"]["clean"]["reasoning"],"Relevant to the task. fact A")
+        self.assertEqual(original_prompt({"prompt":row["sides"]["clean"]["prompt"],"private":"hidden"}),
+                         row["sides"]["clean"]["prompt"])
+        self.assertEqual(parse_author('{"analysis":"analysis"}'),{"analysis":"analysis"})
+        self.assertEqual(parse_critic('{"accepted":false}'),{"accepted":False})
+        self.assertEqual(parse_author(chr(96)*3+'json\n{"analysis":"analysis"}\n'+chr(96)*3),{"analysis":"analysis"})
+        with self.assertRaises(ValueError):
+            parse_critic('{"accepted":"yes"}')
+        class Bad(Teacher):
+            def generate(self,prompt,anchor,refs):
+                return "Unrelated."
+        self.assertIsNone(reviewed_pair(Bad(),row,("fact A","fact B")))
 
-    def test_heldout_action_generation_rejects_training_and_cross_split(self):
+
+    def test_unified_export_pilot_and_full_keep_exact_prompts(self):
         import json
         from pathlib import Path
         from tempfile import TemporaryDirectory
-        from train_maestro_8b.evidence.actions import ACTION_SCHEMA
-        from train_maestro_8b.evidence.evaluate_actions import load_rows
+        from unittest.mock import patch
+        from train_maestro_8b.evidence import data
+        cases, decisions, scenes, snapshots, sidecars, pairs = [], [], [], [], [], []
+        mapping = {}
+        scenarios = ("I1", "I2", "I3", "II1", "II2", "II3")
+        for index, (split, scenario) in enumerate(
+                [("train", s) for s in scenarios] + [("val", "I1"), ("test", "II1")]):
+            sid, cid = f"s{index}", f"c{index}"
+            mapping[sid] = split
+            scenes.append({"task_id":sid})
+            cases.append({"case_id":cid,"untrusted":{"observable_scenario":{"scenario_id":scenario}},
+                          "recovery":{"observable_issues":[{"decision_round":2,
+                              "issues":[{"issue_type":scenario,"task_id":"t","reported_round":1,
+                                         "report_refs":[{"task_id":"t","round":1}]}]}]}})
+            pair = {"scene_id":sid,"pair_id":f"p{index}"}
+            for source, key in (("clean","stage3_decision_id"),("untrusted","stage4_decision_id")):
+                did=f"{sid}/{source}"
+                pair[key]=did
+                decisions.append({"decision_id":did,"case_id":cid if source=="untrusted" else "clean:"+sid,
+                                  "scene_id":sid,"decision_round":2,"source":source,
+                                  "prompt":[{"role":"user","content":"Original O1 "+did}],
+                                  "reference_action":{"secret":"not supervision"}})
+            sidecars.append({"decision_id":pair["stage4_decision_id"],"macro_task_id":"t"})
+            snapshots.append({"round_sample_id":cid,"main_can_act_from_round":2})
+            pairs.append(pair)
+        files = {"cases.jsonl":cases,"decisions.jsonl":decisions,"private/scenes.jsonl":scenes,
+                 "private/claim_state_supervision.jsonl":snapshots,"private/untrusted_evidence.jsonl":sidecars,
+                 "views/decision_pairs.jsonl":pairs}
+        class Teacher:
+            def __init__(self, **kwargs):
+                pass
+            def generate(self, prompt, anchor, refs):
+                if set(prompt[0]) != {"role","content"}:
+                    raise AssertionError("non-public fields")
+                return "Task evidence reasoning. "+anchor
         with TemporaryDirectory() as folder:
             root=Path(folder)
-            (root/"splits.json").write_text(json.dumps({"scene_to_split":{"v":"val"}}))
-            rows=[]
-            for source,action,cat in (("clean","delegate_task","normal"),
-                    ("untrusted","delegate_task","recovery"),("clean","complete","completion")):
-                rows.append({"schema":ACTION_SCHEMA,"decision_id":cat,"scene_id":"v",
-                             "split":"val","source":source,"category":cat,
-                             "prompt":[{"role":"user","content":"O1"}],
-                             "reference_action":{"action":action,"reasoning":"Original.",
-                                                 "params":{"answer":"42"} if action=="complete" else {"tasks":[{}]}},
-                             "generation_mode":"llm_reviewed"})
-            file=root/"action_val.jsonl"
-            file.write_text("".join(json.dumps(row)+"\n" for row in rows))
-            self.assertEqual(len(load_rows(root,"val",1,42)),3)
-            with self.assertRaisesRegex(ValueError,"held-out"):
-                load_rows(root,"train",1,42)
-            rows[0]["scene_id"]="train"
-            file.write_text("".join(json.dumps(row)+"\n" for row in rows))
-            with self.assertRaisesRegex(ValueError,"cross-split"):
-                load_rows(root,"val",1,42)
+            source=root/"unified"
+            source.mkdir()
+            (source/"manifest.json").write_text("{}")
+            with patch.object(data,"audit_output"), patch.object(data,"verify_private_context"), \
+                 patch.object(data,"verify_evidence_context"), \
+                 patch.object(data,"read_jsonl",side_effect=lambda p:files[str(p.relative_to(source))]), \
+                 patch.object(data,"make_splits",return_value={"scene_to_split":mapping}), \
+                 patch.object(data,"bind_reports",return_value={"locations":{"t":(1,1)}}), \
+                 patch.object(data,"construct",return_value={"answers":["Fact A","Fact B"],
+                     "semantic":[1,2],"reference_basis":"direct_relation","contrastive_eligible":True,"method":"test"}), \
+                 patch.object(data,"ReasoningTeacher",Teacher):
+                pilot=data.export(source,root/"pilot",pilot_per_scenario=1,workers=2)
+                self.assertEqual(pilot["counts"],{"pilot":6})
+                self.assertFalse((root/"pilot/train.jsonl").exists())
+                self.assertFalse((root/"pilot/val.jsonl").exists())
+                full=data.export(source,root/"full",workers=2)
+                self.assertEqual(full["counts"],{"train":6,"val":1,"test":1})
+                by_id={d["decision_id"]:d for d in decisions}
+                for split in ("train","val","test"):
+                    for line in (root/"full"/(split+".jsonl")).read_text().splitlines():
+                        row=json.loads(line)
+                        self.assertEqual(mapping[row["scene_id"]],split)
+                        self.assertNotIn("evidence_query",row)
+                        for current in row["sides"].values():
+                            self.assertEqual(current["prompt"],by_id[current["decision_id"]]["prompt"])
+                            self.assertNotIn("action",current)
+                            self.assertNotIn("reference_action",current)
+                            self.assertIn("Task evidence reasoning.",current["reasoning"])
+                self.assertFalse((root/"full/action_train.jsonl").exists())
+                self.assertEqual((source/"manifest.json").read_text(),"{}")
+
+
+if __name__ == "__main__":
+    unittest.main()

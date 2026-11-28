@@ -1,35 +1,35 @@
-# Stage 1 — Paired counterfactual evidence and orchestration
+# Stage 1 — Counterfactual Evidence Thinking (v6)
 
-Export schema `maestro.counterfactual_evidence_reasoning.v5` keeps the original
-same-Scene, same-round Clean–Untrusted pairs. Each row has both histories,
-grounded implications and verbatim reviewed O1 actions, with independent
-ranking eligibility. Only the current side is an input; the other implication
-is a rejected target only where publicly incompatible. Reverse ranking is
-restricted to explicit different semantic values, delivered projections or
-explicit support-claim contrast; unproven reverse comparisons are prediction
-only. No private truth or future observations enter the prompts.
+The input is the exact original O1 user message from unified/decisions.jsonl.
+Pair via views/decision_pairs.jsonl and reuse the existing Scene split.
+Ground evidence against the delivered pre-action history reconstructed from
+cases.jsonl. The frozen private sidecars locate and validate public witnesses
+offline; no private graph, fault label, future result, reference action,
+auxiliary Evidence Question or other-side history is passed to the student.
 
-Train uses a deterministic shuffled partition of pairs: one side per pair per
-epoch, swapped in the next epoch. Evidence prediction, eligible CF ranking
-and the matching side's original action share the same LoRA, with unchanged
-objective and default weights. For the separate clean terminal supervision,
-20% of action slots are replaced by reviewed Clean Completion targets from
-the same training Scene split. They are NOT paired counterfactuals. Replacement
-positions are disjoint across a two-epoch cycle; terminal records are rotated
-without replacement within an epoch. No extra forward is added. Each pair
-sees both evidence sides over two complete epochs and at least one matched
-action (not necessarily both). Actual direction-specific rank counts are
-audited; a weaker reverse mask can reduce sequence scores. Repeated clean
-decision IDs across distinct original fault pairs are intentional pair weights.
+A configurable offline author (default qwen3.7-plus) receives the original
+prompt, verified public statement and report locations. It writes a concise
+task-aware evidence analysis, preserving the verified statement verbatim.
+An independent review request checks factual grounding, uncertainty, task
+relevance and absence of action imitation. Both sides must pass; rejected
+pairs are audited, transport failure aborts without invented labels.
+The author and reviewer use the same configured model by default; this is
+not a proof of semantic correctness. Review a stratified train-only pilot
+before full export. Separate versioned API caches retain successful requests.
 
-`action_train.jsonl` contains the full reviewed clean terminal pool only;
-`action_val.jsonl` and `action_test.jsonl` retain all reviewed held-out actions.
-Validation scores both evidence directions and all held-out actions separately
-with side/category breakdown. Free-generation evaluation remains
-`python -m train_maestro_8b.evidence.evaluate_actions --help`.
-No forced completion or hidden-thought labels are introduced.
+Train under Qwen3's thinking-enabled chat template. Predict the opening
+Thinking marker if the template has not already supplied it, natural-language
+analysis and closing marker. Do not append EOS or Action JSON. The native LM
+head is frozen; only LoRA receives gradients. SFT + direction-specific
+counterfactual sequence ranking; use the other side's analysis as a negative
+only when the public verifier establishes incompatibility. The verified
+statement is retained to preserve that proof; it does not establish all
+other reasoning claims. One side per pair per epoch, complementary next epoch.
+Validation scores both directions. Free generation and actual orchestration
+must be evaluated separately; likelihood is not task success.
 
-Re-export in a fresh run root with the old Scene split; train from the base,
-not a recovery-only adapter. Training length violations or insufficient
-terminal targets fail explicitly. Stage2 supports v5/v4/v3/v2 adapters; its
-Untrusted-only data/reward design is unchanged.
+No legacy action pools, auxiliary question inputs, action loss, completion
+replacement or old action diagnostic script. Stage2 continues to use the
+original unified data and Scene split. Existing v5/v4/v3/v2 adapter manifests
+remain loadable for historical comparisons; newly exported v6 data cannot
+be mixed with previous Stage1 data. See ../run/README.md.
