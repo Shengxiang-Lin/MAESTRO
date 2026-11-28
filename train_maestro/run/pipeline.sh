@@ -32,8 +32,37 @@ case "${1:-help}" in
     ;;
 esac
 
+# Stage1 profile selection; explicit profiles own their paths and training settings.
+# Keep the existing environment override route for commands without a profile.
+COMMAND="${1:-help}"
+PROFILE=""
+BACKGROUND=0
+case "$COMMAND" in
+  evidence-export|evidence-check|evidence-train|evidence-smoke|evidence-resume|all|stage2|status)
+    if (( $# > 1 )); then PROFILE="$2"; fi
+    if (( $# > 2 )); then
+      [[ "$3" == "--background" && $# == 3 ]] || { echo "Invalid profile arguments" >&2; exit 1; }
+      BACKGROUND=1
+      case "$COMMAND" in
+        evidence-train|evidence-smoke|evidence-resume) ;;
+        *) echo "--background is for Stage1 training only" >&2; exit 1 ;;
+      esac
+      [[ -n "$PROFILE" ]] || { echo "--background requires a named profile" >&2; exit 1; }
+    fi
+    EVIDENCE_CONFIG="${EVIDENCE_CONFIG:-$ROOT/train_maestro/evidence/config.yaml}"
+    profile_args=(--config "$EVIDENCE_CONFIG")
+    [[ -z "$PROFILE" ]] || profile_args+=(--profile "$PROFILE")
+    [[ "$COMMAND" != "evidence-smoke" ]] || profile_args+=(--smoke)
+    assignments="$(python -m train_maestro.evidence.config "${profile_args[@]}")" || exit 1
+    eval "$assignments"
+    if [[ -n "$PROFILE" ]]; then EVIDENCE_RESUME_FROM=""; fi
+    if [[ "$COMMAND" == "evidence-resume" ]]; then EVIDENCE_RESUME_FROM=latest; fi
+    ;;
+esac
+
 # Disable optional Unsloth telemetry for both training stages.
 export UNSLOTH_DISABLE_STATISTICS="${UNSLOTH_DISABLE_STATISTICS:-1}"
+
 
 _EXPLICIT_RUN_ROOT="${RUN_ROOT:-}"
 RUN_ROOT="${RUN_ROOT:-$ROOT/workspace/maestro}"
@@ -49,21 +78,7 @@ DA_SPLIT_MAP="${DA_SPLIT_MAP:-}"
 DA_PILOT_CKPT="${DA_PILOT_CKPT:-$RUN_ROOT/checkpoints/stage2-${DA_REWARD_MODE}-v8-untrusted-pilot}"
 DA_PILOT_STEPS="${DA_PILOT_STEPS:-3}"
 DA_PILOT_ROWS="${DA_PILOT_ROWS:-16}"
-EVIDENCE_DATA="${EVIDENCE_DATA:-$RUN_ROOT/stage1_cer}"
-EVIDENCE_CKPT="${EVIDENCE_CKPT:-$RUN_ROOT/checkpoints/stage1-cer}"
-EVIDENCE_MAX_LENGTH="${EVIDENCE_MAX_LENGTH:-12288}"
-EVIDENCE_ATTN_BACKEND="${EVIDENCE_ATTN_BACKEND:-sdpa}"
-EVIDENCE_EPOCHS="${EVIDENCE_EPOCHS:-2}"
-EVIDENCE_MAX_STEPS="${EVIDENCE_MAX_STEPS:--1}"
-EVIDENCE_SAVE_STEPS="${EVIDENCE_SAVE_STEPS:-100}"
-EVIDENCE_SAVE_TOTAL_LIMIT="${EVIDENCE_SAVE_TOTAL_LIMIT:-3}"
 EVIDENCE_RESUME_FROM="${EVIDENCE_RESUME_FROM:-}"
-EVIDENCE_GRAD_ACCUM="${EVIDENCE_GRAD_ACCUM:-2}"
-EVIDENCE_BATCH_SIZE="${EVIDENCE_BATCH_SIZE:-1}"
-EVIDENCE_LR="${EVIDENCE_LR:-1e-5}"
-EVIDENCE_CF_WEIGHT="${EVIDENCE_CF_WEIGHT:-0.3}"
-EVIDENCE_TEMPERATURE="${EVIDENCE_TEMPERATURE:-1.0}"
-EVIDENCE_BF16_FULL="${EVIDENCE_BF16_FULL:-1}"
 STAGE1_ADAPTER="${STAGE1_ADAPTER:-}"
 
 GRPO_JUDGE_CACHE_JSONL="${GRPO_JUDGE_CACHE_JSONL:-$RUN_ROOT/judge_cache_${STAGE2_TRAINER}_${DA_REWARD_MODE}_v8.jsonl}"
@@ -98,6 +113,11 @@ usage() {
 Usage: bash train_maestro/run/pipeline.sh COMMAND
   evidence-export  Frozen Unified -> deterministic paired evidence implications
   evidence-train   Evidence Thinking SFT + counterfactual ranking LoRA
+  evidence-smoke   Short Stage1 GPU pilot in its own output directory
+  evidence-resume  Resume the latest complete full-training checkpoint
+  Stage1 usage: COMMAND [qwen3-8b|qwen3.5-9b] [--background]
+  Config: train_maestro/evidence/config.yaml (override with EVIDENCE_CONFIG)
+  Named profiles own paths and training settings; unqualified commands accept legacy env overrides.
   evidence-check   Validate v7 data and native tokenizer without model weights
   all            Stage1 export/train -> Stage2 preflight/pilot/GRPO (warm-start)
   stage2         Warm-start GRPO from existing Stage1 checkpoint
@@ -119,7 +139,7 @@ Usage: bash train_maestro/run/pipeline.sh COMMAND
 Stage1: EVIDENCE_DATA, EVIDENCE_CKPT, EVIDENCE_MAX_LENGTH, EVIDENCE_LR,
         EVIDENCE_EPOCHS, EVIDENCE_MAX_STEPS, EVIDENCE_GRAD_ACCUM, EVIDENCE_ATTN_BACKEND,
         EVIDENCE_BATCH_SIZE, EVIDENCE_CF_WEIGHT, EVIDENCE_SAVE_STEPS,
-        EVIDENCE_SAVE_TOTAL_LIMIT, EVIDENCE_RESUME_FROM.
+        EVIDENCE_SAVE_TOTAL_LIMIT, EVIDENCE_RESUME_FROM, EVIDENCE_SEED.
 Both stages: MODEL, RUN_ROOT, DA_UNIFIED_DIR, DA_SPLIT_MAP, DA_SPLIT_SEED,
              GRPO_LORA_RANK, GRPO_LORA_ALPHA.
 EOF
@@ -147,7 +167,7 @@ evidence_train() {
     --config "$DA_GRPO_CONFIG" --model "$MODEL" --train_file "$EVIDENCE_DATA/train.jsonl" \
     --val_file "$EVIDENCE_DATA/val.jsonl" --output_dir "$EVIDENCE_CKPT" \
     --max_length "$EVIDENCE_MAX_LENGTH" --attention_backend "$EVIDENCE_ATTN_BACKEND" \
-    --epochs "$EVIDENCE_EPOCHS" --max_steps "$EVIDENCE_MAX_STEPS" \
+    --epochs "$EVIDENCE_EPOCHS" --max_steps "$EVIDENCE_MAX_STEPS" --seed "$EVIDENCE_SEED" \
     --save_steps "$EVIDENCE_SAVE_STEPS" --save_total_limit "$EVIDENCE_SAVE_TOTAL_LIMIT" \
     --batch_size "$EVIDENCE_BATCH_SIZE" --grad_accum "$EVIDENCE_GRAD_ACCUM" \
     --lr "$EVIDENCE_LR" \
@@ -336,6 +356,7 @@ stage2_da_grpo() {
 
 status() {
   say "MODEL=$MODEL | RUN_ROOT=$RUN_ROOT"
+  say "Stage1 profile=$STAGE1_PROFILE | data=$EVIDENCE_DATA | checkpoint=$EVIDENCE_CKPT | epochs=$EVIDENCE_EPOCHS | lr=$EVIDENCE_LR | save_steps=$EVIDENCE_SAVE_STEPS | save_total_limit=$EVIDENCE_SAVE_TOTAL_LIMIT"
   for file in "$EVIDENCE_DATA/summary.json" "$EVIDENCE_CKPT/manifest.json" \
               "$DA_DATA/summary.json" "$DA_PILOT_CKPT/stage2_da_training.json" \
               "$DA_GRPO_CKPT/stage2_da_training.json"; do
@@ -353,11 +374,20 @@ stage2_evidence() {
   DA_PILOT_CKPT="$RUN_ROOT/checkpoints/stage2-evidence-$DA_REWARD_MODE-v8-untrusted-pilot"
   prepare_grpo; stage2_da_pilot; stage2_da_grpo; status
 }
+if (( BACKGROUND )); then
+  mkdir -p "$RUN_ROOT/logs"
+  log="$(mktemp "$RUN_ROOT/logs/${COMMAND}_$(date +%Y%m%d_%H%M%S)_XXXXXX.log")"
+  export EVIDENCE_CONFIG
+  nohup bash "$RUN_DIR/pipeline.sh" "$COMMAND" "$PROFILE" > "$log" 2>&1 < /dev/null &
+  printf 'PID: %s\nLOG: %s\n' "$!" "$log"
+  exit 0
+fi
+
 case "${1:-help}" in
   all) evidence_export; evidence_train; stage2_evidence ;;
   stage2) stage2_evidence ;;
   evidence-export) evidence_export ;;
-  evidence-train) evidence_train ;;
+  evidence-train|evidence-smoke|evidence-resume) evidence_train ;;
   evidence-check) evidence_train --check ;;
   prepare-grpo) prepare_grpo ;;
   serve-vllm) stage2_da_serve ;;
