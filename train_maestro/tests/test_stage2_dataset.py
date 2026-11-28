@@ -123,6 +123,27 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "No reward-compatible"):
             convert(self.decisions, teachers, self.splits, reward_mode="global")
 
+    def test_shared_pool_filters_only_grpo_eligible_pairs(self):
+        from train_maestro.data.shared import align_rewards
+        pairs = {s: [] for s in ("train", "val", "test")}
+        for i, d in enumerate((self.fault, self.fallback, self.other)):
+            pairs[self.splits[d["scene_id"]]].append({
+                "pair_id": f"p{i}", "scene_id": d["scene_id"],
+                "decision_round": d["decision_round"],
+                "sides": {"untrusted": {"decision_id": d["decision_id"], "prompt": d["prompt"]}}})
+        extra = decision("scene_A", 4)
+        rows, states, meta, report = align_rewards(
+            pairs, self.decisions + [extra], self.teachers, self.splits)
+        self.assertEqual(report["cer_pairs"], dict.fromkeys(pairs, 1))
+        self.assertEqual(report["grpo_samples"], {"train":1,"val":0,"test":1})
+        self.assertEqual(report["cer_only_pairs"], {"train":0,"val":1,"test":0})
+        self.assertEqual(report["canonical_untrusted_outside_cer"], 1)
+        self.assertEqual(len(states), 2)
+        self.assertTrue(all("prompt" not in m for m in meta))
+        pairs["train"][0]["sides"]["untrusted"]["prompt"] = [{"role":"user","content":"wrong"}]
+        with self.assertRaisesRegex(ValueError,"decision mismatch"):
+            align_rewards(pairs, self.decisions, self.teachers, self.splits)
+
     def test_frozen_scene_splits_are_stable(self):
         one = make_splits(["scene_A", "scene_B", "scene_C", "scene_D"], seed=17)
         two = make_splits(["scene_D", "scene_C", "scene_B", "scene_A"], seed=17)
@@ -281,6 +302,61 @@ class Stage2CanonicalPreparationTests(unittest.TestCase):
                 verify_prepared_global_context(output / "train.parquet"),
                 summary["private_context_file_sha256"],
             )
+            # Upgrade existing CER text data in place; both trainers consume
+            # the identical split and canonical Untrusted prompt by ID.
+            from train_maestro.data import shared
+            from train_maestro.evidence.data import DATA_FILES, SCHEMA as CER_SCHEMA
+            cer = root / "shared"
+            cer.mkdir()
+            split_map = make_splits(scenes)
+            groups = {part: [] for part in ("train", "val", "test")}
+            for index, d in enumerate(decisions):
+                part = split_map["scene_to_split"][d["scene_id"]]
+                groups[part].append({"schema":CER_SCHEMA, "pair_id":f"pair-{index}",
+                    "scene_id":d["scene_id"], "decision_round":d["decision_round"],
+                    "sides":{"clean":{"decision_id":f"clean-{index}", "prompt":[{"role":"user","content":"Clean"}],
+                                     "implication":"Clean fact", "ranking_eligible":True},
+                             "untrusted":{"decision_id":d["decision_id"],"prompt":d["prompt"],
+                                          "implication":"Untrusted fact","ranking_eligible":True}},
+                    "audit":{"scenario":"II1"}})
+            for part, items in groups.items():
+                shared.write_jsonl(cer / (part + ".jsonl"), items)
+            for name in DATA_FILES:
+                if not (cer/name).exists():
+                    (cer/name).write_text("{}")
+            (cer/"splits.json").write_text(json.dumps(split_map))
+            cer_summary = {"manifest_sha256":digest(base/"manifest.json")}
+            (cer/"summary.json").write_text(json.dumps(cer_summary))
+            (cer/"token_cache").mkdir()
+            (cer/"token_cache/sentinel").write_text("preserve")
+            before = {name:digest(cer/name) for name in DATA_FILES}
+            with patch.object(shared, "prepare_dataset", return_value=cer_summary):
+                joint = shared.prepare_shared(base, cer)
+                self.assertEqual(joint["cer_pairs"], joint["grpo_samples"])
+                self.assertEqual(joint["cer_only_pairs"], dict.fromkeys(groups, 0))
+                self.assertEqual(joint, shared.prepare_shared(base, cer))
+            self.assertEqual(before, {name:digest(cer/name) for name in DATA_FILES})
+            self.assertEqual((cer/"token_cache/sentinel").read_text(),"preserve")
+            self.assertFalse(list(cer.glob("*.parquet")))
+            self.assertTrue(all("prompt" not in item for item in
+                                shared.iter_jsonl(cer/"private/grpo_metadata.jsonl")))
+            self.assertEqual(verify_prepared_global_context(cer/"train.jsonl"),
+                             summary["private_context_file_sha256"])
+            private = load_private_states(cer/"private/decision_reward_states.jsonl")
+            for part, items in groups.items():
+                converted = load_dataset_rows(cer/(part+".jsonl"))
+                self.assertEqual([r["prompt"] for r in converted],
+                                 [p["sides"]["untrusted"]["prompt"] for p in items])
+                compatible, report = select_scorable_rows(converted, private)
+                self.assertEqual(len(compatible), len(items))
+                self.assertEqual(report["excluded"], {})
+                self.assertTrue(all("SECRET_GOLD" not in str(r["prompt"]) for r in converted))
+            bad = cer/"private/grpo_metadata.jsonl"
+            saved = bad.read_bytes()
+            bad.write_bytes(saved + b"\n")
+            with self.assertRaisesRegex(ValueError,"checksum mismatch"):
+                load_dataset_rows(cer/"train.jsonl")
+            bad.write_bytes(saved)
             # Reject old mixed-source summaries and clean rows independently.
             summary_path = output / "summary.json"
             original_summary = summary_path.read_text(encoding="utf-8")

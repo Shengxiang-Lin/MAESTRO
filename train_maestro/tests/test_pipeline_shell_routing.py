@@ -74,6 +74,7 @@ class PipelineShellRoutingTests(unittest.TestCase):
             self.assertNotIn("/stale/",result.stdout)
             self.assertNotIn("--model",result.stdout)
             self.assertNotIn("policy.config_options",result.stdout)
+            self.assertIn("-m train_maestro.data.shared",result.stdout)
             bad = call("dataset")
             self.assertNotEqual(bad.returncode,0)
             cfg["profiles"]["qwen3.5-9b"]["grpo_config"] = "train_maestro/policy/grpo_config.yaml"
@@ -89,6 +90,15 @@ class PipelineShellRoutingTests(unittest.TestCase):
                 self.assertIn("ENV 1 expandable_segments:True",result.stdout)
                 self.assertIn("cer-smoke20" if command=="evidence-smoke" else "cer-epoch1",result.stdout)
                 self.assertEqual("--resume_from_checkpoint latest" in result.stdout,command=="evidence-resume")
+            # Both GRPO backends select the identical shared training file.
+            result = call("preflight")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn(f"--train_file {data/'train.jsonl'}", result.stdout)
+            self.assertIn(f"--decision_states {data/'private/decision_reward_states.jsonl'}",result.stdout)
+            self.assertNotIn("prepare_grpo",result.stdout)
+            result = call("async-check")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("-m train_maestro.run.async_launch check",result.stdout)
             result = call("evidence-train","--background")
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
             self.assertIn("PID:",result.stdout)

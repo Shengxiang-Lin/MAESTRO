@@ -17,7 +17,7 @@ The canonical config is `train_maestro/evidence/config.yaml`. It owns the common
     CUDA_VISIBLE_DEVICES=0 bash train_maestro/run/pipeline.sh evidence-smoke qwen3.5-9b --background
     CUDA_VISIBLE_DEVICES=0 bash train_maestro/run/pipeline.sh evidence-train qwen3.5-9b --background
 
-Run dataset once for both models. This command ignores model profiles and old exported data paths; it always reads the selected evidence/config.yaml. If the output already exists, it checks all seven deterministic export files against a temporary reconstruction and reuses them only when identical. Existing datasets and token caches are never overwritten. For changed data or Scene split, choose a fresh experiment_root in the YAML. Named profiles use the configuration values rather than stale exported paths/hyperparameters. They share text data, but tokenizer cache keys differ and output/checkpoint/log paths are model-specific. Background mode prints PID and a unique log path under the profile's `logs/` directory. Run the 9B full training only after its tokenizer and GPU smoke test pass. Use `evidence-resume PROFILE --background` to resume an unfinished full run, or `status PROFILE` to inspect its paths. Edit the YAML (or select a custom copy with `EVIDENCE_CONFIG=/path/to/config.yaml`) to run ablations or change local data/model paths. The named profile is authoritative, except GPU selection remains external.
+Run `dataset` once for both models and both training stages. The v7 `train/val/test.jsonl` pairs are the shared sample pool; Stage2 reads the exact Untrusted members, joined by decision ID to `private/grpo_metadata.jsonl`. The Global Judge also receives the existing private Scene, claim snapshots and decision reward state. `shared_manifest.json` binds all data and reward files to hashes and records actual CER/GRPO overlap, exclusions and counts. Stage2 does not regenerate data, duplicate the prompt into Parquet, or change Scene splits. GRPO still uses reviewed scorable Untrusted decisions only, so CER-only pairs remain available to SFT but are not silently used for GRPO. Any canonical GRPO decisions without a CER pair are excluded from the shared experiment. This command ignores model profiles and old exported data paths; it always reads the selected evidence/config.yaml. If the output already exists, it checks all seven deterministic export files against a temporary reconstruction and reuses them only when identical. Existing datasets and token caches are never overwritten. For changed data or Scene split, choose a fresh experiment_root in the YAML. Named profiles use the configuration values rather than stale exported paths/hyperparameters. They share text data, but tokenizer cache keys differ and output/checkpoint/log paths are model-specific. Background mode prints PID and a unique log path under the profile's `logs/` directory. Run the 9B full training only after its tokenizer and GPU smoke test pass. Use `evidence-resume PROFILE --background` to resume an unfinished full run, or `status PROFILE` to inspect its paths. Edit the YAML (or select a custom copy with `EVIDENCE_CONFIG=/path/to/config.yaml`) to run ablations or change local data/model paths. The named profile is authoritative, except GPU selection remains external.
 
 ### Legacy environment overrides
 
@@ -26,7 +26,7 @@ required for data preparation. Keep the previous Scene split with DA_SPLIT_MAP.
 
     export DA_UNIFIED_DIR=environment/data/batches/final_500_2000/unified
     export RUN_ROOT=workspace/maestro/final_cer_2000_partial
-    python -m train_maestro.evidence.data --source-dir "$DA_UNIFIED_DIR" --output-dir "$RUN_ROOT/stage1_cer" --split-map /path/to/splits.json
+    python -m train_maestro.data.shared --source-dir "$DA_UNIFIED_DIR" --output-dir "$RUN_ROOT/stage1_cer" --split-map /path/to/splits.json
     cat "$RUN_ROOT/stage1_cer/summary.json"
     bash train_maestro/run/pipeline.sh evidence-check
 
@@ -71,15 +71,13 @@ Actual free generation and CUDA behavior require user-host validation.
 
 After Stage1 exits, export DASHSCOPE_API_KEY securely, then run the Stage2 command. The pipeline validates inputs and automatically starts or reuses the dedicated rollout server:
 
-    DA_PILOT_NEW_TOKENS=4096 bash train_maestro/run/pipeline.sh stage2
+    DA_PILOT_NEW_TOKENS=4096 bash train_maestro/run/pipeline.sh stage2 qwen3-8b
 
-This checks the Stage1 adapter and shares its Scene split. Warm-start runs use workspace/maestro/stage2_evidence and stage2-cer-global-v8-untrusted-{pilot,grpo} checkpoints, isolated from pure GRPO. Stage2's underlying native TRL implementation is unchanged. The all command runs both stages sequentially; the rollout server is started only after Stage1 has finished.
+This checks the Stage1 adapter and reads the shared dataset in place, with no preparation step. Warm-start checkpoints use new shared-run names under the model profile output directory, isolated from old runs and pure GRPO. Stage2's underlying native TRL implementation is unchanged. The all command runs both stages sequentially; the rollout server is started only after Stage1 has finished.
 
 ## Pure GRPO control (no warm-start)
 
-    unset STAGE1_ADAPTER
-    bash train_maestro/run/pipeline.sh prepare-grpo
-    bash train_maestro/run/pipeline.sh grpo
+    bash train_maestro/run/pipeline.sh grpo qwen3-8b
 
 Optional diagnostics: `preflight` checks inputs and starts/reuses vLLM without training; `judge` probes the API; `pilot` runs a small training test and automatically ensures vLLM. No separate terminal is required.
 
@@ -92,7 +90,7 @@ Inspect actual pilot rewards (including valid-only variance, per-dimension score
     bash train_maestro/run/pipeline.sh audit-pilot
     python -m train_maestro.data.audit_rewards --input /path/to/checkpoint
 
-Stage2 is Untrusted-only in every split (prepared schema v3). Existing mixed-source data must be rebuilt once (`SKIP_COMPLETED=0 bash train_maestro/run/pipeline.sh prepare-grpo`). The original unified export is unchanged. The checked-in topology uses GPU 0 for vLLM and GPU 1 for DDP; change distributed.train_gpus to 2 or 3 for three/four cards. Per-device batch 1, accumulation 8, K=8. Pilot and full checkpoints use `stage2-global-v8-untrusted-{pilot,grpo}` to isolate old mixed-source runs.
+Stage2 is Untrusted-only in every split. The shared dataset schema v1 replaces the normal separate Parquet preparation; old v3 Parquet inputs are readable only for explicit archival runs. The standalone historical converter remains available for reproduction. The original unified export is unchanged. The checked-in topology uses GPU 0 for vLLM and GPU 1 for DDP; change distributed.train_gpus to 2 or 3 for three/four cards. Per-device batch 1, accumulation 8, K=8. Pilot and full checkpoints use new `shared` names to isolate old data recipes.
 
 ## Managed rollout server
 
@@ -104,7 +102,7 @@ On Python runtimes where `array.array[int]` is unsupported, both managed and man
 
 ## Configuration precedence
 
-`policy/grpo_config.yaml` owns Stage2 hyperparameter defaults (including epochs=1 and Judge workers=8). `DA_GRPO_CONFIG` selects a custom YAML. Only intentional overrides in `run/config.env` or exported variables such as `GRPO_EPOCHS=2` override it, with exported values winning. Direct Python CLI options override YAML only when supplied. `MODEL`, `DA_DATA`, and `DA_GRPO_CKPT` can override YAML paths; an explicit `RUN_ROOT` relocates default pipeline data/checkpoints. Pilot-only step/row/token overrides and operational settings remain in the shell. Preflight receives the same arguments as the actual trainer, including pilot overrides. `plan-gpus` reflects effective generation/microbatch/accumulation settings. To verify epochs without training: `bash train_maestro/run/pipeline.sh preflight`.
+`policy/grpo_config.yaml` owns Stage2 hyperparameter defaults (including epochs=1 and Judge workers=8). `DA_GRPO_CONFIG` selects a custom YAML. Only intentional overrides in `run/config.env` or exported variables such as `GRPO_EPOCHS=2` override it, with exported values winning. Direct Python CLI options override YAML only when supplied. `MODEL`, `DA_DATA`, and `DA_GRPO_CKPT` can override YAML paths; an explicit `RUN_ROOT` relocates default pipeline checkpoints, not the shared dataset. Pilot-only step/row/token overrides and operational settings remain in the shell. Preflight receives the same arguments as the actual trainer, including pilot overrides. `plan-gpus` reflects effective generation/microbatch/accumulation settings. To verify epochs without training: `bash train_maestro/run/pipeline.sh preflight`.
 
 ## Global Judge v8 issue-centric evaluation reference
 

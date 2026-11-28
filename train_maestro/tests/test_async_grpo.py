@@ -79,7 +79,7 @@ class AsyncContracts(unittest.TestCase):
             args = parser().parse_args(["--output-dir", "/tmp/async-test"])
             self.assertEqual(args.model, "/tmp/alternate-model")
             self.assertEqual(args.config, "/tmp/alternate.yaml")
-            self.assertEqual(args.train_file, "/tmp/alternate-data/train.parquet")
+            self.assertEqual(args.train_file, "/tmp/alternate-data/train.jsonl")
             self.assertTrue(default_output_dir("grpo", 32).startswith("/tmp/alternate-run/checkpoints/"))
             args = parser().parse_args(["--output-dir", "/tmp/async-test", "--model", "/tmp/explicit"])
             self.assertEqual(args.model, "/tmp/explicit")

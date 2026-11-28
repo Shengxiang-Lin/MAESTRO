@@ -358,6 +358,9 @@ def main(argv=None):
     data_root = Path(args.train_file).resolve().parent
     if Path(args.val_file).resolve().parent != data_root:
         raise ValueError("Stage1 train/val must share one exported data directory")
+    from train_maestro.data.shared import MANIFEST, verify_shared
+    if (data_root / MANIFEST).exists():
+        verify_shared(data_root)
     metadata = json.loads((data_root / "summary.json").read_text())
     if metadata.get("schema") != SCHEMA or metadata.get("target_type") != "deterministic_public_implication_prefix":
         raise ValueError("training requires deterministic v7 export, not legacy data")
