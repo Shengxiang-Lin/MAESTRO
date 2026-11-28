@@ -16,10 +16,11 @@ from train_maestro.policy import grpo_runtime as runtime
 
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--config", default=str(runtime.DEFAULT_CONFIG))
+    p.add_argument("--config", default=os.environ.get("DA_GRPO_CONFIG") or str(runtime.DEFAULT_CONFIG))
     p.add_argument("--output-dir", required=True)
-    p.add_argument("--model")
-    p.add_argument("--train-file")
+    p.add_argument("--model", default=os.environ.get("MODEL") or None)
+    data_root = os.environ.get("DA_DATA") or (str(Path(os.environ["RUN_ROOT"]) / "stage2_da") if os.environ.get("RUN_ROOT") else None)
+    p.add_argument("--train-file", default=str(Path(data_root) / "train.parquet") if data_root else None)
     p.add_argument("--server-port", type=int, default=8001)
     p.add_argument("--max-steps", type=int, default=-1)
     p.add_argument("--max-train-rows", type=int, default=0)

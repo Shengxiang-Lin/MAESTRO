@@ -26,6 +26,8 @@ case "${1:-help}" in
   async-check|async-pilot|async-grpo)
     _async_command="${1#async-}"
     shift
+    # Apply the same model/workspace overrides to the async entrypoint.
+    export MODEL RUN_ROOT DA_DATA DA_GRPO_CONFIG
     exec python -m train_maestro.run.async_launch "$_async_command" "$@"
     ;;
 esac
@@ -135,7 +137,7 @@ evidence_train() {
   [[ "${1:-}" != "--check" ]] || extra+=(--check_only)
   if [[ "$EVIDENCE_BF16_FULL" == "1" ]]; then extra+=(--bf16_full); else extra+=(--load_in_4bit); fi
   python -m train_maestro.evidence.train \
-    --model "$MODEL" --train_file "$EVIDENCE_DATA/train.jsonl" \
+    --config "$DA_GRPO_CONFIG" --model "$MODEL" --train_file "$EVIDENCE_DATA/train.jsonl" \
     --val_file "$EVIDENCE_DATA/val.jsonl" --output_dir "$EVIDENCE_CKPT" \
     --max_length "$EVIDENCE_MAX_LENGTH" --attention_backend "$EVIDENCE_ATTN_BACKEND" \
     --epochs "$EVIDENCE_EPOCHS" --max_steps "$EVIDENCE_MAX_STEPS" \

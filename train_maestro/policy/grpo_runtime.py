@@ -88,7 +88,10 @@ def load_config(path: str | Path = DEFAULT_CONFIG, *, overrides: dict | None = N
         raise ValueError("Expected BF16 model and a boolean load_in_4bit flag")
     if model["load_in_4bit"]:
         raise ValueError("Baseline uses BF16 LoRA; quantized QLoRA is a separate experiment")
-    if not 0 <= model["lora_dropout"] < 1 or not model["lora_target_modules"]:
+    modules = model["lora_target_modules"]
+    if (not 0 <= model["lora_dropout"] < 1 or not isinstance(modules, list)
+            or not modules or any(not isinstance(m, str) or not m.strip() for m in modules)
+            or len(set(modules)) != len(modules)):
         raise ValueError("Invalid LoRA settings")
     for key in ("max_seq_length", "lora_rank", "lora_alpha"):
         if type(model[key]) is not int or model[key] < 1:

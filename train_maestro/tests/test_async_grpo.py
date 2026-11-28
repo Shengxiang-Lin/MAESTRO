@@ -72,6 +72,18 @@ class AsyncContracts(unittest.TestCase):
             self.assertFalse(actual["importance_ratio_masking"])
             imp.assert_called_once_with("trl.experimental.async_grpo")
 
+    def test_model_workspace_and_cli_override(self):
+        with patch.dict("os.environ", {"MODEL": "/tmp/alternate-model",
+                         "RUN_ROOT": "/tmp/alternate-run", "DA_DATA": "/tmp/alternate-data",
+                         "DA_GRPO_CONFIG": "/tmp/alternate.yaml"}, clear=True):
+            args = parser().parse_args(["--output-dir", "/tmp/async-test"])
+            self.assertEqual(args.model, "/tmp/alternate-model")
+            self.assertEqual(args.config, "/tmp/alternate.yaml")
+            self.assertEqual(args.train_file, "/tmp/alternate-data/train.parquet")
+            self.assertTrue(default_output_dir("grpo", 32).startswith("/tmp/alternate-run/checkpoints/"))
+            args = parser().parse_args(["--output-dir", "/tmp/async-test", "--model", "/tmp/explicit"])
+            self.assertEqual(args.model, "/tmp/explicit")
+
     def test_default_output_and_explicit_concurrency(self):
         self.assertTrue(default_output_dir("grpo", 32).endswith("-async-c32"))
         self.assertTrue(default_output_dir("grpo", 16).endswith("-async-c16"))

@@ -19,7 +19,7 @@ from .grounding import original_prompt, valid_implication
 from .objectives import candidate_keys, row_objective, sequence_score
 from .token_cache import load_or_build
 
-TARGET_MODULES = ["q_proj","k_proj","v_proj","o_proj","gate_proj","up_proj","down_proj"]
+from train_maestro.policy import grpo_runtime as runtime
 
 def safe_attention_context(attention_backend: str):
     """Fail closed instead of using quadratic-memory math SDPA at long length."""
@@ -38,14 +38,14 @@ def check_checkpointing(backbone):
     ]
     if not enabled:
         raise RuntimeError(
-            "No gradient-checkpointed Qwen decoder modules found in "
+            "No gradient-checkpointed decoder modules found in "
             "the live LoRA backbone. Long-context training would OOM."
         )
     return len(enabled)
 
 
 def make_lora_backbone(model_name: str, *, load_in_4bit: bool,
-                       rank: int, alpha: int, max_length: int,
+                       rank: int, alpha: int, max_length: int, target_modules: list[str],
                        attention_backend: str = "sdpa", seed: int = 17):
     """Use the same Unsloth loader/LoRA projections as Stage2."""
     from unsloth import FastLanguageModel
@@ -65,7 +65,7 @@ def make_lora_backbone(model_name: str, *, load_in_4bit: bool,
     )
     policy = FastLanguageModel.get_peft_model(
         policy, r=rank, lora_alpha=alpha, lora_dropout=0.,
-        target_modules=TARGET_MODULES, bias="none",
+        target_modules=target_modules, bias="none",
         # Candidate graphs are recomputed; avoid unverified activation-offload buffers.
         use_gradient_checkpointing=True, random_state=seed,
     )
@@ -289,9 +289,27 @@ def evaluate(model, dataset, *, attention_backend="sdpa", cf_weight=.3,
         model.train(was_training)
 
 
+def resolve_model_config(args):
+    """Use the same base and LoRA projection configuration as Stage2."""
+    overrides = {}
+    for attr, section, key in (("model", "paths", "model"),
+                               ("lora_rank", "model", "lora_rank"),
+                               ("lora_alpha", "model", "lora_alpha")):
+        value = getattr(args, attr, None)
+        if value is not None:
+            overrides[(section, key)] = value
+    cfg = runtime.load_config(args.config, overrides=overrides)
+    args.model = str(cfg["paths"]["model"])
+    args.lora_rank = cfg["model"]["lora_rank"]
+    args.lora_alpha = cfg["model"]["lora_alpha"]
+    args.lora_target_modules = list(cfg["model"]["lora_target_modules"])
+    return args
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--model", required=True, help="Local base model directory")
+    p.add_argument("--config", default=str(runtime.DEFAULT_CONFIG))
+    p.add_argument("--model", default=None, help="Override base model in shared config")
     p.add_argument("--train_file", required=True)
     p.add_argument("--val_file", required=True)
     p.add_argument("--output_dir", required=True)
@@ -302,8 +320,8 @@ def main(argv=None):
     p.add_argument("--grad_accum", type=int, default=2)
     p.add_argument("--batch_size", type=int, default=1)
     p.add_argument("--lr", type=float, default=1e-5)
-    p.add_argument("--lora_rank", type=int, default=32)
-    p.add_argument("--lora_alpha", type=int, default=64)
+    p.add_argument("--lora_rank", type=int, default=None)
+    p.add_argument("--lora_alpha", type=int, default=None)
     p.add_argument("--cf_weight", type=float, default=.3)
     p.add_argument("--temperature", type=float, default=1.)
     precision = p.add_mutually_exclusive_group()
@@ -312,6 +330,7 @@ def main(argv=None):
     p.add_argument("--seed", type=int, default=17)
     p.add_argument("--check_only", action="store_true", help="Validate tokenization and data without loading weights")
     args = p.parse_args(argv)
+    resolve_model_config(args)
     if min(args.epochs, args.grad_accum, args.max_length, args.lora_rank, args.lora_alpha, args.batch_size) < 1 or args.max_steps == 0 or args.lr <= 0 or not math.isfinite(args.cf_weight) or args.cf_weight < 0 or not math.isfinite(args.temperature) or args.temperature <= 0:
         raise ValueError("invalid CER training configuration")
     output = Path(args.output_dir)
@@ -328,6 +347,7 @@ def main(argv=None):
         policy, tokenizer = make_lora_backbone(
             args.model, load_in_4bit=not args.bf16_full, rank=args.lora_rank,
             alpha=args.lora_alpha, max_length=args.max_length,
+            target_modules=args.lora_target_modules,
             attention_backend=args.attention_backend, seed=args.seed)
     data_root = Path(args.train_file).resolve().parent
     if Path(args.val_file).resolve().parent != data_root:
@@ -382,7 +402,7 @@ def main(argv=None):
         tokenizer.save_pretrained(str(directory/"adapter"))
         manifest = {"schema": CHECKPOINT_SCHEMA, "data_schema": SCHEMA,
                     "base_model": str(Path(args.model).resolve()), "lora_rank": args.lora_rank,
-                    "lora_alpha": args.lora_alpha, "lora_target_modules": TARGET_MODULES,
+                    "lora_alpha": args.lora_alpha, "lora_target_modules": args.lora_target_modules,
                     "steps": step, "validation": validation, "config": vars(args),
                     "train_samples": len(train), "val_samples": len(val),
                     "objective": "paired_partial_evidence_thinking",

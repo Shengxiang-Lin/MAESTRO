@@ -58,6 +58,10 @@ MAESTRO/
 │   ├── prospective.py                 # MAESTRO-specific logic
 │   ├── routing.py
 │   └── state.py
+├── train_maestro/                     # configurable two-stage Main-Agent training
+│   ├── evidence/                     # Stage1 evidence SFT + CF ranking
+│   ├── policy/                       # Stage2 GRPO
+│   └── run/                          # shared training entrypoints
 ├── baseline/
 │   └── orchestra-o1/
 │       ├── orchestra_o1/
@@ -193,6 +197,16 @@ config/benchmarks/orchestra_omnigaia_local_vllm.example.yaml
 ```
 
 This requires vLLM to be installed in the Python environment selected by `python_executable`, or in the current Python environment when `python_executable` is omitted.
+
+## Train MAESTRO
+
+See [training instructions](train_maestro/run/README.md). The shared training
+package is independent of model size. Select the base model through MODEL
+(or paths.model in train_maestro/policy/grpo_config.yaml); use a distinct
+RUN_ROOT for each experiment. The default workspace is workspace/maestro.
+Existing local data, checkpoints and logs are not moved by git pull; continue
+to point RUN_ROOT at their actual directory when reusing them. A new base
+architecture requires tokenizer, LoRA and GPU smoke tests before full training.
 
 ## Run MAESTRO
 

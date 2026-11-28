@@ -2,6 +2,10 @@
 
 Run from repository root. Set MODEL, DA_UNIFIED_DIR, RUN_ROOT and optionally DA_SPLIT_MAP in run/config.env or the shell. Both stages use the same Scene split; the unified input must include SHA256-bound private context.
 
+The common package is model-size independent. The YAML `paths.model` remains a Qwen3-8B example default, overridden by `MODEL`; both stages read `model.lora_target_modules` from the same YAML. For a different base architecture, copy the YAML and set `DA_GRPO_CONFIG` to the copy, then select the model path and its actual LoRA target projections. Use a distinct `RUN_ROOT` per model. Async launchers also respect `MODEL`, `DA_GRPO_CONFIG`, `RUN_ROOT` and `DA_DATA` unless explicit CLI flags override them. Tokenizer preflight and a real GPU pilot are required for new architectures: naming/configuration portability does not imply validated Qwen3.5 compatibility.
+
+Existing local experiment directories are not renamed. Set `RUN_ROOT` to their actual path to reuse caches/checkpoints. If you used a machine-local `run/config.env` before the package rename, copy its intentional overrides to the new location; do not overwrite existing output directories.
+
 ## Stage1
 
 Reuse the frozen unified export. No API key, teacher requests, or GPU are

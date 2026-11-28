@@ -15,6 +15,30 @@ def side(r):
 
 
 class CERTests(unittest.TestCase):
+    def test_model_and_lora_targets_follow_shared_config(self):
+        import argparse
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        import yaml
+        from train_maestro.evidence.train import resolve_model_config
+        from train_maestro.policy import grpo_runtime as runtime
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "model.yaml"
+            cfg = yaml.safe_load(runtime.DEFAULT_CONFIG.read_text())
+            cfg["paths"]["model"] = str(Path(folder) / "alternate-model")
+            cfg["model"]["lora_target_modules"] = ["in_proj_qkv", "out_proj"]
+            cfg["model"]["lora_rank"] = 16
+            cfg["model"]["lora_alpha"] = 32
+            path.write_text(yaml.safe_dump(cfg))
+            args = resolve_model_config(argparse.Namespace(config=str(path)))
+            self.assertEqual(args.model, cfg["paths"]["model"])
+            self.assertEqual(args.lora_target_modules, ["in_proj_qkv", "out_proj"])
+            self.assertEqual((args.lora_rank, args.lora_alpha), (16, 32))
+            override = resolve_model_config(argparse.Namespace(config=str(path),
+                model=str(Path(folder) / "explicit-model"), lora_rank=8))
+            self.assertTrue(override.model.endswith("explicit-model"))
+            self.assertEqual(override.lora_rank, 8)
+
     def test_directional_ranking(self):
         scores = {"supported":torch.tensor(-1.,requires_grad=True),
                   "counterfactual":torch.tensor(-3.,requires_grad=True)}
