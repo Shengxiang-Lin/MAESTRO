@@ -232,13 +232,14 @@ models:
   qwen3-8b-maestro-grpo-lora:
     backend: vllm
     model_path: "base_models/Qwen3-8B"
-    lora_adapter_path: "workspace/maestro_8b/checkpoints/stage2-global-grpo/checkpoint-200"
+    #lora_adapter_path: "workspace/maestro_8b/checkpoints/stage2-global-grpo/checkpoint-200"
+    lora_adapter_path: "workspace/maestro_8b/checkpoints/stage2-global-v8-async-c32-r2/final_adapter"
     served_model_name: "qwen3-8b-maestro-grpo-lora"
     lora_base_served_name: "qwen3-8b-maestro-grpo-base"
     max_lora_rank: 32
     host: "127.0.0.1"
     port: 8812
-    gpus: [2]
+    gpus: [1]
     tensor_parallel_size: 1
     dtype: "bfloat16"
     gpu_memory_utilization: 0.90

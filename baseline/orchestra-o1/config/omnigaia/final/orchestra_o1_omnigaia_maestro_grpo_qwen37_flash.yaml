@@ -38,5 +38,5 @@ max_tasks: null
 max_attempts: 10
 max_concurrency: 10
 
-result_folder: "logs/omnigaia_final/orchestra_o1_omnigaia_maestro_grpo_qwen37_flash"
-trajectory_folder: "logs/omnigaia_final/orchestra_o1_omnigaia_maestro_grpo_qwen37_flash/trajectories"
+result_folder: "logs/omnigaia_final/orchestra_o1_omnigaia_maestro_grpo_qwen37_flash-full"
+trajectory_folder: "logs/omnigaia_final/orchestra_o1_omnigaia_maestro_grpo_qwen37_flash-full/trajectories"
