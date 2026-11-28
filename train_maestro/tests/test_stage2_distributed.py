@@ -9,8 +9,8 @@ from unittest.mock import patch
 import unittest
 import yaml
 
-from train_maestro_8b.policy import grpo_runtime
-from train_maestro_8b.run.launch_grpo import command, topology
+from train_maestro.policy import grpo_runtime
+from train_maestro.run.launch_grpo import command, topology
 
 
 class Stage2DistributedTests(unittest.TestCase):

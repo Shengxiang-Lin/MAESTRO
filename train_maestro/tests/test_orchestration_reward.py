@@ -180,7 +180,7 @@ class DeterministicRewardTests(unittest.TestCase):
         from environment.tests.stage4_fixtures import sample
         from environment.untrusted.runtime.faults import Fault
         from environment.untrusted.trajectory_builder import build_faulted_decision
-        from train_maestro_8b.data.backfill_rewards import replay_reward_states
+        from train_maestro.data.backfill_rewards import replay_reward_states
 
         scene, reports, base = sample(0)
         target = scene["macro_graph"]["reference_waves"][0][0]

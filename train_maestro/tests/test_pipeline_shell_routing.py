@@ -10,7 +10,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-PIPELINE = ROOT / "train_maestro_8b/run/pipeline.sh"
+PIPELINE = ROOT / "train_maestro/run/pipeline.sh"
 
 
 class PipelineShellRoutingTests(unittest.TestCase):
@@ -27,7 +27,7 @@ class PipelineShellRoutingTests(unittest.TestCase):
             fake.write_text(
                 '#!/usr/bin/env bash\n'
                 'set -e\n'
-                'if [[ "$1" == "-" || "$*" == "-m train_maestro_8b.policy.config_options "* ]]; then exec "$TEST_REAL_PYTHON" "$@"; fi\n'
+                'if [[ "$1" == "-" || "$*" == "-m train_maestro.policy.config_options "* ]]; then exec "$TEST_REAL_PYTHON" "$@"; fi\n'
                 'printf "FAKE_PYTHON %s\\n" "$*"\n'
                 'if [[ "$*" == *"--max_train_rows"* ]]; then\n'
                 '  last=""\n'
@@ -106,7 +106,7 @@ class PipelineShellRoutingTests(unittest.TestCase):
             fake = bin_dir / "python"
             fake.write_text(
                 '#!/usr/bin/env bash\n'
-                'if [[ "$*" == "-m train_maestro_8b.policy.config_options "* ]]; then exec "$TEST_REAL_PYTHON" "$@"; fi\n'
+                'if [[ "$*" == "-m train_maestro.policy.config_options "* ]]; then exec "$TEST_REAL_PYTHON" "$@"; fi\n'
                 'printf "FAKE_PYTHON %s\\n" "$*"\n',
                 encoding="utf-8",
             )

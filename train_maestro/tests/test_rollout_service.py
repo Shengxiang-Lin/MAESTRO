@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch, Mock
 
-from train_maestro_8b.run import rollout_service as service
+from train_maestro.run import rollout_service as service
 
 
 class ManagedRolloutTests(unittest.TestCase):

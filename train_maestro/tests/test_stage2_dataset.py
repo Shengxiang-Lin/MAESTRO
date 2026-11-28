@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from environment.data_export.splits import make_splits
-from train_maestro_8b.data.prepare_grpo import convert, prepare, sample_id
+from train_maestro.data.prepare_grpo import convert, prepare, sample_id
 
 
 def decision(scene: str, rnd: int, *, source: str = "untrusted",
@@ -155,15 +155,15 @@ class Stage2CanonicalPreparationTests(unittest.TestCase):
             )
             output = Path(tmp) / "prepared"
             with patch(
-                "train_maestro_8b.data.prepare_grpo.load_unified",
+                "train_maestro.data.prepare_grpo.load_unified",
                 return_value=(
                     rows, labels, scenes,
                     {"schema": "maestro.dataset.v1",
                      "base_file_sha256": {"decisions.jsonl": "fake"}},
                 ),
-            ), patch("train_maestro_8b.data.prepare_grpo.verify_private_context",
+            ), patch("train_maestro.data.prepare_grpo.verify_private_context",
                      return_value={"file_sha256": {}}), patch(
-                "train_maestro_8b.data.prepare_grpo.validate_selected_claims"
+                "train_maestro.data.prepare_grpo.validate_selected_claims"
             ):
                 summary = prepare(
                     source_dir=source, output_dir=output,
@@ -180,8 +180,8 @@ class Stage2CanonicalPreparationTests(unittest.TestCase):
         import json
         import pyarrow.parquet as pq
         from environment.data_export.source_io import digest
-        from train_maestro_8b.policy.grpo_runtime import load_dataset_rows
-        from train_maestro_8b.policy.trl_reward_adapter import (
+        from train_maestro.policy.grpo_runtime import load_dataset_rows
+        from train_maestro.policy.trl_reward_adapter import (
             load_private_states, select_scorable_rows,
         )
 
@@ -276,7 +276,7 @@ class Stage2CanonicalPreparationTests(unittest.TestCase):
             compatible, report = select_scorable_rows(converted, private)
             self.assertEqual(len(compatible), summary["counts"]["train"])
             self.assertEqual(report["excluded"], {})
-            from train_maestro_8b.policy.grpo_runtime import verify_prepared_global_context
+            from train_maestro.policy.grpo_runtime import verify_prepared_global_context
             self.assertEqual(
                 verify_prepared_global_context(output / "train.parquet"),
                 summary["private_context_file_sha256"],

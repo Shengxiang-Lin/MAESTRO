@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from train_maestro_8b.policy.trl_reward_adapter import (
+from train_maestro.policy.trl_reward_adapter import (
     load_private_states, make_stage2_reward_function, normalize_action,
     private_sample_id, prompt_lookup, select_scorable_rows,
 )
@@ -160,7 +160,7 @@ class Stage2JSONNormalizationTests(unittest.TestCase):
 
 class Stage2TRLRewardTests(unittest.TestCase):
     def test_invalid_actions_skip_judge_and_preserve_order(self):
-        from train_maestro_8b.policy.global_judge_context import SCHEMA as CONTEXT_SCHEMA
+        from train_maestro.policy.global_judge_context import SCHEMA as CONTEXT_SCHEMA
         class FakeJudge:
             def __init__(self):
                 self.calls = []
@@ -190,7 +190,7 @@ class Stage2TRLRewardTests(unittest.TestCase):
                        row()["extra_info_json"], row("other")["extra_info_json"]])
 
     def test_judge_failure_does_not_invent_reward(self):
-        from train_maestro_8b.policy.global_judge_context import SCHEMA as CONTEXT_SCHEMA
+        from train_maestro.policy.global_judge_context import SCHEMA as CONTEXT_SCHEMA
         class FailingJudge:
             def score_many(self, prompt, candidates):
                 raise RuntimeError("provider unavailable")

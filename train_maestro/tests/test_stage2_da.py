@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from train_maestro_8b.policy.da_backend import build_stage2_config
-from train_maestro_8b.policy import grpo_runtime as runtime
+from train_maestro.policy.da_backend import build_stage2_config
+from train_maestro.policy import grpo_runtime as runtime
 
 
 class Stage2DABackend(unittest.TestCase):
@@ -15,8 +15,8 @@ class Stage2DABackend(unittest.TestCase):
         return argparse.Namespace(
             config=str(runtime.DEFAULT_CONFIG),
             model="base_models/Qwen3-8B",
-            train_file="workspace/maestro_8b/stage2_da/train.parquet",
-            output_dir="workspace/maestro_8b/checkpoints/stage2-da",
+            train_file="workspace/maestro/stage2_da/train.parquet",
+            output_dir="workspace/maestro/checkpoints/stage2-da",
             epochs=3.0, max_steps=3, lr=5e-5, weight_decay=.01,
             max_grad_norm=1.0, save_steps=50, logging_steps=1,
             optim="adamw_8bit", lora_rank=32, lora_alpha=64,
@@ -32,7 +32,7 @@ class Stage2DABackend(unittest.TestCase):
         )
 
     def test_yaml_is_the_default_for_every_cli_option(self):
-        from train_maestro_8b.policy.config_options import OPTIONS
+        from train_maestro.policy.config_options import OPTIONS
         args = argparse.Namespace(config=str(runtime.DEFAULT_CONFIG))
         cfg = build_stage2_config(args)
         expected = runtime.load_config()
@@ -100,9 +100,9 @@ class Stage2DABackend(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exceeds"):
             build_stage2_config(args)
 
-    @patch("train_maestro_8b.policy.da_backend.main")
+    @patch("train_maestro.policy.da_backend.main")
     def test_main_trainer_dispatch(self, fake):
-        from train_maestro_8b.policy.train import main
+        from train_maestro.policy.train import main
         main(["da", "--model", "qwen", "--train_file", "data.parquet"])
         fake.assert_called_once_with([
             "--model", "qwen", "--train_file", "data.parquet",

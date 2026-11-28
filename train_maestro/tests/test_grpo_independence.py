@@ -6,8 +6,8 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from train_maestro_8b.policy import grpo_runtime
-from train_maestro_8b.policy.trl_reward_adapter import completion_text
+from train_maestro.policy import grpo_runtime
+from train_maestro.policy.trl_reward_adapter import completion_text
 
 
 class StandaloneGRPOTests(unittest.TestCase):
@@ -16,7 +16,7 @@ class StandaloneGRPOTests(unittest.TestCase):
         self.assertTrue(grpo_runtime.DEFAULT_CONFIG.is_file())
         self.assertEqual(grpo_runtime.DEFAULT_CONFIG.parent.name, "policy")
         self.assertTrue(str(cfg["paths"]["train_parquet"]).endswith(
-            "workspace/maestro_8b/stage2_da/train.parquet"))
+            "workspace/maestro/stage2_da/train.parquet"))
         plan = grpo_runtime.batch_plan(cfg)
         self.assertEqual(plan["num_generations"], 8)
         self.assertEqual(plan["gradient_accumulation_steps"], 8)
@@ -36,11 +36,11 @@ class StandaloneGRPOTests(unittest.TestCase):
     def test_all_stage2_modules_are_free_of_baseline_imports_and_paths(self):
         root = Path(__file__).resolve().parents[2]
         for module in (
-            "train_maestro_8b/policy/da_backend.py",
-            "train_maestro_8b/policy/grpo_runtime.py",
-            "train_maestro_8b/policy/trl_reward_adapter.py",
-            "train_maestro_8b/policy/global_judge.py",
-            "train_maestro_8b/policy/semantic_judge.py",
+            "train_maestro/policy/da_backend.py",
+            "train_maestro/policy/grpo_runtime.py",
+            "train_maestro/policy/trl_reward_adapter.py",
+            "train_maestro/policy/global_judge.py",
+            "train_maestro/policy/semantic_judge.py",
         ):
             with self.subTest(module=module):
                 text = (root / module).read_text(encoding="utf-8")

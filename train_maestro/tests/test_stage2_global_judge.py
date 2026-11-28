@@ -9,17 +9,17 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from train_maestro_8b.policy.global_judge import (
+from train_maestro.policy.global_judge import (
     DIMENSIONS, RUBRIC_VERSION, build_global_judge_prompt,
     global_user_payload, make_global_judge, parse_global_judge_response,
 )
-from train_maestro_8b.policy.global_judge_context import (
+from train_maestro.policy.global_judge_context import (
     SCHEMA, build_global_context, index_claim_snapshots, load_global_contexts,
 )
-from train_maestro_8b.policy.trl_reward_adapter import (
+from train_maestro.policy.trl_reward_adapter import (
     make_stage2_reward_function, o1_contract_reason,
 )
-from train_maestro_8b.tests.test_stage2_trl_reward import SAMPLE, VISIBLE, row, state
+from train_maestro.tests.test_stage2_trl_reward import SAMPLE, VISIBLE, row, state
 
 
 def scene():
@@ -240,7 +240,7 @@ class GlobalContextTests(unittest.TestCase):
         self.assertEqual(ctx["historical_assessment"]["observable_issues"][0]["affected_tasks"], ["B"])
 
     def test_aggregate_scope_and_join_chain_keep_distinct_products(self):
-        from train_maestro_8b.policy.judge_reference import _semantic_goal
+        from train_maestro.policy.judge_reference import _semantic_goal
         tasks = {
             "A": {"task_id":"A","program_node_id":"a","outputs":{"typed_relation":["entity_final"]}},
             "B": {"task_id":"B","program_node_id":"b","outputs":{"typed_relation":["entity_final","observation_year","observation_id"]}},
@@ -260,7 +260,7 @@ class GlobalContextTests(unittest.TestCase):
         self.assertNotIn("exactly one", goal)
 
     def test_compact_source_contract_omits_only_visible_metadata(self):
-        from train_maestro_8b.policy.judge_reference import remaining_work
+        from train_maestro.policy.judge_reference import remaining_work
         data = scene()
         data["world"]["sources"]["source_A"].update(
             access_policy={"mode":"keyed_lookup", "key_field":"id", "key_cardinality":"many"},
@@ -279,7 +279,7 @@ class GlobalContextTests(unittest.TestCase):
 
     def test_compact_visible_exact_template_preserves_actual_history_and_constraints(self):
         import ast
-        from train_maestro_8b.policy.judge_visible import (
+        from train_maestro.policy.judge_visible import (
             _NAMES, _template_parts, compact_visible_prompt,
         )
         parts = _template_parts()
@@ -324,7 +324,7 @@ class GlobalContextTests(unittest.TestCase):
         self.assertEqual(compact_visible_prompt(VISIBLE)[0], VISIBLE)
 
     def test_semantic_goal_preserves_lookup_and_computation_without_internal_ids(self):
-        from train_maestro_8b.policy.judge_reference import remaining_work
+        from train_maestro.policy.judge_reference import remaining_work
         data = scene()
         data["macro_graph"]["tasks"][1].update(
             source_ids=["source_A"], operator_chain=[
@@ -489,7 +489,7 @@ class GlobalJudgeTests(unittest.TestCase):
         self.assertEqual(ctx["historical_assessment"]["shared_provenance"][0]["reports"], ["A", "B"])
 
     def test_reward_audit_distinguishes_format_and_semantic_variance(self):
-        from train_maestro_8b.data.audit_rewards import audit_diagnostics
+        from train_maestro.data.audit_rewards import audit_diagnostics
         score = parse_global_judge_response(response())
         valid = {
             "rubric_version": RUBRIC_VERSION, "batch_id": "a", "group_index": 0,
@@ -553,8 +553,8 @@ class GlobalJudgeTests(unittest.TestCase):
         self.assertEqual([json.loads(x) for x in judge.calls[0][1]], [json.loads(candidate)])
 
     def test_usage_keeps_billable_retries_and_missing_usage_distinct(self):
-        from train_maestro_8b.policy.semantic_judge import SemanticJudge
-        from train_maestro_8b.data.audit_judge_usage import summarize
+        from train_maestro.policy.semantic_judge import SemanticJudge
+        from train_maestro.data.audit_judge_usage import summarize
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"TEST_JUDGE_KEY": "token"}):
             cache = Path(temp) / "global.rank01.jsonl"
             judge = SemanticJudge(
@@ -578,8 +578,8 @@ class GlobalJudgeTests(unittest.TestCase):
                 FakeResponse({"choices": [{"message": {"content": response()}}],
                               "usage": {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120}}),
             ]
-            with patch("train_maestro_8b.policy.semantic_judge.requests.post", side_effect=attempts), \
-                 patch("train_maestro_8b.policy.semantic_judge.time.sleep"):
+            with patch("train_maestro.policy.semantic_judge.requests.post", side_effect=attempts), \
+                 patch("train_maestro.policy.semantic_judge.time.sleep"):
                 judge.score_many("private prompt", ["candidate"])
             result = summarize(Path(temp) / "global.jsonl")
             self.assertEqual(result["http_attempts"], 3)
@@ -619,7 +619,7 @@ class GlobalJudgeTests(unittest.TestCase):
             def fake_post(url, *, headers, json, timeout):
                 sent.append(json)
                 return Response()
-            with patch("train_maestro_8b.policy.semantic_judge.requests.post", side_effect=fake_post):
+            with patch("train_maestro.policy.semantic_judge.requests.post", side_effect=fake_post):
                 scores = judge.score_many(prompt, ['{"action":"complete","params":{"answer":"X"}}'])
             self.assertEqual(len(sent), 1)
             self.assertIn("GLOBAL", sent[0]["messages"][0]["content"])
@@ -627,13 +627,13 @@ class GlobalJudgeTests(unittest.TestCase):
             self.assertEqual(scores[0]["reward"], parse_global_judge_response(response())["reward"])
             self.assertIn(RUBRIC_VERSION, (Path(temp) / "global.jsonl").read_text())
             self.assertNotIn("PRIVATE_ORACLE_NEVER_SEND", str(sent))
-            from train_maestro_8b.data.audit_judge_usage import summarize
+            from train_maestro.data.audit_judge_usage import summarize
             usage = summarize(Path(temp) / "global.jsonl")
             self.assertEqual(usage["http_attempts"], 1)
             self.assertEqual(usage["prompt_tokens"]["sum"], 1000)
             self.assertEqual(usage["cached_prompt_tokens"]["sum"], 600)
             self.assertNotIn("PRIVATE_ORACLE_NEVER_SEND", (Path(temp) / "global.usage.jsonl").read_text())
-            with patch("train_maestro_8b.policy.semantic_judge.requests.post") as cached:
+            with patch("train_maestro.policy.semantic_judge.requests.post") as cached:
                 judge.score_many(prompt, ['{"action":"complete","params":{"answer":"X"}}'])
                 cached.assert_not_called()
             self.assertEqual(summarize(Path(temp) / "global.jsonl")["http_attempts"], 1)
