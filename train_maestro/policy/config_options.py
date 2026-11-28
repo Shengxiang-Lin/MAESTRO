@@ -71,8 +71,7 @@ def shell_defaults(config, run_root=None):
     cfg = runtime.load_config(config)
     values = {env: cfg[section][key] for _, section, key, env, _ in OPTIONS}
     values["MODEL"] = cfg["paths"]["model"]
-    values["DA_DATA"] = (Path(run_root) / "stage2_da" if run_root
-                         else cfg["paths"]["train_parquet"].parent)
+    values["DA_DATA"] = cfg["paths"]["train_parquet"].parent
     values["DA_GRPO_CKPT"] = (Path(run_root) / "checkpoints/stage2-global-v8-untrusted-grpo"
                               if run_root else cfg["paths"]["output_dir"])
     for key, value in values.items():

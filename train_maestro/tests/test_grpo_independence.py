@@ -16,7 +16,7 @@ class StandaloneGRPOTests(unittest.TestCase):
         self.assertTrue(grpo_runtime.DEFAULT_CONFIG.is_file())
         self.assertEqual(grpo_runtime.DEFAULT_CONFIG.parent.name, "policy")
         self.assertTrue(str(cfg["paths"]["train_parquet"]).endswith(
-            "workspace/maestro/stage2_da/train.parquet"))
+            "workspace/maestro/final_cer_2000_v7/stage1_cer/train.jsonl"))
         plan = grpo_runtime.batch_plan(cfg)
         self.assertEqual(plan["num_generations"], 8)
         self.assertEqual(plan["gradient_accumulation_steps"], 8)
