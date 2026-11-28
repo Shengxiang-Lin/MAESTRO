@@ -24,7 +24,7 @@ or proof that task relevance and action selection will generalize.
 Train only LoRA with the original frozen LM head. Keep SFT plus verified
 direction-specific counterfactual ranking; another side's implication
 is a negative only where public incompatibility is established. One side
-per pair per epoch, switched in the next epoch. Default two epochs.
+per pair per epoch, switched in the next epoch. Default one epoch.
 Validation scores both directions; evaluate actual O1 generation separately.
 
 Tokenization reuses exact native prefixes within a bounded cache; full sequence
@@ -36,7 +36,7 @@ length filtering; progress and HIT/MISS are logged. No pickle or model weights.
 One export produces train/val/test JSONL, summary, pair audit, Scene split
 and examples.json (up to five train pairs per scenario). No action pools
 or teacher metadata. v7 must be exported from the original unified data,
-not older derived data. Stage2 data/reward remain unchanged; older adapter
+not older derived data. The shared dataset command adds private GRPO metadata and context without changing CER files. Stage2 uses the Untrusted members of those same pairs; reward logic remains unchanged. Older adapter
 manifest schemas remain loadable for historical comparisons.
 
 Stage1 periodic native checkpoints default to every 100 optimizer steps with

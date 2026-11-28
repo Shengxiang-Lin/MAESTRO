@@ -89,7 +89,11 @@ case "$COMMAND" in
     [[ "$COMMAND" != "evidence-smoke" ]] || profile_args+=(--smoke)
     assignments="$(python -m train_maestro.evidence.config "${profile_args[@]}")" || exit 1
     eval "$assignments"
-    if [[ -n "$PROFILE" ]]; then EVIDENCE_RESUME_FROM=""; fi
+    if [[ -n "$PROFILE" ]]; then
+      EVIDENCE_RESUME_FROM=""
+      # Named GRPO controls are fresh base-model runs; stage2 sets the adapter explicitly.
+      STAGE1_ADAPTER=""
+    fi
     if [[ "$COMMAND" == "evidence-resume" ]]; then EVIDENCE_RESUME_FROM=latest; fi
     if [[ -n "$PROFILE" || "$COMMAND" == "stage2" || "$COMMAND" == "all" ]]; then
       DA_DATA="$EVIDENCE_DATA"
@@ -114,7 +118,7 @@ DA_UNIFIED_DIR="${DA_UNIFIED_DIR:-$ROOT/environment/data/unified}"
 DA_INCLUDE_FALLBACK="${DA_INCLUDE_FALLBACK:-0}"
 DA_SPLIT_SEED="${DA_SPLIT_SEED:-17}"
 DA_SPLIT_MAP="${DA_SPLIT_MAP:-}"
-DA_PILOT_CKPT="${DA_PILOT_CKPT:-$RUN_ROOT/checkpoints/stage2-${DA_REWARD_MODE}-v8-untrusted-pilot}"
+DA_PILOT_CKPT="${DA_PILOT_CKPT:-$RUN_ROOT/checkpoints/stage2-${DA_REWARD_MODE}-v8-untrusted-shared-pilot}"
 DA_PILOT_STEPS="${DA_PILOT_STEPS:-3}"
 DA_PILOT_ROWS="${DA_PILOT_ROWS:-16}"
 EVIDENCE_RESUME_FROM="${EVIDENCE_RESUME_FROM:-}"
@@ -381,8 +385,8 @@ stage2_evidence() {
   DA_DATA="$EVIDENCE_DATA"
   DA_TRAIN_FILE="$EVIDENCE_DATA/train.jsonl"
   need "$DA_DATA/shared_manifest.json"
-  DA_GRPO_CKPT="$RUN_ROOT/checkpoints/stage2-cer-$DA_REWARD_MODE-v8-untrusted-grpo"
-  DA_PILOT_CKPT="$RUN_ROOT/checkpoints/stage2-evidence-$DA_REWARD_MODE-v8-untrusted-pilot"
+  DA_GRPO_CKPT="$RUN_ROOT/checkpoints/stage2-cer-$DA_REWARD_MODE-v8-untrusted-shared-grpo"
+  DA_PILOT_CKPT="$RUN_ROOT/checkpoints/stage2-evidence-$DA_REWARD_MODE-v8-untrusted-shared-pilot"
   stage2_da_pilot; stage2_da_grpo; status
 }
 if (( BACKGROUND )); then

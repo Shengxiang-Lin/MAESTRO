@@ -11,7 +11,7 @@ Default Stage2 reward: 0.10 format + 0.15 task/tool + 0.35 evidence awareness + 
 
 Old hybrid, deterministic and DA reward routes are retired from this trainer; independent baselines and Environment audit code are unchanged.
 
-Stage2 train/val/test use only reviewed, scorable Untrusted next decisions. Trusted decisions provide the alternate paired Stage1 evidence Thinking supervision. Both stages share the original Scene split. Stage2 remains Untrusted-only. Rebuild old mixed-source Stage2 Parquet with --overwrite. Default GPU topology is one vLLM server GPU (0) and three DDP trainer GPUs (1–3).
+Stage2 train/val/test use only reviewed, scorable Untrusted next decisions. Trusted decisions provide the alternate paired Stage1 evidence Thinking supervision. Both stages share one CER pair pool and the original Scene split. Stage2 reads reviewed scorable Untrusted members joined to private reward metadata; `pipeline.sh dataset` prepares both stages once, without duplicating policy prompts into a separate Parquet. See shared_manifest.json for actual overlap. Default GPU topology is one vLLM server GPU (0) and three DDP trainer GPUs (1–3).
 
 
 ## Native asynchronous Stage 2 (separate pilot profile)
