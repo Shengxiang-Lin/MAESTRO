@@ -14,6 +14,33 @@ PIPELINE = ROOT / "train_maestro/run/pipeline.sh"
 
 
 class PipelineShellRoutingTests(unittest.TestCase):
+    def test_stage1_save_controls_reach_trainer(self):
+        with TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            (base/"model").mkdir()
+            (base/"data").mkdir()
+            for name in ("train.jsonl", "val.jsonl", "splits.json", "summary.json"):
+                (base/"data"/name).write_text("mock")
+            (base/"bin").mkdir()
+            fake=base/"bin"/"python"
+            fake.write_text('#!/usr/bin/env bash\n'
+                'if [[ "$*" == "-m train_maestro.policy.config_options "* ]]; then exec "$TEST_REAL_PYTHON" "$@"; fi\n'
+                'printf "%s\\n" "$*"\n')
+            fake.chmod(0o755)
+            env={**os.environ,"MODEL":str(base/"model"),"RUN_ROOT":str(base/"run"),
+                 "EVIDENCE_DATA":str(base/"data"),"EVIDENCE_SAVE_STEPS":"50",
+                 "EVIDENCE_SAVE_TOTAL_LIMIT":"2","EVIDENCE_RESUME_FROM":"latest",
+                 "TEST_REAL_PYTHON":sys.executable,"PATH":str(base/"bin")+os.pathsep+os.environ["PATH"]}
+            for command in ("evidence-train","evidence-check"):
+                result=subprocess.run(["bash",str(PIPELINE),command],cwd=ROOT,env=env,
+                                      text=True,capture_output=True,timeout=20)
+                self.assertEqual(result.returncode,0,result.stderr)
+                self.assertIn("--save_steps 50 --save_total_limit 2",result.stdout)
+                if command=="evidence-train":
+                    self.assertIn("--resume_from_checkpoint latest",result.stdout)
+                else:
+                    self.assertNotIn("--resume_from_checkpoint",result.stdout)
+
     def test_default_unset_optional_arguments_reach_python(self):
         """Under set -e, preflight/judge/pilot/grpo must never silently exit."""
         with TemporaryDirectory() as tmp:

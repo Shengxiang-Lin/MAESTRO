@@ -18,6 +18,8 @@ from .data import SCHEMA
 from .grounding import original_prompt, valid_implication
 from .objectives import candidate_keys, row_objective, sequence_score
 from .token_cache import load_or_build
+from .checkpoints import (publish_checkpoint, resume_signature, select_resume,
+                          verify_resume, write_manifest)
 
 from train_maestro.policy import grpo_runtime as runtime
 
@@ -317,6 +319,9 @@ def main(argv=None):
     p.add_argument("--attention_backend", choices=["sdpa", "flash_attention_2"], default="sdpa")
     p.add_argument("--epochs", type=int, default=2)
     p.add_argument("--max_steps", type=int, default=-1)
+    p.add_argument("--save_steps", type=int, default=100, help="Optimizer steps between native checkpoints")
+    p.add_argument("--save_total_limit", type=int, default=3, help="Keep the latest N native checkpoints")
+    p.add_argument("--resume_from_checkpoint", default=None, help="latest or explicit newest checkpoint path in output_dir")
     p.add_argument("--grad_accum", type=int, default=2)
     p.add_argument("--batch_size", type=int, default=1)
     p.add_argument("--lr", type=float, default=1e-5)
@@ -331,17 +336,16 @@ def main(argv=None):
     p.add_argument("--check_only", action="store_true", help="Validate tokenization and data without loading weights")
     args = p.parse_args(argv)
     resolve_model_config(args)
-    if min(args.epochs, args.grad_accum, args.max_length, args.lora_rank, args.lora_alpha, args.batch_size) < 1 or args.max_steps == 0 or args.lr <= 0 or not math.isfinite(args.cf_weight) or args.cf_weight < 0 or not math.isfinite(args.temperature) or args.temperature <= 0:
+    if min(args.epochs, args.grad_accum, args.max_length, args.lora_rank, args.lora_alpha, args.batch_size, args.save_steps, args.save_total_limit) < 1 or args.max_steps == 0 or args.lr <= 0 or not math.isfinite(args.cf_weight) or args.cf_weight < 0 or not math.isfinite(args.temperature) or args.temperature <= 0:
         raise ValueError("invalid CER training configuration")
-    output = Path(args.output_dir)
+    output = Path(args.output_dir).expanduser().resolve()
+    resume = None if args.check_only else select_resume(output, args.resume_from_checkpoint)
     if args.check_only:
         from transformers import AutoTokenizer
         tokenizer = AutoTokenizer.from_pretrained(args.model, local_files_only=True)
     else:
         if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported() or torch.cuda.device_count() != 1 or int(os.environ.get("WORLD_SIZE", "1")) != 1:
             raise RuntimeError("CER Stage1 requires exactly one visible BF16-capable CUDA GPU")
-        if output.exists() and any(output.iterdir()):
-            raise ValueError("nonempty checkpoint directory; use a fresh path")
         torch.manual_seed(args.seed)
         random.seed(args.seed)
         policy, tokenizer = make_lora_backbone(
@@ -394,13 +398,11 @@ def main(argv=None):
     if args.max_steps > 0:
         total = min(total, args.max_steps)
     output.mkdir(parents=True, exist_ok=True)
-    validation = []
+    signature = resume_signature(args, tokenizer, total)
+    validation = verify_resume(resume, signature)
 
-    def save_adapter(model, directory, step):
-        directory.mkdir(parents=True, exist_ok=True)
-        model.save_pretrained(str(directory/"adapter"))
-        tokenizer.save_pretrained(str(directory/"adapter"))
-        manifest = {"schema": CHECKPOINT_SCHEMA, "data_schema": SCHEMA,
+    def checkpoint_manifest(step, kind):
+        return {"schema": CHECKPOINT_SCHEMA, "data_schema": SCHEMA,
                     "base_model": str(Path(args.model).resolve()), "lora_rank": args.lora_rank,
                     "lora_alpha": args.lora_alpha, "lora_target_modules": args.lora_target_modules,
                     "steps": step, "validation": validation, "config": vars(args),
@@ -408,8 +410,21 @@ def main(argv=None):
                     "objective": "paired_partial_evidence_thinking",
                     "unified_manifest_sha256": metadata["manifest_sha256"],
                     "target_type": metadata["target_type"],
-                    "train_epoch_plans": plans}
-        (directory/"manifest.json").write_text(json.dumps(manifest, indent=2)+"\n", encoding="utf-8")
+                    "train_epoch_plans": plans, "kind": kind,
+                    "resume_signature": signature}
+
+    class SaveCheckpoint(TrainerCallback):
+        def on_step_end(self, args, state, control, **kwargs):
+            # Also keep the final optimizer step when it is off cadence.
+            if state.global_step == state.max_steps:
+                control.should_save = True
+            return control
+
+        def on_save(self, args, state, control, **kwargs):
+            directory = output / f"checkpoint-{state.global_step}"
+            publish_checkpoint(directory, checkpoint_manifest(state.global_step, "trainer_checkpoint"))
+            print(f"[MAESTRO/Stage1] Saved resumable checkpoint: {directory}", flush=True)
+            return control
 
     class SelectDirection(TrainerCallback):
         def on_epoch_begin(self, args, state, control, **kwargs):
@@ -460,8 +475,6 @@ def main(argv=None):
             validation.append({"epoch": self.state.epoch, "step": self.state.global_step, **score})
             metrics = {f"{metric_key_prefix}_{k}":v for k,v in score.items() if isinstance(v,(int,float))}
             self.log(metrics)
-            # Save validated adapters per epoch, not full optimizer states.
-            save_adapter(self.model, output/f"step-{self.state.global_step}", self.state.global_step)
             self.control = self.callback_handler.on_evaluate(self.args, self.state, self.control, metrics)
             return metrics
 
@@ -472,17 +485,21 @@ def main(argv=None):
         lr_scheduler_type="linear", warmup_steps=int(.03*total), max_grad_norm=1.,
         weight_decay=.01, bf16=True, fp16=False, gradient_checkpointing=False,
         remove_unused_columns=False, label_names=[], logging_steps=10, logging_first_step=True,
-        eval_strategy="epoch", save_strategy="no", report_to="none",
+        eval_strategy="epoch", save_strategy="steps", save_steps=args.save_steps,
+        save_total_limit=args.save_total_limit, save_only_model=False,
+        load_best_model_at_end=False, report_to="none",
         seed=args.seed, data_seed=args.seed, dataloader_num_workers=0)
     trainer = CERTrainer(model=policy, args=training_args, train_dataset=train,
-                         eval_dataset=val, data_collator=collate,
+                         eval_dataset=val, data_collator=collate, processing_class=tokenizer,
                          optimizers=(torch.optim.AdamW(params, lr=args.lr, weight_decay=.01), None),
-                         callbacks=[SelectDirection(), CheckGradient()])
-    trainer.train()
+                         callbacks=[SelectDirection(), CheckGradient(), SaveCheckpoint()])
+    trainer.train(resume_from_checkpoint=str(resume[0]) if resume else None)
     step = trainer.state.global_step
     if not validation or validation[-1]["step"] != step:
         trainer.evaluate()
-    save_adapter(policy, output, step)
+    policy.save_pretrained(str(output / "adapter"))
+    tokenizer.save_pretrained(str(output / "adapter"))
+    write_manifest(output, checkpoint_manifest(step, "final_adapter"))
 
 
 if __name__ == "__main__":
