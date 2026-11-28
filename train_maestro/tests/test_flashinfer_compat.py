@@ -5,8 +5,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from train_maestro_8b.run import flashinfer_compat as compat
-from train_maestro_8b.run import launch_grpo
+from train_maestro.run import flashinfer_compat as compat
+from train_maestro.run import launch_grpo
 
 
 SOURCE = b"""import array

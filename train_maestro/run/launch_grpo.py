@@ -15,7 +15,7 @@ import sys
 from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
-from train_maestro_8b.policy import grpo_runtime as runtime
+from train_maestro.policy import grpo_runtime as runtime
 
 
 def topology(cfg: dict, role: str) -> tuple[list[str], dict[str, str]]:
@@ -73,7 +73,7 @@ def command(cfg: dict, role: str, extra: list[str] | None = None) -> list[str]:
         return [
             sys.executable, "-m", "torch.distributed.run",
             "--standalone", "--nproc_per_node", str(dist["train_gpus"]),
-            "-m", "train_maestro_8b.policy.train", "da",
+            "-m", "train_maestro.policy.train", "da",
             *extra,
         ]
     raise ValueError("Unknown distributed launch role")
@@ -96,7 +96,7 @@ def require_healthy_server(cfg: dict) -> None:
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--role", choices=("serve", "train", "ensure", "stop", "health"), required=True)
-    p.add_argument("--state-dir", type=Path, default=Path("workspace/maestro_8b/rollout_service"))
+    p.add_argument("--state-dir", type=Path, default=Path("workspace/maestro/rollout_service"))
     p.add_argument("--startup-timeout", type=float, default=600)
     p.add_argument("--gpu-memory-utilization", type=float, default=None)
     p.add_argument("--num-generations", type=int, default=None)
@@ -126,7 +126,7 @@ def main(argv=None):
         if args.role == "health":
             require_healthy_server(cfg)
             return 0
-        from train_maestro_8b.run.rollout_service import ensure_server, stop_server
+        from train_maestro.run.rollout_service import ensure_server, stop_server
         if args.role == "stop":
             stop_server(args.state_dir)
         else:
@@ -150,7 +150,7 @@ def main(argv=None):
     if args.role == "train":
         require_healthy_server(cfg)
     elif args.role == "serve":
-        from train_maestro_8b.run.flashinfer_compat import patch_flashinfer_fd_exchange
+        from train_maestro.run.flashinfer_compat import patch_flashinfer_fd_exchange
         patch_flashinfer_fd_exchange()
     # Replace the launcher process; preserve exit status and Ctrl-C signals.
     os.execvpe(cmd[0], cmd, env)

@@ -1,7 +1,7 @@
 import unittest
 import torch
-from train_maestro_8b.evidence.objectives import candidate_keys, row_objective, sequence_score
-from train_maestro_8b.evidence.implication import delivery, example, local_consistency
+from train_maestro.evidence.objectives import candidate_keys, row_objective, sequence_score
+from train_maestro.evidence.implication import delivery, example, local_consistency
 
 
 def report(status, result=None, summary="", trace=""):
@@ -73,7 +73,7 @@ class CERTests(unittest.TestCase):
     def test_exact_public_history_and_no_future(self):
         from environment.trusted.main.o1_compat import o1_history
         from environment.untrusted.state_machine import public_history_item
-        from train_maestro_8b.evidence.grounding import bind_reports
+        from train_maestro.evidence.grounding import bind_reports
         raw={**report("done","25"),"model":"model_1","steps_taken":1}
         future={**raw,"finish_result":{"status":"done","result":"999","summary":""}}
         scene={"question":"Question", "public":{}, "macro_graph":{"reference_waves":[["m"],["future"]]}}
@@ -92,7 +92,7 @@ class CERTests(unittest.TestCase):
             bind_reports(scene,case,decision)
 
     def test_multiple_filter_scopes_no_false_conflict(self):
-        from train_maestro_8b.evidence.implication import scope
+        from train_maestro.evidence.implication import scope
         tasks={"m":{"task_id":"m","outputs":{"typed_relation":["case_id"]},
                     "operator_chain":[{"op":"filter_eq","field":"cue","value":"departure"},
                                       {"op":"filter_eq","field":"cue","value":"correspondence"}]}}
@@ -109,7 +109,7 @@ class CERTests(unittest.TestCase):
         from types import SimpleNamespace
         from contextlib import nullcontext
         from torch import nn
-        from train_maestro_8b.evidence.train import score_row
+        from train_maestro.evidence.train import score_row
         class Decoder(nn.Module):
             def __init__(self):
                 super().__init__()
@@ -142,8 +142,8 @@ class CERTests(unittest.TestCase):
         import json
         from tempfile import TemporaryDirectory
         from pathlib import Path
-        from train_maestro_8b.evidence.train import CERDataset, thinking_sequence
-        from train_maestro_8b.evidence.data import SCHEMA
+        from train_maestro.evidence.train import CERDataset, thinking_sequence
+        from train_maestro.evidence.data import SCHEMA
 
         class Tokenizer:
             eos_token_id = 999999
@@ -192,8 +192,8 @@ class CERTests(unittest.TestCase):
         import json
         from pathlib import Path
         from tempfile import TemporaryDirectory
-        from train_maestro_8b.evidence.train import CERDataset, thinking_sequence
-        from train_maestro_8b.evidence.data import SCHEMA
+        from train_maestro.evidence.train import CERDataset, thinking_sequence
+        from train_maestro.evidence.data import SCHEMA
 
         class Backend:
             def to_str(self):
@@ -265,7 +265,7 @@ class CERTests(unittest.TestCase):
 
 
     def test_reverse_ranking_requires_explicit_public_contrast(self):
-        from train_maestro_8b.evidence.data import reverse_ranking
+        from train_maestro.evidence.data import reverse_ranking
         base={"answers":["clean","bad"],"contrastive_eligible":True,"reference_basis":"direct_relation"}
         self.assertTrue(reverse_ranking({**base,"semantic":[True,False]}))
         self.assertFalse(reverse_ranking({**base,"semantic":[None,None]}))
@@ -277,7 +277,7 @@ class CERTests(unittest.TestCase):
         self.assertFalse(reverse_ranking({**base,"answers":[None,"bad"],"semantic":[True,False]}))
 
     def test_natural_lookup_key_requires_returned_association(self):
-        from train_maestro_8b.evidence.public_comparison import reported_lookup_key
+        from train_maestro.evidence.public_comparison import reported_lookup_key
         key="ENT-7C59031AAB5A"
         r=report("done","Stonehaven Valley",
                  f"Retrieved the location relationship index record for entity {key}, which yielded Stonehaven Valley.")
@@ -292,7 +292,7 @@ class CERTests(unittest.TestCase):
         self.assertEqual(reported_lookup_key(r,key),set())
 
     def test_projection_does_not_assert_filter_correctness(self):
-        from train_maestro_8b.evidence.implication import scope
+        from train_maestro.evidence.implication import scope
         tasks={"m":{"task_id":"m","outputs":{"typed_relation":["case_id"]},
                     "operator_chain":[{"op":"filter_eq","field":"cue","value":"departure"}]}}
         a=report("done","Dossier-ab12","Three clues were investigated.",
@@ -311,7 +311,7 @@ class CERTests(unittest.TestCase):
         self.assertFalse(scope([side(a),side(b)],tasks,"m")["contrastive_eligible"])
 
     def test_identifier_summary_agreement(self):
-        from train_maestro_8b.evidence.public_comparison import consistent_identifier_summary
+        from train_maestro.evidence.public_comparison import consistent_identifier_summary
         a=report("done","Dossier-ab12, Dossier-cd34",
                  "The returned dossiers are Dossier-ab12 and Dossier-cd34.")
         self.assertIn("same returned",consistent_identifier_summary(a,["case_id"]))
@@ -328,7 +328,7 @@ class CERTests(unittest.TestCase):
         self.assertNotIn("consistent",ex["answers"][0].lower())
 
     def test_closed_natural_case_list(self):
-        from train_maestro_8b.evidence.public_comparison import result_projection
+        from train_maestro.evidence.public_comparison import result_projection
         r=report("done","Three dossier identifiers match both clues:\n- Dossier-ab12\n- Dossier-cd34\n- Dossier-ef56")
         self.assertEqual(len(result_projection(r,["case_id"])),3)
         r["finish_result"]["result"]="Three dossier identifiers match both clues:\n- Dossier-ab12\n- Dossier-cd34"
@@ -337,7 +337,7 @@ class CERTests(unittest.TestCase):
         self.assertIsNone(result_projection(r,["case_id"]))
 
     def test_observation_list_literal_entity_binding(self):
-        from train_maestro_8b.evidence.public_comparison import result_projection
+        from train_maestro.evidence.public_comparison import result_projection
         fields=["entity_final","observation_id","observation_year"]
         for text in ("Two observation records for Stonehaven County are: OBS-AB12 (2025), and OBS-CD34 (2026).",
                      "Two observation records from Stonehaven County were retrieved, spanning years 2025 through 2026.\n\n- OBS-AB12: 2025\n- OBS-CD34: 2026"):
@@ -351,7 +351,7 @@ class CERTests(unittest.TestCase):
         self.assertIsNone(result_projection(r,fields))
 
     def test_lowercase_entity_and_opaque_reference(self):
-        from train_maestro_8b.evidence.public_comparison import result_projection,literal_result_reference
+        from train_maestro.evidence.public_comparison import result_projection,literal_result_reference
         self.assertEqual(result_projection(report("done","river ecology"),["entity_final"]),[{"entity_final":"river ecology"}])
         self.assertIsNone(result_projection(report("done","No matching records found"),["entity_final"]))
         r=report("done","A narrative response which cannot be parsed into a complete record.")
@@ -359,7 +359,7 @@ class CERTests(unittest.TestCase):
         self.assertIsNone(result_projection(r,["entity_final"]))
 
     def test_ratio_uses_same_public_assignment_not_clean_oracle(self):
-        from train_maestro_8b.evidence.public_comparison import assigned_ratio_comparison
+        from train_maestro.evidence.public_comparison import assigned_ratio_comparison
         a=report("done","3.99")
         b=report("done","4.99","For the ratio calculation, I used 319 and 80, rounded to 2 decimal places, and reported 4.99.")
         instruction="Calculate the ratio (319 / 80), round the result to two decimal places, and return the number."
@@ -384,7 +384,7 @@ class CERTests(unittest.TestCase):
             row_objective({"supported":p,"action":p},False)
 
     def test_balanced_complementary_epochs(self):
-        from train_maestro_8b.evidence.train import PairedDataset
+        from train_maestro.evidence.train import PairedDataset
         class Pool(list):
             overlong=0
             ranking_pairs=10
@@ -398,7 +398,7 @@ class CERTests(unittest.TestCase):
         self.assertEqual([ds[i]["side"] for i in range(10)],ds.plan)
 
     def test_public_input_and_partial_implication_contract(self):
-        from train_maestro_8b.evidence.grounding import original_prompt, valid_implication
+        from train_maestro.evidence.grounding import original_prompt, valid_implication
         prompt=[{"role":"user","content":"Original O1 prompt"}]
         self.assertEqual(original_prompt({"prompt":prompt,"private":"hidden"}),prompt)
         self.assertTrue(valid_implication("Report 1 contradicts report 2."))
@@ -413,7 +413,7 @@ class CERTests(unittest.TestCase):
         from pathlib import Path
         from tempfile import TemporaryDirectory
         from unittest.mock import patch
-        from train_maestro_8b.evidence import data
+        from train_maestro.evidence import data
         cases, decisions, scenes, snapshots, sidecars, pairs = [], [], [], [], [], []
         mapping = {}
         scenarios = ("I1", "I2", "I3", "II1", "II2", "II3")

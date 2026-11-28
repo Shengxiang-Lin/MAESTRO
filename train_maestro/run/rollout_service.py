@@ -16,7 +16,7 @@ import subprocess
 import time
 from urllib.request import urlopen
 
-from train_maestro_8b.run.flashinfer_compat import patch_flashinfer_fd_exchange
+from train_maestro.run.flashinfer_compat import patch_flashinfer_fd_exchange
 
 
 @contextmanager

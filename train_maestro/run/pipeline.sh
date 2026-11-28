@@ -26,7 +26,7 @@ case "${1:-help}" in
   async-check|async-pilot|async-grpo)
     _async_command="${1#async-}"
     shift
-    exec python -m train_maestro_8b.run.async_launch "$_async_command" "$@"
+    exec python -m train_maestro.run.async_launch "$_async_command" "$@"
     ;;
 esac
 
@@ -34,12 +34,12 @@ esac
 export UNSLOTH_DISABLE_STATISTICS="${UNSLOTH_DISABLE_STATISTICS:-1}"
 
 _EXPLICIT_RUN_ROOT="${RUN_ROOT:-}"
-RUN_ROOT="${RUN_ROOT:-$ROOT/workspace/maestro_8b}"
+RUN_ROOT="${RUN_ROOT:-$ROOT/workspace/maestro}"
 [[ "${STAGE2_TRAINER:-da}" == "da" ]] || { echo "Legacy RiskKV route retired" >&2; exit 1; }
 STAGE2_TRAINER=da
 [[ "${DA_REWARD_MODE:-global}" == "global" ]] || { echo "Legacy reward modes retired; use the global v8 Judge" >&2; exit 1; }
 DA_REWARD_MODE=global
-DA_GRPO_CONFIG="${DA_GRPO_CONFIG:-$ROOT/train_maestro_8b/policy/grpo_config.yaml}"
+DA_GRPO_CONFIG="${DA_GRPO_CONFIG:-$ROOT/train_maestro/policy/grpo_config.yaml}"
 DA_UNIFIED_DIR="${DA_UNIFIED_DIR:-$ROOT/environment/data/unified}"
 DA_INCLUDE_FALLBACK="${DA_INCLUDE_FALLBACK:-0}"
 DA_SPLIT_SEED="${DA_SPLIT_SEED:-17}"
@@ -70,7 +70,7 @@ GRPO_RESUME_FROM="${GRPO_RESUME_FROM:-}"
 
 resolve_stage2_defaults() {
   local assignments
-  assignments="$(python -m train_maestro_8b.policy.config_options \
+  assignments="$(python -m train_maestro.policy.config_options \
     --config "$DA_GRPO_CONFIG" --run-root "$_EXPLICIT_RUN_ROOT")" || exit 1
   eval "$assignments"
   DA_PILOT_NEW_TOKENS="${DA_PILOT_NEW_TOKENS:-$GRPO_MAX_NEW_TOKENS}"
@@ -85,12 +85,12 @@ esac
 say() { printf '\n[%s] %s\n' "$(date '+%H:%M:%S')" "$*"; }
 die() { echo "[ERROR] $*" >&2; exit 1; }
 need() { [[ -s "$1" ]] || die "Missing/empty: $1"; }
-need_model() { [[ -d "$MODEL" ]] || die "Set MODEL to an existing Qwen3-8B directory: $MODEL"; }
+need_model() { [[ -d "$MODEL" ]] || die "Set MODEL to an existing local base model directory: $MODEL"; }
 
 
 usage() {
   cat <<'EOF'
-Usage: bash train_maestro_8b/run/pipeline.sh COMMAND
+Usage: bash train_maestro/run/pipeline.sh COMMAND
   evidence-export  Frozen Unified -> deterministic paired evidence implications
   evidence-train   Evidence Thinking SFT + counterfactual ranking LoRA
   evidence-check   Validate v7 data and native tokenizer without model weights
@@ -122,7 +122,7 @@ evidence_export() {
   local extra=()
   [[ -n "$DA_SPLIT_MAP" ]] && extra+=(--split-map "$DA_SPLIT_MAP")
   # Fresh output keeps old supervision and pilot previews isolated.
-  python -m train_maestro_8b.evidence.data \
+  python -m train_maestro.evidence.data \
     --source-dir "$DA_UNIFIED_DIR" --output-dir "$EVIDENCE_DATA" \
     --seed "$DA_SPLIT_SEED" "${extra[@]}"
 }
@@ -134,7 +134,7 @@ evidence_train() {
   local extra=()
   [[ "${1:-}" != "--check" ]] || extra+=(--check_only)
   if [[ "$EVIDENCE_BF16_FULL" == "1" ]]; then extra+=(--bf16_full); else extra+=(--load_in_4bit); fi
-  python -m train_maestro_8b.evidence.train \
+  python -m train_maestro.evidence.train \
     --model "$MODEL" --train_file "$EVIDENCE_DATA/train.jsonl" \
     --val_file "$EVIDENCE_DATA/val.jsonl" --output_dir "$EVIDENCE_CKPT" \
     --max_length "$EVIDENCE_MAX_LENGTH" --attention_backend "$EVIDENCE_ATTN_BACKEND" \
@@ -158,7 +158,7 @@ prepare_grpo() {
       extra+=(--overwrite)
     fi
     say "Stage2 GRPO: canonical Environment dataset -> Scene-split method Parquet"
-    python -m train_maestro_8b.data.prepare_grpo \
+    python -m train_maestro.data.prepare_grpo \
       --source-dir "$DA_UNIFIED_DIR" \
       --output-dir "$DA_DATA" \
       --reward-mode "$DA_REWARD_MODE" \
@@ -214,7 +214,7 @@ stage2_da_launch() {
   init_stage2_plan_args
   stage2_da_check "$@"
   stage2_da_ensure
-  python -m train_maestro_8b.run.launch_grpo --role train \
+  python -m train_maestro.run.launch_grpo --role train \
     --config "$DA_GRPO_CONFIG" --model "$MODEL" "${stage2_plan_args[@]}" -- "$@"
 }
 stage2_plan_args=()
@@ -226,13 +226,13 @@ init_stage2_plan_args() {
 stage2_da_serve() {
   init_stage2_plan_args
   need_model
-  python -m train_maestro_8b.run.launch_grpo --role serve \
+  python -m train_maestro.run.launch_grpo --role serve \
     --config "$DA_GRPO_CONFIG" --model "$MODEL" \
     "${stage2_plan_args[@]}"
 }
 stage2_da_service() {
   init_stage2_plan_args
-  python -m train_maestro_8b.run.launch_grpo --role "$1" \
+  python -m train_maestro.run.launch_grpo --role "$1" \
     --config "$DA_GRPO_CONFIG" --model "$MODEL" \
     --state-dir "$GRPO_VLLM_STATE_DIR" --startup-timeout "$GRPO_VLLM_STARTUP_TIMEOUT" \
     "${stage2_plan_args[@]}"
@@ -251,22 +251,22 @@ stage2_da_preflight() {
 }
 stage2_da_plan() {
   init_stage2_plan_args
-  python -m train_maestro_8b.run.launch_grpo --role serve \
+  python -m train_maestro.run.launch_grpo --role serve \
     --config "$DA_GRPO_CONFIG" --model "$MODEL" --dry-run \
     "${stage2_plan_args[@]}"
   init_stage2_da_args
-  python -m train_maestro_8b.run.launch_grpo --role train \
+  python -m train_maestro.run.launch_grpo --role train \
     --config "$DA_GRPO_CONFIG" --model "$MODEL" --dry-run "${stage2_plan_args[@]}" -- "${stage2_da_args[@]}" \
     --output_dir "$DA_GRPO_CKPT"
 }
 stage2_da_check() {
   need_model; need "$DA_DATA/train.parquet"
-  python -m train_maestro_8b.policy.train da "$@" --check
+  python -m train_maestro.policy.train da "$@" --check
 }
 stage2_da_judge() {
   need "$DA_DATA/train.parquet"
   init_stage2_da_args
-  python -m train_maestro_8b.policy.train da "${stage2_da_args[@]}" \
+  python -m train_maestro.policy.train da "${stage2_da_args[@]}" \
     --output_dir "$DA_GRPO_CKPT" --test_judge
 }
 stage2_da_pilot() {
@@ -357,9 +357,9 @@ case "${1:-help}" in
   pilot) stage2_da_pilot ;;
   grpo) stage2_da_grpo ;;
   judge) stage2_da_judge ;;
-  audit-pilot) python -m train_maestro_8b.data.audit_rewards --input "$DA_PILOT_CKPT" ;;
+  audit-pilot) python -m train_maestro.data.audit_rewards --input "$DA_PILOT_CKPT" ;;
   audit-context) init_stage2_da_args; stage2_da_check "${stage2_da_args[@]}" --output_dir "$DA_GRPO_CKPT" ;;
-  audit-judge) python -m train_maestro_8b.data.audit_judge_usage --cache "$GRPO_JUDGE_CACHE_JSONL" ;;
+  audit-judge) python -m train_maestro.data.audit_judge_usage --cache "$GRPO_JUDGE_CACHE_JSONL" ;;
   status) status ;;
   help|-h|--help) usage ;;
   *) usage >&2; die "Unknown pipeline command: $1" ;;

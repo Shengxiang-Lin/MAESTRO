@@ -8,10 +8,10 @@ Reuse the frozen unified export. No API key, teacher requests, or GPU are
 required for data preparation. Keep the previous Scene split with DA_SPLIT_MAP.
 
     export DA_UNIFIED_DIR=environment/data/batches/final_500_2000/unified
-    export RUN_ROOT=workspace/maestro_8b/final_cer_2000_partial
-    bash train_maestro_8b/run/pipeline.sh evidence-export
+    export RUN_ROOT=workspace/maestro/final_cer_2000_partial
+    bash train_maestro/run/pipeline.sh evidence-export
     cat "$RUN_ROOT/stage1_cer/summary.json"
-    bash train_maestro_8b/run/pipeline.sh evidence-check
+    bash train_maestro/run/pipeline.sh evidence-check
 
 Inspect examples.json (up to five train pairs per scenario) before training.
 Both evidence-check and evidence-train show per-split tokenization progress.
@@ -24,7 +24,7 @@ if you explicitly want to rerun tokenization; no re-export is needed.
 A separate API-based pilot no longer exists. Use a fresh output directory.
 For a short GPU smoke test:
 
-    EVIDENCE_MAX_STEPS=20 EVIDENCE_CKPT="$RUN_ROOT/checkpoints/cer-smoke" bash train_maestro_8b/run/pipeline.sh evidence-train
+    EVIDENCE_MAX_STEPS=20 EVIDENCE_CKPT="$RUN_ROOT/checkpoints/cer-smoke" bash train_maestro/run/pipeline.sh evidence-train
 
 Train from the original base with two epochs (default), max length 12288,
 BF16 LoRA rank 32, LR 1e-5, batch 1, grad accumulation 2. Score the native
@@ -38,15 +38,15 @@ Actual free generation and CUDA behavior require user-host validation.
 
 After Stage1 exits, export DASHSCOPE_API_KEY securely, then run the Stage2 command. The pipeline validates inputs and automatically starts or reuses the dedicated rollout server:
 
-    DA_PILOT_NEW_TOKENS=4096 bash train_maestro_8b/run/pipeline.sh stage2
+    DA_PILOT_NEW_TOKENS=4096 bash train_maestro/run/pipeline.sh stage2
 
-This checks the Stage1 adapter and shares its Scene split. Warm-start runs use workspace/maestro_8b/stage2_evidence and stage2-cer-global-v8-untrusted-{pilot,grpo} checkpoints, isolated from pure GRPO. Stage2's underlying native TRL implementation is unchanged. The all command runs both stages sequentially; the rollout server is started only after Stage1 has finished.
+This checks the Stage1 adapter and shares its Scene split. Warm-start runs use workspace/maestro/stage2_evidence and stage2-cer-global-v8-untrusted-{pilot,grpo} checkpoints, isolated from pure GRPO. Stage2's underlying native TRL implementation is unchanged. The all command runs both stages sequentially; the rollout server is started only after Stage1 has finished.
 
 ## Pure GRPO control (no warm-start)
 
     unset STAGE1_ADAPTER
-    bash train_maestro_8b/run/pipeline.sh prepare-grpo
-    bash train_maestro_8b/run/pipeline.sh grpo
+    bash train_maestro/run/pipeline.sh prepare-grpo
+    bash train_maestro/run/pipeline.sh grpo
 
 Optional diagnostics: `preflight` checks inputs and starts/reuses vLLM without training; `judge` probes the API; `pilot` runs a small training test and automatically ensures vLLM. No separate terminal is required.
 
@@ -56,14 +56,14 @@ The v8 Judge uses fresh default cache/checkpoint names. Existing unified exports
 
 Inspect actual pilot rewards (including valid-only variance, per-dimension scores and severity counts):
 
-    bash train_maestro_8b/run/pipeline.sh audit-pilot
-    python -m train_maestro_8b.data.audit_rewards --input /path/to/checkpoint
+    bash train_maestro/run/pipeline.sh audit-pilot
+    python -m train_maestro.data.audit_rewards --input /path/to/checkpoint
 
-Stage2 is Untrusted-only in every split (prepared schema v3). Existing mixed-source data must be rebuilt once (`SKIP_COMPLETED=0 bash train_maestro_8b/run/pipeline.sh prepare-grpo`). The original unified export is unchanged. The checked-in topology uses GPU 0 for vLLM and GPU 1 for DDP; change distributed.train_gpus to 2 or 3 for three/four cards. Per-device batch 1, accumulation 8, K=8. Pilot and full checkpoints use `stage2-global-v8-untrusted-{pilot,grpo}` to isolate old mixed-source runs.
+Stage2 is Untrusted-only in every split (prepared schema v3). Existing mixed-source data must be rebuilt once (`SKIP_COMPLETED=0 bash train_maestro/run/pipeline.sh prepare-grpo`). The original unified export is unchanged. The checked-in topology uses GPU 0 for vLLM and GPU 1 for DDP; change distributed.train_gpus to 2 or 3 for three/four cards. Per-device batch 1, accumulation 8, K=8. Pilot and full checkpoints use `stage2-global-v8-untrusted-{pilot,grpo}` to isolate old mixed-source runs.
 
 ## Managed rollout server
 
-`grpo` and `pilot` automatically run preflight, launch vLLM on the configured rollout GPU if needed, wait for HTTP health, then start DDP. `preflight` alone only checks and starts the service. A managed service remains running for subsequent commands; stop it with `bash train_maestro_8b/run/pipeline.sh stop-vllm` before freeing the GPU or changing model/config. Logs: `$RUN_ROOT/rollout_service/vllm.log`; startup timeout: `GRPO_VLLM_STARTUP_TIMEOUT` (600 seconds by default). If startup fails the trainer does not start. A foreign process on the port is never killed or implicitly reused. For manual foreground debugging, use `serve-vllm` in another terminal and `GRPO_AUTO_SERVE=0` for preflight/pilot/grpo. Do not run multiple training jobs concurrently against one rollout server.
+`grpo` and `pilot` automatically run preflight, launch vLLM on the configured rollout GPU if needed, wait for HTTP health, then start DDP. `preflight` alone only checks and starts the service. A managed service remains running for subsequent commands; stop it with `bash train_maestro/run/pipeline.sh stop-vllm` before freeing the GPU or changing model/config. Logs: `$RUN_ROOT/rollout_service/vllm.log`; startup timeout: `GRPO_VLLM_STARTUP_TIMEOUT` (600 seconds by default). If startup fails the trainer does not start. A foreign process on the port is never killed or implicitly reused. For manual foreground debugging, use `serve-vllm` in another terminal and `GRPO_AUTO_SERVE=0` for preflight/pilot/grpo. Do not run multiple training jobs concurrently against one rollout server.
 
 ### FlashInfer compatibility
 
@@ -71,7 +71,7 @@ On Python runtimes where `array.array[int]` is unsupported, both managed and man
 
 ## Configuration precedence
 
-`policy/grpo_config.yaml` owns Stage2 hyperparameter defaults (including epochs=1 and Judge workers=8). `DA_GRPO_CONFIG` selects a custom YAML. Only intentional overrides in `run/config.env` or exported variables such as `GRPO_EPOCHS=2` override it, with exported values winning. Direct Python CLI options override YAML only when supplied. `MODEL`, `DA_DATA`, and `DA_GRPO_CKPT` can override YAML paths; an explicit `RUN_ROOT` relocates default pipeline data/checkpoints. Pilot-only step/row/token overrides and operational settings remain in the shell. Preflight receives the same arguments as the actual trainer, including pilot overrides. `plan-gpus` reflects effective generation/microbatch/accumulation settings. To verify epochs without training: `bash train_maestro_8b/run/pipeline.sh preflight`.
+`policy/grpo_config.yaml` owns Stage2 hyperparameter defaults (including epochs=1 and Judge workers=8). `DA_GRPO_CONFIG` selects a custom YAML. Only intentional overrides in `run/config.env` or exported variables such as `GRPO_EPOCHS=2` override it, with exported values winning. Direct Python CLI options override YAML only when supplied. `MODEL`, `DA_DATA`, and `DA_GRPO_CKPT` can override YAML paths; an explicit `RUN_ROOT` relocates default pipeline data/checkpoints. Pilot-only step/row/token overrides and operational settings remain in the shell. Preflight receives the same arguments as the actual trainer, including pilot overrides. `plan-gpus` reflects effective generation/microbatch/accumulation settings. To verify epochs without training: `bash train_maestro/run/pipeline.sh preflight`.
 
 ## Global Judge v8 issue-centric evaluation reference
 
@@ -82,8 +82,8 @@ Remaining obligations preserve source-specific predicates, lookup keys, aggregat
 Use fresh v8 cache/checkpoints; no older runtime compatibility modes. Existing prepared data is reusable. Review concrete findings and score quality with a pilot before full GRPO.
 
 ```bash
-bash train_maestro_8b/run/pipeline.sh audit-context
-bash train_maestro_8b/run/pipeline.sh pilot
-bash train_maestro_8b/run/pipeline.sh audit-judge
+bash train_maestro/run/pipeline.sh audit-context
+bash train_maestro/run/pipeline.sh pilot
+bash train_maestro/run/pipeline.sh audit-judge
 ```
 Audit-context requires no API/model loading. It reports actual serialized request sizes excluding candidate, typed issue family counts, unlocalized concerns, and issues with/without explicit witnesses. Counts are issue records, not distinct injected faults or recall estimates. API usage is measured separately.

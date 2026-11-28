@@ -12,7 +12,7 @@ import sys
 import time
 from urllib.request import urlopen
 
-from train_maestro_8b.policy import async_backend as backend
+from train_maestro.policy import async_backend as backend
 
 
 def gpu_ids(value):
@@ -91,7 +91,7 @@ def wait_ready(proc, port, timeout):
 
 
 def default_output_dir(command, concurrency):
-    stem = "workspace/maestro_8b/checkpoints/stage2-global-v8-async-"
+    stem = "workspace/maestro/checkpoints/stage2-global-v8-async-"
     return stem + (f"c{concurrency}" if command == "grpo" else "pilot")
 
 
@@ -120,7 +120,7 @@ def main(argv=None):
         val = getattr(args, key)
         if val is not None:
             train_args += ["--" + key.replace("_", "-"), str(val)]
-    base = [sys.executable, "-m", "train_maestro_8b.policy.async_backend"]
+    base = [sys.executable, "-m", "train_maestro.policy.async_backend"]
     # Preflight without reserving a GPU or starting an HTTP service.
     result = subprocess.run(base + train_args + ["--check"],
                             env={**os.environ, "CUDA_VISIBLE_DEVICES": ""})
@@ -162,7 +162,7 @@ def main(argv=None):
                 # Replicated LoRA data parallel; no claim of sharded memory savings.
                 command = [sys.executable, "-m", "torch.distributed.run", "--standalone",
                            "--nproc_per_node", str(len(args.train_gpus)), "-m",
-                           "train_maestro_8b.policy.async_backend"]
+                           "train_maestro.policy.async_backend"]
             train = subprocess.Popen(command + train_args, env=train_env, start_new_session=True)
             while train.poll() is None:
                 if server.poll() is not None:

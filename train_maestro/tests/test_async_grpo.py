@@ -8,12 +8,12 @@ import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
 
-from train_maestro_8b.policy.async_backend import parser, config, training_kwargs, detect_profile, check_versions
-from train_maestro_8b.policy.async_reward import AsyncGlobalReward, policy_rows
-from train_maestro_8b.run.async_launch import gpu_ids, validate_topology, server_command, assert_idle_gpus, default_output_dir
-from train_maestro_8b.tests.test_stage2_trl_reward import SAMPLE, VISIBLE, action, row
-from train_maestro_8b.policy.global_judge_context import SCHEMA
-from train_maestro_8b.policy.async_progress import snapshot, render, ProgressClock
+from train_maestro.policy.async_backend import parser, config, training_kwargs, detect_profile, check_versions
+from train_maestro.policy.async_reward import AsyncGlobalReward, policy_rows
+from train_maestro.run.async_launch import gpu_ids, validate_topology, server_command, assert_idle_gpus, default_output_dir
+from train_maestro.tests.test_stage2_trl_reward import SAMPLE, VISIBLE, action, row
+from train_maestro.policy.global_judge_context import SCHEMA
+from train_maestro.policy.async_progress import snapshot, render, ProgressClock
 
 
 class AsyncContracts(unittest.TestCase):
@@ -65,7 +65,7 @@ class AsyncContracts(unittest.TestCase):
         versions = {"trl": "1.15.0", "vllm": "0.27.1", "transformers": "5.15.1"}
         legacy = make_dataclass("Legacy", ["max_inflight_tasks", "queue_maxsize"])
         module = SimpleNamespace(AsyncGRPOConfig=legacy, AsyncGRPOTrainer=object)
-        with patch("train_maestro_8b.policy.async_backend.version", side_effect=versions.__getitem__), patch("train_maestro_8b.policy.async_backend.import_module", return_value=module) as imp:
+        with patch("train_maestro.policy.async_backend.version", side_effect=versions.__getitem__), patch("train_maestro.policy.async_backend.import_module", return_value=module) as imp:
             _, _, actual = check_versions()
             self.assertEqual(actual["profile"], "experimental")
             self.assertEqual(actual["vllm"], "0.27.1")
@@ -136,8 +136,8 @@ class AsyncContracts(unittest.TestCase):
             assert_idle_gpus((0,))
 
     def test_failed_judge_group_is_dropped_and_next_group_scores(self):
-        from train_maestro_8b.policy.semantic_judge import JudgeRequestError
-        from train_maestro_8b.data.audit_rewards import audit_diagnostics
+        from train_maestro.policy.semantic_judge import JudgeRequestError
+        from train_maestro.data.audit_rewards import audit_diagnostics
         class FlakyJudge:
             def __init__(self):
                 self.calls = 0
@@ -157,7 +157,7 @@ class AsyncContracts(unittest.TestCase):
                 judge_kwargs={}, num_generations=2, diagnostics_path=path,
             )
             prompts = [public[0]["prompt"]] * 2
-            with patch("train_maestro_8b.policy.global_judge.make_global_judge", return_value=FlakyJudge()):
+            with patch("train_maestro.policy.global_judge.make_global_judge", return_value=FlakyJudge()):
                 self.assertEqual(scorer(prompts, ["bad", action()], [SAMPLE]*2), [0, 0])
                 self.assertEqual(scorer(prompts, ["bad", action()], [SAMPLE]*2), [-1, .7])
             logs = [json.loads(x) for x in path.read_text().splitlines()]
@@ -186,7 +186,7 @@ class AsyncContracts(unittest.TestCase):
             )
             scorer = pickle.loads(pickle.dumps(scorer))
             prompts = [public[0]["prompt"]] * 2
-            with patch("train_maestro_8b.policy.global_judge.make_global_judge", return_value=FakeJudge()) as make:
+            with patch("train_maestro.policy.global_judge.make_global_judge", return_value=FakeJudge()) as make:
                 self.assertEqual(scorer(prompts, ["bad", action()], [SAMPLE]*2), [-1, .7])
                 self.assertEqual(make.call_count, 1)
                 with self.assertRaises(ValueError):
