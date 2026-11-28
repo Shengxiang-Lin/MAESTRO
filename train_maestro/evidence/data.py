@@ -3,6 +3,8 @@ from __future__ import annotations
 import argparse
 from collections import Counter, defaultdict
 from hashlib import sha256
+from filecmp import cmp
+from tempfile import TemporaryDirectory
 import json
 from pathlib import Path
 
@@ -177,9 +179,45 @@ def export(source, output, *, seed=17, split_map=None):
     preview = {k: rng.sample(v, min(5, len(v))) for k, v in sorted(grouped.items())}
     for name, obj in (("summary.json", summary), ("splits.json", split), ("examples.json", preview)):
         (output / name).write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps(summary, ensure_ascii=False, indent=2), flush=True)
     if any(not items for items in datasets.values()):
         raise ValueError("empty_CER_split; inspect summary")
+    return summary
+
+
+DATA_FILES = ("train.jsonl", "val.jsonl", "test.jsonl", "pair_audit.jsonl",
+              "summary.json", "splits.json", "examples.json")
+
+
+def prepare_dataset(source, output, *, seed=17, split_map=None):
+    """Build a fresh dataset or verify exact deterministic reuse.
+
+    Never modify an existing dataset, even if it is incomplete or stale.
+    Token caches and other runtime files are not part of the comparison.
+    """
+    source, output = Path(source).resolve(), Path(output).resolve()
+    if output == source or source in output.parents:
+        raise ValueError("output_must_be_outside_frozen_unified")
+    if not output.exists() or (output.is_dir() and not any(output.iterdir())):
+        summary = export(source, output, seed=seed, split_map=split_map)
+        print(f"[MAESTRO/Stage1] Prepared dataset: {output}", flush=True)
+        return summary
+    if not output.is_dir():
+        raise ValueError(f"Stage1 dataset output is not a directory: {output}")
+    missing = [name for name in DATA_FILES if not (output / name).is_file()]
+    if missing:
+        raise ValueError(f"Existing dataset is incomplete at {output}: {', '.join(missing)}; "
+                         "choose a fresh experiment_root in evidence/config.yaml")
+    print(f"[MAESTRO/Stage1] Checking existing dataset against deterministic export: {output}", flush=True)
+    with TemporaryDirectory(prefix=".cer-verify-", dir=output.parent) as folder:
+        candidate = Path(folder) / "dataset"
+        summary = export(source, candidate, seed=seed, split_map=split_map)
+        changed = [name for name in DATA_FILES
+                   if not cmp(output / name, candidate / name, shallow=False)]
+        if changed:
+            raise ValueError(f"Existing dataset differs at {output}: {', '.join(changed)}; "
+                             "choose a fresh experiment_root in evidence/config.yaml; "
+                             "existing files were not changed")
+    print(f"[MAESTRO/Stage1] Reusing verified dataset: {output}", flush=True)
     return summary
 
 
@@ -190,7 +228,8 @@ def main():
     p.add_argument("--split-map")
     p.add_argument("--seed", type=int, default=17)
     args = p.parse_args()
-    export(args.source_dir, args.output_dir, seed=args.seed, split_map=args.split_map)
+    summary = prepare_dataset(args.source_dir, args.output_dir, seed=args.seed, split_map=args.split_map)
+    print(json.dumps(summary, ensure_ascii=False, indent=2), flush=True)
 
 
 if __name__ == "__main__":

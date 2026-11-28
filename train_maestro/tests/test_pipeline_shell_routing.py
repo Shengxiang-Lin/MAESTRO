@@ -62,14 +62,26 @@ class PipelineShellRoutingTests(unittest.TestCase):
             def call(command, *extra):
                 return subprocess.run(["bash",str(PIPELINE),command,"qwen3.5-9b",*extra],
                     cwd=ROOT,env=env,text=True,capture_output=True,timeout=20)
-            for command in ("evidence-export","evidence-check","evidence-train","evidence-smoke","evidence-resume"):
+            # Dataset construction uses only YAML paths, independent of models.
+            cfg["profiles"]["qwen3.5-9b"]["grpo_config"] = "/missing/grpo.yaml"
+            config.write_text(yaml.safe_dump(cfg))
+            result = subprocess.run(["bash", str(PIPELINE), "dataset"],
+                cwd=ROOT, env=env, text=True, capture_output=True, timeout=20)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+            self.assertIn(f"--source-dir {base/'source'}",result.stdout)
+            self.assertIn(f"--output-dir {data}",result.stdout)
+            self.assertIn(f"--split-map {base/'split.json'}",result.stdout)
+            self.assertNotIn("/stale/",result.stdout)
+            self.assertNotIn("--model",result.stdout)
+            self.assertNotIn("policy.config_options",result.stdout)
+            bad = call("dataset")
+            self.assertNotEqual(bad.returncode,0)
+            cfg["profiles"]["qwen3.5-9b"]["grpo_config"] = "train_maestro/policy/grpo_config.yaml"
+            config.write_text(yaml.safe_dump(cfg))
+            for command in ("evidence-check","evidence-train","evidence-smoke","evidence-resume"):
                 result = call(command)
                 self.assertEqual(result.returncode,0,result.stdout+result.stderr)
                 self.assertNotIn("/stale/",result.stdout)
-                if command == "evidence-export":
-                    self.assertIn(f"--output-dir {data}",result.stdout)
-                    self.assertIn(f"--split-map {base/'split.json'}",result.stdout)
-                    continue
                 self.assertIn(f"--model {base/'qwen3.5-9b'}",result.stdout)
                 self.assertIn("--epochs 1",result.stdout)
                 self.assertIn("--lr 2e-05",result.stdout)

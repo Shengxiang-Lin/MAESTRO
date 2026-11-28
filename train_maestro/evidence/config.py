@@ -89,6 +89,17 @@ def load_config(path=DEFAULT_CONFIG):
     return cfg
 
 
+def dataset_values(cfg):
+    """Model-independent paths for the shared CER dataset."""
+    paths = cfg["paths"]
+    return {
+        "DA_UNIFIED_DIR": runtime.repo_path(paths["unified_dir"]),
+        "DA_SPLIT_MAP": runtime.repo_path(paths["split_map"]) if paths["split_map"] else "",
+        "DA_SPLIT_SEED": cfg["data"]["split_seed"],
+        "EVIDENCE_DATA": runtime.repo_path(paths["experiment_root"]) / paths["data_name"],
+    }
+
+
 def profile_values(cfg, profile=None, *, smoke=False):
     name = profile or cfg["default_profile"]
     if name not in cfg["profiles"]:
@@ -105,13 +116,10 @@ def profile_values(cfg, profile=None, *, smoke=False):
         t.update(max_steps=cfg["smoke"]["max_steps"], save_steps=cfg["smoke"]["save_steps"])
         checkpoint = cfg["smoke"]["checkpoint_name"]
     values = {
+        **dataset_values(cfg),
         "MODEL": runtime.repo_path(chosen["model"]),
         "DA_GRPO_CONFIG": model_cfg,
-        "DA_UNIFIED_DIR": runtime.repo_path(paths["unified_dir"]),
-        "DA_SPLIT_MAP": runtime.repo_path(paths["split_map"]) if paths["split_map"] else "",
-        "DA_SPLIT_SEED": cfg["data"]["split_seed"],
         "RUN_ROOT": run,
-        "EVIDENCE_DATA": root / paths["data_name"],
         "EVIDENCE_CKPT": run / "checkpoints" / checkpoint,
         "GRPO_LORA_RANK": shared["model"]["lora_rank"],
         "GRPO_LORA_ALPHA": shared["model"]["lora_alpha"],
@@ -158,7 +166,14 @@ def main(argv=None):
     p.add_argument("--config", default=str(DEFAULT_CONFIG))
     p.add_argument("--profile")
     p.add_argument("--smoke", action="store_true")
+    p.add_argument("--dataset-only", action="store_true")
     args = p.parse_args(argv)
+    if args.dataset_only:
+        if args.profile or args.smoke:
+            p.error("--dataset-only does not take a model profile or smoke settings")
+        for key, value in dataset_values(load_config(args.config)).items():
+            print(f"{key}={shlex.quote(str(value))}")
+        return
     shell_defaults(args.config, args.profile, smoke=args.smoke)
 
 

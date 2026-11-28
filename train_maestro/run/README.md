@@ -10,14 +10,14 @@ Existing local experiment directories are not renamed. Set `RUN_ROOT` to their a
 
 The canonical config is `train_maestro/evidence/config.yaml`. It owns the common dataset, Scene split, experiment paths, model profiles, training defaults and runtime environment. The shared GRPO YAML selected by each profile owns LoRA rank/alpha/target modules. From the repository root, no exports are needed except GPU selection:
 
-    bash train_maestro/run/pipeline.sh evidence-export qwen3-8b
+    bash train_maestro/run/pipeline.sh dataset
     bash train_maestro/run/pipeline.sh evidence-check qwen3-8b
     CUDA_VISIBLE_DEVICES=1 bash train_maestro/run/pipeline.sh evidence-train qwen3-8b --background
     bash train_maestro/run/pipeline.sh evidence-check qwen3.5-9b
     CUDA_VISIBLE_DEVICES=0 bash train_maestro/run/pipeline.sh evidence-smoke qwen3.5-9b --background
     CUDA_VISIBLE_DEVICES=0 bash train_maestro/run/pipeline.sh evidence-train qwen3.5-9b --background
 
-Export once for both models. Named profiles use the configuration values rather than stale exported paths/hyperparameters. They share text data, but tokenizer cache keys differ and output/checkpoint/log paths are model-specific. Background mode prints PID and a unique log path under the profile's `logs/` directory. Run the 9B full training only after its tokenizer and GPU smoke test pass. Use `evidence-resume PROFILE --background` to resume an unfinished full run, or `status PROFILE` to inspect its paths. Edit the YAML (or select a custom copy with `EVIDENCE_CONFIG=/path/to/config.yaml`) to run ablations or change local data/model paths. The named profile is authoritative, except GPU selection remains external.
+Run dataset once for both models. This command ignores model profiles and old exported data paths; it always reads the selected evidence/config.yaml. If the output already exists, it checks all seven deterministic export files against a temporary reconstruction and reuses them only when identical. Existing datasets and token caches are never overwritten. For changed data or Scene split, choose a fresh experiment_root in the YAML. Named profiles use the configuration values rather than stale exported paths/hyperparameters. They share text data, but tokenizer cache keys differ and output/checkpoint/log paths are model-specific. Background mode prints PID and a unique log path under the profile's `logs/` directory. Run the 9B full training only after its tokenizer and GPU smoke test pass. Use `evidence-resume PROFILE --background` to resume an unfinished full run, or `status PROFILE` to inspect its paths. Edit the YAML (or select a custom copy with `EVIDENCE_CONFIG=/path/to/config.yaml`) to run ablations or change local data/model paths. The named profile is authoritative, except GPU selection remains external.
 
 ### Legacy environment overrides
 
@@ -26,7 +26,7 @@ required for data preparation. Keep the previous Scene split with DA_SPLIT_MAP.
 
     export DA_UNIFIED_DIR=environment/data/batches/final_500_2000/unified
     export RUN_ROOT=workspace/maestro/final_cer_2000_partial
-    bash train_maestro/run/pipeline.sh evidence-export
+    python -m train_maestro.evidence.data --source-dir "$DA_UNIFIED_DIR" --output-dir "$RUN_ROOT/stage1_cer" --split-map /path/to/splits.json
     cat "$RUN_ROOT/stage1_cer/summary.json"
     bash train_maestro/run/pipeline.sh evidence-check
 
