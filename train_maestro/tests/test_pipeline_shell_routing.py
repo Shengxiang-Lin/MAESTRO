@@ -25,9 +25,12 @@ class PipelineShellRoutingTests(unittest.TestCase):
         self.assertEqual(a["EVIDENCE_EPOCHS"], 1)
         self.assertEqual(a["GRPO_LORA_RANK"], 32)
         self.assertEqual(a["EVIDENCE_SAVE_STEPS"], 100)
+        self.assertEqual(a["EVIDENCE_UNSLOTH_BLOCK_COMPILE"], "")
+        self.assertEqual(b["EVIDENCE_UNSLOTH_BLOCK_COMPILE"], "0")
         _, smoke = profile_values(cfg, "qwen3.5-9b", smoke=True)
         self.assertNotEqual(smoke["EVIDENCE_CKPT"], b["EVIDENCE_CKPT"])
         self.assertEqual(smoke["EVIDENCE_MAX_STEPS"], 20)
+        self.assertEqual(smoke["EVIDENCE_UNSLOTH_BLOCK_COMPILE"], "0")
         with self.assertRaisesRegex(ValueError, "Unknown"):
             profile_values(cfg, "unknown")
         with TemporaryDirectory() as tmp:
@@ -51,7 +54,8 @@ class PipelineShellRoutingTests(unittest.TestCase):
             fake.write_text('#!/usr/bin/env bash\n'
                 'if [[ "$*" == "-m train_maestro.policy.config_options "* || "$*" == "-m train_maestro.evidence.config "* ]]; then exec "$TEST_REAL_PYTHON" "$@"; fi\n'
                 'printf "CMD %s\\n" "$*"\n'
-                'printf "ENV %s %s\\n" "$PYTHONUNBUFFERED" "$PYTORCH_ALLOC_CONF"\n')
+                'printf "ENV %s %s\\n" "$PYTHONUNBUFFERED" "$PYTORCH_ALLOC_CONF"\n'
+                'printf "BLOCK_COMPILE=%s\\n" "${UNSLOTH_BLOCK_COMPILE-unset}"\n')
             fake.chmod(0o755)
             env = {**os.environ,"TEST_REAL_PYTHON":sys.executable,
                    "PATH":str(base/"bin")+os.pathsep+os.environ["PATH"],
@@ -59,6 +63,8 @@ class PipelineShellRoutingTests(unittest.TestCase):
                    "RUN_ROOT":"/stale/run","EVIDENCE_DATA":"/stale/data",
                    "EVIDENCE_CKPT":"/stale/checkpoint","EVIDENCE_EPOCHS":"9",
                    "GRPO_LORA_RANK":"8","EVIDENCE_RESUME_FROM":"stale"}
+            env.pop("UNSLOTH_BLOCK_COMPILE", None)
+            env.pop("EVIDENCE_UNSLOTH_BLOCK_COMPILE", None)
             def call(command, *extra):
                 return subprocess.run(["bash",str(PIPELINE),command,"qwen3.5-9b",*extra],
                     cwd=ROOT,env=env,text=True,capture_output=True,timeout=20)
@@ -88,17 +94,26 @@ class PipelineShellRoutingTests(unittest.TestCase):
                 self.assertIn("--lr 2e-05",result.stdout)
                 self.assertIn("--lora_rank 32",result.stdout)
                 self.assertIn("ENV 1 expandable_segments:True",result.stdout)
+                self.assertIn("\nBLOCK_COMPILE=0\n", result.stdout)
                 self.assertIn("cer-smoke20" if command=="evidence-smoke" else "cer-epoch1",result.stdout)
                 self.assertEqual("--resume_from_checkpoint latest" in result.stdout,command=="evidence-resume")
+            # The Qwen3-8B profile must not inherit the Qwen3.5 workaround.
+            result = subprocess.run(["bash", str(PIPELINE), "evidence-train", "qwen3-8b"],
+                cwd=ROOT, env=env, text=True, capture_output=True, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("\nBLOCK_COMPILE=unset\n", result.stdout)
             # Both GRPO backends select the identical shared training file.
             result = call("preflight")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn(f"--train_file {data/'train.jsonl'}", result.stdout)
             self.assertIn(f"--decision_states {data/'private/decision_reward_states.jsonl'}",result.stdout)
             self.assertNotIn("prepare_grpo",result.stdout)
+            self.assertIn("\nBLOCK_COMPILE=unset\n", result.stdout)
+            self.assertNotIn("\nBLOCK_COMPILE=0\n", result.stdout)
             result = call("async-check")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("-m train_maestro.run.async_launch check",result.stdout)
+            self.assertIn("\nBLOCK_COMPILE=unset\n", result.stdout)
             result = call("evidence-train","--background")
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
             self.assertIn("PID:",result.stdout)
@@ -111,6 +126,7 @@ class PipelineShellRoutingTests(unittest.TestCase):
                     break
                 time.sleep(.02)
             self.assertIn("--epochs 1",log.read_text())
+            self.assertIn("\nBLOCK_COMPILE=0\n", log.read_text())
 
     def test_stage1_save_controls_reach_trainer(self):
         with TemporaryDirectory() as tmp:

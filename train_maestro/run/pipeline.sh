@@ -203,7 +203,12 @@ evidence_train() {
     extra+=(--resume_from_checkpoint "$EVIDENCE_RESUME_FROM")
   fi
   if [[ "$EVIDENCE_BF16_FULL" == "1" ]]; then extra+=(--bf16_full); else extra+=(--load_in_4bit); fi
-  python -m train_maestro.evidence.train \
+  local stage1_env=()
+  if [[ -n "${EVIDENCE_UNSLOTH_BLOCK_COMPILE:-}" ]]; then
+    stage1_env+=("UNSLOTH_BLOCK_COMPILE=$EVIDENCE_UNSLOTH_BLOCK_COMPILE")
+    printf '[MAESTRO/Stage1] UNSLOTH_BLOCK_COMPILE=%s\n' "$EVIDENCE_UNSLOTH_BLOCK_COMPILE"
+  fi
+  env "${stage1_env[@]}" python -m train_maestro.evidence.train \
     --config "$DA_GRPO_CONFIG" --model "$MODEL" --train_file "$EVIDENCE_DATA/train.jsonl" \
     --val_file "$EVIDENCE_DATA/val.jsonl" --output_dir "$EVIDENCE_CKPT" \
     --max_length "$EVIDENCE_MAX_LENGTH" --attention_backend "$EVIDENCE_ATTN_BACKEND" \
