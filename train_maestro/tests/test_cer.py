@@ -15,6 +15,34 @@ def side(r):
 
 
 class CERTests(unittest.TestCase):
+    def test_text_tokenizer_accepts_plain_and_processor_loaders(self):
+        from train_maestro.evidence.train import text_tokenizer, thinking_sequence
+
+        class Tokenizer:
+            eos_token_id = 999999
+            chat_template = None
+            def apply_chat_template(self, messages, **kwargs):
+                text = messages[0]["content"] + self.chat_template
+                return [ord(c) for c in text] if kwargs["tokenize"] else text
+            def __call__(self, text, **kwargs):
+                return {"input_ids": [ord(c) for c in text]}
+
+        plain = Tokenizer()
+        plain.chat_template = "<|im_start|>assistant\n<think>\n"
+        class Processor:
+            tokenizer = Tokenizer()
+            chat_template = plain.chat_template
+            def apply_chat_template(self, *args, **kwargs):
+                raise AssertionError("CER must use the text tokenizer")
+
+        processor = Processor()
+        self.assertIs(text_tokenizer(plain), plain)
+        self.assertIs(text_tokenizer(processor), processor.tokenizer)
+        prompt = [{"role": "user", "content": "evidence"}]
+        expected = thinking_sequence(plain, prompt, "analysis")
+        self.assertEqual(thinking_sequence(text_tokenizer(processor), prompt,
+                                           "analysis"), expected)
+
     def test_native_checkpoint_metadata_and_resume_guard(self):
         import json
         from pathlib import Path

@@ -85,6 +85,17 @@ def make_lora_backbone(model_name: str, *, load_in_4bit: bool,
 CHECKPOINT_SCHEMA = "maestro.stage1_cer_checkpoint.v7"
 
 
+def text_tokenizer(processor_or_tokenizer):
+    """Use the text interface for CER, including multimodal Unsloth loaders."""
+    tokenizer = getattr(processor_or_tokenizer, "tokenizer", processor_or_tokenizer)
+    if tokenizer is not processor_or_tokenizer:
+        # A processor can own the native template instead of its text tokenizer.
+        template = getattr(processor_or_tokenizer, "chat_template", None)
+        if template:
+            tokenizer.chat_template = template
+    return tokenizer
+
+
 def thinking_prefix(tokenizer, prompt):
     """Render and verify the exact native assistant prefix once per prompt."""
     original_prompt({"prompt": prompt})
@@ -355,6 +366,7 @@ def main(argv=None):
             alpha=args.lora_alpha, max_length=args.max_length,
             target_modules=args.lora_target_modules,
             attention_backend=args.attention_backend, seed=args.seed)
+    tokenizer = text_tokenizer(tokenizer)
     data_root = Path(args.train_file).resolve().parent
     if Path(args.val_file).resolve().parent != data_root:
         raise ValueError("Stage1 train/val must share one exported data directory")
