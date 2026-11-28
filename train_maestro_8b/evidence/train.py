@@ -277,24 +277,31 @@ def main(argv=None):
     precision.add_argument("--bf16_full", action="store_true", default=True)
     precision.add_argument("--load_in_4bit", dest="bf16_full", action="store_false")
     p.add_argument("--seed", type=int, default=17)
+    p.add_argument("--check_only", action="store_true", help="Validate tokenization and data without loading weights")
     args = p.parse_args(argv)
     if min(args.epochs, args.grad_accum, args.max_length, args.lora_rank, args.lora_alpha, args.batch_size) < 1 or args.max_steps == 0 or args.lr <= 0 or not math.isfinite(args.cf_weight) or args.cf_weight < 0 or not math.isfinite(args.temperature) or args.temperature <= 0:
         raise ValueError("invalid CER training configuration")
-    if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported() or torch.cuda.device_count() != 1 or int(os.environ.get("WORLD_SIZE", "1")) != 1:
-        raise RuntimeError("CER Stage1 requires exactly one visible BF16-capable CUDA GPU")
     output = Path(args.output_dir)
-    if output.exists() and any(output.iterdir()):
-        raise ValueError("nonempty checkpoint directory; use a fresh path")
-    torch.manual_seed(args.seed)
-    random.seed(args.seed)
-    policy, tokenizer = make_lora_backbone(
-        args.model, load_in_4bit=not args.bf16_full, rank=args.lora_rank,
-        alpha=args.lora_alpha, max_length=args.max_length,
-        attention_backend=args.attention_backend, seed=args.seed)
-    from transformers import TrainingArguments, Trainer, TrainerCallback
+    if args.check_only:
+        from transformers import AutoTokenizer
+        tokenizer = AutoTokenizer.from_pretrained(args.model, local_files_only=True)
+    else:
+        if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported() or torch.cuda.device_count() != 1 or int(os.environ.get("WORLD_SIZE", "1")) != 1:
+            raise RuntimeError("CER Stage1 requires exactly one visible BF16-capable CUDA GPU")
+        if output.exists() and any(output.iterdir()):
+            raise ValueError("nonempty checkpoint directory; use a fresh path")
+        torch.manual_seed(args.seed)
+        random.seed(args.seed)
+        policy, tokenizer = make_lora_backbone(
+            args.model, load_in_4bit=not args.bf16_full, rank=args.lora_rank,
+            alpha=args.lora_alpha, max_length=args.max_length,
+            attention_backend=args.attention_backend, seed=args.seed)
     data_root = Path(args.train_file).resolve().parent
     if Path(args.val_file).resolve().parent != data_root:
         raise ValueError("Stage1 train/val must share one exported data directory")
+    metadata = json.loads((data_root / "summary.json").read_text())
+    if metadata.get("schema") != SCHEMA or metadata.get("pilot_per_scenario") != 0:
+        raise ValueError("training requires full v6 export, not a pilot or legacy dataset")
     mapping = json.loads((data_root / "splits.json").read_text())["scene_to_split"]
     evidence_train = CERDataset(args.train_file, tokenizer, args.max_length,
                                 ranking=args.cf_weight > 0, split="train", mapping=mapping)
@@ -315,6 +322,10 @@ def main(argv=None):
                       "train_epoch_plans": plans,
                       "train_directional_ranking": evidence_train.directional_ranking,
                       "val_directional_ranking": val.directional_ranking}), flush=True)
+    if args.check_only:
+        print("Thinking CER data/tokenizer preflight passed", flush=True)
+        return
+    from transformers import TrainingArguments, Trainer, TrainerCallback
     params = [v for k,v in policy.named_parameters() if v.requires_grad]
     if not params or any("lora_" not in k for k,v in policy.named_parameters() if v.requires_grad):
         raise RuntimeError("only LoRA may be trainable")
@@ -338,6 +349,8 @@ def main(argv=None):
                     "steps": step, "validation": validation, "config": vars(args),
                     "train_samples": len(train), "val_samples": len(val),
                     "objective": "paired_evidence_thinking",
+                    "unified_manifest_sha256": metadata["manifest_sha256"],
+                    "teacher_model": metadata["teacher_model"],
                     "train_epoch_plans": plans}
         (directory/"manifest.json").write_text(json.dumps(manifest, indent=2)+"\n", encoding="utf-8")
 

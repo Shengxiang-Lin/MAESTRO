@@ -160,8 +160,8 @@ def export(source, output, *, seed=17, split_map=None, teacher_model="qwen3.7-pl
     else:
         selected = pending
     cache = Path(cache_dir) if cache_dir else output.with_name(output.name + "-teacher-cache")
-    if cache.resolve() == source.resolve() or source.resolve() in cache.resolve().parents:
-        raise ValueError("teacher_cache_must_be_outside_frozen_unified")
+    if any(cache.resolve() == root.resolve() or root.resolve() in cache.resolve().parents for root in (source, output)):
+        raise ValueError("teacher_cache_must_be_outside_frozen_unified_and_output")
     teacher = ReasoningTeacher(model=teacher_model, cache_dir=cache)
     def generate(item):
         return reviewed_pair(teacher, item[1], item[2])
@@ -201,6 +201,8 @@ def export(source, output, *, seed=17, split_map=None, teacher_model="qwen3.7-pl
                "counts": {k: len(v) for k, v in datasets.items()},
                "teacher_model": teacher_model, "pilot_per_scenario": pilot_per_scenario,
                "grounded_pairs": len(pending), "teacher_attempted_pairs": len(selected),
+               "teacher_accepted_pairs": sum(len(v) for v in datasets.values()),
+               "teacher_rejected_pairs": len(selected) - sum(len(v) for v in datasets.values()),
                "coverage_by_scenario": {k: dict(v) for k, v in sorted(by_scenario.items())},
                "coverage_by_split": {k: dict(v) for k, v in sorted(by_split.items())},
                "coverage_by_split_and_scenario": {k: dict(v) for k, v in sorted(by_split_scenario.items())}}

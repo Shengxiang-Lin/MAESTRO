@@ -97,6 +97,7 @@ usage() {
 Usage: bash train_maestro_8b/run/pipeline.sh COMMAND
   evidence-export  Frozen Unified -> reviewed paired evidence Thinking
   evidence-train   Evidence Thinking SFT + counterfactual ranking LoRA
+  evidence-check   Validate full v6 data and native tokenizer without model weights
   all            Stage1 export/train -> Stage2 preflight/pilot/GRPO (warm-start)
   stage2         Warm-start GRPO from existing Stage1 checkpoint
   prepare-grpo   Prepare Stage2 data
@@ -135,8 +136,9 @@ evidence_export() {
 evidence_train() {
   need_model
   need "$EVIDENCE_DATA/train.jsonl"; need "$EVIDENCE_DATA/val.jsonl"
-  need "$EVIDENCE_DATA/splits.json"
+  need "$EVIDENCE_DATA/splits.json"; need "$EVIDENCE_DATA/summary.json"
   local extra=()
+  [[ "${1:-}" != "--check" ]] || extra+=(--check_only)
   if [[ "$EVIDENCE_BF16_FULL" == "1" ]]; then extra+=(--bf16_full); else extra+=(--load_in_4bit); fi
   python -m train_maestro_8b.evidence.train \
     --model "$MODEL" --train_file "$EVIDENCE_DATA/train.jsonl" \
@@ -352,6 +354,7 @@ case "${1:-help}" in
   stage2) stage2_evidence ;;
   evidence-export) evidence_export ;;
   evidence-train) evidence_train ;;
+  evidence-check) evidence_train --check ;;
   prepare-grpo) prepare_grpo ;;
   serve-vllm) stage2_da_serve ;;
   plan-gpus) stage2_da_plan ;;

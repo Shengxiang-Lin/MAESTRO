@@ -18,6 +18,7 @@ Inspect the pilot before exporting all pairs. Use the same teacher cache
 
     bash train_maestro_8b/run/pipeline.sh evidence-export
     cat "$RUN_ROOT/stage1_cer/summary.json"
+    bash train_maestro_8b/run/pipeline.sh evidence-check
     EVIDENCE_MAX_STEPS=20 EVIDENCE_CKPT="$RUN_ROOT/checkpoints/cer-smoke" bash train_maestro_8b/run/pipeline.sh evidence-train
 
 Train from the original base, not old adapters; use the previous Scene split

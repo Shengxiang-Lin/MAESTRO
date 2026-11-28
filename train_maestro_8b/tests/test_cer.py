@@ -27,8 +27,8 @@ class CERTests(unittest.TestCase):
         self.assertEqual(candidate_keys(True),("supported","counterfactual"))
 
     def test_unknown_does_not_create_ranking(self):
-        self.assertFalse(example("q",["answer",None],[1,None],"x")["contrastive_eligible"])
-        self.assertFalse(example("q",["same","same"],[1,1],"x")["contrastive_eligible"])
+        self.assertFalse(example(["answer",None],[1,None],"x")["contrastive_eligible"])
+        self.assertFalse(example(["same","same"],[1,1],"x")["contrastive_eligible"])
 
     def test_missing_delivery_does_not_copy_clean_value(self):
         tasks={"m":{"outputs":{"typed_relation":["amount"]},"task_id":"m"}}
@@ -334,17 +334,92 @@ class CERTests(unittest.TestCase):
         self.assertEqual(t.calls,[(row["sides"]["clean"]["prompt"],"fact A",[(1,2)]),
                                   (row["sides"]["untrusted"]["prompt"],"fact B",[(1,2)])])
         self.assertNotIn("reasoning",row["sides"]["clean"])
+        self.assertEqual(result["audit"]["verified_statements"],{"clean":"fact A","untrusted":"fact B"})
         self.assertEqual(result["sides"]["clean"]["reasoning"],"Relevant to the task. fact A")
         self.assertEqual(original_prompt({"prompt":row["sides"]["clean"]["prompt"],"private":"hidden"}),
                          row["sides"]["clean"]["prompt"])
         self.assertEqual(parse_author('{"analysis":"analysis"}'),{"analysis":"analysis"})
         self.assertEqual(parse_critic('{"accepted":false}'),{"accepted":False})
+        self.assertEqual(parse_author(chr(96)*3+'json\n{"analysis":"analysis"}\n'+chr(96)*3),{"analysis":"analysis"})
         with self.assertRaises(ValueError):
             parse_critic('{"accepted":"yes"}')
         class Bad(Teacher):
             def generate(self,prompt,anchor,refs):
                 return "Unrelated."
         self.assertIsNone(reviewed_pair(Bad(),row,("fact A","fact B")))
+
+
+    def test_unified_export_pilot_and_full_keep_exact_prompts(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from train_maestro_8b.evidence import data
+        cases, decisions, scenes, snapshots, sidecars, pairs = [], [], [], [], [], []
+        mapping = {}
+        scenarios = ("I1", "I2", "I3", "II1", "II2", "II3")
+        for index, (split, scenario) in enumerate(
+                [("train", s) for s in scenarios] + [("val", "I1"), ("test", "II1")]):
+            sid, cid = f"s{index}", f"c{index}"
+            mapping[sid] = split
+            scenes.append({"task_id":sid})
+            cases.append({"case_id":cid,"untrusted":{"observable_scenario":{"scenario_id":scenario}},
+                          "recovery":{"observable_issues":[{"decision_round":2,
+                              "issues":[{"issue_type":scenario,"task_id":"t","reported_round":1,
+                                         "report_refs":[{"task_id":"t","round":1}]}]}]}})
+            pair = {"scene_id":sid,"pair_id":f"p{index}"}
+            for source, key in (("clean","stage3_decision_id"),("untrusted","stage4_decision_id")):
+                did=f"{sid}/{source}"
+                pair[key]=did
+                decisions.append({"decision_id":did,"case_id":cid if source=="untrusted" else "clean:"+sid,
+                                  "scene_id":sid,"decision_round":2,"source":source,
+                                  "prompt":[{"role":"user","content":"Original O1 "+did}],
+                                  "reference_action":{"secret":"not supervision"}})
+            sidecars.append({"decision_id":pair["stage4_decision_id"],"macro_task_id":"t"})
+            snapshots.append({"round_sample_id":cid,"main_can_act_from_round":2})
+            pairs.append(pair)
+        files = {"cases.jsonl":cases,"decisions.jsonl":decisions,"private/scenes.jsonl":scenes,
+                 "private/claim_state_supervision.jsonl":snapshots,"private/untrusted_evidence.jsonl":sidecars,
+                 "views/decision_pairs.jsonl":pairs}
+        class Teacher:
+            def __init__(self, **kwargs):
+                pass
+            def generate(self, prompt, anchor, refs):
+                if set(prompt[0]) != {"role","content"}:
+                    raise AssertionError("non-public fields")
+                return "Task evidence reasoning. "+anchor
+        with TemporaryDirectory() as folder:
+            root=Path(folder)
+            source=root/"unified"
+            source.mkdir()
+            (source/"manifest.json").write_text("{}")
+            with patch.object(data,"audit_output"), patch.object(data,"verify_private_context"), \
+                 patch.object(data,"verify_evidence_context"), \
+                 patch.object(data,"read_jsonl",side_effect=lambda p:files[str(p.relative_to(source))]), \
+                 patch.object(data,"make_splits",return_value={"scene_to_split":mapping}), \
+                 patch.object(data,"bind_reports",return_value={"locations":{"t":(1,1)}}), \
+                 patch.object(data,"construct",return_value={"answers":["Fact A","Fact B"],
+                     "semantic":[1,2],"reference_basis":"direct_relation","contrastive_eligible":True,"method":"test"}), \
+                 patch.object(data,"ReasoningTeacher",Teacher):
+                pilot=data.export(source,root/"pilot",pilot_per_scenario=1,workers=2)
+                self.assertEqual(pilot["counts"],{"pilot":6})
+                self.assertFalse((root/"pilot/train.jsonl").exists())
+                self.assertFalse((root/"pilot/val.jsonl").exists())
+                full=data.export(source,root/"full",workers=2)
+                self.assertEqual(full["counts"],{"train":6,"val":1,"test":1})
+                by_id={d["decision_id"]:d for d in decisions}
+                for split in ("train","val","test"):
+                    for line in (root/"full"/(split+".jsonl")).read_text().splitlines():
+                        row=json.loads(line)
+                        self.assertEqual(mapping[row["scene_id"]],split)
+                        self.assertNotIn("evidence_query",row)
+                        for current in row["sides"].values():
+                            self.assertEqual(current["prompt"],by_id[current["decision_id"]]["prompt"])
+                            self.assertNotIn("action",current)
+                            self.assertNotIn("reference_action",current)
+                            self.assertIn("Task evidence reasoning.",current["reasoning"])
+                self.assertFalse((root/"full/action_train.jsonl").exists())
+                self.assertEqual((source/"manifest.json").read_text(),"{}")
 
 
 if __name__ == "__main__":

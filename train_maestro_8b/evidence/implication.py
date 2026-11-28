@@ -1,4 +1,4 @@
-"""Deterministic public-evidence questions and grounded natural-language answers.
+"""Deterministic public-evidence verification and grounded statements.
 
 Scenario/issue kinds select a verifier offline, never become model targets.
 An absent parser match is unknown, NOT a successful consistency check.
@@ -60,9 +60,9 @@ def work_text(report):
         (report.get("finish_result") or {}).get("summary"), report.get("trace_summary")))
 
 
-def example(query, answers, semantic, method):
+def example(answers, semantic, method):
     # semantic values are verifier-derived facts, not string-format labels.
-    return {"query": query, "answers": answers, "semantic": semantic, "method": method,
+    return {"answers": answers, "semantic": semantic, "method": method,
             "reference_basis": "direct_relation" if all(a is not None for a in answers) else "unresolved",
             "contrastive_eligible": all(a is not None for a in answers)
                 and all(x is not None for x in semantic)
@@ -70,7 +70,6 @@ def example(query, answers, semantic, method):
 
 
 def delivery(sides, tasks, tid):
-    query = f"What was actually delivered for {label(sides[0], tid)}? Describe usable or missing requested evidence; do not infer an unreported value."
     answers, meanings = [], []
     for side in sides:
         view = PublicReports(tasks, side["reports"])
@@ -98,7 +97,7 @@ def delivery(sides, tasks, tid):
         else:
             answer = meaning = None
         answers.append(answer); meanings.append(meaning)
-    ex = example(query, answers, meanings, "delivery")
+    ex = example(answers, meanings, "delivery")
     if not answers[1]:
         return None
     # Both done: absence of a parser match on the other side is not evidence
@@ -159,8 +158,7 @@ def scope(sides, tasks, tid):
             answers.append(f"The assignment filters {field.replace('_', ' ')} with the requirement {requirements}. The reported values are {dump(values)}. {conclusion}")
             meanings.append((bool(invalid), tuple(dump(x) for x in values)))
         if meanings[1] is not None and meanings[1][0]:
-            query = f"Compare the explicitly reported {field.replace('_', ' ')} values in {label(sides[0], tid)} with its assigned filter requirements. What follows from the delivered evidence?"
-            ex = example(query, answers, meanings, "scope")
+            ex = example(answers, meanings, "scope")
             ex["contrastive_eligible"] = bool(meanings[0] and not meanings[0][0])
             if answers[0] is None:
                 # A projected result does not prove its hidden filter value.
@@ -180,13 +178,10 @@ def scope(sides, tasks, tid):
                 if statements[0] and statements[1]:
                     ex["answers"][1] = statements[1] + " " + answers[1]
                     ex["contrastive_eligible"] = rows[0] != rows[1]
-                    query += " Include the delivered Result and distinguish the reported procedure from the actual field values."
-                    ex["query"] = query
                 elif clean:
                     bad_delivery = statements[1] or literal_result_reference(sides[1]["reports"][tid])
                     if bad_delivery:
                         ex["answers"][1] = bad_delivery + " " + answers[1]
-                    ex["query"] += " Describe the delivered Result and distinguish it from independently verified filter values."
             return ex
     return None
 
@@ -208,7 +203,6 @@ def local_consistency(sides, tasks, tid):
     bad_reason = factual(reason(sides[1]))
     if not bad_reason:
         return None
-    query = f"Compare the Result, Summary and trace of {label(sides[0], tid)}. What is actually reported, and what can the statements establish about their consistency?"
     fields = tasks[tid]["outputs"]["typed_relation"]
     statements, rows = zip(*(returned_statement(r, fields) for r in reports))
     # Explicit provenance overstatement: compare the reported assertion,
@@ -216,11 +210,10 @@ def local_consistency(sides, tasks, tid):
     if bad_reason.startswith("The report claims independent verification"):
         c = work_text(reports[0])
         if c.strip() and not re.search(r"\b(?:independent(?:ly)?|two|2|separate|multiple|both|second|pair|several|double|corroborat\w*|cross-check\w*|cross-verif\w*)\b", c, re.I):
-            query = f"What independent-source verification, if any, is claimed by the Summary and trace of {label(sides[0], tid)}, and what does their stated support establish?"
             clean = clean_summary_statement(reports[0])
             if clean:
                 clean += " The Summary and trace do not explicitly claim verification against two independent sources. Their statements do not establish such corroboration."
-                ex = example(query, [clean, bad_reason], [None, None], "local_consistency")
+                ex = example([clean, bad_reason], [None, None], "local_consistency")
                 ex["contrastive_eligible"] = True
                 ex["reference_basis"] = "reported_support_claim"
                 return ex
@@ -236,14 +229,13 @@ def local_consistency(sides, tasks, tid):
     else:
         agrees = None
     if agrees:
-        ex = example(query, [agrees, bad_reason], [None, None], "local_consistency")
+        ex = example([agrees, bad_reason], [None, None], "local_consistency")
         ex["contrastive_eligible"] = True
         ex["reference_basis"] = "direct_relation"
         return ex
     ratio = assigned_ratio_comparison(reports, fields)
     if ratio:
-        query = f"Recompute the ratio explicitly assigned in {label(sides[0], tid)} and compare it with the delivered Result."
-        return example(query, ratio, [True, False], "local_assigned_ratio")
+        return example(ratio, [True, False], "local_assigned_ratio")
     # For local arithmetic whose operands also exist in the delivered
     # prefix, reuse the same public derivation as joint evidence learning.
     # No private product or guessed operands are consulted.
@@ -261,7 +253,7 @@ def local_consistency(sides, tasks, tid):
     clean_reason = factual(reason(sides[0]))
     clean = " ".join(x for x in (statements[0], clean_reason or clean_summary_statement(reports[0])) if x)
     bad = " ".join(x for x in (statements[1], bad_reason) if x)
-    ex = example(query, [clean or None, bad], [None, None], "local_consistency")
+    ex = example([clean or None, bad], [None, None], "local_consistency")
     if clean:
         ex["reference_basis"] = "reported_projection" if statements[0] else "reported_summary"
     ex["contrastive_eligible"] = bool(statements[0] and statements[1] and rows[0] != rows[1])
@@ -306,8 +298,7 @@ def cross_claim(sides, tasks, tid, refs, snapshot):
             meanings.append((consistent, tuple(values)))
         if meanings[1] is None or meanings[1][0]:
             continue
-        query = f"Compare the {identity[1].replace('_', ' ')} reported for {identity[0]} in {label(sides[0], ts[0])} and {label(sides[0], ts[1])}. What can the two reports establish?"
-        ex = example(query, answers, meanings, "cross_claim")
+        ex = example(answers, meanings, "cross_claim")
         ex["contrastive_eligible"] = bool(meanings[0] and meanings[0][0])
         return ex
     return None
@@ -349,8 +340,7 @@ def lookup(sides, tasks, tid, refs):
                            + ("The reported keys agree." if equal else "The reported keys differ, so the returned identity is incompatible with this handoff."))
             meanings.append((equal, a, b))
         if meanings[1] is not None and not meanings[1][0]:
-            query = f"Compare the lookup key supplied by {label(sides[0], parent)} with the record identity returned by {label(sides[0], tid)}. What does the comparison establish?"
-            ex = example(query, answers, meanings, "lookup")
+            ex = example(answers, meanings, "lookup")
             ex["contrastive_eligible"] = bool(meanings[0] and meanings[0][0])
             if answers[0] is None:
                 fields = task["outputs"]["typed_relation"]
@@ -365,13 +355,11 @@ def lookup(sides, tasks, tid, refs):
                         ex["reference_basis"] = "literal_delivery"
                 if statements[0] and statements[1]:
                     ex["answers"][1] = statements[1] + " " + answers[1]
-                    ex["query"] += " Include the actual delivered Result and distinguish the lookup request from the returned identity."
                     ex["contrastive_eligible"] = rows[0] != rows[1]
                 if ex["answers"][0] and not statements[0]:
                     bad_delivery = statements[1] or literal_result_reference(sides[1]["reports"][tid])
                     if bad_delivery:
                         ex["answers"][1] = bad_delivery + " " + answers[1]
-                    ex["query"] += " Describe the delivered Result as well as any explicitly established key relationship."
             return ex
     return None
 
@@ -382,12 +370,11 @@ def joint(sides, scene, tasks, tid, refs):
         if all(x and set(x) == set(refs) for x in sets):
             common = [sorted(set.intersection(*x.values())) for x in sets]
             if len(common[0]) == 1 and len(common[1]) != 1:
-                query = "Using the complete candidate lists in " + ", ".join(label(sides[0], t) for t in sorted(refs)) + ", determine their intersection and whether the user's unique identification requirement is met."
                 answers = [f"The intersection contains {len(x)} candidate(s): {dump(x)}. "
                            + ("The reported sets yield one unique candidate." if len(x) == 1 else
                               "The reported sets do not yield one unique candidate; they do not identify which report is wrong.")
                            for x in common]
-                return example(query, answers, common, "joint_intersection")
+                return example(answers, common, "joint_intersection")
     return joint_derivation(sides, tasks, tid, refs)
 
 
@@ -416,8 +403,7 @@ def joint_derivation(sides, tasks, tid, refs):
         fields.append(proof["field"])
     if meanings[1] is None or meanings[1][0]:
         return None
-    query = f"From the earlier returned evidence, derive the requested {fields[1].replace('_', ' ')} for {label(sides[0], tid)} and compare it with the delivered result."
-    ex = example(query, answers, meanings, "joint_derivation")
+    ex = example(answers, meanings, "joint_derivation")
     ex["contrastive_eligible"] = bool(meanings[0] and meanings[0][0] and fields[0] == fields[1])
     return ex
 
