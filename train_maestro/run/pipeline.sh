@@ -21,6 +21,26 @@ if [[ -f "$RUN_DIR/config.env" ]]; then
 fi
 cd "$ROOT"
 
+prepare_dataset() {
+  local extra=()
+  if [[ -n "$DA_SPLIT_MAP" ]]; then extra+=(--split-map "$DA_SPLIT_MAP"); fi
+  printf '[MAESTRO/Stage1] Dataset source: %s\n[MAESTRO/Stage1] Dataset output: %s\n' "$DA_UNIFIED_DIR" "$EVIDENCE_DATA"
+  python -m train_maestro.evidence.data \
+    --source-dir "$DA_UNIFIED_DIR" --output-dir "$EVIDENCE_DATA" \
+    --seed "$DA_SPLIT_SEED" "${extra[@]}"
+}
+
+# Data construction is shared and intentionally independent of model profiles,
+# GRPO settings and stale exported experiment paths.
+if [[ "${1:-}" == "dataset" ]]; then
+  [[ $# == 1 ]] || { echo "Usage: bash train_maestro/run/pipeline.sh dataset" >&2; exit 1; }
+  EVIDENCE_CONFIG="${EVIDENCE_CONFIG:-$ROOT/train_maestro/evidence/config.yaml}"
+  assignments="$(python -m train_maestro.evidence.config --config "$EVIDENCE_CONFIG" --dataset-only)" || exit 1
+  eval "$assignments"
+  prepare_dataset
+  exit 0
+fi
+
 # The stable async profile uses its own native TRL process and outputs.
 case "${1:-help}" in
   async-check|async-pilot|async-grpo)
@@ -38,7 +58,7 @@ COMMAND="${1:-help}"
 PROFILE=""
 BACKGROUND=0
 case "$COMMAND" in
-  evidence-export|evidence-check|evidence-train|evidence-smoke|evidence-resume|all|stage2|status)
+  evidence-check|evidence-train|evidence-smoke|evidence-resume|all|stage2|status)
     if (( $# > 1 )); then PROFILE="$2"; fi
     if (( $# > 2 )); then
       [[ "$3" == "--background" && $# == 3 ]] || { echo "Invalid profile arguments" >&2; exit 1; }
@@ -111,7 +131,7 @@ need_model() { [[ -d "$MODEL" ]] || die "Set MODEL to an existing local base mod
 usage() {
   cat <<'EOF'
 Usage: bash train_maestro/run/pipeline.sh COMMAND
-  evidence-export  Frozen Unified -> deterministic paired evidence implications
+  dataset          Prepare or verify/reuse the shared Stage1 CER dataset (no model profile)
   evidence-train   Evidence Thinking SFT + counterfactual ranking LoRA
   evidence-smoke   Short Stage1 GPU pilot in its own output directory
   evidence-resume  Resume the latest complete full-training checkpoint
@@ -119,7 +139,7 @@ Usage: bash train_maestro/run/pipeline.sh COMMAND
   Config: train_maestro/evidence/config.yaml (override with EVIDENCE_CONFIG)
   Named profiles own paths and training settings; unqualified commands accept legacy env overrides.
   evidence-check   Validate v7 data and native tokenizer without model weights
-  all            Stage1 export/train -> Stage2 preflight/pilot/GRPO (warm-start)
+  all            Stage1 dataset/train -> Stage2 preflight/pilot/GRPO (warm-start)
   stage2         Warm-start GRPO from existing Stage1 checkpoint
   prepare-grpo   Prepare Stage2 data
   serve-vllm     Start dedicated rollout server in foreground (manual mode)
@@ -144,15 +164,6 @@ Both stages: MODEL, RUN_ROOT, DA_UNIFIED_DIR, DA_SPLIT_MAP, DA_SPLIT_SEED,
              GRPO_LORA_RANK, GRPO_LORA_ALPHA.
 EOF
 }
-evidence_export() {
-  local extra=()
-  [[ -n "$DA_SPLIT_MAP" ]] && extra+=(--split-map "$DA_SPLIT_MAP")
-  # Fresh output keeps old supervision and pilot previews isolated.
-  python -m train_maestro.evidence.data \
-    --source-dir "$DA_UNIFIED_DIR" --output-dir "$EVIDENCE_DATA" \
-    --seed "$DA_SPLIT_SEED" "${extra[@]}"
-}
-
 evidence_train() {
   need_model
   need "$EVIDENCE_DATA/train.jsonl"; need "$EVIDENCE_DATA/val.jsonl"
@@ -384,9 +395,8 @@ if (( BACKGROUND )); then
 fi
 
 case "${1:-help}" in
-  all) evidence_export; evidence_train; stage2_evidence ;;
+  all) prepare_dataset; evidence_train; stage2_evidence ;;
   stage2) stage2_evidence ;;
-  evidence-export) evidence_export ;;
   evidence-train|evidence-smoke|evidence-resume) evidence_train ;;
   evidence-check) evidence_train --check ;;
   prepare-grpo) prepare_grpo ;;

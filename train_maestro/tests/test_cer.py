@@ -587,6 +587,25 @@ class CERTests(unittest.TestCase):
                 self.assertFalse((root/"full/pilot.jsonl").exists())
                 with self.assertRaisesRegex(ValueError,"output exists"):
                     data.export(source,root/"full")
+                # The public dataset command verifies an existing deterministic
+                # export without touching its content or token cache.
+                cache = root/"full/token_cache"
+                cache.mkdir()
+                (cache/"sentinel").write_text("keep")
+                before = {name:(root/"full"/name).read_bytes() for name in data.DATA_FILES}
+                self.assertEqual(data.prepare_dataset(source,root/"full"), full)
+                self.assertEqual(before, {name:(root/"full"/name).read_bytes() for name in data.DATA_FILES})
+                self.assertEqual((cache/"sentinel").read_text(),"keep")
+                self.assertEqual(data.prepare_dataset(source,root/"fresh"), full)
+                with self.assertRaisesRegex(ValueError,"differs.*train.jsonl"):
+                    (root/"full/train.jsonl").write_text("changed")
+                    data.prepare_dataset(source,root/"full")
+                self.assertEqual((root/"full/train.jsonl").read_text(),"changed")
+                (root/"full/val.jsonl").unlink()
+                with self.assertRaisesRegex(ValueError,"incomplete.*val.jsonl"):
+                    data.prepare_dataset(source,root/"full")
+                self.assertFalse((root/"full/val.jsonl").exists())
+                self.assertEqual((cache/"sentinel").read_text(),"keep")
                 self.assertFalse((root/"full/action_train.jsonl").exists())
                 self.assertEqual((source/"manifest.json").read_text(),"{}")
 
