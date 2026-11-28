@@ -291,7 +291,7 @@ def evaluate(model, dataset, *, attention_backend="sdpa", cf_weight=.3,
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--model", default="base_models/Qwen3-8B")
+    p.add_argument("--model", required=True, help="Local base model directory")
     p.add_argument("--train_file", required=True)
     p.add_argument("--val_file", required=True)
     p.add_argument("--output_dir", required=True)

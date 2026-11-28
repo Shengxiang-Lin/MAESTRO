@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from threading import Lock
 
-from train_maestro_8b.policy.trl_reward_adapter import make_stage2_reward_function
+from train_maestro.policy.trl_reward_adapter import make_stage2_reward_function
 
 
 def policy_rows(rows):
@@ -57,7 +57,7 @@ class AsyncGlobalReward:
             raise ValueError("Async candidate prompt does not match frozen public context")
         with self._lock:
             if self._reward is None:
-                from train_maestro_8b.policy.global_judge import make_global_judge
+                from train_maestro.policy.global_judge import make_global_judge
                 self._reward = make_stage2_reward_function(
                     private_states={s: {"scorable": True} for s in self.prompts},
                     prompts=self.prompts, global_contexts=self.contexts,

@@ -9,7 +9,7 @@ import json
 import os
 from pathlib import Path
 
-from train_maestro_8b.policy import grpo_runtime as runtime
+from train_maestro.policy import grpo_runtime as runtime
 
 # Capability profiles follow upstream v1.15 and v1.18, not local package pins.
 
@@ -123,11 +123,11 @@ def check_versions():
 
 
 def prepare(cfg, args, *, skip_failed_groups=False):
-    from train_maestro_8b.policy.trl_reward_adapter import (
+    from train_maestro.policy.trl_reward_adapter import (
         load_private_states, select_scorable_rows, prompt_lookup,
     )
-    from train_maestro_8b.policy.global_judge_context import load_global_contexts
-    from train_maestro_8b.policy.async_reward import AsyncGlobalReward, policy_rows
+    from train_maestro.policy.global_judge_context import load_global_contexts
+    from train_maestro.policy.async_reward import AsyncGlobalReward, policy_rows
     paths = cfg["paths"]
     runtime.verify_prepared_global_context(paths["train_parquet"])
     private = paths["train_parquet"].parent / "private"
@@ -175,7 +175,7 @@ def main(argv=None):
         return
     from datasets import Dataset
     from peft import LoraConfig
-    from train_maestro_8b.policy.global_judge import RUBRIC_VERSION
+    from train_maestro.policy.global_judge import RUBRIC_VERSION
     model = cfg["model"]
     training_args = Config(**kwargs)
     lora = LoraConfig(r=model["lora_rank"], lora_alpha=model["lora_alpha"],
@@ -184,7 +184,7 @@ def main(argv=None):
     trainer = Trainer(model=str(cfg["paths"]["model"]), args=training_args,
                       processing_class=tokenizer, train_dataset=Dataset.from_list(dataset_rows),
                       peft_config=lora, reward_funcs=reward)
-    from train_maestro_8b.policy.async_progress import add_progress_callback
+    from train_maestro.policy.async_progress import add_progress_callback
     add_progress_callback(trainer)
     trainer.train()
     dest = cfg["paths"]["output_dir"] / "final_adapter"
