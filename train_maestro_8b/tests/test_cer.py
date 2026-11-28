@@ -84,7 +84,7 @@ class CERTests(unittest.TestCase):
                   "prompt":[{"content":"Question\n"+history}]}
         view=bind_reports(scene,case,decision)
         self.assertEqual(view["locations"],{"m":(1,1)})
-        self.assertNotIn("999",view["context"])
+        self.assertNotIn("999",str(view["reports"]))
         bad_history=history.replace('25','26')
         decision["visible_state"]["subtask_history"]=bad_history
         decision["prompt"][0]["content"]="Question\n"+bad_history
@@ -148,8 +148,9 @@ class CERTests(unittest.TestCase):
         class Tokenizer:
             eos_token_id = 999999
             def apply_chat_template(self, messages, **kwargs):
-                assert kwargs == {"tokenize":False,"add_generation_prompt":True,"enable_thinking":True}
-                return messages[0]["content"] + "<|im_start|>assistant\n"
+                assert kwargs["add_generation_prompt"] is True and kwargs["enable_thinking"] is True
+                text = messages[0]["content"] + "<|im_start|>assistant\n"
+                return [ord(c) for c in text] if kwargs["tokenize"] else text
             def __call__(self, text, **kwargs):
                 return {"input_ids":[ord(c) for c in text]}
         tokenizer = Tokenizer()
@@ -180,7 +181,8 @@ class CERTests(unittest.TestCase):
                 CERDataset(path,tokenizer,1000,split="val",mapping={"s":"train"})
         class OpenThinking(Tokenizer):
             def apply_chat_template(self,messages,**kwargs):
-                return super().apply_chat_template(messages,**kwargs)+"<think>\n"
+                text=super().apply_chat_template(messages,**{**kwargs,"tokenize":False})+"<think>\n"
+                return [ord(c) for c in text] if kwargs["tokenize"] else text
         ids,n=thinking_sequence(OpenThinking(),row["sides"]["clean"]["prompt"],"analysis")
         self.assertEqual("".join(map(chr,ids[n:])),"analysis\n</think>")
         with self.assertRaisesRegex(ValueError,"invalid Thinking"):

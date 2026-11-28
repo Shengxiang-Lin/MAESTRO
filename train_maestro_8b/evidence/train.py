@@ -99,7 +99,8 @@ def thinking_sequence(tokenizer, prompt, reasoning):
             raise ValueError("unrecognized Qwen3 assistant generation boundary")
         continuation = "<think>\n" + reasoning.strip()
     continuation += "\n</think>"
-    prefix = extract_token_ids(tokenizer(rendered, add_special_tokens=False))
+    prefix = extract_token_ids(tokenizer.apply_chat_template(
+        prompt, tokenize=True, add_generation_prompt=True, enable_thinking=True))
     full = extract_token_ids(tokenizer(rendered + continuation, add_special_tokens=False))
     if full[:len(prefix)] != prefix or len(full) <= len(prefix):
         raise ValueError("non-exact Qwen3 token boundary")

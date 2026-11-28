@@ -58,4 +58,4 @@ def bind_reports(scene, case, decision):
         entries.append({"attempt": n, "is_parallel_batch": True, "subtask_results": batch})
     if visited != set(rounds) or o1_history(entries) != history:
         raise ValueError("public_history_reconstruction_mismatch")
-    return {"context": initial + "\n\n" + history, "reports": reports, "locations": locations}
+    return {"reports": reports, "locations": locations}

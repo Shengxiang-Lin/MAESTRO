@@ -213,7 +213,8 @@ def export(source, output, *, seed=17, split_map=None, teacher_model="qwen3.7-pl
     grouped = defaultdict(list)
     for row in rows["train"]:
         grouped[row["audit"]["scenario"]].append(row)
-    preview = {k: rng.sample(v, min(3, len(v))) for k, v in sorted(grouped.items())}
+    preview = {k: (v if pilot_per_scenario else rng.sample(v, min(3, len(v))))
+               for k, v in sorted(grouped.items())}
     for name, obj in (("summary.json", summary), ("splits.json", split), ("examples.json", preview)):
         (output / name).write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(summary, ensure_ascii=False, indent=2), flush=True)
