@@ -30,11 +30,10 @@ This lets the API experiment test whether the orchestration decomposition itself
 
 ## Trainable small Main: counterfactual evidence reasoning
 
-Qwen3-8B uses the same LoRA projections in two stages. Stage 1 (CER)
-predicts natural-language implications from the original user task and
-all delivered Untrusted reports. A matched Clean history is an offline
-reference; only independently verified incompatible Clean implications
-receive one-way ranking loss under the same Untrusted context.
+The selected small Main uses the same configured LoRA projections in both stages.
+Stage 1 (CER) supervises partial native Thinking on the original O1 prompt
+with grounded implications. Matched Clean and Untrusted histories are paired;
+contrastive ranking is enabled only for verified incompatible directions.
 No special orchestration token, auxiliary state head, or oracle facts
 are added. The original frozen LM head scores only answer tokens.
 
@@ -44,7 +43,7 @@ decisions. The Judge uses private evaluation context; the policy never
 receives it. This is a one-step reward, not executed trajectory return.
 
 Both stages share a Scene-level split. Pure GRPO, prediction-only CER
-and historical Stage1 adapters provide controls. See train_maestro_8b/README.md.
+and historical Stage1 adapters provide controls. See train_maestro/README.md.
 
 ## Main hypotheses
 

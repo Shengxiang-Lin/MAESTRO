@@ -4,6 +4,6 @@
 
 - `baseline/da-sft/prepare_data.py`
 - `baseline/da-grpo/prepare_data.py`
-- `train_maestro_8b/data/prepare_grpo.py`
+- `train_maestro/data/prepare_grpo.py`
 
 See `environment/data_export/README.md` for the complete workflow.
