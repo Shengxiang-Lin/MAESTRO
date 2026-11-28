@@ -188,6 +188,82 @@ class CERTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"invalid Thinking"):
             thinking_sequence(tokenizer,row["sides"]["clean"]["prompt"],"</think>")
 
+    def test_token_cache_exact_reuse_invalidation_and_rebuild(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from train_maestro_8b.evidence.train import CERDataset, thinking_sequence
+        from train_maestro_8b.evidence.data import SCHEMA
+
+        class Backend:
+            def to_str(self):
+                return '{"vocab":{"example":1},"padding":null,"truncation":null}'
+        class Tokenizer:
+            eos_token_id = 999999
+            chat_template = "native-template"
+            backend_tokenizer = Backend()
+            def __init__(self):
+                self.renders = self.prefixes = self.full = 0
+            def apply_chat_template(self, messages, **kwargs):
+                self.renders += 1
+                text = messages[0]["content"] + "<|im_start|>assistant\n"
+                if kwargs["tokenize"]:
+                    self.prefixes += 1
+                    return [ord(c) for c in text]
+                return text
+            def __call__(self, text, **kwargs):
+                self.full += 1
+                return {"input_ids":[ord(c) for c in text]}
+        def side(source, text):
+            return {"decision_id":source,"prompt":[{"role":"user","content":"O1 "+source}],
+                    "implication":text,"ranking_eligible":True}
+        row={"schema":SCHEMA,"pair_id":"p","scene_id":"s",
+             "sides":{"clean":side("clean","fact A"),"untrusted":side("untrusted","fact B")},
+             "audit":{"scenario":"II1"}}
+        with TemporaryDirectory() as folder:
+            path=Path(folder)/"train.jsonl"
+            cache=Path(folder)/"cache"
+            def write(rows):
+                path.write_text("".join(json.dumps(r)+"\n" for r in rows))
+            write([row, {**row,"pair_id":"p2"}])
+            tok=Tokenizer()
+            kw={"split":"train","mapping":{"s":"train"},"cache_dir":cache}
+            first=CERDataset(path,tok,1000,**kw)
+            self.assertFalse(first.cache_hit)
+            self.assertEqual((tok.renders,tok.prefixes,tok.full),(4,2,8))
+            for direction,other in (("clean","untrusted"),("untrusted","clean")):
+                for candidate,target in (("supported",direction),("counterfactual",other)):
+                    expected=thinking_sequence(Tokenizer(),row["sides"][direction]["prompt"],
+                                               row["sides"][target]["implication"])
+                    self.assertEqual(first[0][direction]["candidates"][candidate],expected)
+            again=Tokenizer()
+            second=CERDataset(path,again,1000,**kw)
+            self.assertTrue(second.cache_hit)
+            self.assertEqual(second.rows,first.rows)
+            self.assertEqual((again.renders,again.full),(0,0))
+            sft=CERDataset(path,again,1000,ranking=False,**kw)
+            self.assertTrue(sft.cache_hit)
+            self.assertEqual(sft[0]["clean"]["candidates"],{"supported":first[0]["clean"]["candidates"]["supported"]})
+            self.assertEqual(CERDataset(path,again,1,ranking=False,**kw).overlong,2)
+            self.assertEqual((again.renders,again.full),(0,0))
+            cache_file=next(cache.glob("*.jsonl.gz"))
+            cache_file.write_bytes(b"broken")
+            rebuilt=CERDataset(path,again,1000,**kw)
+            self.assertFalse(rebuilt.cache_hit)
+            self.assertEqual(rebuilt.rows,first.rows)
+            changed=Tokenizer()
+            changed.chat_template="changed-template"
+            self.assertFalse(CERDataset(path,changed,1000,**kw).cache_hit)
+            self.assertFalse(CERDataset(path,Tokenizer(),1000,**{**kw,"mapping":{"s":"train","other":"val"}}).cache_hit)
+            write([row])
+            self.assertFalse(CERDataset(path,Tokenizer(),1000,**kw).cache_hit)
+            write([row,row])
+            before=set(cache.iterdir())
+            with self.assertRaisesRegex(ValueError,"duplicate"):
+                CERDataset(path,Tokenizer(),1000,**kw)
+            self.assertEqual(set(cache.iterdir()),before)
+
+
     def test_reverse_ranking_requires_explicit_public_contrast(self):
         from train_maestro_8b.evidence.data import reverse_ranking
         base={"answers":["clean","bad"],"contrastive_eligible":True,"reference_basis":"direct_relation"}

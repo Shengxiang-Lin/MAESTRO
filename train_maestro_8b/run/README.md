@@ -14,6 +14,13 @@ required for data preparation. Keep the previous Scene split with DA_SPLIT_MAP.
     bash train_maestro_8b/run/pipeline.sh evidence-check
 
 Inspect examples.json (up to five train pairs per scenario) before training.
+Both evidence-check and evidence-train show per-split tokenization progress.
+The first run writes validated tokens under stage1_cer/token_cache; subsequent
+runs reuse them if the data, split mapping, tokenizer backend/template and
+cache version match. Changing CF weight or max length does not invalidate
+tokens: length filtering and ranking selection run on every load. A different
+Unsloth tokenizer configuration may require rebuilding. Remove token_cache
+if you explicitly want to rerun tokenization; no re-export is needed.
 A separate API-based pilot no longer exists. Use a fresh output directory.
 For a short GPU smoke test:
 
