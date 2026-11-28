@@ -15,6 +15,94 @@ def side(r):
 
 
 class CERTests(unittest.TestCase):
+    def test_native_checkpoint_metadata_and_resume_guard(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from train_maestro.evidence.checkpoints import (
+            REQUIRED_FILES, RESUME_SCHEMA, publish_checkpoint, select_resume, verify_resume,
+            write_manifest,
+        )
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            signature = {"schema": RESUME_SCHEMA, "total_steps": 798}
+            def checkpoint(n, ready=True):
+                directory = root / f"checkpoint-{n}"
+                directory.mkdir()
+                for name in REQUIRED_FILES:
+                    (directory / name).write_text(
+                        json.dumps({"global_step": n}) if name == "trainer_state.json" else "test")
+                manifest = {"steps": n, "kind": "trainer_checkpoint",
+                            "resume_signature": signature, "validation": [{"step": 100}]}
+                if ready:
+                    publish_checkpoint(directory, manifest)
+                return directory
+            older = checkpoint(100)
+            latest = checkpoint(200)
+            with self.assertRaisesRegex(ValueError, "nonempty"):
+                select_resume(root, None)
+            self.assertEqual(select_resume(root, "latest")[0], latest)
+            self.assertEqual(verify_resume(select_resume(root, str(latest)), signature), [{"step":100}])
+            with self.assertRaisesRegex(ValueError, "mismatch"):
+                verify_resume(select_resume(root, "latest"), {**signature,"total_steps":900})
+            with self.assertRaisesRegex(ValueError, "latest"):
+                select_resume(root, str(older))
+            unfinished = checkpoint(300, ready=False)
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                select_resume(root, "latest")
+            (unfinished / "optimizer.pt").unlink()
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                publish_checkpoint(unfinished, {"steps":300})
+            write_manifest(root, {"kind":"final_adapter"})
+            with self.assertRaisesRegex(ValueError, "already finished"):
+                select_resume(root, "latest")
+
+    def test_native_trainer_step_save_rotation_and_resume(self):
+        """Actual CPU Trainer/PEFT checkpoint and optimizer restore, no large model."""
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from transformers import LlamaConfig, LlamaForCausalLM, Trainer, TrainingArguments, TrainerCallback
+        from peft import LoraConfig, get_peft_model
+        from train_maestro.evidence.checkpoints import publish_checkpoint, select_resume, RESUME_SCHEMA
+        signature = {"schema":RESUME_SCHEMA,"total_steps":4}
+        def model():
+            torch.manual_seed(7)
+            return get_peft_model(LlamaForCausalLM(LlamaConfig(
+                vocab_size=16, hidden_size=8, intermediate_size=16,
+                num_hidden_layers=1, num_attention_heads=2, num_key_value_heads=2)),
+                LoraConfig(r=2,lora_alpha=4,target_modules=["q_proj"],task_type="CAUSAL_LM"))
+        data = [{"input_ids":torch.tensor([1,2,3,4]),"labels":torch.tensor([1,2,3,4])} for _ in range(8)]
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            class Saver(TrainerCallback):
+                def on_save(self, args, state, control, **kwargs):
+                    publish_checkpoint(root/f"checkpoint-{state.global_step}",
+                        {"steps":state.global_step,"kind":"trainer_checkpoint",
+                         "resume_signature":signature,"validation":[]})
+                    return control
+            class StopEarly(TrainerCallback):
+                def on_step_end(self, args, state, control, **kwargs):
+                    if state.global_step == 2:
+                        control.should_training_stop = True
+                    return control
+            def trainer(callbacks):
+                return Trainer(model=model(), train_dataset=data, callbacks=callbacks,
+                    args=TrainingArguments(output_dir=str(root), use_cpu=True,
+                        per_device_train_batch_size=1, max_steps=4, save_strategy="steps",
+                        save_steps=1, save_total_limit=2, save_only_model=False,
+                        report_to="none", disable_tqdm=True, logging_strategy="no", seed=7))
+            first=trainer([Saver(),StopEarly()])
+            first.train()
+            self.assertEqual(first.state.global_step, 2)
+            selected,_=select_resume(root,"latest")
+            self.assertEqual(selected.name,"checkpoint-2")
+            restored=trainer([Saver()])
+            restored.train(resume_from_checkpoint=str(selected))
+            self.assertEqual(restored.state.global_step,4)
+            self.assertEqual(sorted(p.name for p in root.glob("checkpoint-*")),["checkpoint-3","checkpoint-4"])
+            self.assertEqual(select_resume(root,"latest")[0].name,"checkpoint-4")
+
     def test_model_and_lora_targets_follow_shared_config(self):
         import argparse
         from pathlib import Path

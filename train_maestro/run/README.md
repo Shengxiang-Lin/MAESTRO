@@ -36,6 +36,21 @@ Thinking opening marker if needed and the verified implication text only.
 No closing marker, action sequence or EOS is supervised.
 EVIDENCE_CF_WEIGHT=0 is the partial Thinking SFT-only ablation.
 Validation scores both directions; no silent truncation.
+
+Stage1 saves native Trainer checkpoints every 100 optimizer steps by default
+(`EVIDENCE_SAVE_STEPS`), retaining the latest three (`EVIDENCE_SAVE_TOTAL_LIMIT`).
+The last step is saved even if off cadence. A `checkpoint-N/` holds PEFT
+weights directly, optimizer/scheduler/RNG state, tokenizer, Trainer state and
+an atomic manifest. There is no additional per-step evaluation; validation
+remains per epoch and at training end. The final `adapter/` plus root manifest
+are retained separately, compatible with prior inference/Stage2 consumers.
+To resume an interrupted run, repeat the same training command and original
+configuration, same `EVIDENCE_CKPT`, adding `EVIDENCE_RESUME_FROM=latest`.
+The latest native checkpoint must be complete; changed model path, data,
+tokenizer or optimization schedule fails closed. The final adapter is not a
+resume checkpoint. Inference can directly load a completed `checkpoint-N/`
+when you want to evaluate intermediate weights. The number of checkpoints
+is a rolling retention limit, not a best-validation selection.
 Actual free generation and CUDA behavior require user-host validation.
 
 ## Stage2 full method

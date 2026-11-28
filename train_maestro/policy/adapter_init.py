@@ -49,7 +49,8 @@ def load_stage1_adapter(policy, adapter_directory, *,
     from safetensors.torch import load_file
     from peft import set_peft_model_state_dict
     directory = Path(adapter_directory).expanduser().resolve()
-    manifest_path = directory.parent / "manifest.json"
+    manifest_path = (directory / "manifest.json" if (directory / "manifest.json").is_file()
+                     else directory.parent / "manifest.json")
     weights = directory / "adapter_model.safetensors"
     if not manifest_path.is_file() or not weights.is_file():
         raise FileNotFoundError("Stage1 manifest/PEFT adapter missing")

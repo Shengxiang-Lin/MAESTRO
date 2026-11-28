@@ -38,3 +38,8 @@ and examples.json (up to five train pairs per scenario). No action pools
 or teacher metadata. v7 must be exported from the original unified data,
 not older derived data. Stage2 data/reward remain unchanged; older adapter
 manifest schemas remain loadable for historical comparisons.
+
+Stage1 periodic native checkpoints default to every 100 optimizer steps with
+rolling retention of 3. Each contains adapter and optimizer/scheduler/RNG
+state plus a resume manifest; validation remains epoch-based. Final adapter
+and root manifest are unchanged. See the run README for resume controls.

@@ -55,6 +55,9 @@ EVIDENCE_MAX_LENGTH="${EVIDENCE_MAX_LENGTH:-12288}"
 EVIDENCE_ATTN_BACKEND="${EVIDENCE_ATTN_BACKEND:-sdpa}"
 EVIDENCE_EPOCHS="${EVIDENCE_EPOCHS:-2}"
 EVIDENCE_MAX_STEPS="${EVIDENCE_MAX_STEPS:--1}"
+EVIDENCE_SAVE_STEPS="${EVIDENCE_SAVE_STEPS:-100}"
+EVIDENCE_SAVE_TOTAL_LIMIT="${EVIDENCE_SAVE_TOTAL_LIMIT:-3}"
+EVIDENCE_RESUME_FROM="${EVIDENCE_RESUME_FROM:-}"
 EVIDENCE_GRAD_ACCUM="${EVIDENCE_GRAD_ACCUM:-2}"
 EVIDENCE_BATCH_SIZE="${EVIDENCE_BATCH_SIZE:-1}"
 EVIDENCE_LR="${EVIDENCE_LR:-1e-5}"
@@ -115,7 +118,8 @@ Usage: bash train_maestro/run/pipeline.sh COMMAND
   status         Show checkpoints
 Stage1: EVIDENCE_DATA, EVIDENCE_CKPT, EVIDENCE_MAX_LENGTH, EVIDENCE_LR,
         EVIDENCE_EPOCHS, EVIDENCE_MAX_STEPS, EVIDENCE_GRAD_ACCUM, EVIDENCE_ATTN_BACKEND,
-        EVIDENCE_BATCH_SIZE, EVIDENCE_CF_WEIGHT.
+        EVIDENCE_BATCH_SIZE, EVIDENCE_CF_WEIGHT, EVIDENCE_SAVE_STEPS,
+        EVIDENCE_SAVE_TOTAL_LIMIT, EVIDENCE_RESUME_FROM.
 Both stages: MODEL, RUN_ROOT, DA_UNIFIED_DIR, DA_SPLIT_MAP, DA_SPLIT_SEED,
              GRPO_LORA_RANK, GRPO_LORA_ALPHA.
 EOF
@@ -135,12 +139,16 @@ evidence_train() {
   need "$EVIDENCE_DATA/splits.json"; need "$EVIDENCE_DATA/summary.json"
   local extra=()
   [[ "${1:-}" != "--check" ]] || extra+=(--check_only)
+  if [[ -n "$EVIDENCE_RESUME_FROM" && "${1:-}" != "--check" ]]; then
+    extra+=(--resume_from_checkpoint "$EVIDENCE_RESUME_FROM")
+  fi
   if [[ "$EVIDENCE_BF16_FULL" == "1" ]]; then extra+=(--bf16_full); else extra+=(--load_in_4bit); fi
   python -m train_maestro.evidence.train \
     --config "$DA_GRPO_CONFIG" --model "$MODEL" --train_file "$EVIDENCE_DATA/train.jsonl" \
     --val_file "$EVIDENCE_DATA/val.jsonl" --output_dir "$EVIDENCE_CKPT" \
     --max_length "$EVIDENCE_MAX_LENGTH" --attention_backend "$EVIDENCE_ATTN_BACKEND" \
     --epochs "$EVIDENCE_EPOCHS" --max_steps "$EVIDENCE_MAX_STEPS" \
+    --save_steps "$EVIDENCE_SAVE_STEPS" --save_total_limit "$EVIDENCE_SAVE_TOTAL_LIMIT" \
     --batch_size "$EVIDENCE_BATCH_SIZE" --grad_accum "$EVIDENCE_GRAD_ACCUM" \
     --lr "$EVIDENCE_LR" \
     --lora_rank "$GRPO_LORA_RANK" --lora_alpha "$GRPO_LORA_ALPHA" \
