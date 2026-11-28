@@ -14,7 +14,7 @@ from torch.utils.checkpoint import checkpoint
 
 from dataset.tokenization import extract_token_ids
 from .data import SCHEMA
-from .teacher import original_prompt, valid_analysis
+from .grounding import original_prompt, valid_implication
 from .objectives import candidate_keys, row_objective, sequence_score
 
 TARGET_MODULES = ["q_proj","k_proj","v_proj","o_proj","gate_proj","up_proj","down_proj"]
@@ -77,13 +77,13 @@ def make_lora_backbone(model_name: str, *, load_in_4bit: bool,
 
 
 
-CHECKPOINT_SCHEMA = "maestro.stage1_cer_checkpoint.v6"
+CHECKPOINT_SCHEMA = "maestro.stage1_cer_checkpoint.v7"
 
 
-def thinking_sequence(tokenizer, prompt, reasoning):
-    """Exact O1 thinking-enabled generation prefix; no action or terminal EOS."""
+def thinking_sequence(tokenizer, prompt, implication):
+    """Score a partial native Thinking prefix, never its termination or an action."""
     original_prompt({"prompt": prompt})
-    if not valid_analysis(reasoning):
+    if not valid_implication(implication):
         raise ValueError("invalid Thinking supervision")
     rendered = tokenizer.apply_chat_template(
         prompt, tokenize=False, add_generation_prompt=True, enable_thinking=True)
@@ -93,12 +93,11 @@ def thinking_sequence(tokenizer, prompt, reasoning):
     if tail.endswith("</think>"):
         raise ValueError("Thinking template already closed the reasoning block")
     if tail.endswith("<think>"):
-        continuation = ("" if rendered.endswith("\n") else "\n") + reasoning.strip()
+        continuation = ("" if rendered.endswith("\n") else "\n") + implication.strip()
     else:
         if not tail.endswith("<|im_start|>assistant"):
             raise ValueError("unrecognized Qwen3 assistant generation boundary")
-        continuation = "<think>\n" + reasoning.strip()
-    continuation += "\n</think>"
+        continuation = "<think>\n" + implication.strip()
     prefix = extract_token_ids(tokenizer.apply_chat_template(
         prompt, tokenize=True, add_generation_prompt=True, enable_thinking=True))
     full = extract_token_ids(tokenizer(rendered + continuation, add_special_tokens=False))
@@ -136,7 +135,7 @@ class CERDataset(Dataset):
                     if type(eligible) is not bool:
                         raise ValueError("invalid ranking eligibility")
                     rank = eligible and ranking
-                    answers = {"supported": current["reasoning"], "counterfactual": sides[other]["reasoning"]}
+                    answers = {"supported": current["implication"], "counterfactual": sides[other]["implication"]}
                     if eligible and answers["supported"] == answers["counterfactual"]:
                         raise ValueError("identical contrastive targets")
                     evidence = {key: thinking_sequence(tokenizer, current["prompt"], answers[key])
@@ -265,7 +264,7 @@ def main(argv=None):
     p.add_argument("--output_dir", required=True)
     p.add_argument("--max_length", type=int, default=12288)
     p.add_argument("--attention_backend", choices=["sdpa", "flash_attention_2"], default="sdpa")
-    p.add_argument("--epochs", type=int, default=1)
+    p.add_argument("--epochs", type=int, default=2)
     p.add_argument("--max_steps", type=int, default=-1)
     p.add_argument("--grad_accum", type=int, default=2)
     p.add_argument("--batch_size", type=int, default=1)
@@ -301,8 +300,8 @@ def main(argv=None):
     if Path(args.val_file).resolve().parent != data_root:
         raise ValueError("Stage1 train/val must share one exported data directory")
     metadata = json.loads((data_root / "summary.json").read_text())
-    if metadata.get("schema") != SCHEMA or metadata.get("pilot_per_scenario") != 0:
-        raise ValueError("training requires full v6 export, not a pilot or legacy dataset")
+    if metadata.get("schema") != SCHEMA or metadata.get("target_type") != "deterministic_public_implication_prefix":
+        raise ValueError("training requires deterministic v7 export, not legacy data")
     mapping = json.loads((data_root / "splits.json").read_text())["scene_to_split"]
     evidence_train = CERDataset(args.train_file, tokenizer, args.max_length,
                                 ranking=args.cf_weight > 0, split="train", mapping=mapping)
@@ -349,9 +348,9 @@ def main(argv=None):
                     "lora_alpha": args.lora_alpha, "lora_target_modules": TARGET_MODULES,
                     "steps": step, "validation": validation, "config": vars(args),
                     "train_samples": len(train), "val_samples": len(val),
-                    "objective": "paired_evidence_thinking",
+                    "objective": "paired_partial_evidence_thinking",
                     "unified_manifest_sha256": metadata["manifest_sha256"],
-                    "teacher_model": metadata["teacher_model"],
+                    "target_type": metadata["target_type"],
                     "train_epoch_plans": plans}
         (directory/"manifest.json").write_text(json.dumps(manifest, indent=2)+"\n", encoding="utf-8")
 

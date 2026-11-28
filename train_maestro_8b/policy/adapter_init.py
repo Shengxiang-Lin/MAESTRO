@@ -54,7 +54,7 @@ def load_stage1_adapter(policy, adapter_directory, *,
     if not manifest_path.is_file() or not weights.is_file():
         raise FileNotFoundError("Stage1 manifest/PEFT adapter missing")
     config = json.loads(manifest_path.read_text(encoding="utf-8"))
-    if config.get("schema") not in {"maestro.stage1_cer_checkpoint.v6", "maestro.stage1_cer_checkpoint.v5", "maestro.stage1_cer_checkpoint.v4", "maestro.stage1_cer_checkpoint.v3", "maestro.stage1_cer_checkpoint.v2"}:
+    if config.get("schema") not in {"maestro.stage1_cer_checkpoint.v7", "maestro.stage1_cer_checkpoint.v6", "maestro.stage1_cer_checkpoint.v5", "maestro.stage1_cer_checkpoint.v4", "maestro.stage1_cer_checkpoint.v3", "maestro.stage1_cer_checkpoint.v2"}:
         raise ValueError("Not a supported Stage1 LoRA checkpoint")
     if (config.get("lora_rank") != rank or config.get("lora_alpha") != alpha
             or Path(config.get("base_model", "")).expanduser().resolve()

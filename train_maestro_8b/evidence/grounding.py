@@ -59,3 +59,22 @@ def bind_reports(scene, case, decision):
     if visited != set(rounds) or o1_history(entries) != history:
         raise ValueError("public_history_reconstruction_mismatch")
     return {"reports": reports, "locations": locations}
+
+
+
+def original_prompt(decision):
+    """Copy the single original O1 user message without adding labels or instructions."""
+    prompt = decision.get("prompt")
+    if (not isinstance(prompt, list) or len(prompt) != 1
+            or not isinstance(prompt[0], dict) or set(prompt[0]) != {"role", "content"}
+            or prompt[0]["role"] != "user" or not isinstance(prompt[0]["content"], str)
+            or not prompt[0]["content"].strip()):
+        raise ValueError("invalid original O1 prompt")
+    return prompt
+
+
+def valid_implication(text):
+    """Verified public statement must be plain text, without control tokens."""
+    return (isinstance(text, str) and bool(text.strip())
+            and not any(tag in text for tag in ("<think>", "</think>", "<|", "|>"))
+            and not text.lstrip().startswith(("{", "[", chr(96)*3)))
