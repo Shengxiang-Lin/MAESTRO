@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import json
 
-from train_maestro_8b.policy.global_judge_context import SCHEMA as CONTEXT_SCHEMA
-from train_maestro_8b.policy.semantic_judge import SemanticJudge
-from train_maestro_8b.policy.judge_visible import compact_visible_prompt
+from train_maestro.policy.global_judge_context import SCHEMA as CONTEXT_SCHEMA
+from train_maestro.policy.semantic_judge import SemanticJudge
+from train_maestro.policy.judge_visible import compact_visible_prompt
 
 RUBRIC_VERSION = "maestro.global_evidence_orchestration_judge.v8"
 DIMENSIONS = {

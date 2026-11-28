@@ -16,8 +16,8 @@ import os
 from pathlib import Path
 
 
-from train_maestro_8b.policy import grpo_runtime as runtime
-from train_maestro_8b.policy.config_options import OPTIONS, resolve_cli
+from train_maestro.policy import grpo_runtime as runtime
+from train_maestro.policy.config_options import OPTIONS, resolve_cli
 
 DEFAULT_CONFIG = runtime.DEFAULT_CONFIG
 
@@ -75,7 +75,7 @@ def train_stage2(cfg: dict, *, resume: str | None, args):
     from datasets import Dataset
 
     rows = runtime.load_dataset_rows(cfg["paths"]["train_parquet"])
-    from train_maestro_8b.policy.trl_reward_adapter import (
+    from train_maestro.policy.trl_reward_adapter import (
         load_private_states, select_scorable_rows, prompt_lookup,
         make_stage2_reward_function,
     )
@@ -92,7 +92,7 @@ def train_stage2(cfg: dict, *, resume: str | None, args):
         rows = rows[:args.max_train_rows]
     if not rows:
         raise ValueError("Empty Stage2 training set")
-    from train_maestro_8b.policy.global_judge_context import load_global_contexts
+    from train_maestro.policy.global_judge_context import load_global_contexts
     global_contexts, audit = load_global_contexts(
         scenes_path=args.scenes_file, claim_states_path=args.claim_states,
         private_states=private_states, rows=rows,
@@ -139,7 +139,7 @@ def train_stage2(cfg: dict, *, resume: str | None, args):
     )
     stage1_warmstart = None
     if args.stage1_adapter:
-        from train_maestro_8b.policy.adapter_init import load_stage1_adapter
+        from train_maestro.policy.adapter_init import load_stage1_adapter
         stage1_warmstart = load_stage1_adapter(
             policy, args.stage1_adapter,
             stage2_model=args.model,
@@ -167,7 +167,7 @@ def train_stage2(cfg: dict, *, resume: str | None, args):
 
 def make_global_judge_instance(args, cfg):
     """Version-separated reward-only full graph / factual evidence Judge."""
-    from train_maestro_8b.policy.global_judge import make_global_judge
+    from train_maestro.policy.global_judge import make_global_judge
     cache = args.judge_cache_jsonl or str(
         cfg["paths"]["output_dir"] / "global_judge_v8_cache.jsonl"
     )
@@ -183,7 +183,7 @@ def make_global_judge_instance(args, cfg):
 
 
 def verify_private_reward_data(args, cfg):
-    from train_maestro_8b.policy.trl_reward_adapter import (
+    from train_maestro.policy.trl_reward_adapter import (
         load_private_states, select_scorable_rows,
     )
     states = load_private_states(args.decision_states)
@@ -191,7 +191,7 @@ def verify_private_reward_data(args, cfg):
     rows, summary = select_scorable_rows(rows, states)
     print("[MAESTRO/Stage2] private reward alignment: " +
           json.dumps(summary, ensure_ascii=False), flush=True)
-    from train_maestro_8b.policy.global_judge_context import load_global_contexts
+    from train_maestro.policy.global_judge_context import load_global_contexts
     _, audit = load_global_contexts(
         scenes_path=args.scenes_file, claim_states_path=args.claim_states,
         private_states=states, rows=rows,
@@ -224,8 +224,8 @@ def run(args):
         raise RuntimeError("Stage2 preflight failed: " + str(checks))
     if args.test_judge:
         judge = make_global_judge_instance(args, cfg)
-        from train_maestro_8b.policy.global_judge import build_global_judge_prompt
-        from train_maestro_8b.policy.global_judge_context import SCHEMA
+        from train_maestro.policy.global_judge import build_global_judge_prompt
+        from train_maestro.policy.global_judge_context import SCHEMA
         visible_prompt = build_global_judge_prompt(
             "User asks for project status. No reports have returned yet.", {
                 "schema": SCHEMA, "decision_round": 1,
@@ -246,7 +246,7 @@ def run(args):
               json.dumps(result, ensure_ascii=False), flush=True)
         return
     if args.resume_from_checkpoint:
-        from train_maestro_8b.policy.global_judge import RUBRIC_VERSION
+        from train_maestro.policy.global_judge import RUBRIC_VERSION
         checkpoint = Path(args.resume_from_checkpoint).expanduser().resolve()
         for folder in (checkpoint, checkpoint.parent):
             manifest = folder / "stage2_da_training.json"

@@ -10,8 +10,8 @@ from collections import Counter
 import json
 from pathlib import Path
 
-from train_maestro_8b.policy.judge_visible import compact_visible_prompt
-from train_maestro_8b.policy.judge_reference import historical_assessment, remaining_work
+from train_maestro.policy.judge_visible import compact_visible_prompt
+from train_maestro.policy.judge_reference import historical_assessment, remaining_work
 
 SCHEMA = "maestro.global_evaluation_reference.v4"
 CLAIM_SCHEMA = "claim_source_dependency"
@@ -132,10 +132,10 @@ def load_global_contexts(*, scenes_path: str | Path,
         count[key] = 0
     private_chars, visible_chars, judge_visible_chars = [], [], []
     delegate_chars, complete_chars, modules = [], [], {}
-    from train_maestro_8b.policy.global_judge import (
+    from train_maestro.policy.global_judge import (
         SYSTEM_RUBRIC, build_global_judge_prompt, global_user_payload,
     )
-    from train_maestro_8b.policy.trl_reward_adapter import prompt_lookup
+    from train_maestro.policy.trl_reward_adapter import prompt_lookup
     prompts = prompt_lookup(rows)
     for row in rows:
         meta = json.loads(row["extra_info_json"])

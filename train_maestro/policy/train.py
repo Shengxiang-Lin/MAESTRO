@@ -2,7 +2,7 @@
 import sys
 
 def main(argv=None):
-    from train_maestro_8b.policy.da_backend import main as run
+    from train_maestro.policy.da_backend import main as run
     args = list(sys.argv[1:] if argv is None else argv)
     if args and args[0] == "da":
         args = args[1:]

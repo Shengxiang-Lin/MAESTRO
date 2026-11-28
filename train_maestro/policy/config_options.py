@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 import shlex
 
-from train_maestro_8b.policy import grpo_runtime as runtime
+from train_maestro.policy import grpo_runtime as runtime
 
 # CLI destination, YAML section/key, shell override name, CLI conversion.
 OPTIONS = (

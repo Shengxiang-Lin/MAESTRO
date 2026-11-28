@@ -3,7 +3,7 @@
 Preserves the reference Unsloth / TRL training mechanics with dedicated vLLM Server Mode.
 No imports, configuration or file paths from baseline/da-grpo are needed.
 Only GPU-free configuration/data/runtime functions live in this module;
-train_maestro_8b.policy.da_backend constructs and executes GRPOTrainer.
+train_maestro.policy.da_backend constructs and executes GRPOTrainer.
 """
 from __future__ import annotations
 

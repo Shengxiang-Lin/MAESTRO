@@ -243,7 +243,7 @@ def make_stage2_reward_function(*, private_states: dict[str, dict],
             raw_texts = [completion_text(item) for item in completions[lo:lo + num_generations]]
             normalized = [normalize_action(text) for text in raw_texts]
             texts = [item[0] for item in normalized]
-            from train_maestro_8b.policy.global_judge import RUBRIC_VERSION, build_global_judge_prompt
+            from train_maestro.policy.global_judge import RUBRIC_VERSION, build_global_judge_prompt
             if sample_id not in global_contexts:
                 raise ValueError("Missing exact global Judge context: " + sample_id)
             reference_prompt = build_global_judge_prompt(
@@ -251,7 +251,7 @@ def make_stage2_reward_function(*, private_states: dict[str, dict],
             )
             structural_reasons = [o1_contract_reason(text) for text in texts]
             eligible = [i for i, reason in enumerate(structural_reasons) if reason is None]
-            from train_maestro_8b.policy.semantic_judge import JudgeRequestError
+            from train_maestro.policy.semantic_judge import JudgeRequestError
             judge_failure = None
             try:
                 semantic = judge.score_many(
