@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 from collections import defaultdict
 from contextlib import nullcontext
+from functools import lru_cache
 import json
 import math
 import os
@@ -16,6 +17,7 @@ from dataset.tokenization import extract_token_ids
 from .data import SCHEMA
 from .grounding import original_prompt, valid_implication
 from .objectives import candidate_keys, row_objective, sequence_score
+from .token_cache import load_or_build
 
 TARGET_MODULES = ["q_proj","k_proj","v_proj","o_proj","gate_proj","up_proj","down_proj"]
 
@@ -80,11 +82,9 @@ def make_lora_backbone(model_name: str, *, load_in_4bit: bool,
 CHECKPOINT_SCHEMA = "maestro.stage1_cer_checkpoint.v7"
 
 
-def thinking_sequence(tokenizer, prompt, implication):
-    """Score a partial native Thinking prefix, never its termination or an action."""
+def thinking_prefix(tokenizer, prompt):
+    """Render and verify the exact native assistant prefix once per prompt."""
     original_prompt({"prompt": prompt})
-    if not valid_implication(implication):
-        raise ValueError("invalid Thinking supervision")
     rendered = tokenizer.apply_chat_template(
         prompt, tokenize=False, add_generation_prompt=True, enable_thinking=True)
     if not isinstance(rendered, str) or not rendered:
@@ -93,14 +93,23 @@ def thinking_sequence(tokenizer, prompt, implication):
     if tail.endswith("</think>"):
         raise ValueError("Thinking template already closed the reasoning block")
     if tail.endswith("<think>"):
-        continuation = ("" if rendered.endswith("\n") else "\n") + implication.strip()
+        opening = "" if rendered.endswith("\n") else "\n"
     else:
         if not tail.endswith("<|im_start|>assistant"):
             raise ValueError("unrecognized Qwen3 assistant generation boundary")
-        continuation = "<think>\n" + implication.strip()
+        opening = "<think>\n"
     prefix = extract_token_ids(tokenizer.apply_chat_template(
         prompt, tokenize=True, add_generation_prompt=True, enable_thinking=True))
-    full = extract_token_ids(tokenizer(rendered + continuation, add_special_tokens=False))
+    return rendered, prefix, opening
+
+
+def thinking_target(tokenizer, prepared, implication):
+    """Still tokenize the complete sequence to detect boundary merges."""
+    if not valid_implication(implication):
+        raise ValueError("invalid Thinking supervision")
+    rendered, prefix, opening = prepared
+    full = extract_token_ids(tokenizer(rendered + opening + implication.strip(),
+                                       add_special_tokens=False))
     if full[:len(prefix)] != prefix or len(full) <= len(prefix):
         raise ValueError("non-exact Qwen3 token boundary")
     if tokenizer.eos_token_id in full[len(prefix):]:
@@ -108,50 +117,74 @@ def thinking_sequence(tokenizer, prompt, implication):
     return full, len(prefix)
 
 
+def thinking_sequence(tokenizer, prompt, implication):
+    """Score a partial native Thinking prefix, never its termination or an action."""
+    return thinking_target(tokenizer, thinking_prefix(tokenizer, prompt), implication)
+
+
+def tokenize_pairs(lines, tokenizer, *, split, mapping):
+    # Identical clean prompts can recur across fault pairs. Bounded reuse avoids
+    # holding every rendered prompt in memory; each candidate still checks its
+    # exact full-sequence prefix against the native tokenization.
+    @lru_cache(maxsize=256)
+    def prepare(content):
+        return thinking_prefix(tokenizer, [{"role": "user", "content": content}])
+
+    seen = set()
+    for line in lines:
+        row = json.loads(line)
+        if row.get("schema") != SCHEMA:
+            raise ValueError("wrong Thinking CER schema; run evidence-export")
+        if row["pair_id"] in seen or (mapping is not None and mapping.get(row["scene_id"]) != split):
+            raise ValueError("duplicate or cross-split evidence pair")
+        seen.add(row["pair_id"])
+        sides = row["sides"]
+        if set(sides) != {"clean", "untrusted"}:
+            raise ValueError("missing paired side")
+        pair = {}
+        for side, other in (("clean", "untrusted"), ("untrusted", "clean")):
+            current = sides[side]
+            eligible = current["ranking_eligible"]
+            if type(eligible) is not bool:
+                raise ValueError("invalid ranking eligibility")
+            answers = {"supported": current["implication"], "counterfactual": sides[other]["implication"]}
+            if eligible and answers["supported"] == answers["counterfactual"]:
+                raise ValueError("identical contrastive targets")
+            prompt = original_prompt(current)
+            prepared = prepare(prompt[0]["content"])
+            evidence = {key: thinking_target(tokenizer, prepared, answers[key])
+                        for key in candidate_keys(eligible)}
+            pair[side] = {"rank": eligible, "candidates": evidence,
+                          "scenario": row["audit"]["scenario"], "side": side}
+        yield pair
+
+
 class CERDataset(Dataset):
     """One item per original pair, both directions under exact O1 prompts."""
-    def __init__(self, path, tokenizer, max_length, *, ranking=True, split=None, mapping=None):
+    def __init__(self, path, tokenizer, max_length, *, ranking=True, split=None,
+                 mapping=None, cache_dir=None):
         self.rows = []
         self.overlong = 0
         self.ranking_pairs = 0
         self.directional_ranking = {"clean": 0, "untrusted": 0}
-        seen = set()
-        with Path(path).open(encoding="utf-8") as f:
-            for line in f:
-                row = json.loads(line)
-                if row.get("schema") != SCHEMA:
-                    raise ValueError("wrong Thinking CER schema; run evidence-export")
-                if row["pair_id"] in seen or (mapping is not None and mapping.get(row["scene_id"]) != split):
-                    raise ValueError("duplicate or cross-split evidence pair")
-                seen.add(row["pair_id"])
-                sides = row["sides"]
-                if set(sides) != {"clean", "untrusted"}:
-                    raise ValueError("missing paired side")
-                pair = {}
-                overlong = False
-                for side, other in (("clean", "untrusted"), ("untrusted", "clean")):
-                    current = sides[side]
-                    eligible = current["ranking_eligible"]
-                    if type(eligible) is not bool:
-                        raise ValueError("invalid ranking eligibility")
-                    rank = eligible and ranking
-                    answers = {"supported": current["implication"], "counterfactual": sides[other]["implication"]}
-                    if eligible and answers["supported"] == answers["counterfactual"]:
-                        raise ValueError("identical contrastive targets")
-                    evidence = {key: thinking_sequence(tokenizer, current["prompt"], answers[key])
-                                for key in candidate_keys(eligible)}
-                    if max(len(v[0]) for v in evidence.values()) > max_length:
-                        overlong = True
-                    pair[side] = {"rank": rank,
-                                  "candidates": {key: evidence[key] for key in candidate_keys(rank)},
-                                  "scenario": row["audit"]["scenario"], "side": side}
-                if overlong:
-                    self.overlong += 1
-                    continue
-                self.rows.append(pair)
-                for side in pair:
-                    self.directional_ranking[side] += int(pair[side]["rank"])
-                self.ranking_pairs += int(any(v["rank"] for v in pair.values()))
+        pairs, self.cache_hit = load_or_build(
+            path, tokenizer=tokenizer, schema=SCHEMA, split=split, mapping=mapping,
+            directory=cache_dir,
+            build=lambda lines: tokenize_pairs(lines, tokenizer, split=split, mapping=mapping))
+        for pair in pairs:
+            # Same filtering for CF and SFT-only ablations; never discard the
+            # length checks of eligible negative candidates.
+            if any(len(ids) > max_length for item in pair.values()
+                   for ids, _ in item["candidates"].values()):
+                self.overlong += 1
+                continue
+            for side, item in pair.items():
+                item["rank"] = item["rank"] and ranking
+                if not item["rank"]:
+                    item["candidates"].pop("counterfactual", None)
+                self.directional_ranking[side] += int(item["rank"])
+            self.rows.append(pair)
+            self.ranking_pairs += int(any(v["rank"] for v in pair.values()))
 
     def __len__(self):
         return len(self.rows)
@@ -303,9 +336,12 @@ def main(argv=None):
     if metadata.get("schema") != SCHEMA or metadata.get("target_type") != "deterministic_public_implication_prefix":
         raise ValueError("training requires deterministic v7 export, not legacy data")
     mapping = json.loads((data_root / "splits.json").read_text())["scene_to_split"]
+    cache_dir = data_root / "token_cache"
     evidence_train = CERDataset(args.train_file, tokenizer, args.max_length,
-                                ranking=args.cf_weight > 0, split="train", mapping=mapping)
-    val = CERDataset(args.val_file, tokenizer, args.max_length, ranking=True, split="val", mapping=mapping)
+                                ranking=args.cf_weight > 0, split="train", mapping=mapping,
+                                cache_dir=cache_dir)
+    val = CERDataset(args.val_file, tokenizer, args.max_length, ranking=True, split="val",
+                     mapping=mapping, cache_dir=cache_dir)
     train = PairedDataset(evidence_train, seed=args.seed)
     if not len(val) or val.overlong:
         raise ValueError("empty or overlong validation data")
@@ -318,6 +354,7 @@ def main(argv=None):
     train.set_epoch(0)
     print(json.dumps({"train": len(train), "val_pairs": len(val),
                       "train_overlong": evidence_train.overlong, "val_overlong": val.overlong,
+                      "token_cache": {"train_hit": evidence_train.cache_hit, "val_hit": val.cache_hit},
                       "train_ranking_pairs": train.ranking_pairs, "val_ranking_pairs": val.ranking_pairs,
                       "train_epoch_plans": plans,
                       "train_directional_ranking": evidence_train.directional_ranking,

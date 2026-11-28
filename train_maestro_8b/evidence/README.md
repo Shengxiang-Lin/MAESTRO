@@ -27,6 +27,12 @@ is a negative only where public incompatibility is established. One side
 per pair per epoch, switched in the next epoch. Default two epochs.
 Validation scores both directions; evaluate actual O1 generation separately.
 
+Tokenization reuses exact native prefixes within a bounded cache; full sequence
+boundary checks remain mandatory on cache misses. Both check and training use
+an atomic compressed JSONL token cache keyed by source content, split mapping,
+tokenizer backend/template and version. It is independent of CF weight and
+length filtering; progress and HIT/MISS are logged. No pickle or model weights.
+
 One export produces train/val/test JSONL, summary, pair audit, Scene split
 and examples.json (up to five train pairs per scenario). No action pools
 or teacher metadata. v7 must be exported from the original unified data,
