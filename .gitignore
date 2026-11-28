@@ -44,6 +44,7 @@ cache/
 others_*
 achieve/
 X/
+X35/
 tests/
 # Track all environment regression tests, including gold trajectories.
 !/environment/tests/
