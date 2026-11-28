@@ -12,7 +12,7 @@ from pathlib import Path
 from environment.untrusted.decision_reward_replay import (
     replay_reward_states,
 )
-from train_maestro_8b.data.contracts import iter_jsonl
+from train_maestro.data.contracts import iter_jsonl
 
 def backfill(stage4, scenes_path, *, max_parallel_tasks=4, max_retries=1,
              model_alias="model_1", output=None, max_journals=0):

@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 from statistics import mean, pstdev
 
-from train_maestro_8b.policy.global_judge import DIMENSIONS, RUBRIC_VERSION
+from train_maestro.policy.global_judge import DIMENSIONS, RUBRIC_VERSION
 
 
 def audit_diagnostics(path: str | Path) -> dict:

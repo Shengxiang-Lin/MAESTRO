@@ -1,8 +1,8 @@
-# MAESTRO 8B training
+# MAESTRO training
 
-Two stages use the same Qwen3-8B LoRA projections:
+Two stages use the same configured base model and compatible LoRA projections:
 
-1. **Counterfactual Evidence Reasoning (CER)**: frozen Qwen3-8B and native LM head, train only LoRA using grounded paired evidence implications and validated direction-specific counterfactual likelihood ranking. Alternate Clean/Untrusted directions within original pairs. Use verbatim O1 prompts and deterministic public implications as partial native Thinking targets; no LLM teacher, auxiliary question, action imitation, closing Thinking marker or EOS. No state classes or auxiliary heads.
+1. **Counterfactual Evidence Reasoning (CER)**: frozen base model and native LM head, train only LoRA using grounded paired evidence implications and validated direction-specific counterfactual likelihood ranking. Alternate Clean/Untrusted directions within original pairs. Use verbatim O1 prompts and deterministic public implications as partial native Thinking targets; no LLM teacher, auxiliary question, action imitation, closing Thinking marker or EOS. No state classes or auxiliary heads.
 2. **Global Recovery-aware GRPO**: initialize the same LoRA from Stage1, optimize one-round Orchestra-o1 actions using Unsloth + TRL GRPOTrainer + vLLM. The Global Judge alone sees the private evaluation context. This is a one-step reward, not executed trajectory return.
 
 See [Stage1](evidence/README.md) and [run instructions](run/README.md). The pure Global GRPO control is still available through the explicit Stage2-only commands with no Stage1 adapter. Old report-level Belief and RiskKV experiments are retired; retrieve historical code from Git history if needed.
@@ -23,7 +23,7 @@ upgrading packages. Run async-check first. Neither profile imports Unsloth.
 The pinned requirements below are optional for a fresh stable-profile environment;
 do not upgrade an active synchronous training environment:
 
-    python -m pip install -r train_maestro_8b/requirements-async.txt
+    python -m pip install -r train_maestro/requirements-async.txt
     python -m pip check
 
 The stable trainer loads architecture-specific attention kernels from the Hub
@@ -35,21 +35,21 @@ API server when dynamic LoRA loading is enabled.
 Use the same local model and prepared Stage 2 data as the synchronous YAML.
 Set the Judge API key (DASHSCOPE_API_KEY by default) in the shell.
 
-    bash train_maestro_8b/run/pipeline.sh async-check
-    bash train_maestro_8b/run/pipeline.sh async-pilot
+    bash train_maestro/run/pipeline.sh async-check
+    bash train_maestro/run/pipeline.sh async-pilot
 
 Pilot defaults: 32 input prompts, 5 optimizer steps, 32 concurrent rollouts, GPU 0 rollout and GPU 1
-training, port 8001, output workspace/maestro_8b/checkpoints/stage2-global-v8-async-pilot.
+training, port 8001, output workspace/maestro/checkpoints/stage2-global-v8-async-pilot.
 The launcher checks physical GPU indices and refuses GPUs with active compute processes.
 Do not launch on GPUs already occupied by the synchronous job. Outputs and
 Judge caches are separate. A completed or failed output directory is not reused.
 Pass --output-dir for retries. The launcher manages its own vLLM process only.
 
-    nohup bash train_maestro_8b/run/pipeline.sh async-grpo > logs/stage2_async_grpo_c32.log 2>&1 &
+    nohup bash train_maestro/run/pipeline.sh async-grpo > logs/stage2_async_grpo_c32.log 2>&1 &
 
 Full training defaults: 1 epoch, 32 concurrent rollouts (also vLLM max_num_seqs),
 GPU 0 rollout / GPU 1 learner, max_staleness=1, 8 generations, grad accumulation 8.
-Default full-run output is workspace/maestro_8b/checkpoints/stage2-global-v8-async-c32;
+Default full-run output is workspace/maestro/checkpoints/stage2-global-v8-async-c32;
 other concurrency settings use -async-c<N>. Existing v7 outputs remain untouched.
 Use a fresh --output-dir for another run of the same concurrency. This is a fresh
 base-model run, not checkpoint resume. The native optimizer-step ceiling remains
@@ -84,5 +84,5 @@ sampling/masked_mean and downstream orchestration success on identical held-out
 tasks. Do not compare optimizer-step time alone. Native kernels, weight sync,
 memory and distributed paths require real GPU validation.
 
-    python -m train_maestro_8b.data.audit_rewards --input workspace/maestro_8b/checkpoints/stage2-global-v8-async-pilot
-    python -m train_maestro_8b.data.audit_judge_usage --cache workspace/maestro_8b/checkpoints/stage2-global-v8-async-pilot/judge_cache_v8.jsonl
+    python -m train_maestro.data.audit_rewards --input workspace/maestro/checkpoints/stage2-global-v8-async-pilot
+    python -m train_maestro.data.audit_judge_usage --cache workspace/maestro/checkpoints/stage2-global-v8-async-pilot/judge_cache_v8.jsonl

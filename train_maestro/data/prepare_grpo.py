@@ -16,7 +16,7 @@ import shutil
 
 from tqdm.auto import tqdm
 
-from train_maestro_8b.data.contracts import REVIEWED_MODES
+from train_maestro.data.contracts import REVIEWED_MODES
 from environment.data_export.audit import audit_output
 from environment.data_export.source_io import digest, read_jsonl
 from environment.data_export.splits import load_splits, make_splits
@@ -26,7 +26,7 @@ from environment.data_export.private_context import (
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_SOURCE = ROOT / "environment/data/unified"
-DEFAULT_OUTPUT = ROOT / "workspace/maestro_8b/stage2_da"
+DEFAULT_OUTPUT = ROOT / "workspace/maestro/stage2_da"
 SPLITS = ("train", "val", "test")
 
 REWARD_MODES = ("global",)
@@ -258,7 +258,7 @@ def prepare(*, source_dir: Path = DEFAULT_SOURCE,
     if source == output or source in output.parents:
         raise ValueError("Stage2 output must not overlap canonical source")
     if max_prompt_tokens is None:
-        from train_maestro_8b.policy.grpo_runtime import load_config
+        from train_maestro.policy.grpo_runtime import load_config
         max_prompt_tokens = load_config()["rollout"]["max_prompt_tokens"]
     if max_prompt_tokens < 1:
         raise ValueError("max_prompt_tokens must be positive")
@@ -384,7 +384,7 @@ def main(argv=None):
     p.add_argument("--no-progress", action="store_true")
     args = p.parse_args(argv)
     if args.max_prompt_tokens is None and args.config is not None:
-        from train_maestro_8b.policy.grpo_runtime import load_config
+        from train_maestro.policy.grpo_runtime import load_config
         args.max_prompt_tokens = load_config(args.config)["rollout"]["max_prompt_tokens"]
     print(json.dumps(prepare(
         source_dir=args.source_dir, output_dir=args.output_dir,
