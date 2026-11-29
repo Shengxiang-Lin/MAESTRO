@@ -52,6 +52,8 @@ def _signature(scenes: Path, reports: Path, *, max_scenes, sub_model,
     tracked = (
         "trajectory_builder.py", "action_author.py", "task_contract.py",
         "reasoning_fidelity.py", "o1_compat.py", "generate_turns.py",
+        "../../decision_supervision.py",
+        "../../untrusted/inspection/visible_claim_extraction.py",
         "../subagent/public_surface.py",
         "../../generate_question/execution/evidence_tools.py",
         "../../../orchestra/base_main_agent.py",
@@ -488,6 +490,9 @@ def generate_turns(
             row.get("action") == "delegate_task"
             and row.get("authoring", {}).get("mode", "").startswith("llm_reviewed")
             and bool(row.get("authoring", {}).get("naturalized_task_prose")) for row in private),
+        "delegate_prose_generation_modes": dict(Counter(
+            row.get("authoring", {}).get("prose_generation_mode", "original_reviewed")
+            for row in private if row.get("action") == "delegate_task")),
         "fully_llm_reviewed_scenes": len(episodes) - len(nonreviewed_scene_ids),
         "visible_answer_shortcuts": shortcut_count,
         "reasoning_fidelity_checked_delegate_turns": len(fidelity_rows),

@@ -20,3 +20,24 @@ checks the trusted history before injecting a latest-batch fault.
 
 The Main builder remains a testable internal Python function, but is not
 an independently configured production stage.
+
+## Contract-preserving Main prose recovery (v3)
+
+For versioned scenes, the final allowed Author attempt after unsuccessful
+naturalization uses the complete compiled local instruction and the original
+public handoff. A fresh reasoning-only draft and independent Critic review of
+both reasoning and compiled assignment are mandatory. The action retains the
+native reviewed mode for compatibility; private authoring metadata and summary
+separately record `compiled_reviewed_recovery`. No extra Author revision budget,
+no automatic pass and no replacement of a rejected complete episode by a template.
+Reasoning may explain conditional later work while the current task instruction
+stays within its output/source/key/condition contract. Multi-parent literal
+identifier witnesses are shared with the existing reasoning fidelity guard.
+
+Re-evaluate Main only on previous failures and deterministic accepted controls:
+
+    python -m environment.trusted.main.pilot_retry --batch-dir PATH --output-dir PATH/main_retest --controls 10
+
+This writes a separate selected scene bank and Main output, reuses the original
+reviewed reports, and leaves previous journals/publication unchanged. Do not
+combine old and new reference banks without replay validation.
