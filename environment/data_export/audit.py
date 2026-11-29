@@ -241,6 +241,9 @@ def audit_output(output_dir: Path, *, verify_manifest: bool = False,
         if "evidence_context" in manifest:
             from .evidence_context import verify
             verify(root, manifest)
+        if "decision_supervision" in manifest:
+            from .decision_supervision import verify as verify_supervision
+            verify_supervision(root, manifest)
     cases = read_jsonl(files["cases.jsonl"], progress=progress,
                        desc="Read base Cases")
     decisions = read_jsonl(files["decisions.jsonl"], progress=progress,

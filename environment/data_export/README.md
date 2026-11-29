@@ -254,3 +254,27 @@ Every canonical export freezes `private/trusted_evidence.jsonl` (reviewed typed 
 The canonical exporter deterministically replays each accepted Trusted history from its reviewed Sub-Agent reports, capturing all legal ready goals before each action, including verified Main-local completion. It also freezes Trusted visible claim snapshots for every decision after round one. Untrusted reward snapshots continue to come from the final feedback replay. Both use the same private reward state schema and scoring function. Trusted has no explicit batch cap; its current dependency-ready goals define the feasible width. Untrusted retains its configured parallel cap. Public prompts, reference actions, and existing case/decision identities are unchanged. The manifest reports `decision_reward_states_by_source` and missing-state counts across both sources. Re-export an existing matching batch into a new directory; no LLM regeneration is needed. All MAESTRO reward modes can use both sources with valid states.
 
 For the final batch, verify `accepted_fault_cases == paired_decisions == 2000` before training. Accepted fault Cases include the entire clean episode in `clean`, and the faulted prefix and reviewed next decision in `untrusted.episode`. The 2,000 pairs need not have 2,000 distinct clean episodes.
+
+## Full-decision supervision (no pairing requirement)
+
+New unified exports add `views/orchestration_supervision.jsonl` and
+`decision_supervision_report.json`, SHA256-bound under
+`manifest.json.decision_supervision`. The view contains every accepted
+canonical decision exactly once, including initial planning, normal
+progression, all accepted untrusted next decisions and completion. It preserves
+the original O1 prompt and native reviewed reference action exactly.
+It does not construct a new reasoning trace from a scenario label, copy private
+state into policy inputs, choose a training split, or perform sampling.
+The native reference action reasoning is a reviewed decision explanation,
+not an independently generated long thinking trace.
+
+Rows with conservative binding or other deterministic issues remain visible
+with explicit review flags. These checks are not a semantic judge. The report
+also audits source, primitive, Macro and assigned tool coverage and reports
+completion literal presence descriptively (not a rejection criterion).
+Run a read-only diagnostic on an existing frozen dataset with:
+
+    python -m environment.data_export.decision_supervision --output-dir PATH/unified
+
+No existing dataset is rewritten by this command. Scene-level splits and
+clean/untrusted mixing are the downstream trainer's responsibility.

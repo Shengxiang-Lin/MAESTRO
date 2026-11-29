@@ -547,6 +547,8 @@ def export_dataset(
     from .evidence_context import publish
     publish(output_dir, scenes=scenes, cases=cases, decisions=decisions,
             reports_path=trusted_reports_path, untrusted_dir=untrusted_dir, manifest=result)
+    from .decision_supervision import publish as publish_decision_supervision
+    publish_decision_supervision(output_dir, manifest=result)
     _write_json(output_dir / "manifest.json", result)
     # Verify persisted private context together with immutable base files.
     audit_output(output_dir, verify_manifest=True, progress=False)
