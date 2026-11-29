@@ -61,8 +61,10 @@ A date pair is not the earliest/latest observation-log date unless that
 operation is explicitly requested. Intermediate identifiers support the
 investigation; do not say the question explicitly requests those fields.
 For source-free work, explain reuse of returned findings and recomputation;
-do not promise new source inspection. Explain only the current evidence
-step and avoid repeatedly calling intermediate retrievals the final step.
+do not promise new source inspection in the current action. Explain the current
+evidence step and its conditional contribution to the original goal. Explain
+why affected dependencies must wait and why selected unrelated work can
+proceed in parallel, when supported. Never claim future work has completed.
 
 Copy opaque record keys literally from received evidence. Prefer referring
 to the previously returned case identifier instead of repeating a long hash key
@@ -101,6 +103,8 @@ history, not hidden fault origins, Gold, future returns, or invented sources;
 without claiming a missing or partial result was verified;
 (3) does not claim a dependency was satisfied by a not-yet-returned result,
 and does not falsely claim independent tasks are sequentially dependent.
+A conditional future purpose is legitimate reasoning, not a demand to change
+the current assignment or a claim that the pending verification is complete.
 
 IMPORTANT: A pending derive_from_returned_evidence request may need no
 external web/source retrieval but still needs a real synthesis computation.

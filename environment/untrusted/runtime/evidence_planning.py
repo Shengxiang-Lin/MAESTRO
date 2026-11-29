@@ -15,7 +15,26 @@ from environment.decision_supervision import uses_task_aware_supervision
 from environment.generate_question.execution.field_scope import repair_scope
 
 
-_IDENT = re.compile(r"\b(?:KEY[12]-\d+|MK-\d+|RK-\d+|Case-\d+|Entry-\d+)\b", re.I)
+_IDENT = re.compile(
+    r"\b(?:KEY[12]-[A-Za-z0-9]+|MK-[A-Za-z0-9]+|RK-[A-Za-z0-9]+|"
+    r"Case-\d+|Entry-\d+|Dossier-[A-Za-z0-9]+|PRJ-[A-Za-z0-9]+|"
+    r"ENT-[A-Za-z0-9]+|EVT-[A-Za-z0-9]+|OBS-[A-Za-z0-9]+)\b", re.I,
+)
+
+
+def evidence_handoff_context(task, reports):
+    """Preserve complete delivered parent groups; no truncated lookup keys."""
+    if not task["depends_on"]:
+        return "Use the original user question and the assigned source descriptions."
+    groups = []
+    for index, parent in enumerate(task["depends_on"], 1):
+        finish = (reports[parent].get("finish_result") or {})
+        groups.append(
+            f"Earlier returned group {index}. Previously returned result: "
+            + str(finish.get("result") or "")
+            + "; Sub-Agent summary: " + str(finish.get("summary") or "")
+        )
+    return "\n\n".join(groups)
 
 
 def _visible_identifiers(state, task: dict) -> list[str]:
@@ -155,8 +174,9 @@ def evidence_assignment(state, task_id: str, *, catalog: dict,
     better. One assignment can cover multiple field-level evidence needs.
     """
     task = state.tasks[task_id]
+    modern = uses_task_aware_supervision(state.scene)
     base = _assignment(task, catalog, state.public_reports,
-                       model_alias=model_alias)
+                       model_alias=model_alias, compile_contract=modern)
     fields = ", ".join(request["target_fields"])
     ids = ", ".join(request["known_identifiers"])
     operation = request["operation"]
@@ -237,7 +257,8 @@ def evidence_assignment(state, task_id: str, *, catalog: dict,
             objective += (" Prioritize checking this attribute in "
                           + candidate["source_id"]
                           + " using its assigned acquisition route.")
-    context = base["context"]
+    context = (evidence_handoff_context(task, state.public_reports)
+               if modern else base["context"])
     if ids:
         context += " Previously reported identifiers: " + ids + "."
     old_public = state.public_reports.get(task_id) or {}
@@ -296,11 +317,23 @@ def evidence_assignment(state, task_id: str, *, catalog: dict,
         if fields == "remaining_rows" else
         "Return precisely the requested evidence field(s): " + fields
     )
-    instruction = (
-        objective + " " + focus + ". "
-        + " ".join(derivation_instructions(task)) + " "
-        + base["target_instruction"]
-    )
+    if modern:
+        # The focus is not a reduced return schema. The compiled contract
+        # owns source/key/filter/join/compute obligations and full output.
+        focus = ("Evidence need: recover the complete remaining rows"
+                 if fields == "remaining_rows" else
+                 "Evidence need: address " + fields)
+        instruction = (
+            objective + " " + focus + ". "
+            + " ".join(derivation_instructions(task)) + " "
+            + base["target_instruction"]
+        )
+    else:
+        instruction = (
+            objective + " " + focus + ". "
+            + " ".join(derivation_instructions(task)) + " "
+            + base["target_instruction"]
+        )
     # v3 tool workflows may be long. Do not silently truncate the required
     # source/key/tool/output clauses at the tail of a repair instruction.
     if uses_task_aware_supervision(state.scene):
@@ -308,10 +341,8 @@ def evidence_assignment(state, task_id: str, *, catalog: dict,
         base["instruction_limit"] = 4500
     else:
         base["target_instruction"] = instruction[:1500]
-    base["context"] = (
-        context + " Current evidence need: "
-        + request["main_visible_justification"]
-    )[:3500]
+    context += " Current evidence need: " + request["main_visible_justification"]
+    base["context"] = context if modern else context[:3500]
     # Internal structured role marker: Main action output remains O1-only.
     # This makes the reasoning critic aware of the *requested* missing
     # evidence rather than the Macro's complete output schema.

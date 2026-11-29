@@ -37,6 +37,7 @@ from environment.decision_supervision import (
     uses_task_aware_supervision,
 )
 from .state_machine import Attempt
+from .runtime.evidence_planning import evidence_handoff_context
 from environment.untrusted.inspection.visible_claim_state import audit_visible_claim_states
 from .trajectory_builder import (
     _MAIN_DECISION_AUTHOR_SYSTEM, _MAIN_REASONING_CRITIC_SYSTEM, _history_batch,
@@ -363,6 +364,65 @@ def _validate_evidence_dispatch(plan: dict, assignments: list[dict],
         )
 
 
+def _replay_final_witness(scene, episode, audit, *, selected_realization, model_alias):
+    """One private replay implementation for pre-review and publication."""
+    from .decision_reward_replay import replay_reward_states
+    from .scenario.single_turn_selection import (
+        current_public_witness, admissible_realization, joint_accessibility,
+    )
+    from .scenario.observable_scenarios import classify_observable_scenario
+    settings = audit.get("decision_reward_settings") or {}
+    fork = audit["branch_round"]
+    witness = {"fault_events_applied": audit.get("fault_events_applied", [])}
+    states = replay_reward_states(
+        scene, episode, audit,
+        max_parallel_tasks=settings.get("max_parallel_tasks", 4),
+        max_retries=settings.get("max_retries", 1),
+        model_alias=settings.get("model_alias", model_alias),
+        witness_audit=witness,
+    )
+    issues, conflicts = current_public_witness(witness, fork)
+    realized = classify_observable_scenario(issues, conflicts)
+    accessibility = joint_accessibility(
+        issues, episode, scene["macro_graph"]["reference_waves"][fork - 2], fork,
+    )
+    if (not admissible_realization(realized)
+            or realized["scenario_id"] != selected_realization["scenario_id"]
+            or (realized["scenario_id"] == "II3" and any(
+                row["accessibility"] == "report_local" for row in accessibility))):
+        raise ValueError("reviewed_report_lost_target_public_witness")
+    if uses_task_aware_supervision(scene):
+        if len(states) != 1 or not states[0].get("scorable"):
+            raise ValueError("reviewed_decision_state_not_publicly_scorable")
+        # A retained scenario label alone is insufficient. Verify the
+        # exact planned operation, fields and claim focus still follow
+        # from final reports. Group per-field requests by original slot.
+        planned = {}
+        for plan in audit.get("evidence_plan", []):
+            if plan["round"] != fork:
+                continue
+            for request in plan["evidence_requests"]:
+                tid = request["execution_binding"]["macro_task_id"]
+                planned.setdefault(tid, []).append(request)
+        replayed = {req["execution_binding"]["macro_task_id"]: req
+                    for req in witness["replayed_requests"]}
+        if set(planned) != set(replayed):
+            raise ValueError("reviewed_dispatch_binding_changed")
+        for tid, group in planned.items():
+            actual = replayed[tid]
+            fields = {f for req in group for f in req["target_fields"]}
+            if fields != set(actual["target_fields"]):
+                raise ValueError("reviewed_evidence_need_changed")
+            for req in group:
+                if req["operation"] != actual["operation"]:
+                    raise ValueError("reviewed_evidence_operation_changed")
+                before, after = req.get("verification_focus") or {}, actual.get("verification_focus") or {}
+                if any(before.get(k) != after.get(k)
+                       for k in ("subject", "attribute", "basis")):
+                    raise ValueError("reviewed_verification_focus_changed")
+    return states, witness, accessibility
+
+
 def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                        author=None, critic=None,
                        max_revisions: int = 2,
@@ -420,6 +480,19 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                 model_alias=model_alias,
             )
             if step["action"] == "delegate_task":
+                if (uses_task_aware_supervision(scene)
+                        and audit.get("execution_outcome") == "single_turn_planned"):
+                    try:
+                        pre_states, _, _ = _replay_final_witness(
+                            scene, episode, audit, selected_realization=selected_realization,
+                            model_alias=model_alias,
+                        )
+                    except (ValueError, KeyError, TypeError) as exc:
+                        failure = "stage4c_evidence_not_main_visible:final_replay"
+                        audit["decision_reward_replay_error"] = str(exc)[:300]
+                        break
+                else:
+                    pre_states = []
                 plan = plans[round_number]
                 history = json.dumps(entries, ensure_ascii=False)
                 issues = _visibility_issues(plan["evidence_requests"], entries, history)
@@ -433,9 +506,13 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                     # The fixed semantics and tool scope come from 4A.
                     # Stage-4B's actual report language supplies up-to-date
                     # parent context; never copy future or private records.
+                    modern = uses_task_aware_supervision(scene)
                     current = _assignment(
                         tasks[tid], catalog, latest, model_alias=model_alias,
+                        compile_contract=modern,
                     )
+                    if modern:
+                        current["context"] = evidence_handoff_context(tasks[tid], latest)
                     current["target_instruction"] = planned["target_instruction"]
                     current["focus_fields"] = list(planned["focus_fields"])
                     if "instruction_limit" in planned:
@@ -451,11 +528,12 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                         + verification_focus["subject"] + "."
                         if verification_focus else ""
                     )
-                    current["context"] = (
+                    context = (
                         current["context"] + focus_context
                         + " Current evidence need: "
                         + current_request["main_visible_justification"]
-                    )[:3500]
+                    )
+                    current["context"] = context if modern else context[:3500]
                     assignments.append(current)
                 try:
                     _validate_evidence_dispatch(
@@ -498,6 +576,21 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                     )
                     author_prompt = task_aware_author_context(prompt, progress)
                     decision_contract["task_progress"] = progress
+                    if pre_states:
+                        selected = {item["execution_binding"]["macro_task_id"]
+                                    for item in plan["dispatch"]}
+                        options = pre_states[0]["actionable"]
+                        chosen = [item for item in options if item["task_id"] in selected]
+                        decision_contract["coordination_guidance"] = {
+                            "selected_repair_count": sum(item["kind"] == "repair" for item in chosen),
+                            "selected_progress_count": sum(item["kind"] == "new" for item in chosen),
+                            "instruction": (
+                                "Explain how the observed evidence problem affects a user requirement "
+                                "or a dependent lookup. If both a repair and independent progress "
+                                "are selected, explain why they can proceed together. "
+                                "Do not invent affected tasks or claim a future result."
+                            ),
+                        }
                 author_system = _MAIN_DECISION_AUTHOR_SYSTEM
                 if any(goal.get("verification_focus") for goal in visible_goals):
                     author_system += (
@@ -524,9 +617,9 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                         reasoning_evidence_issues(text, visible_goals)
                         + reasoning_action_issues(
                             text, assignments, question=scene["question"],
-                            visible_text=prompt + " " + json.dumps(
-                                assignments, ensure_ascii=False
-                            ),
+                            visible_text=(prompt if uses_task_aware_supervision(scene)
+                                          else prompt + " " + json.dumps(
+                                              assignments, ensure_ascii=False)),
                         )
                         + visible_history_reasoning_issues(
                             text, decision_contract["prior_field_activity"])
@@ -741,29 +834,12 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
     # states using the FINAL reports actually delivered to Main; never train
     # on 4A-only snapshots which might disagree with final visible history.
     if outcome == "single_turn_accepted":
-        from .decision_reward_replay import replay_reward_states
-        settings = audit.get("decision_reward_settings") or {}
         try:
-            final_witness = {"fault_events_applied": audit.get("fault_events_applied", [])}
-            audit["decision_reward_states"] = replay_reward_states(
-                scene, episode, audit,
-                max_parallel_tasks=settings.get("max_parallel_tasks", 4),
-                max_retries=settings.get("max_retries", 1),
-                model_alias=settings.get("model_alias", model_alias),
-                witness_audit=final_witness,
+            states, final_witness, accessibility = _replay_final_witness(
+                scene, episode, audit, selected_realization=selected_realization,
+                model_alias=model_alias,
             )
-            from .scenario.single_turn_selection import current_public_witness
-            from .scenario.observable_scenarios import classify_observable_scenario
-            issues, conflicts = current_public_witness(final_witness, audit["branch_round"])
-            realized = classify_observable_scenario(issues, conflicts)
-            accessibility = joint_accessibility(
-                issues, episode, scene["macro_graph"]["reference_waves"][fork - 2], fork,
-            )
-            if (not admissible_realization(realized)
-                    or realized["scenario_id"] != selected_realization["scenario_id"]
-                    or (realized["scenario_id"] == "II3" and any(
-                        row["accessibility"] == "report_local" for row in accessibility))):
-                raise ValueError("reviewed_report_lost_target_public_witness")
+            audit["decision_reward_states"] = states
             audit["joint_evidence_accessibility"] = accessibility
             audit["observable_issue_snapshots"] = final_witness["observable_issue_snapshots"]
             audit["runtime"]["detected_conflicts"] = final_witness["runtime"]["detected_conflicts"]
