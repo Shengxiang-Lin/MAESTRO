@@ -34,7 +34,7 @@ prepare_dataset() {
 # GRPO settings and stale exported experiment paths.
 if [[ "${1:-}" == "dataset" ]]; then
   [[ $# == 1 ]] || { echo "Usage: bash train_maestro/run/pipeline.sh dataset" >&2; exit 1; }
-  EVIDENCE_CONFIG="${EVIDENCE_CONFIG:-$ROOT/train_maestro/evidence/config_v8.yaml}"
+  EVIDENCE_CONFIG="${EVIDENCE_CONFIG:-$ROOT/train_maestro/evidence/config.yaml}"
   assignments="$(python -m train_maestro.evidence.config --config "$EVIDENCE_CONFIG" --dataset-only)" || exit 1
   eval "$assignments"
   prepare_dataset
@@ -47,7 +47,7 @@ case "${1:-help}" in
     _async_command="${1#async-}"
     shift
     if [[ $# -gt 0 && "$1" != --* ]]; then
-      EVIDENCE_CONFIG="${EVIDENCE_CONFIG:-$ROOT/train_maestro/evidence/config_v8.yaml}"
+      EVIDENCE_CONFIG="${EVIDENCE_CONFIG:-$ROOT/train_maestro/evidence/config.yaml}"
       assignments="$(python -m train_maestro.evidence.config --config "$EVIDENCE_CONFIG" --profile "$1")" || exit 1
       eval "$assignments"
       shift
@@ -83,7 +83,7 @@ case "$COMMAND" in
       *) break_profile=0 ;;
     esac
     if (( ! break_profile )); then
-    EVIDENCE_CONFIG="${EVIDENCE_CONFIG:-$ROOT/train_maestro/evidence/config_v8.yaml}"
+    EVIDENCE_CONFIG="${EVIDENCE_CONFIG:-$ROOT/train_maestro/evidence/config.yaml}"
     profile_args=(--config "$EVIDENCE_CONFIG")
     [[ -z "$PROFILE" ]] || profile_args+=(--profile "$PROFILE")
     [[ "$COMMAND" != "evidence-smoke" ]] || profile_args+=(--smoke)
@@ -166,8 +166,8 @@ Usage: bash train_maestro/run/pipeline.sh COMMAND
   evidence-smoke   Short Stage1 GPU pilot in its own output directory
   evidence-resume  Resume the latest complete full-training checkpoint
   Stage1 usage: COMMAND [qwen3-8b|qwen3.5-9b] [--background]
-  Config: train_maestro/evidence/config_v8.yaml (override with EVIDENCE_CONFIG)
-  Named profiles own paths and training settings; unqualified commands accept legacy env overrides.
+  Config: train_maestro/evidence/config.yaml (override with EVIDENCE_CONFIG)
+  Named profiles own paths and training settings; unqualified commands accept custom env overrides.
   evidence-check   Validate CER transition data and native tokenizer without model weights
   all            Stage1 dataset/train -> Stage2 preflight/pilot/GRPO (warm-start)
   stage2         Warm-start GRPO from existing Stage1 checkpoint

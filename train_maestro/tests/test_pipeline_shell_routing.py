@@ -14,7 +14,7 @@ PIPELINE = ROOT / "train_maestro/run/pipeline.sh"
 
 
 class PipelineShellRoutingTests(unittest.TestCase):
-    def test_named_profiles_and_legacy_config(self):
+    def test_named_profiles_and_custom_config(self):
         import yaml
         from train_maestro.evidence.config import DEFAULT_CONFIG, load_config, profile_values
         cfg = load_config()

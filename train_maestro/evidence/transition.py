@@ -8,7 +8,7 @@ TARGET_TYPE = "deterministic_evidence_transition_with_validated_continuation"
 OPAQUE = re.compile(r"\b(?:Dossier|EVT|ENT|PRJ|Case|Entry|MK|RK|KEY[12])-[A-Za-z0-9_-]+\b", re.I)
 CONTROL = re.compile(r"<(?:/?think>|[|])")
 
-def transition_text(*, side, scenario, evidence, question, instruction, semantic, basis):
+def build_transition_targets(*, side, scenario, evidence, question, instruction, semantic, basis):
     """Use public assignment/question and the already verified local implication.
     Clean is not synonymous with verified; never infer global sufficiency.
     """
@@ -44,7 +44,7 @@ def transition_text(*, side, scenario, evidence, question, instruction, semantic
     return (f"The delivered statement provides the reported support for {scope}.",
             "Assess remaining requirements separately; this handoff alone does not establish global completion.")
 
-def validated_action(decision, label, *, side):
+def validate_reference_action(decision, label, *, side):
     """Decision-time contract filter, not a full semantic proof of free text.
     Do not copy oracle reasoning; completion needs a literal visible answer.
     """
@@ -92,9 +92,9 @@ def validated_action(decision, label, *, side):
         return None, "nonpublic_action_identifier"
     return {"action": ref["action"], "reasoning": reasoning, "params": params}, "validated_reference"
 
-def enrich_side(current, *, decision, label, side, scenario, instruction, semantic, basis):
-    impact, readiness = transition_text(side=side, scenario=scenario, evidence=current["implication"],
+def attach_transition_targets(current, *, decision, label, side, scenario, instruction, semantic, basis):
+    impact, readiness = build_transition_targets(side=side, scenario=scenario, evidence=current["implication"],
         question=decision["question"], instruction=instruction, semantic=semantic, basis=basis)
-    action, reason = validated_action(decision, label, side=side)
+    action, reason = validate_reference_action(decision, label, side=side)
     current.update(task_impact=impact, decision_readiness=readiness, continuation_action=action)
     return reason

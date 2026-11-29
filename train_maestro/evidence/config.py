@@ -10,7 +10,7 @@ import yaml
 
 from train_maestro.policy import grpo_runtime as runtime
 
-DEFAULT_CONFIG = Path(__file__).with_name("config_v8.yaml")
+DEFAULT_CONFIG = Path(__file__).with_name("config.yaml")
 
 # Python CLI field -> existing environment override.
 TRAINING_OPTIONS = {

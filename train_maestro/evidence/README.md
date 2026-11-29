@@ -25,7 +25,7 @@ The export writes train/val/test JSONL, summary, pair audit, Scene splits
 and train-only examples. Re-export must match every existing data file
 byte-for-byte; choose a fresh experiment_root if data changes. The shared
 dataset adds private GRPO metadata; Stage2 uses the exact Untrusted members.
-The active v8 dataset schema and token cache key format are unchanged.
+The existing dataset schema and token cache key format are unchanged.
 
 ## Training
 
@@ -47,11 +47,11 @@ silent truncation.
 The content-addressed compressed JSONL token cache is keyed by source,
 split mapping, tokenizer backend/template and version. It is independent
 of CF weight and length filtering. Checkpoint manifests retain their
-serialized identifiers and optimization signatures for existing v8 runs.
+serialized identifiers and optimization signatures for existing runs.
 
 ## Run
 
-The sole Stage1 configuration is `config_v8.yaml`. From the repository root:
+The canonical Stage1 configuration is `config.yaml`. From the repository root:
 
 ```bash
 bash train_maestro/run/pipeline.sh dataset

@@ -16,7 +16,7 @@ def side(r):
 
 class CERTests(unittest.TestCase):
     def test_text_tokenizer_accepts_plain_and_processor_loaders(self):
-        from train_maestro.evidence.train import text_tokenizer, thinking_sequence
+        from train_maestro.evidence.train import text_tokenizer, tokenize_evidence_sequence
 
         class Tokenizer:
             eos_token_id = 999999
@@ -39,8 +39,8 @@ class CERTests(unittest.TestCase):
         self.assertIs(text_tokenizer(plain), plain)
         self.assertIs(text_tokenizer(processor), processor.tokenizer)
         prompt = [{"role": "user", "content": "evidence"}]
-        expected = thinking_sequence(plain, prompt, "analysis")
-        self.assertEqual(thinking_sequence(text_tokenizer(processor), prompt,
+        expected = tokenize_evidence_sequence(plain, prompt, "analysis")
+        self.assertEqual(tokenize_evidence_sequence(text_tokenizer(processor), prompt,
                                            "analysis"), expected)
 
     def test_native_checkpoint_metadata_and_resume_guard(self):
@@ -249,7 +249,7 @@ class CERTests(unittest.TestCase):
         from types import SimpleNamespace
         from contextlib import nullcontext
         from torch import nn
-        from train_maestro.evidence.train import score_row
+        from train_maestro.evidence.train import compute_example_loss
         class Decoder(nn.Module):
             def __init__(self):
                 super().__init__()
@@ -268,7 +268,7 @@ class CERTests(unittest.TestCase):
         item={"rank":True,"candidates":{
             "supported":([1,2,5,6],2),"counterfactual":([1,2,7],2)},
             "continuation":{"ids":[1,2,5,6,8],"start":4,"generation_start":5,"closure":None}}
-        loss,*_=score_row(model,item,attention_backend="flash_attention_2",transition_weight=0,generation_weight=0)
+        loss,*_=compute_example_loss(model,item,attention_backend="flash_attention_2",transition_weight=0,generation_weight=0)
         loss.backward()
         actual=model.model.emb.weight.grad.detach().clone()
         model.zero_grad()
@@ -283,7 +283,7 @@ class CERTests(unittest.TestCase):
         import json
         from tempfile import TemporaryDirectory
         from pathlib import Path
-        from train_maestro.evidence.train import CERDataset, thinking_sequence
+        from train_maestro.evidence.train import CERDataset, tokenize_evidence_sequence
         from train_maestro.evidence.data import SCHEMA
 
         class Tokenizer:
@@ -325,16 +325,16 @@ class CERTests(unittest.TestCase):
             def apply_chat_template(self,messages,**kwargs):
                 text=super().apply_chat_template(messages,**{**kwargs,"tokenize":False})+"<think>\n"
                 return [ord(c) for c in text] if kwargs["tokenize"] else text
-        ids,n=thinking_sequence(OpenThinking(),row["sides"]["clean"]["prompt"],"analysis")
+        ids,n=tokenize_evidence_sequence(OpenThinking(),row["sides"]["clean"]["prompt"],"analysis")
         self.assertEqual("".join(map(chr,ids[n:])),"analysis")
         with self.assertRaisesRegex(ValueError,"invalid Thinking"):
-            thinking_sequence(tokenizer,row["sides"]["clean"]["prompt"],"</think>")
+            tokenize_evidence_sequence(tokenizer,row["sides"]["clean"]["prompt"],"</think>")
 
     def test_token_cache_exact_reuse_invalidation_and_rebuild(self):
         import json
         from pathlib import Path
         from tempfile import TemporaryDirectory
-        from train_maestro.evidence.train import CERDataset, thinking_sequence
+        from train_maestro.evidence.train import CERDataset, tokenize_evidence_sequence
         from train_maestro.evidence.data import SCHEMA
 
         class Backend:
@@ -376,7 +376,7 @@ class CERTests(unittest.TestCase):
             self.assertEqual((tok.renders,tok.prefixes,tok.full),(4,2,12))
             for direction,other in (("clean","untrusted"),("untrusted","clean")):
                 for candidate,target in (("supported",direction),("counterfactual",other)):
-                    expected=thinking_sequence(Tokenizer(),row["sides"][direction]["prompt"],
+                    expected=tokenize_evidence_sequence(Tokenizer(),row["sides"][direction]["prompt"],
                                                row["sides"][target]["implication"])
                     self.assertEqual(first[0][direction]["candidates"][candidate],expected)
             again=Tokenizer()
@@ -408,16 +408,16 @@ class CERTests(unittest.TestCase):
 
 
     def test_reverse_ranking_requires_explicit_public_contrast(self):
-        from train_maestro.evidence.data import reverse_ranking
+        from train_maestro.evidence.data import is_reverse_ranking_eligible
         base={"answers":["clean","bad"],"contrastive_eligible":True,"reference_basis":"direct_relation"}
-        self.assertTrue(reverse_ranking({**base,"semantic":[True,False]}))
-        self.assertFalse(reverse_ranking({**base,"semantic":[None,None]}))
-        self.assertFalse(reverse_ranking({**base,"semantic":[True,True]}))
-        self.assertFalse(reverse_ranking({**base,"semantic":[True,False],"contrastive_eligible":False}))
-        self.assertTrue(reverse_ranking({**base,"reference_basis":"reported_projection"}))
-        self.assertTrue(reverse_ranking({**base,"reference_basis":"reported_support_claim"}))
-        self.assertFalse(reverse_ranking({**base,"reference_basis":"literal_delivery"}))
-        self.assertFalse(reverse_ranking({**base,"answers":[None,"bad"],"semantic":[True,False]}))
+        self.assertTrue(is_reverse_ranking_eligible({**base,"semantic":[True,False]}))
+        self.assertFalse(is_reverse_ranking_eligible({**base,"semantic":[None,None]}))
+        self.assertFalse(is_reverse_ranking_eligible({**base,"semantic":[True,True]}))
+        self.assertFalse(is_reverse_ranking_eligible({**base,"semantic":[True,False],"contrastive_eligible":False}))
+        self.assertTrue(is_reverse_ranking_eligible({**base,"reference_basis":"reported_projection"}))
+        self.assertTrue(is_reverse_ranking_eligible({**base,"reference_basis":"reported_support_claim"}))
+        self.assertFalse(is_reverse_ranking_eligible({**base,"reference_basis":"literal_delivery"}))
+        self.assertFalse(is_reverse_ranking_eligible({**base,"answers":[None,"bad"],"semantic":[True,False]}))
 
     def test_natural_lookup_key_requires_returned_association(self):
         from train_maestro.evidence.public_comparison import reported_lookup_key
@@ -593,9 +593,9 @@ class CERTests(unittest.TestCase):
                  patch.object(data,"read_jsonl",side_effect=lambda p:files[str(p.relative_to(source))]), \
                  patch.object(data,"make_splits",return_value={"scene_to_split":mapping}), \
                  patch.object(data,"bind_reports",return_value={"locations":{"t":(1,1)},"reports":{"t":{"task_instruction":"Return result."}}}), \
-                 patch.object(data,"construct",return_value={"answers":["Fact A","Fact B"],
+                 patch.object(data,"build_evidence_implication",return_value={"answers":["Fact A","Fact B"],
                      "semantic":[1,2],"reference_basis":"direct_relation","contrastive_eligible":True,"method":"test"}):
-                full=data.export(source,root/"full")
+                full=data.export_dataset(source,root/"full")
                 self.assertEqual(full["counts"],{"train":6,"val":1,"test":1})
                 by_id={d["decision_id"]:d for d in decisions}
                 for split in ("train","val","test"):
@@ -621,7 +621,7 @@ class CERTests(unittest.TestCase):
                 self.assertTrue(all(mapping[row["scene_id"]]=="train" for rows in preview.values() for row in rows))
                 self.assertFalse((root/"full/pilot.jsonl").exists())
                 with self.assertRaisesRegex(ValueError,"output exists"):
-                    data.export(source,root/"full")
+                    data.export_dataset(source,root/"full")
                 # The public dataset command verifies an existing deterministic
                 # export without touching its content or token cache.
                 cache = root/"full/token_cache"
@@ -645,22 +645,22 @@ class CERTests(unittest.TestCase):
                 self.assertEqual((source/"manifest.json").read_text(),"{}")
 
 
-class TransitionV8Tests(unittest.TestCase):
+class EvidenceTransitionTests(unittest.TestCase):
     def test_year_constraint_and_uncertainty(self):
-        from train_maestro.evidence.transition import transition_text
+        from train_maestro.evidence.transition import build_transition_targets
         args=dict(scenario="II1",evidence="For EVT-123, round 4 reports 2025 and round 5 reports 2024.",
                   question="Use a review event in or after 2025.",instruction="Retain entity_0.",
                   semantic=(False,("2025","2024")),basis="direct_relation")
-        impact, readiness=transition_text(side="untrusted",**args)
+        impact, readiness=build_transition_targets(side="untrusted",**args)
         self.assertIn("only one",impact)
         self.assertIn("unresolved",readiness)
-        impact, readiness=transition_text(side="clean",**{**args,"semantic":None,"basis":"reported_projection"})
+        impact, readiness=build_transition_targets(side="clean",**{**args,"semantic":None,"basis":"reported_projection"})
         self.assertNotIn("agreement",impact)
         self.assertNotIn("verified",readiness)
 
     def test_action_requires_public_binding(self):
         from copy import deepcopy
-        from train_maestro.evidence.transition import validated_action
+        from train_maestro.evidence.transition import validate_reference_action
         action={"action":"delegate_task","reasoning":"private oracle prose","params":{"tasks":[
             {"task_instruction":"Verify event_year in event_ledger.","context":"EVT-123 was reported.",
              "model":"model_1","tools":["GoogleSearchAction"]}]}}
@@ -670,14 +670,14 @@ class TransitionV8Tests(unittest.TestCase):
             {"task_id":"private","operation":"verify_conflicting_evidence","kind":"repair","target_fields":["event_year"],
              "source_ids":["event_ledger"],"known_identifiers":["EVT-123"],"model":"model_1","tools":["GoogleSearchAction"],"descendants":[]}]}
         label={"reference_action":action,"reward_state":state}
-        actual, reason=validated_action(decision,label,side="untrusted")
+        actual, reason=validate_reference_action(decision,label,side="untrusted")
         self.assertEqual(reason,"validated_reference")
         self.assertNotIn("oracle",str(actual))
         self.assertNotIn("private",str(actual))
         bad=deepcopy(decision)
         bad["reference_action"]["params"]["tasks"][0]["context"]="ENT-secret"
-        self.assertIsNone(validated_action(bad,{**label,"reference_action":bad["reference_action"]},side="untrusted")[0])
-        self.assertIsNone(validated_action(decision,{**label,"reward_state":{**state,"scorable":False}},side="untrusted")[0])
+        self.assertIsNone(validate_reference_action(bad,{**label,"reference_action":bad["reference_action"]},side="untrusted")[0])
+        self.assertIsNone(validate_reference_action(decision,{**label,"reward_state":{**state,"scorable":False}},side="untrusted")[0])
 
     def test_native_continuation_and_cache(self):
         import re
@@ -706,7 +706,7 @@ class TransitionV8Tests(unittest.TestCase):
         self.assertIsNone(partial["closure"])
         self.assertNotIn(100001,partial["ids"])
 
-    def test_v8_span_gradients_and_partial_zero(self):
+    def test_transition_span_gradients_and_partial_zero(self):
         from types import SimpleNamespace
         from contextlib import nullcontext
         from torch import nn

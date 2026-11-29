@@ -14,13 +14,13 @@ from environment.data_export.evidence_context import verify as verify_evidence_c
 from environment.data_export.source_io import read_jsonl
 from environment.data_export.splits import make_splits, load_splits
 from .grounding import bind_reports, original_prompt, valid_implication
-from .implication import construct
+from .implication import build_evidence_implication
 
-from .transition import SCHEMA, TARGET_TYPE, enrich_side
+from .transition import SCHEMA, TARGET_TYPE, attach_transition_targets
 
 
 
-def reverse_ranking(example):
+def is_reverse_ranking_eligible(example):
     """Only reverse a verified public incompatibility, never detector silence.
 
     Explicit unequal semantic values and distinct delivered projections
@@ -39,7 +39,7 @@ def reverse_ranking(example):
     return basis in {"reported_projection", "reported_support_claim"}
 
 
-def export(source, output, *, seed=17, split_map=None):
+def export_dataset(source, output, *, seed=17, split_map=None):
     schema = SCHEMA
     source, output = Path(source), Path(output)
     if output.resolve() == source.resolve() or source.resolve() in output.resolve().parents:
@@ -117,7 +117,7 @@ def export(source, output, *, seed=17, split_map=None):
         if any(side["locations"].get(ref["task_id"], (None,))[0] != ref.get("round")
                for side in sides for issue in issues for ref in issue.get("report_refs", [])):
             reject("witness_reference_mismatch"); continue
-        ex = construct(sides, scene, tid, issues, snapshots[(cid, rnd)], scenario)
+        ex = build_evidence_implication(sides, scene, tid, issues, snapshots[(cid, rnd)], scenario)
         if not ex or not ex["answers"][1]:
             reject("no_verified_implication")
             continue
@@ -130,7 +130,7 @@ def export(source, output, *, seed=17, split_map=None):
             continue
         ranking = bool(ex["contrastive_eligible"] and clean_answer != untrusted_answer)
         basis = ex.get("reference_basis", "unresolved")
-        reverse = reverse_ranking(ex)
+        reverse = is_reverse_ranking_eligible(ex)
         refs = sorted({sides[0]["locations"][r["task_id"]] for i in issues for r in i.get("report_refs", [])})
         # Bind the local statement to its visible report(s), not a hidden macro ID.
         # The shared locator is target text only; the input stays the original O1 prompt.
@@ -146,7 +146,7 @@ def export(source, output, *, seed=17, split_map=None):
                          "witness_report_refs": refs}}
         for index, (side, decision) in enumerate((("clean", dc), ("untrusted", du))):
             current = row["sides"][side]
-            reason = enrich_side(current, decision=decision, label=labels.get(decision["decision_id"]),
+            reason = attach_transition_targets(current, decision=decision, label=labels.get(decision["decision_id"]),
                 side=side, scenario=scenario, instruction=sides[index]["reports"][tid]["task_instruction"],
                 semantic=ex.get("semantic", (None, None))[index], basis=basis)
             row["audit"][side + "_continuation"] = reason
@@ -209,7 +209,7 @@ def prepare_dataset(source, output, *, seed=17, split_map=None):
     if output == source or source in output.parents:
         raise ValueError("output_must_be_outside_frozen_unified")
     if not output.exists() or (output.is_dir() and not any(output.iterdir())):
-        summary = export(source, output, seed=seed, split_map=split_map)
+        summary = export_dataset(source, output, seed=seed, split_map=split_map)
         print(f"[MAESTRO/Stage1] Prepared dataset: {output}", flush=True)
         return summary
     if not output.is_dir():
@@ -217,16 +217,16 @@ def prepare_dataset(source, output, *, seed=17, split_map=None):
     missing = [name for name in DATA_FILES if not (output / name).is_file()]
     if missing:
         raise ValueError(f"Existing dataset is incomplete at {output}: {', '.join(missing)}; "
-                         "choose a fresh experiment_root in evidence/config_v8.yaml")
+                         "choose a fresh experiment_root in evidence/config.yaml")
     print(f"[MAESTRO/Stage1] Checking existing dataset against deterministic export: {output}", flush=True)
     with TemporaryDirectory(prefix=".cer-verify-", dir=output.parent) as folder:
         candidate = Path(folder) / "dataset"
-        summary = export(source, candidate, seed=seed, split_map=split_map)
+        summary = export_dataset(source, candidate, seed=seed, split_map=split_map)
         changed = [name for name in DATA_FILES
                    if not cmp(output / name, candidate / name, shallow=False)]
         if changed:
             raise ValueError(f"Existing dataset differs at {output}: {', '.join(changed)}; "
-                             "choose a fresh experiment_root in evidence/config_v8.yaml; "
+                             "choose a fresh experiment_root in evidence/config.yaml; "
                              "existing files were not changed")
     print(f"[MAESTRO/Stage1] Reusing verified dataset: {output}", flush=True)
     return summary

@@ -87,6 +87,6 @@ memory and distributed paths require real GPU validation.
     python -m train_maestro.data.audit_rewards --input workspace/maestro/checkpoints/stage2-global-v8-async-pilot
     python -m train_maestro.data.audit_judge_usage --cache workspace/maestro/checkpoints/stage2-global-v8-async-pilot/judge_cache_v8.jsonl
 
-Stage1 experiment defaults and model profiles live in `evidence/config_v8.yaml`;
+Stage1 experiment defaults and model profiles live in `evidence/config.yaml`;
 use `run/pipeline.sh evidence-train PROFILE --background` for automatic paths
 and log naming. See [run instructions](run/README.md).
