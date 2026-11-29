@@ -50,12 +50,33 @@ def task_progress(scene: dict, delivered: dict, selected_ids: list[str],
         if tid not in tasks or tid not in selected_ids:
             raise ValueError("decision_progress_request_outside_dispatch")
         requested.setdefault(tid, []).append(req)
+    from environment.untrusted.inspection.visible_claim_extraction import extract_visible_claims
     handoffs = []
     for tid, report in delivered.items():
         finish = report.get("finish_result") or {}
         value = finish.get("result")
+        fields = list(tasks[tid]["outputs"]["typed_relation"])
+        sources = tasks[tid]["source_ids"]
+        claims, parse = extract_visible_claims(
+            report, output_fields=fields,
+            source_id=sources[0] if len(sources) == 1 else None,
+        )
+        # The parser abstains on unsupported prose. Its coverage is not
+        # evidence of a missing field. Do not expose private provenance or
+        # treat a reported value as verified truth.
+        explicit = [{
+            k: item[k] for k in ("subject", "attribute", "value", "surface")
+        } for item in claims]
+        recognized = {item["original_field"] for item in claims
+                      if item.get("surface") == "result"}
         handoffs.append({
-            "requested_fields": list(tasks[tid]["outputs"]["typed_relation"]),
+            "requested_fields": fields,
+            "explicit_reported_claims": explicit[:24],
+            "explicit_claim_count": len(explicit),
+            "claim_excerpt_truncated": len(explicit) > 24,
+            "claim_parse_mode": parse["parse_mode"],
+            "recognized_result_fields": sorted(set(fields) & recognized),
+            "unparsed_or_unobserved_requested_fields": sorted(set(fields) - recognized),
             "reported_status": finish.get("status"),
             "nonempty_result": isinstance(value, str) and bool(value.strip()),
         })
@@ -115,6 +136,10 @@ def author_context(prompt: str, progress: dict) -> str:
         + json.dumps(progress, ensure_ascii=False)
         + "\nWrite a concise decision explanation tied to the original user goal. "
         "Distinguish requested fields from actual delivered findings. "
+        "Parsed claims are reported assertions, not independently verified facts. "
+        "A field unrecognized by the conservative parser is NOT necessarily missing; "
+        "read the original report before asserting absence. "
+        "A truncated claim excerpt is not the entire report. "
         "Identify what the existing reports support, what is still needed, "
         "and why the current action advances the original question. "
         "When a report has a visible issue, explain its concrete consequence "
