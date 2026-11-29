@@ -42,7 +42,6 @@ training:
 
 data:
   split_seed: 17
-  variant: v8
 
 smoke:
   max_steps: 20

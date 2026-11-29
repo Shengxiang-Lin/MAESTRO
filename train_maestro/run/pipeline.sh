@@ -24,7 +24,6 @@ cd "$ROOT"
 prepare_dataset() {
   local extra=()
   if [[ -n "$DA_SPLIT_MAP" ]]; then extra+=(--split-map "$DA_SPLIT_MAP"); fi
-  if [[ "${EVIDENCE_VARIANT:-v7}" != v7 ]]; then extra+=(--variant "$EVIDENCE_VARIANT"); fi
   printf '[MAESTRO/Dataset] Source: %s\n[MAESTRO/Dataset] Output: %s\n' "$DA_UNIFIED_DIR" "$EVIDENCE_DATA"
   python -m train_maestro.data.shared \
     --source-dir "$DA_UNIFIED_DIR" --output-dir "$EVIDENCE_DATA" \
@@ -35,7 +34,7 @@ prepare_dataset() {
 # GRPO settings and stale exported experiment paths.
 if [[ "${1:-}" == "dataset" ]]; then
   [[ $# == 1 ]] || { echo "Usage: bash train_maestro/run/pipeline.sh dataset" >&2; exit 1; }
-  EVIDENCE_CONFIG="${EVIDENCE_CONFIG:-$ROOT/train_maestro/evidence/config.yaml}"
+  EVIDENCE_CONFIG="${EVIDENCE_CONFIG:-$ROOT/train_maestro/evidence/config_v8.yaml}"
   assignments="$(python -m train_maestro.evidence.config --config "$EVIDENCE_CONFIG" --dataset-only)" || exit 1
   eval "$assignments"
   prepare_dataset
@@ -48,7 +47,7 @@ case "${1:-help}" in
     _async_command="${1#async-}"
     shift
     if [[ $# -gt 0 && "$1" != --* ]]; then
-      EVIDENCE_CONFIG="${EVIDENCE_CONFIG:-$ROOT/train_maestro/evidence/config.yaml}"
+      EVIDENCE_CONFIG="${EVIDENCE_CONFIG:-$ROOT/train_maestro/evidence/config_v8.yaml}"
       assignments="$(python -m train_maestro.evidence.config --config "$EVIDENCE_CONFIG" --profile "$1")" || exit 1
       eval "$assignments"
       shift
@@ -84,7 +83,7 @@ case "$COMMAND" in
       *) break_profile=0 ;;
     esac
     if (( ! break_profile )); then
-    EVIDENCE_CONFIG="${EVIDENCE_CONFIG:-$ROOT/train_maestro/evidence/config.yaml}"
+    EVIDENCE_CONFIG="${EVIDENCE_CONFIG:-$ROOT/train_maestro/evidence/config_v8.yaml}"
     profile_args=(--config "$EVIDENCE_CONFIG")
     [[ -z "$PROFILE" ]] || profile_args+=(--profile "$PROFILE")
     [[ "$COMMAND" != "evidence-smoke" ]] || profile_args+=(--smoke)
@@ -163,13 +162,13 @@ usage() {
   cat <<'EOF'
 Usage: bash train_maestro/run/pipeline.sh COMMAND
   dataset          Prepare/verify one shared SFT + GRPO dataset (no model profile)
-  evidence-train   Evidence Thinking SFT + counterfactual ranking LoRA
+  evidence-train   Evidence-to-action SFT + counterfactual ranking LoRA
   evidence-smoke   Short Stage1 GPU pilot in its own output directory
   evidence-resume  Resume the latest complete full-training checkpoint
   Stage1 usage: COMMAND [qwen3-8b|qwen3.5-9b] [--background]
-  Config: train_maestro/evidence/config.yaml (override with EVIDENCE_CONFIG)
+  Config: train_maestro/evidence/config_v8.yaml (override with EVIDENCE_CONFIG)
   Named profiles own paths and training settings; unqualified commands accept legacy env overrides.
-  evidence-check   Validate v7 data and native tokenizer without model weights
+  evidence-check   Validate CER transition data and native tokenizer without model weights
   all            Stage1 dataset/train -> Stage2 preflight/pilot/GRPO (warm-start)
   stage2         Warm-start GRPO from existing Stage1 checkpoint
   serve-vllm     Start dedicated rollout server in foreground (manual mode)
@@ -204,8 +203,7 @@ evidence_train() {
     extra+=(--resume_from_checkpoint "$EVIDENCE_RESUME_FROM")
   fi
   if [[ "$EVIDENCE_BF16_FULL" == "1" ]]; then extra+=(--bf16_full); else extra+=(--load_in_4bit); fi
-  if [[ -n "${EVIDENCE_TRANSITION_WEIGHT:-}" ]]; then extra+=(--transition_weight "$EVIDENCE_TRANSITION_WEIGHT"); fi
-  if [[ -n "${EVIDENCE_GENERATION_WEIGHT:-}" ]]; then extra+=(--generation_weight "$EVIDENCE_GENERATION_WEIGHT"); fi
+  extra+=(--transition_weight "$EVIDENCE_TRANSITION_WEIGHT" --generation_weight "$EVIDENCE_GENERATION_WEIGHT")
   local stage1_env=()
   if [[ -n "${EVIDENCE_UNSLOTH_BLOCK_COMPILE:-}" ]]; then
     stage1_env+=("UNSLOTH_BLOCK_COMPILE=$EVIDENCE_UNSLOTH_BLOCK_COMPILE")

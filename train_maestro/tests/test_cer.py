@@ -266,8 +266,9 @@ class CERTests(unittest.TestCase):
                 return self
         model=Toy()
         item={"rank":True,"candidates":{
-            "supported":([1,2,5,6],2),"counterfactual":([1,2,7],2)}}
-        loss,*_=score_row(model,item,attention_backend="flash_attention_2")
+            "supported":([1,2,5,6],2),"counterfactual":([1,2,7],2)},
+            "continuation":{"ids":[1,2,5,6,8],"start":4,"generation_start":5,"closure":None}}
+        loss,*_=score_row(model,item,attention_backend="flash_attention_2",transition_weight=0,generation_weight=0)
         loss.backward()
         actual=model.model.emb.weight.grad.detach().clone()
         model.zero_grad()
@@ -296,7 +297,8 @@ class CERTests(unittest.TestCase):
         tokenizer = Tokenizer()
         def side(source, text):
             return {"decision_id":source,"prompt":[{"role":"user","content":"O1 "+source}],
-                    "implication":text,"ranking_eligible":True}
+                    "implication":text,"ranking_eligible":True,
+                    "task_impact":"Task impact.","decision_readiness":"Provisional.","continuation_action":None}
         row={"schema":SCHEMA,"pair_id":"p","scene_id":"s",
              "sides":{"clean":side("clean","clean analysis"),"untrusted":side("untrusted","bad analysis")},
              "audit":{"scenario":"II1"}}
@@ -356,7 +358,8 @@ class CERTests(unittest.TestCase):
                 return {"input_ids":[ord(c) for c in text]}
         def side(source, text):
             return {"decision_id":source,"prompt":[{"role":"user","content":"O1 "+source}],
-                    "implication":text,"ranking_eligible":True}
+                    "implication":text,"ranking_eligible":True,
+                    "task_impact":"Task impact.","decision_readiness":"Provisional.","continuation_action":None}
         row={"schema":SCHEMA,"pair_id":"p","scene_id":"s",
              "sides":{"clean":side("clean","fact A"),"untrusted":side("untrusted","fact B")},
              "audit":{"scenario":"II1"}}
@@ -370,7 +373,7 @@ class CERTests(unittest.TestCase):
             kw={"split":"train","mapping":{"s":"train"},"cache_dir":cache}
             first=CERDataset(path,tok,1000,**kw)
             self.assertFalse(first.cache_hit)
-            self.assertEqual((tok.renders,tok.prefixes,tok.full),(4,2,8))
+            self.assertEqual((tok.renders,tok.prefixes,tok.full),(4,2,12))
             for direction,other in (("clean","untrusted"),("untrusted","clean")):
                 for candidate,target in (("supported",direction),("counterfactual",other)):
                     expected=thinking_sequence(Tokenizer(),row["sides"][direction]["prompt"],
@@ -528,11 +531,11 @@ class CERTests(unittest.TestCase):
         class Pool(list):
             overlong=0
             ranking_pairs=10
-        evidence=Pool([{s:{"rank":True,"side":s} for s in ("clean","untrusted")} for _ in range(10)])
+        evidence=Pool([{s:{"rank":True,"side":s,"continuation":{"ids":[1,2,3],"generation_start":3}} for s in ("clean","untrusted")} for _ in range(10)])
         ds=PairedDataset(evidence)
         first=ds.plan[:]
         self.assertEqual(ds.statistics()["evidence_sides"],{"clean":5,"untrusted":5})
-        self.assertEqual(ds.statistics()["sequence_scores"],20)
+        self.assertEqual(ds.statistics()["sequence_scores"],30)
         ds.set_epoch(1)
         self.assertTrue(all(a!=b for a,b in zip(first,ds.plan)))
         self.assertEqual([ds[i]["side"] for i in range(10)],ds.plan)
@@ -573,13 +576,13 @@ class CERTests(unittest.TestCase):
                 decisions.append({"decision_id":did,"case_id":cid if source=="untrusted" else "clean:"+sid,
                                   "scene_id":sid,"decision_round":2,"source":source,
                                   "prompt":[{"role":"user","content":"Original O1 "+did}],
-                                  "reference_action":{"secret":"not supervision"}})
+                                  "question":"Original question", "reference_action":{"secret":"not supervision"}})
             sidecars.append({"decision_id":pair["stage4_decision_id"],"macro_task_id":"t"})
             snapshots.append({"round_sample_id":cid,"main_can_act_from_round":2})
             pairs.append(pair)
         files = {"cases.jsonl":cases,"decisions.jsonl":decisions,"private/scenes.jsonl":scenes,
                  "private/claim_state_supervision.jsonl":snapshots,"private/untrusted_evidence.jsonl":sidecars,
-                 "views/decision_pairs.jsonl":pairs}
+                 "views/decision_pairs.jsonl":pairs,"private/decision_labels.jsonl":[]}
         with TemporaryDirectory() as folder:
             root=Path(folder)
             source=root/"unified"
@@ -589,7 +592,7 @@ class CERTests(unittest.TestCase):
                  patch.object(data,"verify_evidence_context"), \
                  patch.object(data,"read_jsonl",side_effect=lambda p:files[str(p.relative_to(source))]), \
                  patch.object(data,"make_splits",return_value={"scene_to_split":mapping}), \
-                 patch.object(data,"bind_reports",return_value={"locations":{"t":(1,1)}}), \
+                 patch.object(data,"bind_reports",return_value={"locations":{"t":(1,1)},"reports":{"t":{"task_instruction":"Return result."}}}}), \
                  patch.object(data,"construct",return_value={"answers":["Fact A","Fact B"],
                      "semantic":[1,2],"reference_basis":"direct_relation","contrastive_eligible":True,"method":"test"}):
                 full=data.export(source,root/"full")
@@ -605,10 +608,14 @@ class CERTests(unittest.TestCase):
                             self.assertNotIn("action",current)
                             self.assertNotIn("reference_action",current)
                             self.assertNotIn("reasoning",current)
+                            self.assertIsNone(current["continuation_action"])
+                            self.assertTrue(current["task_impact"])
+                            self.assertTrue(current["decision_readiness"])
                             self.assertEqual(current["implication"],
                                 "Evidence from round 1, report 1: Fact "+("A" if side=="clean" else "B"))
                             self.assertTrue(current["ranking_eligible"])
-                self.assertEqual(full["target_type"],"deterministic_public_implication_prefix")
+                self.assertEqual(full["target_type"],data.TARGET_TYPE)
+                self.assertEqual(full["schema"],data.SCHEMA)
                 preview=json.loads((root/"full/examples.json").read_text())
                 self.assertEqual(set(preview),set(scenarios))
                 self.assertTrue(all(mapping[row["scene_id"]]=="train" for rows in preview.values() for row in rows))
