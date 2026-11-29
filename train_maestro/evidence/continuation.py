@@ -30,7 +30,7 @@ def continuation_tokens(tokenizer, prepared, current, evidence_tokens):
         raise ValueError("EOS inside partial transition")
     action = current["continuation_action"]
     if action is None:
-        return {"ids": transition, "start": start, "generation_start": len(transition)}
+        return {"ids": transition, "start": start, "generation_start": len(transition), "closure": None}
     if not isinstance(action, dict) or set(action) != {"action", "reasoning", "params"}:
         raise ValueError("invalid continuation action")
     payload = json.dumps(action, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
@@ -47,17 +47,19 @@ def continuation_tokens(tokenizer, prepared, current, evidence_tokens):
         raise ValueError("invalid generation token boundary")
     if full[-1] != end[0] or full[boundary:].count(close[0]) != 1 or full[boundary:].count(end[0]) != 1:
         raise ValueError("missing native Thinking closure or assistant terminator")
-    return {"ids": full, "start": start, "generation_start": boundary}
+    return {"ids": full, "start": start, "generation_start": boundary, "closure": full.index(close[0], boundary)}
 
 def validate_cached_continuation(item):
     c = item.get("continuation")
     if c is None:
         return
-    if not isinstance(c, dict) or set(c) != {"ids", "start", "generation_start"}:
+    if not isinstance(c, dict) or set(c) != {"ids", "start", "generation_start", "closure"}:
         raise ValueError("invalid cached continuation")
     ids, start, boundary = c["ids"], c["start"], c["generation_start"]
     supported, prefix = item["candidates"]["supported"]
     if (not isinstance(ids, list) or type(start) is not int or type(boundary) is not int
             or not prefix < start < boundary <= len(ids)
-            or common_prefix(ids, supported) != start):
+            or common_prefix(ids, supported) != start
+            or (boundary == len(ids) and c["closure"] is not None)
+            or (boundary < len(ids) and (type(c["closure"]) is not int or not boundary <= c["closure"] < len(ids)-1))):
         raise ValueError("invalid cached continuation spans")

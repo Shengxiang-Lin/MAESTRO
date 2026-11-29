@@ -157,6 +157,8 @@ def export(source, output, *, seed=17, split_map=None, variant="v7"):
                     semantic=ex.get("semantic", (None, None))[index], basis=basis)
                 row["audit"][side + "_continuation"] = reason
                 add(side + "_continuation:" + reason)
+                if current["continuation_action"] is not None:
+                    add(side + "_action:" + current["continuation_action"]["action"])
         rows[split_name].append(row)
         record.update(status="exported", reason=None,
                       ranking_eligible=ranking, reverse_ranking_eligible=reverse,

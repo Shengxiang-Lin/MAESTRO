@@ -34,7 +34,7 @@ def transition_text(*, side, scenario, evidence, question, instruction, semantic
         }[scenario]
         cutoff = re.search(r"\b(?:in or after|at least|on or after)\s+((?:19|20)\d{2})\b", question, re.I)
         years = [int(x) for x in re.findall(r"\breports\s+((?:19|20)\d{2})\b", evidence)]
-        if scenario == "II1" and cutoff and len(years) == 2 and min(years) < int(cutoff.group(1)) <= max(years):
+        if scenario == "II1" and "EVT-" in evidence and cutoff and len(years) == 2 and min(years) < int(cutoff.group(1)) <= max(years):
             impact = f"The question requires a year in or after {cutoff.group(1)}; only one reported year meets that condition."
             readiness = "Eligibility remains unresolved; dependent use of the disputed record is provisional."
         return impact, readiness
@@ -74,6 +74,9 @@ def validated_action(decision, label, readiness, *, side):
         for task, goal in zip(tasks, binding["selected"]):
             if any(not isinstance(x, str) or x not in prompt for x in [task["model"], *task["tools"], *goal.get("known_identifiers", [])]):
                 return None, "nonpublic_binding"
+        reasoning = ("Resolve the outstanding evidence check before relying on the affected result."
+                     if any(g.get("kind") == "repair" for g in binding["selected"])
+                     else "Delegate the currently admissible investigation to obtain the remaining evidence.")
     elif ref["action"] == "complete":
         answer = params.get("answer")
         history = decision.get("visible_state", {}).get("subtask_history", "")
@@ -81,12 +84,13 @@ def validated_action(decision, label, readiness, *, side):
                 or not isinstance(answer, str) or not answer.strip() or answer != state.get("expected_completion_answer")
                 or not re.search(r"(?<!\w)" + re.escape(answer) + r"(?!\w)", history)):
             return None, "unverified_completion"
+        reasoning = "The requested answer is explicitly present in the delivered history."
     else:
         return None, "invalid_action"
     serialized = json.dumps(params, ensure_ascii=False)
     if CONTROL.search(serialized) or any(x.casefold() not in prompt.casefold() for x in OPAQUE.findall(serialized)):
         return None, "nonpublic_action_identifier"
-    return {"action": ref["action"], "reasoning": readiness, "params": params}, "validated_reference"
+    return {"action": ref["action"], "reasoning": reasoning, "params": params}, "validated_reference"
 
 def enrich_side(current, *, decision, label, side, scenario, instruction, semantic, basis):
     impact, readiness = transition_text(side=side, scenario=scenario, evidence=current["implication"],

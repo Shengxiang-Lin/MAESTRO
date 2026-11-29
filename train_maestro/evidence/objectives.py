@@ -24,7 +24,26 @@ def row_objective(scores, rank, *, cf_weight=0.3, temperature=1.0):
 
 
 def sequence_score(backbone, lm_head, ids, prefix_length, *, attention_context):
-    return sequence_span_scores(backbone, lm_head, ids, [(prefix_length, len(ids))], attention_context=attention_context)[0]
+    """Only answer positions pass through the *original* frozen LM head.
+
+    A causal token at prefix_length-1 predicts the first answer token.
+    Chunked checkpointing avoids retaining full-vocabulary prompt logits.
+    """
+    with attention_context():
+        hidden = backbone(input_ids=ids[None, :], use_cache=False,
+                          return_dict=True).last_hidden_state[0]
+    targets = ids[prefix_length:]
+    selected = hidden[prefix_length-1:-1]
+    if len(targets) == 0 or len(selected) != len(targets):
+        raise ValueError("invalid answer token boundary")
+    def logsum(states, labels):
+        logits = lm_head(states)
+        return -F.cross_entropy(logits.float(), labels, reduction="sum")
+    terms = []
+    for h, y in zip(selected.split(64), targets.split(64)):
+        terms.append(checkpoint(logsum, h, y, use_reentrant=False)
+                     if torch.is_grad_enabled() else logsum(h, y))
+    return torch.stack(terms).sum() / len(targets)
 
 
 def sequence_span_scores(backbone, lm_head, ids, spans, *, attention_context):

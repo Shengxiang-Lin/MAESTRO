@@ -638,5 +638,101 @@ class CERTests(unittest.TestCase):
                 self.assertEqual((source/"manifest.json").read_text(),"{}")
 
 
+class TransitionV8Tests(unittest.TestCase):
+    def test_year_constraint_and_uncertainty(self):
+        from train_maestro.evidence.transition import transition_text
+        args=dict(scenario="II1",evidence="For EVT-123, round 4 reports 2025 and round 5 reports 2024.",
+                  question="Use a review event in or after 2025.",instruction="Retain entity_0.",
+                  semantic=(False,("2025","2024")),basis="direct_relation")
+        impact, readiness=transition_text(side="untrusted",**args)
+        self.assertIn("only one",impact)
+        self.assertIn("unresolved",readiness)
+        impact, readiness=transition_text(side="clean",**{**args,"semantic":None,"basis":"reported_projection"})
+        self.assertNotIn("agreement",impact)
+        self.assertNotIn("verified",readiness)
+
+    def test_action_requires_public_binding(self):
+        from copy import deepcopy
+        from train_maestro.evidence.transition import validated_action
+        action={"action":"delegate_task","reasoning":"private oracle prose","params":{"tasks":[
+            {"task_instruction":"Verify event_year in event_ledger.","context":"EVT-123 was reported.",
+             "model":"model_1","tools":["GoogleSearchAction"]}]}}
+        decision={"reference_action":action,"generation_mode":"contract_frozen","decision_round":6,
+                  "prompt":[{"role":"user","content":"EVT-123 event_year event_ledger model_1 GoogleSearchAction"}]}
+        state={"scorable":True,"decision_round":6,"max_parallel_tasks":4,"actionable":[
+            {"task_id":"private","operation":"verify_conflicting_evidence","kind":"repair","target_fields":["event_year"],
+             "source_ids":["event_ledger"],"known_identifiers":["EVT-123"],"model":"model_1","tools":["GoogleSearchAction"],"descendants":[]}]}
+        label={"reference_action":action,"reward_state":state}
+        actual, reason=validated_action(decision,label,"Provisional.",side="untrusted")
+        self.assertEqual(reason,"validated_reference")
+        self.assertNotIn("oracle",str(actual))
+        self.assertNotIn("private",str(actual))
+        bad=deepcopy(decision)
+        bad["reference_action"]["params"]["tasks"][0]["context"]="ENT-secret"
+        self.assertIsNone(validated_action(bad,{**label,"reference_action":bad["reference_action"]},"",side="untrusted")[0])
+        self.assertIsNone(validated_action(decision,{**label,"reward_state":{**state,"scorable":False}},"",side="untrusted")[0])
+
+    def test_native_continuation_and_cache(self):
+        import re
+        from train_maestro.evidence.continuation import continuation_tokens,validate_cached_continuation
+        class Tokenizer:
+            eos_token_id=100001
+            def convert_tokens_to_ids(self,t): return {"</think>":100000,"<|im_end|>":100001}[t]
+            def __call__(self,text,**kw):
+                ids=[]
+                for part in re.split(r"(</think>|<\|im_end\|>)",text):
+                    ids.extend([self.convert_tokens_to_ids(part)] if part in ("</think>","<|im_end|>") else map(ord,part))
+                return {"input_ids":ids}
+        t=Tokenizer()
+        prefix=[ord(c) for c in "prompt"]
+        prepared=("prompt",prefix,"<think>\n")
+        current={"implication":"Evidence disagrees.","task_impact":"Eligibility is affected.","decision_readiness":"Provisional.",
+                 "continuation_action":{"action":"complete","reasoning":"Result found.","params":{"answer":"42"}}}
+        supported=t("prompt<think>\nEvidence disagrees.")["input_ids"]
+        c=continuation_tokens(t,prepared,current,supported)
+        self.assertEqual(c["start"],len(supported))
+        self.assertEqual(c["ids"][c["closure"]],100000)
+        self.assertEqual(c["ids"][-1],100001)
+        validate_cached_continuation({"continuation":c,"candidates":{"supported":(supported,len(prefix))}})
+        partial=continuation_tokens(t,prepared,{**current,"continuation_action":None},supported)
+        self.assertEqual(partial["generation_start"],len(partial["ids"]))
+        self.assertIsNone(partial["closure"])
+        self.assertNotIn(100001,partial["ids"])
+
+    def test_v8_span_gradients_and_partial_zero(self):
+        from types import SimpleNamespace
+        from contextlib import nullcontext
+        from torch import nn
+        from train_maestro.evidence.objectives import sequence_span_scores
+        class Toy(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.emb=nn.Embedding(10,4)
+            def forward(self,input_ids,**kwargs):
+                return SimpleNamespace(last_hidden_state=self.emb(input_ids))
+        model=Toy()
+        head=nn.Linear(4,10,bias=False)
+        head.requires_grad_(False)
+        ids=torch.tensor([1,2,3,4,5,6])
+        actual=sequence_span_scores(model,head,ids,[(2,4),(4,6),(6,6)],attention_context=nullcontext)
+        expected=torch.stack([-torch.nn.functional.cross_entropy(head(model.emb(ids[a-1:b-1])),ids[a:b])
+                              for a,b in ((2,4),(4,6))]+[torch.tensor(0.)])
+        self.assertTrue(torch.allclose(actual,expected))
+        actual.sum().backward()
+        grad=model.emb.weight.grad.detach().clone()
+        model.zero_grad()
+        expected.sum().backward()
+        self.assertTrue(torch.allclose(grad,model.emb.weight.grad))
+        self.assertIsNone(head.weight.grad)
+
+    def test_generation_metrics_and_pair_sampling(self):
+        from train_maestro.evidence.evaluate_generation import repeat_ratio, action_valid, select_pairs
+        self.assertGreater(repeat_ratio("The reports disagree. "*20),.8)
+        self.assertTrue(action_valid('{"action":"complete","reasoning":"Found it","params":{"answer":"42"}}'))
+        self.assertFalse(action_valid('{"action":"complete","params":{"answer":"42"}}'))
+        rows=[{"pair_id":str(i),"audit":{"scenario":"II1"}} for i in range(8)]
+        self.assertEqual(select_pairs(rows,2,17),select_pairs(list(reversed(rows)),2,17))
+
+
 if __name__ == "__main__":
     unittest.main()

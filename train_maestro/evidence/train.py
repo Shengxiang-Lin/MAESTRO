@@ -281,8 +281,16 @@ def score_continuation(model, continuation, *, attention_backend):
     ids = torch.tensor(continuation["ids"], dtype=torch.long, device=next(backbone.parameters()).device)
     start, boundary = continuation["start"], continuation["generation_start"]
     def run(ids):
-        return sequence_span_scores(backbone, head, ids, [(start, boundary), (boundary, len(ids))],
+        spans = [(start, boundary), (boundary, len(ids))]
+        close = continuation["closure"]
+        if close is not None:
+            spans += [(close, close+1), (len(ids)-1, len(ids))]
+        scores = sequence_span_scores(backbone, head, ids, spans,
             attention_context=lambda: safe_attention_context(attention_backend))
+        # Explicit boundary weighting prevents long JSON from diluting the two
+        # critical termination tokens. No boundary loss for a partial target.
+        generation = scores[1] if close is None else .5*scores[1] + .25*(scores[2]+scores[3])
+        return torch.stack((scores[0], generation))
     return checkpoint(run, ids, use_reentrant=False) if torch.is_grad_enabled() else run(ids)
 
 
