@@ -32,6 +32,10 @@ from environment.untrusted.inspection.visible_history import visible_history_rea
 from environment.untrusted.orchestration.main_decision_contract import (
     build_main_decision_contract, critic_denies_confirmed_conflict,
 )
+from environment.decision_supervision import (
+    author_context as task_aware_author_context, task_progress,
+    uses_task_aware_supervision,
+)
 from .state_machine import Attempt
 from environment.untrusted.inspection.visible_claim_state import audit_visible_claim_states
 from .trajectory_builder import (
@@ -482,6 +486,16 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                 decision_contract = build_main_decision_contract(
                     entries, visible_goals, number_of_tasks=len(assignments),
                 )
+                author_prompt = prompt
+                if uses_task_aware_supervision(scene):
+                    progress = task_progress(
+                        scene, latest,
+                        [item["execution_binding"]["macro_task_id"]
+                         for item in plan["dispatch"]],
+                        requests=plan["evidence_requests"],
+                    )
+                    author_prompt = task_aware_author_context(prompt, progress)
+                    decision_contract["task_progress"] = progress
                 author_system = _MAIN_DECISION_AUTHOR_SYSTEM
                 if any(goal.get("verification_focus") for goal in visible_goals):
                     author_system += (
@@ -557,7 +571,8 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                     status = deepcopy(cached["authoring"])
                 else:
                     action, status = author_delegate_action(
-                        assignments=assignments, prompt=prompt,
+                        assignments=assignments, prompt=author_prompt,
+                        validation_prompt=prompt,
                         author=author, critic=critic,
                         max_revisions=max_revisions,
                         author_system=author_system,

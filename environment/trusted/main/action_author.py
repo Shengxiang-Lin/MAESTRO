@@ -894,7 +894,8 @@ def proposed_template_action(assignments: list[dict]) -> dict:
 
 def action_issues(action: dict, assignments: list[dict],
                   *, prompt: str) -> list[str]:
-    errors = []
+    from environment.decision_supervision import action_surface_issues
+    errors = action_surface_issues(action)
     if not isinstance(action, dict) or action.get("action") != "delegate_task":
         return ["expected_delegate_task_action"]
     reasoning = action.get("reasoning")
@@ -968,7 +969,8 @@ def completion_issues(action: dict, *, expected_answer: str,
     reasoning = action.get("reasoning")
     if not isinstance(reasoning, str) or not 45 <= len(reasoning) <= 1600:
         return ["invalid_completion_reasoning"]
-    issues = []
+    from environment.decision_supervision import action_surface_issues
+    issues = action_surface_issues(action)
     if _FORBIDDEN.search(reasoning) or _GENERATION_META.search(reasoning):
         issues.append("completion_generation_or_private_leak")
     visible_result_quotes = [

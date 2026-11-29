@@ -33,6 +33,10 @@ from .action_author import (
     STAGE3_TASK_PROSE_AUTHOR_SYSTEM, STAGE3_TASK_PROSE_CRITIC_SYSTEM,
     stage3_reasoning_issues,
 )
+from environment.decision_supervision import (
+    author_context as task_aware_author_context, task_progress,
+    uses_task_aware_supervision,
+)
 from .reasoning_fidelity import (
     build_round_evidence_contract, check_reasoning_fidelity,
 )
@@ -409,6 +413,10 @@ def build_episode(
                 max_attempts=max_attempts,
             ) if freeze_trusted_dispatch else main_prompt
         )
+        if uses_task_aware_supervision(scene):
+            author_prompt = task_aware_author_context(
+                author_prompt, task_progress(scene, delivered, list(wave)),
+            )
         assignment = [
             _assignment(
                 tasks[tid], catalog, delivered, model_alias=model_alias,
@@ -593,6 +601,11 @@ def build_episode(
             max_attempts=max_attempts,
         ) if freeze_trusted_dispatch else completion_prompt
     )
+    if uses_task_aware_supervision(scene):
+        completion_author_prompt = task_aware_author_context(
+            completion_author_prompt,
+            task_progress(scene, delivered, [], completing=True),
+        )
     completion_template = {
         "action": "complete",
         "reasoning": _grounded_completion_reasoning(
