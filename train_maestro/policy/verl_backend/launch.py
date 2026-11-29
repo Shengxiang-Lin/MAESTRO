@@ -137,6 +137,7 @@ def hydra_overrides(cfg, settings, prepared, output, adapter, *, max_steps=0, re
         a + "use_kl_loss": False, a + "entropy_coeff": 0,
         a + "clip_ratio_low": t["clip_range"], a + "clip_ratio_high": 0.28,
         a + "loss_agg_mode": "token-mean",
+        "+actor_rollout_ref.actor.checkpoint.save_lora_only": True,
         roll + "name": "vllm", roll + "mode": "async",
         roll + "nnodes": 1, roll + "n_gpus_per_node": s["rollout_gpus"],
         roll + "tensor_model_parallel_size": s["rollout_tp"],
@@ -168,6 +169,7 @@ def hydra_overrides(cfg, settings, prepared, output, adapter, *, max_steps=0, re
         "trainer.resume_mode": "auto" if resume else "disable",
         "trainer.nnodes": 1, "trainer.n_gpus_per_node": s["trainer_gpus"],
         "trainer.total_epochs": s["epochs"],
+        "ray_kwargs.ray_init.runtime_env.py_executable": sys.executable,
     }
     if max_steps:
         vals["trainer.total_training_steps"] = max_steps
@@ -177,6 +179,16 @@ def hydra_overrides(cfg, settings, prepared, output, adapter, *, max_steps=0, re
 def main(argv=None):
     args = parse_args(argv)
     s = load_settings(args)
+    # Use the exact tested API revision, not an unrelated editable checkout.
+    import importlib.util
+    spec = importlib.util.find_spec("verl")
+    if spec is None or not spec.origin:
+        raise RuntimeError("Install the pinned upstream verl environment; see verl_backend/README.md")
+    source_root = Path(spec.origin).resolve().parent.parent
+    if (source_root / ".git").exists():
+        revision = subprocess.check_output(["git", "-C", str(source_root), "rev-parse", "HEAD"], text=True).strip()
+        if revision != s["upstream_commit"]:
+            raise RuntimeError("verl checkout does not match pinned revision: " + revision)
     overrides = {}
     if args.model:
         overrides[("paths", "model")] = args.model
@@ -188,6 +200,8 @@ def main(argv=None):
     adapter = check_adapter(args.stage1_adapter, cfg["paths"]["model"], cfg["model"])
     if args.command == "stage2" and adapter is None:
         raise ValueError("Stage2 needs a completed CER adapter; use grpo for base-only")
+    if cfg["model"]["lora_dropout"] != 0:
+        raise ValueError("This native FSDP LoRA profile requires zero dropout")
     if args.command == "grpo" and adapter is not None:
         raise ValueError("Pure GRPO must not load Stage1")
     if args.resume and args.command in ("check", "pilot"):
@@ -217,6 +231,8 @@ def main(argv=None):
         "data_sha256": hashlib.sha256(json.dumps(rows, ensure_ascii=False, sort_keys=True).encode()).hexdigest(),
         "judge_context_sha256": hashlib.sha256(json.dumps(refs, ensure_ascii=False, sort_keys=True).encode()).hexdigest(),
         "judge": judge_kwargs, "max_steps": max_steps, "grpo_config": str(Path(args.grpo_config).resolve()),
+        "grpo_config_sha256": hashlib.sha256(Path(args.grpo_config).read_bytes()).hexdigest(),
+        "registry_sha256": hashlib.sha256(Path(judge["registry"]).read_bytes()).hexdigest(),
     }
     print("[MAESTRO/verl] " + json.dumps({"settings": s, "data": audits,
           "train_batch_prompts": batch, "save_sync_iterations": s["save_optimizer_steps"] // s["parameter_sync_step"],

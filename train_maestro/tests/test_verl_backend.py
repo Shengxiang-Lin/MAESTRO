@@ -35,6 +35,7 @@ class VerlBackendTests(unittest.TestCase):
         self.assertEqual(int(fields["data.train_batch_size"]),8)
         self.assertEqual(int(fields["trainer.save_freq"]),5)
         self.assertEqual(fields["algorithm.filter_groups.enable"],"true")
+        self.assertEqual(fields["+actor_rollout_ref.actor.checkpoint.save_lora_only"],"true")
         s["hybrid_switch"]=False
         fields = dict(x.split("=",1) for x in launch.hydra_overrides(
             cfg,s,Path("/prepared"),Path("/run"),None))

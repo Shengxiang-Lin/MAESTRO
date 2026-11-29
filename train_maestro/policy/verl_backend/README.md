@@ -41,7 +41,7 @@ if memory or transition costs are excessive. No automatic fallback.
 FSDP2 BF16 LoRA actor, native GRPO, no reference KL, decoupled rollout
 correction with token IS, 8 candidates/group, 4 prompt groups per mini-batch,
 2 optimizer updates per weight-sync iteration, save every 5 iterations
-(10 optimizer updates), keep two actor checkpoints. Native V1's step count is
+(10 optimizer updates), keep two actor checkpoints with native LoRA-only model state and optimizer state. Native V1's step count is
 not the previous TRL step count. The separate NCCL engine uses merged
 HF-keyed weights, so each standalone refit transfers full weights, not only
 LoRA deltas; learner still trains LoRA. Switching introduces refit/offload

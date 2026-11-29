@@ -29,6 +29,3 @@ class MaestroRewardManager(RewardManagerBase):
                                       uid=info["uid"], session_id=info["session_id"], text=text),
         )
         return {"reward_score": score, "reward_extra_info": {"score": score}}
-
-def unused_reward_fn(*args, **kwargs):
-    raise RuntimeError("MAESTRO uses its native reward manager, not a scalar fallback")
