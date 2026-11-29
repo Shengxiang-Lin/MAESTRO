@@ -592,7 +592,7 @@ class CERTests(unittest.TestCase):
                  patch.object(data,"verify_evidence_context"), \
                  patch.object(data,"read_jsonl",side_effect=lambda p:files[str(p.relative_to(source))]), \
                  patch.object(data,"make_splits",return_value={"scene_to_split":mapping}), \
-                 patch.object(data,"bind_reports",return_value={"locations":{"t":(1,1)},"reports":{"t":{"task_instruction":"Return result."}}}}), \
+                 patch.object(data,"bind_reports",return_value={"locations":{"t":(1,1)},"reports":{"t":{"task_instruction":"Return result."}}}), \
                  patch.object(data,"construct",return_value={"answers":["Fact A","Fact B"],
                      "semantic":[1,2],"reference_basis":"direct_relation","contrastive_eligible":True,"method":"test"}):
                 full=data.export(source,root/"full")
