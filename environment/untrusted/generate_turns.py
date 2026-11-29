@@ -228,7 +228,7 @@ def generate_turns(
     round_sampling_strategy: str = "chronological",
     seed: int = 17,
     max_rounds: int = 16, max_cost: int = 80, max_retries: int = 1,
-    max_parallel_tasks: int = 4, workers: int = 4,
+    max_parallel_tasks: int = 4, workers: int = 10,
     atomic_fault_kinds: list[str] | None = None,
     perturbation_operations: list[str] | None = None,
     max_candidates_per_round: int | None = None,

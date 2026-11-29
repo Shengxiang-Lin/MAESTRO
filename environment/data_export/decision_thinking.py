@@ -112,7 +112,7 @@ def author_one(row, author, critic, *, max_revisions=2):
 
 
 def run(root, output, *, author, critic, author_model, critic_model,
-        workers=4, max_revisions=2, limit_per_state=None):
+        workers=10, max_revisions=2, limit_per_state=None):
     root, output = Path(root), Path(output)
     if workers < 1 or max_revisions < 0 or (
             limit_per_state is not None and limit_per_state < 1):
@@ -212,7 +212,7 @@ def main(argv=None):
     parser.add_argument("--critic-model", default=None)
     parser.add_argument("--critic-api-base", default=None)
     parser.add_argument("--api-key-env", default=None)
-    parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--workers", type=int, default=10)
     parser.add_argument("--max-revisions", type=int, default=2)
     parser.add_argument("--limit-per-state", type=int)
     args = parser.parse_args(argv)

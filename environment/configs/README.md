@@ -27,6 +27,15 @@ jq '{status,accepted_scenes,rejected_scenes,fully_llm_reviewed_scenes}' "$ROOT/t
 jq '{status,available_scenarios,published_scenario_types,main_training_turns}' "$ROOT/untrusted/summary.json"
 ```
 
+## Worker defaults
+
+All maintained Environment generation stages default to 10 workers: Scenario and
+Question authoring, Trusted Sub-Agent reports and Main trajectories (including
+Main-only retests), Untrusted generation, and reviewed Thinking export. Explicit
+worker overrides remain supported where exposed. Worker counts govern concurrent
+generation jobs, not the number of delegated tasks in an O1 action; the
+Untrusted `max_parallel_tasks` and runtime/training limits are unchanged.
+
 ## Trusted pipeline
 
 One `trusted.yaml` config owns the **single** input Scene bank,

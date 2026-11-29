@@ -82,7 +82,7 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> dict:
         "max_cost": run.get("max_cost", 80),
         "max_retries": run.get("max_retries", 1),
         "max_parallel_tasks": run.get("max_parallel_tasks", 4),
-        "workers": run.get("workers", 4),
+        "workers": run.get("workers", 10),
         "mode": run.get("mode", "template"),
         "report_max_revisions": run.get("report_max_revisions", 2),
         "main_max_revisions": run.get("main_max_revisions", 2),
