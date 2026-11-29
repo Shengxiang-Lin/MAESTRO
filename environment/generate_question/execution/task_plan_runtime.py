@@ -294,6 +294,11 @@ def generate_world(spec: dict) -> dict:
         src = _rows(
             sid, role["modality"], role["title"], role["purpose"], rows,
         )
+        if spec.get("evidence_tool_contract_version") == "maestro.execution_tools.o1.v3":
+            for key in ("acquisition_route", "evidence_access",
+                        "simulated_page_url", "resource_url"):
+                if key in role:
+                    src[key] = copy.deepcopy(role[key])
         src["access_policy"] = {
             "mode": role["access_mode"],
             **({"key_field": role["key_field"]}
@@ -453,6 +458,12 @@ def compile_macro_solvers(spec: dict) -> dict:
     if issues:
         raise ValueError("invalid_task_plan_program:" + ",".join(issues))
     plan = spec["macro_plan"]
+    from environment.generate_question.execution.evidence_tools import (
+        EXECUTION_TOOL_CONTRACT_VERSION, acquisition_for_operator,
+        computation_for_operator,
+    )
+    modern = spec.get("evidence_tool_contract_version") == EXECUTION_TOOL_CONTRACT_VERSION
+    source_roles = {s["source_id"]: s for s in spec["sources"]}
     nodes, groups, outputs = [], [], {}
     for task in plan["macro_tasks"]:
         mid, op = task["macro_id"], task["operation"]
@@ -461,9 +472,15 @@ def compile_macro_solvers(spec: dict) -> dict:
 
         def add(name, *inputs, **kw):
             nid = f"{mid.lower()}_op{len(local)+1:02d}"
-            local.append({
-                "id": nid, "op": name, "inputs": list(inputs), **kw
-            })
+            node = {"id": nid, "op": name, "inputs": list(inputs), **kw}
+            if modern:
+                if name in {"scan", "lookup_by_key"}:
+                    node["evidence_acquisition"] = acquisition_for_operator(
+                        node, source_roles[node["source_id"]])
+                computation = computation_for_operator(node)
+                if computation is not None:
+                    node["computation_execution"] = computation
+            local.append(node)
             return nid
 
         if op == "match_clues":

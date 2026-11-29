@@ -595,6 +595,12 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
     clues, sources, schemas = _bind_sources(
         plan, grounding, seed=seed, ordinal=ordinal,
     )
+    from environment.generate_question.execution.evidence_tools import (
+        bind_source_tools, EXECUTION_TOOL_CONTRACT_VERSION,
+    )
+    sources = [bind_source_tools(source, seed=seed, ordinal=ordinal,
+                                record_id=str(ordinal))
+               for source in sources]
     plan.update({
         "clues": clues, "source_schemas": schemas,
         "world_binding": grounding,
@@ -651,6 +657,7 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
         "reasoning_pattern": PATTERN, "family": PATTERN,
         "scenario": scenario,
         "sources": sources,
+        "evidence_tool_contract_version": EXECUTION_TOOL_CONTRACT_VERSION,
         "requirements": {
             "answer_kind": "macro_value",
             "must_resolve_aliases": False,
@@ -983,6 +990,7 @@ def validate_spec(spec: dict) -> list[str]:
                      "value": 2025},
                 )):
             return ["task_plan_condition_contract_mismatch"]
-        return []
+        from environment.generate_question.execution.evidence_tools import validate_bound_sources
+        return validate_bound_sources(spec)
     except (ValueError, KeyError, TypeError, IndexError) as exc:
         return ["task_plan_invalid_spec:" + str(exc)[:160]]

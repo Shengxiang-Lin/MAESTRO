@@ -37,7 +37,7 @@ def compile_task_contract(target: dict, catalog: dict) -> dict:
                 'input_steps': [local_steps[n] if n in local_steps else external_steps[n] for n in inputs]}
         # Exclude original program IDs and executable links from the projection.
         step.update({k: v for k, v in original.items()
-                     if k not in {'id', 'op', 'inputs', 'evidence_acquisition'}})
+                     if k not in {'id', 'op', 'inputs', 'evidence_acquisition', 'computation_execution'}})
         sid = original.get('source_id')
         text = ''
         scope = origin
@@ -99,12 +99,23 @@ def compile_task_contract(target: dict, catalog: dict) -> dict:
             fields = [original['output_field']]
         else:
             supported = False
+        acquisition = original.get("evidence_acquisition") or {}
+        route = acquisition.get("strategy")
+        if route == "search_then_extract":
+            text += (f" Find the source page for {sid} with GoogleSearchAction, "
+                     "then use ExtractUrlContentAction on the returned URL.")
+        elif route == "direct_extract":
+            text += f" Use ExtractUrlContentAction on the known URL for {sid}."
+        elif route == "search_only":
+            text += f" Use GoogleSearchAction to obtain the relevant snippets for {sid}."
+        if original.get("computation_execution"):
+            text += " Use ExecuteCodeAction on the already returned operands."
         step['instruction'] = text
         steps.append(step)
         scopes[original['id']] = scope
         schemas[original['id']] = fields
         # Preserve operation order, including intermediate projection and deduplication.
-        if op != 'scan':
+        if op != 'scan' or route:
             clauses.append(text)
     output = list(target['outputs']['typed_relation'])
     intro = ('Inspect ' + '; '.join(source_names.values()) + '. ' if source_names

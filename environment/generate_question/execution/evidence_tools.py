@@ -19,6 +19,7 @@ from pathlib import Path
 
 EVIDENCE_TOOL_CONTRACT_VERSION = "maestro.evidence_acquisition.o1.v2"
 LEGACY_EVIDENCE_TOOL_CONTRACT_VERSION = "maestro.evidence_acquisition.o1.v1"
+EXECUTION_TOOL_CONTRACT_VERSION = "maestro.execution_tools.o1.v3"
 
 # These are the exact Action classes registered by
 # benchmark.omnigaia.tools.build_omnigaia_tools, not invented workspace tools.
@@ -48,6 +49,17 @@ def o1_tool_definitions() -> tuple[dict, ...]:
     # This module moved one package deeper; resolve from the repository root.
     root = Path(__file__).resolve().parents[3]
     tools_root = root / "benchmark" / "omnigaia" / "tools"
+    factory = ast.parse((tools_root / "__init__.py").read_text(encoding="utf-8"))
+    builders = [n for n in factory.body if isinstance(n, ast.FunctionDef)
+                and n.name == "build_omnigaia_tools"]
+    returns = [n.value for n in ast.walk(builders[0])
+               if isinstance(n, ast.Return)] if len(builders) == 1 else []
+    if (len(returns) != 1 or not isinstance(returns[0], ast.List)
+            or not all(isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+                       for n in returns[0].elts)
+            or [n.func.id for n in returns[0].elts] !=
+               [name for name, _ in _O1_ACTION_FILES]):
+        raise ValueError("o1_tool_registry_factory_drift")
     result = []
     for name, file in _O1_ACTION_FILES:
         tree = ast.parse((tools_root / file).read_text(encoding="utf-8"))
@@ -145,16 +157,18 @@ def source_acquisition_policy(source: dict) -> dict:
     if access_mode not in {"browse", "keyed_lookup"}:
         raise ValueError("evidence_unknown_access_mode:" + str(access_mode))
     if modality in _MEDIA_ACTIONS:
-        if route != "media_observation" or access_mode != "browse":
+        if route != "media_observation":
             raise ValueError("evidence_media_route_invalid")
         if source.get("simulated_page_url") is not None:
             raise ValueError("evidence_media_must_not_have_url")
+        binding = ("source_media_with_upstream_key" if access_mode == "keyed_lookup"
+                   else "source_media")
         calls = [{
             "step_id": "analyze", "tool": _MEDIA_ACTIONS[modality],
-            "depends_on": [], "input_binding": "source_media",
+            "depends_on": [], "input_binding": binding,
             "output": "source_observations",
         }]
-        binding, primary = "source_media", _MEDIA_ACTIONS[modality]
+        primary = _MEDIA_ACTIONS[modality]
     elif modality in {"text", "table"}:
         if route not in {"search_only", "direct_extract", "search_then_extract"}:
             raise ValueError("evidence_unknown_web_route:" + str(route))
@@ -292,6 +306,80 @@ def simulate_acquisition_trace(node: dict, source: dict,
     return calls
 
 
+def bind_source_tools(source: dict, *, seed: int, ordinal: int,
+                      record_id: str) -> dict:
+    """Freeze access affordances without changing fact values or World RNG."""
+    result = deepcopy(source)
+    sid, modality = result["source_id"], result["modality"]
+    if modality in _MEDIA_ACTIONS:
+        route = "media_observation"
+    elif modality in {"text", "table"}:
+        route = web_acquisition_route(seed=seed, ordinal=ordinal,
+                                      record_id=record_id, source_id=sid)
+    else:
+        raise ValueError("evidence_unsupported_modality:" + modality)
+    result["acquisition_route"] = route
+    if route in {"direct_extract", "search_then_extract"}:
+        result["simulated_page_url"] = synthetic_page_url(
+            seed=seed, ordinal=ordinal, record_id=record_id, source_id=sid)
+    if route == "direct_extract":
+        result["resource_url"] = result["simulated_page_url"]
+    result["evidence_access"] = source_acquisition_policy(result)
+    return result
+
+
+def validate_bound_sources(spec: dict) -> list[str]:
+    if spec.get("evidence_tool_contract_version") != EXECUTION_TOOL_CONTRACT_VERSION:
+        return []
+    metadata = {"acquisition_route", "simulated_page_url", "resource_url",
+                "evidence_access"}
+    issues = []
+    for source in spec["sources"]:
+        base = {k: v for k, v in source.items() if k not in metadata}
+        expected = bind_source_tools(base, seed=spec["seed"],
+                                     ordinal=spec["ordinal"],
+                                     record_id=str(spec["ordinal"]))
+        if source != expected:
+            issues.append("source_execution_contract_drift:" + source["source_id"])
+    return issues
+
+
+def public_source_tool_hint(source: dict) -> dict:
+    hints = {
+        "search_only": "Relevant search snippets contain the required records.",
+        "direct_extract": "A known source page contains the required records.",
+        "search_then_extract": "Search discovers the source page; the required records are in its content, not the search snippet.",
+        "media_observation": "Inspect the specified media for the required records.",
+    }
+    route = source.get("acquisition_route")
+    return {"access_hint": hints[route]} if route in hints else {}
+
+
+def computation_for_operator(node: dict) -> dict | None:
+    """Assign code capability for nontrivial calculations, not simple reasoning."""
+    op = node["op"]
+    kind = node.get("goal_operation", {}).get("op") if op == "goal_compute" else op
+    requires_code = kind in {
+        "temporal_difference", "temporal_midpoint", "geographic_distance",
+        "group_count", "derive_date_gap", "derive_great_circle",
+    }
+    if kind == "arithmetic":
+        goal = node["goal_operation"]
+        requires_code = (goal.get("function") == "ratio"
+                         or goal.get("round_digits", 0) > 0)
+    elif kind == "derive_arithmetic":
+        requires_code = (node.get("operation") == "ratio"
+                         or node.get("round_digits", 0) > 0)
+    if not requires_code:
+        return None
+    if "ExecuteCodeAction" not in registered_o1_tool_names():
+        raise ValueError("o1_code_tool_missing")
+    return {"version": EXECUTION_TOOL_CONTRACT_VERSION,
+            "operator": op, "kind": kind,
+            "tool": "ExecuteCodeAction",
+            "execution_mode": "simulated_no_tool_execution"}
+
+
 def acquisition_for_operator(node: dict, source: dict) -> dict:
     """Freeze the source's O1 capability at each actual acquisition node."""
     op = node.get("op")
@@ -322,17 +410,22 @@ def acquisition_for_operator(node: dict, source: dict) -> dict:
 
 
 def tools_from_primitive_steps(steps: list[dict]) -> list[str]:
-    """Ordered de-duplicated union of tools on lower-level acquisition steps."""
+    """Ordered de-duplicated union of acquisition and computation tools."""
     tools = []
     for step in steps:
         acquisition = step.get("evidence_acquisition")
-        if acquisition is None:
-            continue
-        if step.get("op") not in _ACQUISITION_OPS:
-            raise ValueError("evidence_contract_on_non_acquisition")
-        names = [item["tool"] for item in acquisition.get("tool_steps", [])]
-        if not names:
-            names = [acquisition.get("tool")]
+        names = []
+        if acquisition is not None:
+            if step.get("op") not in _ACQUISITION_OPS:
+                raise ValueError("evidence_contract_on_non_acquisition")
+            names = [item["tool"] for item in acquisition.get("tool_steps", [])]
+            if not names:
+                names = [acquisition.get("tool")]
+        computation = step.get("computation_execution")
+        if computation is not None:
+            if computation != computation_for_operator(step):
+                raise ValueError("computation_contract_drift")
+            names.append(computation["tool"])
         for name in names:
             if name not in registered_o1_tool_names():
                 raise ValueError("evidence_unknown_step_tool")
@@ -374,8 +467,11 @@ def validate_scene_evidence_tools(scene: dict) -> list[str]:
     issues = []
     if spec["evidence_tool_contract_version"] not in {
         LEGACY_EVIDENCE_TOOL_CONTRACT_VERSION, EVIDENCE_TOOL_CONTRACT_VERSION,
+        EXECUTION_TOOL_CONTRACT_VERSION,
     }:
         return ["evidence_tool_contract_version_mismatch"]
+    issues.extend(validate_bound_sources(spec))
+    modern = spec["evidence_tool_contract_version"] == EXECUTION_TOOL_CONTRACT_VERSION
     sources = {role["source_id"]: role for role in spec["sources"]}
     for sid, source in sources.items():
         try:
@@ -394,6 +490,8 @@ def validate_scene_evidence_tools(scene: dict) -> list[str]:
                     )
                 if step.get("evidence_acquisition") != expected:
                     issues.append("evidence_step_contract_mismatch:" + step["id"])
+                if modern and step.get("computation_execution") != computation_for_operator(step):
+                    issues.append("computation_step_contract_mismatch:" + step["id"])
             except (KeyError, TypeError, ValueError) as exc:
                 issues.append("evidence_step_invalid:" + step["id"] + ":" + str(exc))
             if step["id"] in seen:
