@@ -156,9 +156,6 @@ def hydra_overrides(cfg, settings, prepared, output, adapter, *, max_steps=0, re
         "reward.reward_manager.source": "importlib",
         "reward.reward_manager.name": "MaestroRewardManager",
         "reward.reward_manager.module.path": "pkg://train_maestro.policy.verl_backend.manager",
-        # Non-null path selects the asynchronous reward loop's custom-manager path.
-        "reward.custom_reward_function.path": "pkg://train_maestro.policy.verl_backend.manager",
-        "reward.custom_reward_function.name": "unused_reward_fn",
         "trainer.logger": ["console"], "trainer.project_name": "MAESTRO",
         "trainer.experiment_name": output.name,
         "trainer.default_local_dir": str(output / "checkpoints"),
