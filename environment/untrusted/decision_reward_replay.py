@@ -156,6 +156,11 @@ def replay_reward_states(scene, episode, audit, *,
                 repr(sorted(set(chosen["task_ids"]) - allowed))
             )
         if witness_audit is not None:
+            from .runtime.evidence_planning import evidence_request
+            witness_audit["replayed_requests"] = [
+                evidence_request(state, tid, round_number=rnd, retry=tid in repairs)
+                for tid in chosen["task_ids"]
+            ]
             witness_audit.update({
                 "observable_issue_snapshots": [{
                     "decision_round": rnd, "issues": state.observable_issues(),

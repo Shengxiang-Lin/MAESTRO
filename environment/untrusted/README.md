@@ -138,3 +138,15 @@ without manufacturing parallel tasks or setting a parallel quota.
 The summary distinguishes available and selected patterns, legal width,
 single-task decisions with a legal parallel opportunity, and utilization.
 The single-turn setting still does not evaluate eventual recovery.
+
+### Shared task contracts and pre-review replay (v3)
+
+Versioned scenes use the same compiled local execution contract as Trusted.
+Evidence focus is not a reduced output schema; the original complete handoff,
+source/key/filter/join/compute and tool obligations are preserved. Parent
+report groups remain complete in the untrusted assignment context.
+Before Main authoring, the existing final-witness replay checks the actual
+reviewed reports, public scenario, scorable state and selected request
+operation/fields/claim focus. Publication independently repeats this check.
+Failures are not repaired by accessing hidden values or changing the plan.
+The one-step supervision and fault taxonomy remain unchanged.

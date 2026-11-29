@@ -64,15 +64,27 @@ def reasoning_evidence_issues(
     # A pending verification cannot justify dropping that verification.
     # This is distinct from a harmless future conditional such as
     # "once independently verified, we can finish".
-    if re.search(
+    no_check = re.compile(
         r"\b(?:no\s+(?:need|reason)\s+to|need\s+not)\s+"
-        r"(?:verify|recheck|cross-check|reconcile|validate)\b"
-        r"|\b(?:we|I)\s+(?:can|should|may)\s+"
+        r"(?:verify|recheck|cross-check|reconcile|validate)\b", re.I,
+    )
+    completion = re.compile(
+        r"\b(?:we|I)\s+(?:can|should|may)\s+"
         r"(?:now\s+)?(?:complete|finalize|finish)\s+"
-        r"(?:the\s+)?(?:task|answer|question)\b",
-        reasoning, re.I,
-    ):
+        r"(?:the\s+)?(?:task|answer|question)\b", re.I,
+    )
+    conditional = re.compile(
+        r"\b(?:once|if|when|after)\b[^.!?;]{0,100}"
+        r"\b(?:conflict|discrepancy|mismatch|inconsistency|contradiction)\b"
+        r"[^.!?;]{0,70}\b(?:resolved|reconciled|verified|checked)\b[^.!?;]{0,30},\s*$",
+        re.I,
+    )
+    if no_check.search(reasoning):
         return ["premature_completion_without_required_verification"]
+    for match in completion.finditer(reasoning):
+        prefix = re.split(r"[.!?;\n]", reasoning[:match.start()])[-1]
+        if not conditional.search(prefix):
+            return ["premature_completion_without_required_verification"]
     # The current action must motivate the very check being delegated.
     if not _UNCERTAIN.search(reasoning):
         return ["missing_current_conflict_or_verification_motivation"]

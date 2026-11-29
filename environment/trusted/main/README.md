@@ -41,3 +41,14 @@ Re-evaluate Main only on previous failures and deterministic accepted controls:
 This writes a separate selected scene bank and Main output, reuses the original
 reviewed reports, and leaves previous journals/publication unchanged. Do not
 combine old and new reference banks without replay validation.
+
+### Publish combined Pilot references
+
+    python -m environment.trusted.main.combine_references --batch-dir PATH --retry-dir PATH/main_retest --output-dir PATH/main_combined
+
+Prefer reviewed retest episodes for the same Scene; preserve accepted original
+references for untouched Scenes. Validate original/retest input hashes,
+renderer configuration, public turns, private alignment, tool assignment and
+independent trusted replay before writing a fresh publication-only bank.
+Use explicit Untrusted and Unified Export input paths for this bank; it is
+not a resumable generation journal. No LLM calls or original file edits.
