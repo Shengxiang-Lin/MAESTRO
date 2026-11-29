@@ -1,4 +1,4 @@
-"""Stage 1: counterfactual evidence Thinking, LoRA only."""
+"""Stage 1: counterfactual evidence and evidence-to-action learning."""
 from __future__ import annotations
 import argparse
 from collections import defaultdict
@@ -14,7 +14,7 @@ from torch.utils.data import Dataset
 from torch.utils.checkpoint import checkpoint
 
 from dataset.tokenization import extract_token_ids
-from .data import SCHEMA, TRANSITION_SCHEMA, TARGET_TYPE
+from .data import SCHEMA, TARGET_TYPE
 from .continuation import continuation_tokens
 from .grounding import original_prompt, valid_implication
 from .objectives import candidate_keys, row_objective, sequence_score, sequence_span_scores
@@ -83,6 +83,7 @@ def make_lora_backbone(model_name: str, *, load_in_4bit: bool,
 
 
 
+# Stable serialized adapter manifest identifier; retain for v8 resume and inference.
 CHECKPOINT_SCHEMA = "maestro.stage1_cer_checkpoint.v7"
 
 
@@ -137,7 +138,7 @@ def thinking_sequence(tokenizer, prompt, implication):
     return thinking_target(tokenizer, thinking_prefix(tokenizer, prompt), implication)
 
 
-def tokenize_pairs(lines, tokenizer, *, split, mapping, schema=SCHEMA):
+def tokenize_pairs(lines, tokenizer, *, split, mapping):
     # Identical clean prompts can recur across fault pairs. Bounded reuse avoids
     # holding every rendered prompt in memory; each candidate still checks its
     # exact full-sequence prefix against the native tokenization.
@@ -148,7 +149,7 @@ def tokenize_pairs(lines, tokenizer, *, split, mapping, schema=SCHEMA):
     seen = set()
     for line in lines:
         row = json.loads(line)
-        if row.get("schema") != schema:
+        if row.get("schema") != SCHEMA:
             raise ValueError("wrong Thinking CER schema; run evidence-export")
         if row["pair_id"] in seen or (mapping is not None and mapping.get(row["scene_id"]) != split):
             raise ValueError("duplicate or cross-split evidence pair")
@@ -171,30 +172,29 @@ def tokenize_pairs(lines, tokenizer, *, split, mapping, schema=SCHEMA):
                         for key in candidate_keys(eligible)}
             pair[side] = {"rank": eligible, "candidates": evidence,
                           "scenario": row["audit"]["scenario"], "side": side}
-            if schema == TRANSITION_SCHEMA:
-                pair[side]["continuation"] = continuation_tokens(tokenizer, prepared, current, evidence["supported"][0])
+            pair[side]["continuation"] = continuation_tokens(tokenizer, prepared, current, evidence["supported"][0])
         yield pair
 
 
 class CERDataset(Dataset):
     """One item per original pair, both directions under exact O1 prompts."""
     def __init__(self, path, tokenizer, max_length, *, ranking=True, split=None,
-                 mapping=None, cache_dir=None, schema=SCHEMA):
+                 mapping=None, cache_dir=None):
         self.rows = []
         self.overlong = 0
         self.ranking_pairs = 0
         self.directional_ranking = {"clean": 0, "untrusted": 0}
         self.generation_coverage = {"clean": 0, "untrusted": 0}
         pairs, self.cache_hit = load_or_build(
-            path, tokenizer=tokenizer, schema=schema, split=split, mapping=mapping,
+            path, tokenizer=tokenizer, schema=SCHEMA, split=split, mapping=mapping,
             directory=cache_dir,
-            build=lambda lines: tokenize_pairs(lines, tokenizer, split=split, mapping=mapping, schema=schema))
+            build=lambda lines: tokenize_pairs(lines, tokenizer, split=split, mapping=mapping))
         for pair in pairs:
             # Same filtering for CF and SFT-only ablations; never discard the
             # length checks of eligible negative candidates.
             if (any(len(ids) > max_length for item in pair.values()
                    for ids, _ in item["candidates"].values())
-                    or any(len(item.get("continuation", {}).get("ids", [])) > max_length for item in pair.values())):
+                    or any(len(item["continuation"]["ids"]) > max_length for item in pair.values())):
                 self.overlong += 1
                 continue
             for side, item in pair.items():
@@ -202,9 +202,8 @@ class CERDataset(Dataset):
                 if not item["rank"]:
                     item["candidates"].pop("counterfactual", None)
                 self.directional_ranking[side] += int(item["rank"])
-                if schema == TRANSITION_SCHEMA:
-                    c = item["continuation"]
-                    self.generation_coverage[side] += int(c["generation_start"] < len(c["ids"]))
+                c = item["continuation"]
+                self.generation_coverage[side] += int(c["generation_start"] < len(c["ids"]))
             self.rows.append(pair)
             self.ranking_pairs += int(any(v["rank"] for v in pair.values()))
 
@@ -244,13 +243,12 @@ class PairedDataset(Dataset):
             ranks[side] += int(self.evidence[index][side]["rank"])
         result = {"evidence_sides": sides, "ranking_by_side": ranks,
                   "sequence_scores": len(self) + sum(ranks.values())}
-        if len(self) and "continuation" in self[0]:
-            coverage = {"clean": 0, "untrusted": 0}
-            for index, side in enumerate(self.plan):
-                c = self.evidence[index][side]["continuation"]
-                coverage[side] += int(c["generation_start"] < len(c["ids"]))
-            result["generation_by_side"] = coverage
-            result["sequence_scores"] += len(self)
+        coverage = {"clean": 0, "untrusted": 0}
+        for index, side in enumerate(self.plan):
+            c = self.evidence[index][side]["continuation"]
+            coverage[side] += int(c["generation_start"] < len(c["ids"]))
+        result["generation_by_side"] = coverage
+        result["sequence_scores"] += len(self)
         return result
 
     def __len__(self):
@@ -298,8 +296,6 @@ def score_row(model, item, *, attention_backend="sdpa", cf_weight=.3, temperatur
     scores = {key: score_candidate(model, *tokens, attention_backend=attention_backend)
               for key, tokens in item["candidates"].items()}
     result = row_objective(scores, item["rank"], cf_weight=cf_weight, temperature=temperature)
-    if "continuation" not in item:
-        return result
     loss, pred, cf, margins = result
     transition, generation = -score_continuation(model, item["continuation"], attention_backend=attention_backend)
     return (loss + transition_weight * transition + generation_weight * generation, pred, cf, margins, transition, generation)
@@ -326,23 +322,21 @@ def evaluate(model, dataset, *, attention_backend="sdpa", cf_weight=.3,
                     acc["loss"] += float(loss)
                     acc["prediction_nll"] += float(pred)
                     acc["cf_loss"] += float(cf)
-                    if len(result) > 4:
-                        acc["transition_nll"] += float(result[4])
-                        acc["transition_rows"] += 1
-                        c = item["continuation"]
-                        if c["generation_start"] < len(c["ids"]):
-                            acc["generation_rows"] += 1
-                            acc["generation_nll"] += float(result[5])
+                    acc["transition_nll"] += float(result[4])
+                    acc["transition_rows"] += 1
+                    c = item["continuation"]
+                    if c["generation_start"] < len(c["ids"]):
+                        acc["generation_rows"] += 1
+                        acc["generation_nll"] += float(result[5])
                     if margins.numel():
                         acc["ranking_pairs"] += 1
                         acc["ranking_correct"] += int((margins > 0).sum())
                         acc["margin"] += float(margins.mean())
         def finish(acc):
             n, pairs = int(acc["rows"]), int(acc["ranking_pairs"])
-            extra = ({"transition_nll": acc["transition_nll"]/acc["transition_rows"],
-                      "generation_rows": int(acc["generation_rows"]),
-                      "generation_nll": acc["generation_nll"]/acc["generation_rows"] if acc["generation_rows"] else None}
-                     if acc.get("transition_rows") else {})
+            extra = {"transition_nll": acc["transition_nll"]/acc["transition_rows"],
+                     "generation_rows": int(acc["generation_rows"]),
+                     "generation_nll": acc["generation_nll"]/acc["generation_rows"] if acc["generation_rows"] else None}
             return {**extra, "rows": n, "loss": acc["loss"]/n, "prediction_nll": acc["prediction_nll"]/n,
                     "cf_loss": acc["cf_loss"]/n, "ranking_pairs": pairs,
                     "pairwise_accuracy": acc["ranking_correct"]/pairs if pairs else None,
@@ -393,8 +387,8 @@ def main(argv=None):
     p.add_argument("--lora_alpha", type=int, default=None)
     p.add_argument("--cf_weight", type=float, default=defaults["cf_weight"])
     p.add_argument("--temperature", type=float, default=defaults["temperature"])
-    p.add_argument("--transition_weight", type=float, default=None)
-    p.add_argument("--generation_weight", type=float, default=None)
+    p.add_argument("--transition_weight", type=float, default=defaults["transition_weight"])
+    p.add_argument("--generation_weight", type=float, default=defaults["generation_weight"])
     precision = p.add_mutually_exclusive_group()
     precision.add_argument("--bf16_full", action="store_true", default=defaults["bf16_full"])
     precision.add_argument("--load_in_4bit", dest="bf16_full", action="store_false")
@@ -428,26 +422,17 @@ def main(argv=None):
         verify_shared(data_root)
     metadata = json.loads((data_root / "summary.json").read_text())
     schema = metadata.get("schema")
-    expected = {SCHEMA: "deterministic_public_implication_prefix", TRANSITION_SCHEMA: TARGET_TYPE}
-    if schema not in expected or metadata.get("target_type") != expected[schema]:
-        raise ValueError("training requires a verified v7/v8 export")
-    if schema == TRANSITION_SCHEMA:
-        args.transition_weight = 1. if args.transition_weight is None else args.transition_weight
-        args.generation_weight = .5 if args.generation_weight is None else args.generation_weight
-        if any(not math.isfinite(v) or v < 0 for v in (args.transition_weight, args.generation_weight)):
-            raise ValueError("invalid v8 loss weights")
-    else:
-        if args.transition_weight is not None or args.generation_weight is not None:
-            raise ValueError("v8 loss weights require v8 data")
-        # Retain v7 native checkpoint resume signature.
-        del args.transition_weight, args.generation_weight
+    if schema != SCHEMA or metadata.get("target_type") != TARGET_TYPE:
+        raise ValueError("training requires a verified current CER transition export")
+    if any(not math.isfinite(v) or v < 0 for v in (args.transition_weight, args.generation_weight)):
+        raise ValueError("invalid evidence transition loss weights")
     mapping = json.loads((data_root / "splits.json").read_text())["scene_to_split"]
     cache_dir = data_root / "token_cache"
     evidence_train = CERDataset(args.train_file, tokenizer, args.max_length,
                                 ranking=args.cf_weight > 0, split="train", mapping=mapping,
-                                cache_dir=cache_dir, schema=schema)
+                                cache_dir=cache_dir)
     val = CERDataset(args.val_file, tokenizer, args.max_length, ranking=True, split="val",
-                     mapping=mapping, cache_dir=cache_dir, schema=schema)
+                     mapping=mapping, cache_dir=cache_dir)
     train = PairedDataset(evidence_train, seed=args.seed)
     if not len(val) or val.overlong:
         raise ValueError("empty or overlong validation data")
@@ -465,13 +450,12 @@ def main(argv=None):
                       "train_epoch_plans": plans,
                       "train_directional_ranking": evidence_train.directional_ranking,
                       "val_directional_ranking": val.directional_ranking}), flush=True)
-    if schema == TRANSITION_SCHEMA:
-        coverage = {"train": evidence_train.generation_coverage, "val": val.generation_coverage}
-        print(json.dumps({"v8_generation_coverage": coverage, "weights": {"transition": args.transition_weight, "generation": args.generation_weight}}), flush=True)
-        if args.generation_weight > 0 and any(not count for group in coverage.values() for count in group.values()):
-            raise ValueError("v8 has no complete response supervision in at least one train/val direction")
-        if args.generation_weight > 0 and any(count < len(ds)/2 for ds in (evidence_train, val) for count in ds.generation_coverage.values()):
-            print("[MAESTRO/Stage1] WARNING: <50% complete response coverage; inspect audit before full training", flush=True)
+    coverage = {"train": evidence_train.generation_coverage, "val": val.generation_coverage}
+    print(json.dumps({"v8_generation_coverage": coverage, "weights": {"transition": args.transition_weight, "generation": args.generation_weight}}), flush=True)
+    if args.generation_weight > 0 and any(not count for group in coverage.values() for count in group.values()):
+        raise ValueError("v8 has no complete response supervision in at least one train/val direction")
+    if args.generation_weight > 0 and any(count < len(ds)/2 for ds in (evidence_train, val) for count in ds.generation_coverage.values()):
+        print("[MAESTRO/Stage1] WARNING: <50% complete response coverage; inspect audit before full training", flush=True)
     if args.check_only:
         print("Thinking CER data/tokenizer preflight passed", flush=True)
         return
@@ -483,8 +467,7 @@ def main(argv=None):
         raise RuntimeError("original LM head must be frozen")
     kw = {"attention_backend": args.attention_backend, "cf_weight": args.cf_weight,
           "temperature": args.temperature}
-    if schema == TRANSITION_SCHEMA:
-        kw.update(transition_weight=args.transition_weight, generation_weight=args.generation_weight)
+    kw.update(transition_weight=args.transition_weight, generation_weight=args.generation_weight)
     total = math.ceil(math.ceil(len(train)/args.batch_size)/args.grad_accum)*args.epochs
     if args.max_steps > 0:
         total = min(total, args.max_steps)
@@ -498,7 +481,7 @@ def main(argv=None):
                     "lora_alpha": args.lora_alpha, "lora_target_modules": args.lora_target_modules,
                     "steps": step, "validation": validation, "config": vars(args),
                     "train_samples": len(train), "val_samples": len(val),
-                    "objective": "paired_evidence_transition" if schema == TRANSITION_SCHEMA else "paired_partial_evidence_thinking",
+                    "objective": "paired_evidence_transition",
                     "unified_manifest_sha256": metadata["manifest_sha256"],
                     "target_type": metadata["target_type"],
                     "train_epoch_plans": plans, "kind": kind,
@@ -551,9 +534,8 @@ def main(argv=None):
                 for x in results:
                     self.components["prediction_nll"] += float(x[1].detach())
                     self.components["cf_loss"] += float(x[2].detach())
-                    if len(x) > 4:
-                        self.components["transition_nll"] += float(x[4].detach())
-                        self.components["generation_nll_per_row"] += float(x[5].detach())
+                    self.components["transition_nll"] += float(x[4].detach())
+                    self.components["generation_nll_per_row"] += float(x[5].detach())
             return (loss, {"loss": loss}) if return_outputs else loss
 
         def log(self, logs, *args, **kwargs):

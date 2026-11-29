@@ -51,8 +51,6 @@ def continuation_tokens(tokenizer, prepared, current, evidence_tokens):
 
 def validate_cached_continuation(item):
     c = item.get("continuation")
-    if c is None:
-        return
     if not isinstance(c, dict) or set(c) != {"ids", "start", "generation_start", "closure"}:
         raise ValueError("invalid cached continuation")
     ids, start, boundary = c["ids"], c["start"], c["generation_start"]

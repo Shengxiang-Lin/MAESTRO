@@ -8,7 +8,7 @@ Existing local experiment directories are not renamed. Set `RUN_ROOT` to their a
 
 ## Stage1
 
-The canonical config is `train_maestro/evidence/config.yaml`. It owns the common dataset, Scene split, experiment paths, model profiles, training defaults and runtime environment. The shared GRPO YAML selected by each profile owns LoRA rank/alpha/target modules. From the repository root, no exports are needed except GPU selection:
+The canonical config is `train_maestro/evidence/config_v8.yaml`. It owns the common dataset, Scene split, experiment paths, model profiles, training defaults and runtime environment. The shared GRPO YAML selected by each profile owns LoRA rank/alpha/target modules. From the repository root, no exports are needed except GPU selection:
 
     bash train_maestro/run/pipeline.sh dataset
     bash train_maestro/run/pipeline.sh evidence-check qwen3-8b
@@ -17,15 +17,15 @@ The canonical config is `train_maestro/evidence/config.yaml`. It owns the common
     CUDA_VISIBLE_DEVICES=0 bash train_maestro/run/pipeline.sh evidence-smoke qwen3.5-9b --background
     CUDA_VISIBLE_DEVICES=0 bash train_maestro/run/pipeline.sh evidence-train qwen3.5-9b --background
 
-Run `dataset` once for both models and both training stages. The v7 `train/val/test.jsonl` pairs are the shared sample pool; Stage2 reads the exact Untrusted members, joined by decision ID to `private/grpo_metadata.jsonl`. The Global Judge also receives the existing private Scene, claim snapshots and decision reward state. `shared_manifest.json` binds all data and reward files to hashes and records actual CER/GRPO overlap, exclusions and counts. Stage2 does not regenerate data, duplicate the prompt into Parquet, or change Scene splits. GRPO still uses reviewed scorable Untrusted decisions only, so CER-only pairs remain available to SFT but are not silently used for GRPO. Any canonical GRPO decisions without a CER pair are excluded from the shared experiment. This command ignores model profiles and old exported data paths; it always reads the selected evidence/config.yaml. If the output already exists, it checks all seven deterministic export files against a temporary reconstruction and reuses them only when identical. Existing datasets and token caches are never overwritten. For changed data or Scene split, choose a fresh experiment_root in the YAML. Named profiles use the configuration values rather than stale exported paths/hyperparameters. They share text data, but tokenizer cache keys differ and output/checkpoint/log paths are model-specific. Background mode prints PID and a unique log path under the profile's `logs/` directory. The Qwen3.5-9B Stage1 profile sets `UNSLOTH_BLOCK_COMPILE=0` only for the evidence trainer (check, smoke, full training, resume and the Stage1 part of `all`). This avoids the nested checkpoint error observed with Unsloth 2026.11.9; the 20-step BF16 smoke completed on one RTX 3090 with this setting. Qwen3-8B and Stage2 retain their existing behavior. To retest block compilation after an upstream upgrade, use a custom evidence YAML with `profiles.qwen3.5-9b.runtime.unsloth_block_compile: "1"`. Run the 9B full training only after its tokenizer and GPU smoke test pass. Use `evidence-resume PROFILE --background` to resume an unfinished full run, or `status PROFILE` to inspect its paths. Edit the YAML (or select a custom copy with `EVIDENCE_CONFIG=/path/to/config.yaml`) to run ablations or change local data/model paths. The named profile is authoritative, except GPU selection remains external.
+Run `dataset` once for both models and both training stages. The current `train/val/test.jsonl` pairs are the shared sample pool; Stage2 reads the exact Untrusted members, joined by decision ID to `private/grpo_metadata.jsonl`. The Global Judge also receives the existing private Scene, claim snapshots and decision reward state. `shared_manifest.json` binds all data and reward files to hashes and records actual CER/GRPO overlap, exclusions and counts. Stage2 does not regenerate data, duplicate the prompt into Parquet, or change Scene splits. GRPO still uses reviewed scorable Untrusted decisions only, so CER-only pairs remain available to SFT but are not silently used for GRPO. Any canonical GRPO decisions without a CER pair are excluded from the shared experiment. This command ignores model profiles and old exported data paths; it always reads the selected evidence/config_v8.yaml. If the output already exists, it checks all seven deterministic export files against a temporary reconstruction and reuses them only when identical. Existing datasets and token caches are never overwritten. For changed data or Scene split, choose a fresh experiment_root in the YAML. Named profiles use the configuration values rather than stale exported paths/hyperparameters. They share text data, but tokenizer cache keys differ and output/checkpoint/log paths are model-specific. Background mode prints PID and a unique log path under the profile's `logs/` directory. The Qwen3.5-9B Stage1 profile sets `UNSLOTH_BLOCK_COMPILE=0` only for the evidence trainer (check, smoke, full training, resume and the Stage1 part of `all`). This avoids the nested checkpoint error observed with Unsloth 2026.11.9; the 20-step BF16 smoke completed on one RTX 3090 with this setting. Qwen3-8B and Stage2 retain their existing behavior. To retest block compilation after an upstream upgrade, use a custom evidence YAML with `profiles.qwen3.5-9b.runtime.unsloth_block_compile: "1"`. Run the 9B full training only after its tokenizer and GPU smoke test pass. Use `evidence-resume PROFILE --background` to resume an unfinished full run, or `status PROFILE` to inspect its paths. Edit the YAML (or select a custom copy with `EVIDENCE_CONFIG=/path/to/config.yaml`) to run ablations or change local data/model paths. The named profile is authoritative, except GPU selection remains external.
 
-### Legacy environment overrides
+### Custom experiments and environment overrides
 
 Reuse the frozen unified export. No API key, teacher requests, or GPU are
 required for data preparation. Keep the previous Scene split with DA_SPLIT_MAP.
 
     export DA_UNIFIED_DIR=environment/data/batches/final_500_2000/unified
-    export RUN_ROOT=workspace/maestro/final_cer_2000_partial
+    export RUN_ROOT=workspace/maestro/custom_evidence_experiment
     python -m train_maestro.data.shared --source-dir "$DA_UNIFIED_DIR" --output-dir "$RUN_ROOT/stage1_cer" --split-map /path/to/splits.json
     cat "$RUN_ROOT/stage1_cer/summary.json"
     bash train_maestro/run/pipeline.sh evidence-check
@@ -45,10 +45,11 @@ For a short GPU smoke test:
 
 Train from the original base with one epoch (default), max length 12288,
 BF16 LoRA rank 32, LR 1e-5, batch 1, grad accumulation 2. Score the native
-Thinking opening marker if needed and the verified implication text only.
-No closing marker, action sequence or EOS is supervised.
-EVIDENCE_CF_WEIGHT=0 is the partial Thinking SFT-only ablation.
-Validation scores both directions; no silent truncation.
+Thinking evidence prefix, verified counterfactual ranking, task impact/readiness
+and available complete responses (including closure and assistant terminator).
+Set EVIDENCE_CF_WEIGHT=0 for the no-ranking ablation; transition and generation
+weights are independently configurable. Validation scores both directions;
+no silent truncation.
 
 Stage1 saves native Trainer checkpoints every 100 optimizer steps by default
 (`EVIDENCE_SAVE_STEPS`), retaining the latest three (`EVIDENCE_SAVE_TOTAL_LIMIT`).
@@ -58,7 +59,7 @@ an atomic manifest. There is no additional per-step evaluation; validation
 remains per epoch and at training end. The final `adapter/` plus root manifest
 are retained separately, compatible with prior inference/Stage2 consumers.
 To resume an interrupted named run, use `evidence-resume PROFILE` with the
-same configuration. For an unqualified/legacy run, repeat the same training
+same configuration. For an unqualified custom run, repeat the same training
 command and original configuration, same `EVIDENCE_CKPT`, adding `EVIDENCE_RESUME_FROM=latest`.
 The latest native checkpoint must be complete; changed model path, data,
 tokenizer or optimization schedule fails closed. The final adapter is not a

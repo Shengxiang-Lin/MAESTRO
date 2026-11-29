@@ -12,7 +12,7 @@ from environment.data_export.source_io import digest
 from environment.data_export.splits import load_splits
 from train_maestro.data.contracts import iter_jsonl
 from train_maestro.data.prepare_grpo import SPLITS, convert, load_unified, validate_selected_claims
-from train_maestro.evidence.data import DATA_FILES, SCHEMA as CER_SCHEMA, TRANSITION_SCHEMA, prepare_dataset
+from train_maestro.evidence.data import DATA_FILES, SCHEMA as CER_SCHEMA, prepare_dataset
 
 MANIFEST = "shared_manifest.json"
 SCHEMA = "maestro.shared_training_dataset.v1"
@@ -33,7 +33,7 @@ def read_pairs(root):
             raise ValueError(f"Empty shared CER {split}")
         for row in pairs:
             did = row["sides"]["untrusted"]["decision_id"]
-            if (row["schema"] not in (CER_SCHEMA, TRANSITION_SCHEMA) or row["pair_id"] in pair_ids
+            if (row["schema"] != CER_SCHEMA or row["pair_id"] in pair_ids
                     or did in decision_ids or mapping.get(row["scene_id"]) != split
                     or not did.startswith("stage4:")):
                 raise ValueError("Invalid shared CER pair identity or split")
@@ -104,10 +104,9 @@ def verify_shared(root):
     return m
 
 
-def prepare_shared(source, output, *, seed=17, split_map=None, variant="v7"):
+def prepare_shared(source, output, *, seed=17, split_map=None):
     source, output = Path(source).resolve(), Path(output).resolve()
-    # Keep existing v7 files byte-identical, including their token cache keys.
-    cer = prepare_dataset(source, output, seed=seed, split_map=split_map, variant=variant)
+    cer = prepare_dataset(source, output, seed=seed, split_map=split_map)
     if (output / MANIFEST).exists():
         m = verify_shared(output)
         if m["source_manifest_sha256"] != cer["manifest_sha256"]:
@@ -187,9 +186,8 @@ def main(argv=None):
     p.add_argument("--output-dir", required=True)
     p.add_argument("--split-map")
     p.add_argument("--seed", type=int, default=17)
-    p.add_argument("--variant", choices=("v7", "v8"), default="v7")
     args = p.parse_args(argv)
-    m = prepare_shared(args.source_dir, args.output_dir, seed=args.seed, split_map=args.split_map, variant=args.variant)
+    m = prepare_shared(args.source_dir, args.output_dir, seed=args.seed, split_map=args.split_map)
     print(json.dumps(m, ensure_ascii=False, indent=2), flush=True)
 
 
