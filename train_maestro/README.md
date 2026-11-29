@@ -14,7 +14,16 @@ Old hybrid, deterministic and DA reward routes are retired from this trainer; in
 Stage2 train/val/test use only reviewed, scorable Untrusted next decisions. Trusted decisions provide the alternate paired Stage1 evidence Thinking supervision. Both stages share one CER pair pool and the original Scene split. Stage2 reads reviewed scorable Untrusted members joined to private reward metadata; `pipeline.sh dataset` prepares both stages once, without duplicating policy prompts into a separate Parquet. See shared_manifest.json for actual overlap. Default GPU topology is one vLLM server GPU (0) and three DDP trainer GPUs (1–3).
 
 
-## Native asynchronous Stage 2 (separate pilot profile)
+## Preferred Stage2 backend: verl V1 Separate Async + Hybrid Switching
+
+Use `bash train_maestro/run/pipeline.sh verl-stage2 qwen3-8b` for the two-stage
+method, or `verl-grpo qwen3-8b` for its base-only control. This is the native
+V1 trainer, not a new synchronous implementation. The older TRL commands
+remain available for reproducing historical runs. See [verl setup and smoke
+test](policy/verl_backend/README.md). GPU/kernel and hybrid LoRA parity must
+be validated before full training.
+
+## Native asynchronous Stage 2 (historical TRL profile)
 
 Uses official native TRL AsyncGRPO with PEFT BF16 LoRA. The stable API (1.18+)
 and experimental API (1.15+) are selected by installed configuration capabilities.
