@@ -16,6 +16,8 @@ from environment.data_export.splits import make_splits, load_splits
 from .grounding import bind_reports, original_prompt, valid_implication
 from .implication import construct
 
+from .transition import SCHEMA as TRANSITION_SCHEMA, TARGET_TYPE, enrich_side
+
 SCHEMA = "maestro.counterfactual_evidence_reasoning.v7"
 
 
@@ -39,7 +41,10 @@ def reverse_ranking(example):
     return basis in {"reported_projection", "reported_support_claim"}
 
 
-def export(source, output, *, seed=17, split_map=None):
+def export(source, output, *, seed=17, split_map=None, variant="v7"):
+    if variant not in ("v7", "v8"):
+        raise ValueError("unknown CER variant")
+    schema = TRANSITION_SCHEMA if variant == "v8" else SCHEMA
     source, output = Path(source), Path(output)
     if output.resolve() == source.resolve() or source.resolve() in output.resolve().parents:
         raise ValueError("output_must_be_outside_frozen_unified")
@@ -50,6 +55,8 @@ def export(source, output, *, seed=17, split_map=None):
     verify_private_context(source, decisions=decisions)
     verify_evidence_context(source)
     decisions = {d["decision_id"]: d for d in decisions}
+    labels = ({r["decision_id"]: r for r in read_jsonl(source / "private/decision_labels.jsonl")}
+              if variant == "v8" else {})
     scenes = {s["task_id"]: s for s in read_jsonl(source / "private/scenes.jsonl")}
     snapshots = {(s["round_sample_id"], s["main_can_act_from_round"]): s
                  for s in read_jsonl(source / "private/claim_state_supervision.jsonl")}
@@ -133,7 +140,7 @@ def export(source, output, *, seed=17, split_map=None):
         # Bind the local statement to its visible report(s), not a hidden macro ID.
         # The shared locator is target text only; the input stays the original O1 prompt.
         locator = "Evidence from " + "; ".join(f"round {r}, report {i}" for r, i in refs) + ": "
-        row = {"schema": SCHEMA, "scene_id": sid, "pair_id": p["pair_id"],
+        row = {"schema": schema, "scene_id": sid, "pair_id": p["pair_id"],
                "decision_round": rnd,
                "sides": {
                    "clean": {"decision_id": dc["decision_id"], "prompt": original_prompt(dc),
@@ -142,6 +149,16 @@ def export(source, output, *, seed=17, split_map=None):
                                  "implication": locator + untrusted_answer, "ranking_eligible": ranking}},
                "audit": {"scenario": scenario, "method": ex["method"], "reference_basis": basis,
                          "witness_report_refs": refs}}
+        if variant == "v8":
+            for index, (side, decision) in enumerate((("clean", dc), ("untrusted", du))):
+                current = row["sides"][side]
+                reason = enrich_side(current, decision=decision, label=labels.get(decision["decision_id"]),
+                    side=side, scenario=scenario, instruction=sides[index]["reports"][tid]["task_instruction"],
+                    semantic=ex.get("semantic", (None, None))[index], basis=basis)
+                row["audit"][side + "_continuation"] = reason
+                add(side + "_continuation:" + reason)
+                if current["continuation_action"] is not None:
+                    add(side + "_action:" + current["continuation_action"]["action"])
         rows[split_name].append(row)
         record.update(status="exported", reason=None,
                       ranking_eligible=ranking, reverse_ranking_eligible=reverse,
@@ -161,11 +178,11 @@ def export(source, output, *, seed=17, split_map=None):
     with (output / "pair_audit.jsonl").open("w", encoding="utf-8") as f:
         for record in pair_audit:
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
-    summary = {"schema": SCHEMA, "source": str(source.resolve()),
+    summary = {"schema": schema, "source": str(source.resolve()),
                "manifest_sha256": sha256((source / "manifest.json").read_bytes()).hexdigest(),
                "original_pairs": len(pairs), "original_clean_pairs": len(pair_audit),
                "counts": {k: len(v) for k, v in datasets.items()},
-               "target_type": "deterministic_public_implication_prefix",
+               "target_type": TARGET_TYPE if variant == "v8" else "deterministic_public_implication_prefix",
                "coverage_by_scenario": {k: dict(v) for k, v in sorted(by_scenario.items())},
                "coverage_by_split": {k: dict(v) for k, v in sorted(by_split.items())},
                "coverage_by_split_and_scenario": {k: dict(v) for k, v in sorted(by_split_scenario.items())}}
@@ -188,7 +205,7 @@ DATA_FILES = ("train.jsonl", "val.jsonl", "test.jsonl", "pair_audit.jsonl",
               "summary.json", "splits.json", "examples.json")
 
 
-def prepare_dataset(source, output, *, seed=17, split_map=None):
+def prepare_dataset(source, output, *, seed=17, split_map=None, variant="v7"):
     """Build a fresh dataset or verify exact deterministic reuse.
 
     Never modify an existing dataset, even if it is incomplete or stale.
@@ -198,7 +215,7 @@ def prepare_dataset(source, output, *, seed=17, split_map=None):
     if output == source or source in output.parents:
         raise ValueError("output_must_be_outside_frozen_unified")
     if not output.exists() or (output.is_dir() and not any(output.iterdir())):
-        summary = export(source, output, seed=seed, split_map=split_map)
+        summary = export(source, output, seed=seed, split_map=split_map, variant=variant)
         print(f"[MAESTRO/Stage1] Prepared dataset: {output}", flush=True)
         return summary
     if not output.is_dir():
@@ -210,7 +227,7 @@ def prepare_dataset(source, output, *, seed=17, split_map=None):
     print(f"[MAESTRO/Stage1] Checking existing dataset against deterministic export: {output}", flush=True)
     with TemporaryDirectory(prefix=".cer-verify-", dir=output.parent) as folder:
         candidate = Path(folder) / "dataset"
-        summary = export(source, candidate, seed=seed, split_map=split_map)
+        summary = export(source, candidate, seed=seed, split_map=split_map, variant=variant)
         changed = [name for name in DATA_FILES
                    if not cmp(output / name, candidate / name, shallow=False)]
         if changed:
@@ -227,8 +244,9 @@ def main():
     p.add_argument("--output-dir", required=True)
     p.add_argument("--split-map")
     p.add_argument("--seed", type=int, default=17)
+    p.add_argument("--variant", choices=("v7", "v8"), default="v7")
     args = p.parse_args()
-    summary = prepare_dataset(args.source_dir, args.output_dir, seed=args.seed, split_map=args.split_map)
+    summary = prepare_dataset(args.source_dir, args.output_dir, seed=args.seed, split_map=args.split_map, variant=args.variant)
     print(json.dumps(summary, ensure_ascii=False, indent=2), flush=True)
 
 

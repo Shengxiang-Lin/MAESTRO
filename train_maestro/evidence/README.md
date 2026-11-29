@@ -46,3 +46,23 @@ and root manifest are unchanged. See the run README for resume controls.
 
 Stage1 training/data/runtime defaults live in `config.yaml` in this directory.
 Use the pipeline's named model profiles to avoid repeating shell exports.
+
+## v8 pilot — evidence-to-action transition
+
+v7 remains the default and its data/checkpoints are not rewritten. Select the independent experiment with `EVIDENCE_CONFIG=train_maestro/evidence/config_v8.yaml`. Run `pipeline.sh dataset` then `evidence-check PROFILE`, `evidence-smoke PROFILE` (20 steps) before full training. The paired prompts/splits and Stage2 alignment remain unchanged. New targets add assignment-grounded task impact and conditional readiness. Full response supervision is restricted to contract-bound, scorable reference actions with public identifiers (completion additionally requires an explicit visible answer). Missing/unverified actions remain transition-only, and the audit reports rejection reasons and coverage by direction and scenario. This is a conservative filter, not a semantic proof of every action's free text. No extra teacher API calls. Inspect coverage and train-only examples before training.
+
+The v8 loss is the existing evidence likelihood + directional ranking (0.3) plus token-normalized transition NLL (1.0) and native thinking closure/action/assistant terminator NLL (0.5 when available). Evidence-only candidates retain the exact v7 scoring; continuation adds a checkpointed forward with separate token spans. Boundary-straddling tokens belong to the later span. The native Qwen terminator is verified, not guessed from generation EOS metadata. v7 resume signatures remain unchanged. v8 weights can be ablated via the direct trainer flags `--transition_weight` and `--generation_weight`. Checkpoint output and cache are isolated by data/config. Coverage and free generation, not teacher-forced loss alone, must be inspected before full training.
+
+The v8 YAML also owns the two new loss weights. Generation preservation explicitly upweights the native closure and assistant terminator: half full-generation token mean, half mean of the two boundary tokens. No closure is fabricated for a partial row. The audit includes action-type counts; if complete actions are rare, do not infer that the policy has retained completion behavior. The extra continuation forward increases compute; a GPU smoke is required.
+
+After the 20-step smoke, run matched prompts on the idle local vLLM server (base and adapter must be registered):
+
+```bash
+python -m train_maestro.evidence.evaluate_generation \\
+  --data workspace/maestro/final_cer_2000_v8/stage1_cer/val.jsonl \\
+  --models maestro-stage1-base maestro-stage1-lora \\
+  --per-scenario 4 --max-tokens 2048 \\
+  --output-dir workspace/maestro/final_cer_2000_v8/generation-smoke
+````
+
+Run sequentially after existing requests drain; responses and aggregate/per-scenario metrics are saved. The JSON validity metric checks the O1 surface contract, not task correctness. A separate answer channel is a closure proxy, not proof that the literal closing token was returned. Evidence/impact references are retained for manual inspection, not fed into the request. This is an independent post-checkpoint evaluation, not a GPU training callback.

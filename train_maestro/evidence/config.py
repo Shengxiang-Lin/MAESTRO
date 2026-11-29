@@ -43,8 +43,12 @@ def load_config(path=DEFAULT_CONFIG):
     cfg = yaml.safe_load(Path(path).expanduser().read_text(encoding="utf-8"))
     require_keys(cfg, ("default_profile", "paths", "profiles", "training", "data", "smoke", "runtime"), "root")
     require_keys(cfg["paths"], ("unified_dir", "split_map", "experiment_root", "data_name", "checkpoint_name"), "paths")
-    require_keys(cfg["training"], TRAINING_OPTIONS, "training")
-    require_keys(cfg["data"], ("split_seed",), "data")
+    required_training = set(TRAINING_OPTIONS)
+    optional_training = {"transition_weight", "generation_weight"}
+    if not isinstance(cfg["training"], dict) or not required_training <= set(cfg["training"]) or set(cfg["training"]) - required_training - optional_training:
+        raise ValueError("Invalid Stage1 training configuration")
+    if not isinstance(cfg["data"], dict) or set(cfg["data"]) not in ({"split_seed"}, {"split_seed", "variant"}) or cfg["data"].get("variant", "v7") not in ("v7", "v8"):
+        raise ValueError("Invalid Stage1 data configuration")
     require_keys(cfg["smoke"], ("max_steps", "save_steps", "checkpoint_name"), "smoke")
     require_keys(cfg["runtime"], ("pythonunbuffered", "pytorch_alloc_conf", "unsloth_disable_statistics"), "runtime")
     profiles = cfg["profiles"]
@@ -73,6 +77,9 @@ def load_config(path=DEFAULT_CONFIG):
     if cfg["paths"]["checkpoint_name"] == cfg["smoke"]["checkpoint_name"]:
         raise ValueError("Stage1 smoke output must differ from full training")
     t = cfg["training"]
+    for key in ("transition_weight", "generation_weight"):
+        if key in t and (cfg["data"].get("variant", "v7") != "v8" or type(t[key]) not in (int,float) or not math.isfinite(t[key]) or t[key] < 0):
+            raise ValueError(f"Invalid Stage1 training.{key}")
     for key in ("epochs", "max_length", "batch_size", "grad_accum", "save_steps", "save_total_limit"):
         if type(t[key]) is not int or t[key] < 1:
             raise ValueError(f"Invalid Stage1 training.{key}")
@@ -102,6 +109,7 @@ def dataset_values(cfg):
         "DA_UNIFIED_DIR": runtime.repo_path(paths["unified_dir"]),
         "DA_SPLIT_MAP": runtime.repo_path(paths["split_map"]) if paths["split_map"] else "",
         "DA_SPLIT_SEED": cfg["data"]["split_seed"],
+        "EVIDENCE_VARIANT": cfg["data"].get("variant", "v7"),
         "EVIDENCE_DATA": runtime.repo_path(paths["experiment_root"]) / paths["data_name"],
     }
 
@@ -136,6 +144,8 @@ def profile_values(cfg, profile=None, *, smoke=False):
         # the evidence trainer is invoked (including the combined all route).
         "EVIDENCE_UNSLOTH_BLOCK_COMPILE": chosen.get("runtime", {}).get("unsloth_block_compile", ""),
     }
+    values["EVIDENCE_TRANSITION_WEIGHT"] = t.get("transition_weight", 1.) if cfg["data"].get("variant") == "v8" else ""
+    values["EVIDENCE_GENERATION_WEIGHT"] = t.get("generation_weight", .5) if cfg["data"].get("variant") == "v8" else ""
     values.update({env: int(t[key]) if isinstance(t[key], bool) else t[key]
                    for key, env in TRAINING_OPTIONS.items()})
     return name, values
