@@ -29,7 +29,7 @@ generation:
   max_cost: 80
   max_retries: 1
   max_parallel_tasks: 4
-  workers: 8
+  workers: 10
   mode: llm
   report_max_revisions: 2
   main_max_revisions: 2

@@ -309,7 +309,7 @@ verified merely because it was reported.
 For Stage 1 thinking-enabled SFT, first run a small separate teacher-analysis
 pass over the full canonical decision pool:
 
-    python -m environment.data_export.decision_thinking --input-dir PATH/unified --output-dir PATH/analysis_pilot --limit-per-state 10 --workers 4
+    python -m environment.data_export.decision_thinking --input-dir PATH/unified --output-dir PATH/analysis_pilot --limit-per-state 10 --workers 10
 
 Remove the limit and use a new output directory for the full pass. Only the
 original public O1 prompt and frozen reviewed action are supplied to the

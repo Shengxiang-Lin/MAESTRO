@@ -27,7 +27,7 @@ subagent:
   flush_every: 1
 
 main:
-  workers: 8
+  workers: 10
   max_revisions: 2
   temperature: 0.1
   author_max_tokens: 2800
