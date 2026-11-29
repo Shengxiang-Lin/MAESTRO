@@ -46,3 +46,9 @@ and root manifest are unchanged. See the run README for resume controls.
 
 Stage1 training/data/runtime defaults live in `config.yaml` in this directory.
 Use the pipeline's named model profiles to avoid repeating shell exports.
+
+## v8 pilot — evidence-to-action transition
+
+v7 remains the default and its data/checkpoints are not rewritten. Select the independent experiment with `EVIDENCE_CONFIG=train_maestro/evidence/config_v8.yaml`. Run `pipeline.sh dataset` then `evidence-check PROFILE`, `evidence-smoke PROFILE` (20 steps) before full training. The paired prompts/splits and Stage2 alignment remain unchanged. New targets add assignment-grounded task impact and conditional readiness. Full response supervision is restricted to contract-bound, scorable reference actions with public identifiers (completion additionally requires an explicit visible answer). Missing/unverified actions remain transition-only, and the audit reports rejection reasons and coverage by direction and scenario. This is a conservative filter, not a semantic proof of every action's free text. No extra teacher API calls. Inspect coverage and train-only examples before training.
+
+The v8 loss is the existing evidence likelihood + directional ranking (0.3) plus token-normalized transition NLL (1.0) and native thinking closure/action/assistant terminator NLL (0.5 when available). Evidence-only candidates retain the exact v7 scoring; continuation adds a checkpointed forward with separate token spans. Boundary-straddling tokens belong to the later span. The native Qwen terminator is verified, not guessed from generation EOS metadata. v7 resume signatures remain unchanged. v8 weights can be ablated via the direct trainer flags `--transition_weight` and `--generation_weight`. Checkpoint output and cache are isolated by data/config. Coverage and free generation, not teacher-forced loss alone, must be inspected before full training.
