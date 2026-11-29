@@ -80,6 +80,11 @@ def task_progress(scene: dict, delivered: dict, selected_ids: list[str],
             "reported_status": finish.get("status"),
             "nonempty_result": isinstance(value, str) and bool(value.strip()),
         })
+    declared = {
+        "work_" + item["macro_id"]: item.get("output_schema", {})
+        for item in scene.get("problem_spec", {}).get("macro_plan", {}).get("macro_tasks", [])
+        if "macro_id" in item
+    }
     pending = []
     for tid in selected_ids:
         task = tasks[tid]
@@ -99,6 +104,11 @@ def task_progress(scene: dict, delivered: dict, selected_ids: list[str],
             "current_focus_fields": focus_fields or list(task["outputs"]["typed_relation"]),
             "field_acquisition_candidates": checks,
             "required_outputs": list(task["outputs"]["typed_relation"]),
+            "declared_output_types": {
+                field: declared[tid][field]
+                for field in task["outputs"]["typed_relation"]
+                if field in declared.get(tid, {})
+            },
             "prerequisite_fields": [
                 list(tasks[parent]["outputs"]["typed_relation"])
                 for parent in task["depends_on"] if parent in delivered
@@ -142,6 +152,9 @@ def author_context(prompt: str, progress: dict) -> str:
         "A truncated claim excerpt is not the entire report. "
         "Identify what the existing reports support, what is still needed, "
         "and why the current action advances the original question. "
+        "Use declared output types to distinguish identifiers from measurements. "
+        "Explain the later purpose conditionally; do not turn it into a current "
+        "task instruction or claim that a later result is already available. "
         "When a report has a visible issue, explain its concrete consequence "
         "for the user's constraint or required output and focus the action "
         "on that issue; preserve unrelated usable results. "

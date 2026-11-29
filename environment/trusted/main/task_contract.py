@@ -20,7 +20,10 @@ def compile_task_contract(target: dict, catalog: dict) -> dict:
     schemas = {}
     for i, node in enumerate(target.get('external_inputs', [])):
         fields = target.get('input_schema', {}).get(f'input_{i}', [])
-        scopes[node] = 'earlier returned ' + (', '.join(fields) or 'evidence') + ' records'
+        group = ('group ' + str(i + 1) + ' of ' if
+                 'required_tools' in target and len(external_steps) > 1 else '')
+        scopes[node] = ('earlier returned ' + group
+                        + (', '.join(fields) or 'evidence') + ' records')
         schemas[node] = fields
     clauses, steps, filters = [], [], []
     supported = True
@@ -64,7 +67,8 @@ def compile_task_contract(target: dict, catalog: dict) -> dict:
         elif op == 'join':
             left, right = original['left_on'], original['right_on']
             text = f'Match {origins[0]} with {origins[1]} using {left} = {right}.'
-            scope = 'the matched records'
+            scope = ('records matched in step ' + str(number)
+                     if 'required_tools' in target else 'the matched records')
             fields = list(dict.fromkeys(f for n in inputs for f in schemas.get(n, [])))
         elif op == 'unique':
             text = 'Remove duplicate records from this selection.'
@@ -116,7 +120,7 @@ def compile_task_contract(target: dict, catalog: dict) -> dict:
         schemas[original['id']] = fields
         # Preserve operation order, including intermediate projection and deduplication.
         if op != 'scan' or route:
-            clauses.append(text)
+            clauses.append((f"Step {number}: " if 'required_tools' in target else '') + text)
     output = list(target['outputs']['typed_relation'])
     intro = ('Inspect ' + '; '.join(source_names.values()) + '. ' if source_names
              else 'Use the previously returned evidence. ')
@@ -154,7 +158,7 @@ def critic_repair_guidance(review: dict, candidate: dict, assignments: list[dict
         index, field = issue.get('task_index'), issue.get('field')
         if field == 'reasoning':
             text = candidate.get('reasoning', '')
-            expected = 'Rewrite the rejected reasoning claim, not just the task instruction. Use only already returned evidence and describe this round as pending work. Refer to returned groups by their evidence roles rather than inventing source-pair labels.'
+            expected = 'Rewrite the rejected reasoning claim, not just the task instruction. Use only already returned evidence. Distinguish the current handoff from a conditional later purpose; a valid future plan need not be deleted. Refer to returned groups by their evidence roles rather than inventing source-pair labels.'
         elif type(index) is int and 0 <= index < len(tasks) and field in {'task_instruction', 'context'}:
             text = tasks[index].get(field, '')
             contract = assignments[index].get('semantic_contract', {})

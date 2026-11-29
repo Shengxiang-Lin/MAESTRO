@@ -85,6 +85,14 @@ _LITERAL_OVERLAP_ASSERTION = re.compile(
 )
 
 
+_LITERAL_OVERLAP_COUNT = re.compile(
+    r"\b(?:intersection|overlap)(?:\s+of\s+[^.!?;\n]{0,90}?)?"
+    r"\s+(?:is|equals|contains|has|yields)\s+(?:exactly\s+|only\s+)?"
+    r"(?P<count>\d+|one|two|three|four|five|six|seven|eight|nine|ten|zero)"
+    r"\s+(?:shared\s+|common\s+)?(?:dossiers?|identifiers?|candidates?)\b", re.I,
+)
+
+
 _FINAL_STEP = re.compile(
     r"\b(?:this|the|current|next)\s+"
     r"(?:(?:assigned|index|keyed)\s+){0,2}"
@@ -209,11 +217,15 @@ def build_round_evidence_contract(
     for i, item in enumerate(assignments):
         group = (upstream_result_groups[i]
                  if upstream_result_groups is not None else None)
-        if group is None:
+        witness = item.get("semantic_contract", {}).get("observed_identifier_join")
+        if witness is not None:
+            witness = {"relation": "literal_identifier_set_intersection", **witness}
+        elif group is not None:
+            witness = visible_identifier_set_witness(
+                group, output_fields=item["output_fields"],
+            )
+        else:
             continue
-        witness = visible_identifier_set_witness(
-            group, output_fields=item["output_fields"],
-        )
         if witness is not None:
             witnessed_relations.append({
                 "current_round_task_slot": i,
@@ -269,6 +281,14 @@ def check_reasoning_fidelity(reasoning: str, contract: dict) -> list[str]:
         for assertion in _LITERAL_OVERLAP_ASSERTION.finditer(reasoning):
             claimed = set(re.findall(r"Case-\d+", assertion.group("ids")))
             if claimed != public_overlap:
+                issues.append("reasoning_visible_intersection_mismatch")
+                break
+
+        numbers = {**_NUMBERS, "zero": 0, "nine": 9, "ten": 10}
+        for assertion in _LITERAL_OVERLAP_COUNT.finditer(reasoning):
+            token = assertion.group("count").casefold()
+            claimed_count = int(token) if token.isdigit() else numbers[token]
+            if claimed_count != len(public_overlap):
                 issues.append("reasoning_visible_intersection_mismatch")
                 break
 

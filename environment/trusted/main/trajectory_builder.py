@@ -486,6 +486,7 @@ def build_episode(
                 # Freeze DAG dispatch and O1 tool/model slots, not the
                 # natural-language instruction/context attached to each slot.
                 naturalize_assignment_prose=freeze_trusted_dispatch,
+                recover_compiled_prose=uses_task_aware_supervision(scene),
                 author_system=(
                     STAGE3_TASK_PROSE_AUTHOR_SYSTEM
                     if freeze_trusted_dispatch else None

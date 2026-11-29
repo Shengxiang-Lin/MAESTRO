@@ -336,6 +336,23 @@ def _critic_dispatch_rewrite_request(review: dict) -> bool:
     ))
 
 
+def _critic_future_plan_objection(review: dict, reasoning: str) -> bool:
+    """A located conditional-plan criticism deserves re-review, not auto-pass."""
+    if not isinstance(review, dict) or review.get("verdict") != "fail":
+        return False
+    for issue in review.get("issues") or []:
+        if not isinstance(issue, dict) or issue.get("field") != "reasoning":
+            continue
+        quote = issue.get("quote")
+        if not isinstance(quote, str):
+            continue
+        prefix = re.split(r"\.\.\.|…", quote, maxsplit=1)[0].strip()
+        if len(prefix) >= 12 and prefix in reasoning and re.search(
+                r"\b(?:once|after|before|later|subsequently|so that|to enable)\b", prefix, re.I):
+            return True
+    return False
+
+
 def _critic_completion_answer_objection(review: dict) -> bool:
     """A reviewer may be debating the frozen answer instead of prose."""
     if not isinstance(review, dict) or review.get("verdict") != "fail":
@@ -436,13 +453,15 @@ def _prior_context(
         return ("Original user question and the named workspace source "
                 "descriptions; this assignment requires no earlier result.")
     fragments = []
-    for parent in parents:
+    for index, parent in enumerate(parents, 1):
         if parent not in delivered:
             raise ValueError("stage3_undelivered_parent_for_context")
         item = delivered[parent]
         result = item["finish_result"]
         fragments.append(
-            "Previously returned result: " + _short(result["result"], 1400)
+            (f"Earlier returned group {index}. " if
+             "required_tools" in target and len(parents) > 1 else "")
+            + "Previously returned result: " + _short(result["result"], 1400)
             + "; Sub-Agent summary: " + _short(result["summary"], 280)
         )
     return _short(" ".join(fragments), max_chars)
@@ -1226,7 +1245,54 @@ def author_delegate_action(
     decision_contract: dict | None = None,
     critic_conflict_objection=None,
     validation_prompt: str | None = None,
+    recover_compiled_prose: bool = False,
+    compiled_prose_review: bool = False,
 ) -> tuple[dict | None, dict]:
+    # Reserve the final existing attempt for a fresh, contract-preserving
+    # rewrite if naturalization fails. Both reasoning and compiled prose
+    # must pass independent review. No template-positive or extra budget.
+    if (recover_compiled_prose and author is not None and max_revisions > 0
+            and freeze_assignment_prose and reasoning_only_stage3
+            and naturalize_assignment_prose
+            and all(item.get("semantic_contract") for item in assignments)):
+        common = dict(assignments=assignments, prompt=prompt, author=author,
+                      critic=critic, freeze_assignment_prose=True,
+                      reasoning_only_stage3=True,
+                      round_evidence_contract=round_evidence_contract,
+                      reasoning_goals=reasoning_goals,
+                      reasoning_guard=reasoning_guard,
+                      decision_contract=decision_contract,
+                      critic_conflict_objection=critic_conflict_objection,
+                      validation_prompt=validation_prompt)
+        result, first = author_delegate_action(
+            **common, max_revisions=max_revisions - 1,
+            author_system=author_system, critic_system=critic_system,
+            naturalize_assignment_prose=True)
+        if result is not None:
+            return result, {**first, "prose_generation_mode": "naturalized_reviewed"}
+        result, last = author_delegate_action(
+            **common, max_revisions=0, naturalize_assignment_prose=False,
+            compiled_prose_review=True,
+            author_system=STAGE3_REASONING_AUTHOR_SYSTEM + (
+                "\nExplain the current handoff and its conditional contribution "
+                "to the overall question. Do not copy opaque identifiers unless "
+                "essential. Do not rewrite the supplied task instructions."
+            ),
+            critic_system=STAGE3_TASK_PROSE_CRITIC_SYSTEM + (
+                "\nThe actual compiled task prose is supplied separately. "
+                "Review it for faithful current-slot semantics and review the "
+                "newly authored reasoning for evidence grounding. An explicitly "
+                "conditional future purpose is NOT a current output request. "
+                "Reject a genuine wrong field, key, source or condition; do not "
+                "require stylistic rewriting of correct compiled instructions."
+            ))
+        last["prose_generation_mode"] = "compiled_reviewed_recovery"
+        last["naturalized_task_prose"] = False
+        last["attempts"] = first.get("attempts", 0) + last.get("attempts", 0)
+        last["critic_calls"] = first.get("critic_calls", 0) + last.get("critic_calls", 0)
+        last["failures"] = first.get("failures", []) + last.get("failures", [])
+        last["naturalization_failure_count"] = len(first.get("failures", []))
+        return result, last
     # Separate runtime-specific prose instructions from the shared O1
     # deterministic structure/Guard. Existing Base callers are unchanged.
     author_system = author_system or _AUTHOR_SYSTEM
@@ -1236,8 +1302,9 @@ def author_delegate_action(
     validation_prompt = prompt if validation_prompt is None else validation_prompt
     def review_json(system, payload):
         call = lambda: complete_prose_review(critic, system, payload, structured=
-            naturalize_assignment_prose and all(a.get("semantic_contract") for a in assignments))
-        return complete_main_request(call) if naturalize_assignment_prose else call()
+            (naturalize_assignment_prose or compiled_prose_review)
+            and all(a.get("semantic_contract") for a in assignments))
+        return complete_main_request(call) if (naturalize_assignment_prose or compiled_prose_review) else call()
 
     def review_passes(review):
         if (naturalize_assignment_prose and all(a.get("semantic_contract") for a in assignments)
@@ -1314,7 +1381,9 @@ def author_delegate_action(
                         round_evidence_contract["public"],
                 } if round_evidence_contract is not None else {}),
                 "writing_guidance": (
-                    "Explain only CURRENT-round investigations, using "
+                    "Explain the CURRENT-round investigations and how they "
+                    "enable later requirements of the original goal. Describe "
+                    "future work conditionally, never as current outputs. Use "
                     "the exact pending task instructions and previously "
                     "returned Sub-Agent facts. If the evidence contract "
                     "contains observed_identifier_set_relations, use "
@@ -1450,6 +1519,27 @@ def author_delegate_action(
             failures.append({"stage": "author", "reason": str(exc)[:200]})
             continue
         previous_draft = deepcopy(candidate)
+        if compiled_prose_review:
+            if (not isinstance(candidate, dict) or set(candidate) != {"reasoning"}
+                    or not isinstance(candidate["reasoning"], str)):
+                failures.append({"stage": "compiled_prose_reasoning_guard",
+                                 "errors": ["invalid_reasoning_only_shape"]})
+                continue
+            visible_ids = {x.casefold() for x in _STAGE3_IDENTIFIER.findall(validation_prompt)}
+            if any(x.casefold() not in visible_ids for x in
+                   _STAGE3_IDENTIFIER.findall(candidate["reasoning"])):
+                failures.append({"stage": "compiled_prose_reasoning_guard",
+                                 "errors": ["stage3_reasoning_invented_visible_identifier"]})
+                continue
+            contract_errors = [
+                error for item in assignments
+                for error in contract_prose_issues(
+                    item["target_instruction"], item["semantic_contract"])
+            ]
+            if contract_errors:
+                failures.append({"stage": "compiled_prose_contract_guard",
+                                 "errors": contract_errors})
+                continue
         # V10.4 only: reasoning-only JSON has no action choice to fix;
         # an explicitly authored complete action is still rejected below.
         authored_reasoning = (
@@ -1635,7 +1725,7 @@ def author_delegate_action(
                             "prior_visible_context": item["context"],
                             "requires_upstream": item["needs_upstream"],
                         } for item in assignments],
-                    } if naturalize_assignment_prose else {}),
+                    } if (naturalize_assignment_prose or compiled_prose_review) else {}),
                     "published_reasoning": candidate["reasoning"],
                     "main_visible_evidence_requests": reasoning_goals or [],
                     **({
@@ -1656,7 +1746,7 @@ def author_delegate_action(
                         + ("Review authored task_instruction/context for "
                            "evidence fidelity and specificity, never "
                            "slot order, model or tools. "
-                           if naturalize_assignment_prose else
+                           if (naturalize_assignment_prose or compiled_prose_review) else
                            "Do not assess or rewrite task_instruction, "
                            "context, model, tools, or the overall frozen "
                            "delegation plan. ") +
@@ -1753,9 +1843,10 @@ def author_delegate_action(
         # Re-review the SAME prose against this round's fixed public
         # contract. Never auto-accept: a genuine invented field or false
         # source dependency must still be rejected.
-        if (freeze_assignment_prose and naturalize_assignment_prose
+        if (freeze_assignment_prose and (naturalize_assignment_prose or compiled_prose_review)
                 and not review_passes(review)
-                and _critic_dispatch_rewrite_request(review)):
+                and (_critic_dispatch_rewrite_request(review)
+                     or _critic_future_plan_objection(review, candidate["reasoning"]))):
             dispatch_scope_rereviewed = True
             try:
                 critic_calls += 1
@@ -1773,7 +1864,10 @@ def author_delegate_action(
                         "an already completed check or a dependency, "
                         "FAIL and quote that specific authored phrase. "
                         "Otherwise PASS the legitimate intermediate "
-                        "investigation. Do not change the task contract.\n"
+                        "investigation. A conditional later purpose in reasoning "
+                        "is valid when consistent with the original question. "
+                        "Do not confuse it with a demand to return later fields now. "
+                        "Do not change the task contract.\n"
                     ),
                     json.dumps(review_payload, ensure_ascii=False),
                 )
