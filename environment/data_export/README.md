@@ -293,3 +293,31 @@ truncating them; the author guard rejects instructions above the bounded
 4500-character limit. The supervision audit counts selected repair fields
 and candidate acquisition tools. These private routing hints are not extra
 policy input fields.
+
+## Pilot quality and independently reviewed analysis
+
+Read-only graph, scheduling and supervision coverage audit:
+
+    python -m environment.data_export.pilot_quality --output-dir PATH/unified
+
+Reference waves remain unchanged. Max legal batch width is descriptive;
+maximal parallelism is not always the best evidence-acquisition decision.
+Task progress includes conservative excerpts of explicitly reported claims.
+Unparsed fields do not establish missing evidence and no claim is treated as
+verified merely because it was reported.
+
+For Stage 1 thinking-enabled SFT, first run a small separate teacher-analysis
+pass over the full canonical decision pool:
+
+    python -m environment.data_export.decision_thinking --input-dir PATH/unified --output-dir PATH/analysis_pilot --limit-per-state 10 --workers 4
+
+Remove the limit and use a new output directory for the full pass. Only the
+original public O1 prompt and frozen reviewed action are supplied to the
+Author and Critic. The analysis is a synthetic decision explanation, not an
+observed hidden model trace. A separate reviewed-analysis journal records
+all selected decisions (including rejected or ineligible references);
+`full_response_supervision.jsonl` includes only accepted Thinking + unchanged
+Action targets. Resume checks the input manifest, selection and prompt
+contract. No training splits, ratio sampling or tokenization occur here.
+The original unified dataset stays immutable. Model judgments still require
+manual quality checks before full generation.
