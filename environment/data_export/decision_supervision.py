@@ -147,6 +147,12 @@ def build(decisions, labels, scenes):
         counters["review_issues"].update(issues)
         counters[source + "_selected_operations"].update(
             item["operation"] for item in selected)
+        for item in selected:
+            for scope in (item.get("repair_scope") or {}).get("field_scopes", []):
+                counters["repair_field_resolution"][scope["resolution"]] += 1
+                counters["repair_fields"][scope["field"]] += 1
+                for candidate in scope["direct_acquisition_candidates"]:
+                    counters["repair_candidate_tools"].update(candidate["tools"])
         tools = []
         for task in action.get("params", {}).get("tasks", []):
             if isinstance(task, dict) and isinstance(task.get("tools"), list):

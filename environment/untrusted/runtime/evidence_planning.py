@@ -11,6 +11,8 @@ import re
 
 from environment.trusted.main.action_author import _assignment
 from ..orchestration.reasoning_fidelity import derivation_instructions
+from environment.decision_supervision import uses_task_aware_supervision
+from environment.generate_question.execution.field_scope import repair_scope
 
 
 _IDENT = re.compile(r"\b(?:KEY[12]-\d+|MK-\d+|RK-\d+|Case-\d+|Entry-\d+)\b", re.I)
@@ -119,8 +121,13 @@ def evidence_request(state, task_id: str, *, round_number: int,
         "source_id": node.get("source_id"),
         "acquisition": (node.get("evidence_acquisition") or {}).get("strategy"),
     } for node in task["operator_chain"]]
+    precise_scope = (
+        repair_scope(state, task_id, focus, verification_focus)
+        if uses_task_aware_supervision(state.scene) and retry else None
+    )
     return {
         "request_id": f"R{round_number:02d}-E{task_id}",
+        **({"repair_scope": precise_scope} if precise_scope is not None else {}),
         "operation": operation,
         "target_fields": focus,
         "verification_focus": verification_focus,
@@ -219,6 +226,17 @@ def evidence_assignment(state, task_id: str, *, catalog: dict,
             " but do not describe those fields as independently verified"
             " merely because they were returned."
         )
+    # For a single direct source candidate, make the requested check
+    # explicit. Keep the full Macro output and tool requirements unchanged;
+    # schema membership alone cannot establish that a source has the record.
+    precise = request.get("repair_scope") or {}
+    if operation == "verify_conflicting_evidence" and verification_focus:
+        candidates = precise.get("field_scopes", [])
+        if len(candidates) == 1 and candidates[0]["resolution"] == "single_source_candidate":
+            candidate = candidates[0]["direct_acquisition_candidates"][0]
+            objective += (" Prioritize checking this attribute in "
+                          + candidate["source_id"]
+                          + " using its assigned acquisition route.")
     context = base["context"]
     if ids:
         context += " Previously reported identifiers: " + ids + "."
@@ -278,11 +296,18 @@ def evidence_assignment(state, task_id: str, *, catalog: dict,
         if fields == "remaining_rows" else
         "Return precisely the requested evidence field(s): " + fields
     )
-    base["target_instruction"] = (
+    instruction = (
         objective + " " + focus + ". "
         + " ".join(derivation_instructions(task)) + " "
         + base["target_instruction"]
-    )[:1500]
+    )
+    # v3 tool workflows may be long. Do not silently truncate the required
+    # source/key/tool/output clauses at the tail of a repair instruction.
+    if uses_task_aware_supervision(state.scene):
+        base["target_instruction"] = instruction
+        base["instruction_limit"] = 4500
+    else:
+        base["target_instruction"] = instruction[:1500]
     base["context"] = (
         context + " Current evidence need: "
         + request["main_visible_justification"]

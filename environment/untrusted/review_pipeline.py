@@ -438,6 +438,8 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                     )
                     current["target_instruction"] = planned["target_instruction"]
                     current["focus_fields"] = list(planned["focus_fields"])
+                    if "instruction_limit" in planned:
+                        current["instruction_limit"] = planned["instruction_limit"]
                     current_request = next(
                         req for req in plan["evidence_requests"]
                         if req["request_id"] in dispatch["evidence_request_ids"]

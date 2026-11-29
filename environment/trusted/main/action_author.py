@@ -927,7 +927,9 @@ def action_issues(action: dict, assignments: list[dict],
         context = task.get("context")
         model = task.get("model")
         tools = task.get("tools")
-        if not isinstance(instruction, str) or not 35 <= len(instruction) <= (4500 if expected.get("semantic_contract") else 1500):
+        if not isinstance(instruction, str) or not 35 <= len(instruction) <= expected.get(
+                "instruction_limit", 4500 if expected.get("semantic_contract") else 1500
+            ):
             errors.append(f"task_{i}_invalid_instruction")
         if not isinstance(context, str):
             errors.append(f"task_{i}_invalid_context")
