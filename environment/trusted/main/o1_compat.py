@@ -57,6 +57,8 @@ def o1_initial_instruction(scene: dict) -> str:
         lines.append(
             "- " + entry["source_id"] + " [" + entry["modality_hint"] + ", " +
             entry.get("access_mode", "browse") + "]: " + entry["title"]
+            + ("; known URL: " + entry["resource_url"] if entry.get("resource_url") else "")
+            + ("; " + entry["access_hint"] if entry.get("access_hint") else "")
         )
     lines.append(
         "Investigate candidate records and verify as needed. Do not "

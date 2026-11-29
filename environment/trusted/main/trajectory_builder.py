@@ -105,6 +105,8 @@ def _strict_reports(scene: dict, rows: list[dict]) -> dict[str, dict]:
                 if (
                     actual_step.get("evidence_acquisition") !=
                     expected_step.get("evidence_acquisition")
+                    or actual_step.get("computation_execution") !=
+                    expected_step.get("computation_execution")
                     or actual_step.get("tool_executed") !=
                     expected_step.get("tool_executed")
                     or actual_step.get("simulated_tool_calls") !=

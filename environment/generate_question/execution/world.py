@@ -29,6 +29,7 @@ def _rows(sid: str, modality: str, title: str, description: str,
 
 def initial_public_view(spec: dict, world: dict, question: str) -> dict:
     """Initial Main-Agent view; no original observations, answers, or program."""
+    from environment.generate_question.execution.evidence_tools import public_source_tool_hint
     return {
         "task_id": spec["task_id"],
         "question": question,
@@ -38,6 +39,7 @@ def initial_public_view(spec: dict, world: dict, question: str) -> dict:
             "source_id": sid,
             "title": item["title"],
             "modality_hint": item["modality"],
+            **public_source_tool_hint(item),
             **({"resource_url": item["resource_url"]}
                if "resource_url" in item else {}),
             **({} if spec.get("reasoning_pattern") in {

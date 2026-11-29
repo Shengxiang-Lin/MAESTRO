@@ -161,6 +161,7 @@ def _operator_evidence(
     node: dict, product, trace_row: dict, fact_index: dict,
     accessible_sources: set[str], *, evidence_limit: int,
     source_roles: dict[str, dict] | None = None,
+    input_products: dict | None = None,
 ) -> dict:
     actual_refs = sorted({
         ref for row in product.rows for ref in row["support"]
@@ -179,12 +180,15 @@ def _operator_evidence(
         key_values = (
             sorted({
                 str(row["values"][node["input_key_field"]])
-                for row in product.rows
+                for row in (input_products[node["inputs"][0]].rows
+                            if input_products is not None else product.rows)
             }) if node["op"] == "lookup_by_key" else None
         )
+        local_refs = [ref for ref in actual_refs
+                      if fact_index[ref]["source_id"] == node["source_id"]]
         simulated_calls = simulate_acquisition_trace(
             node, source_roles[node["source_id"]],
-            actual_refs, key_values=key_values,
+            local_refs, key_values=key_values,
         )
     return {
         "node_id": node["id"],
@@ -213,6 +217,9 @@ def _operator_evidence(
             **({"simulated_tool_calls": simulated_calls}
                if simulated_calls else {})}
            if "evidence_acquisition" in node else {}),
+        **({"computation_execution": deepcopy(node["computation_execution"]),
+            "tool_executed": False}
+           if "computation_execution" in node else {}),
         "lookup_keys": ({
             "source_id": node["source_id"],
             "key_field": node["input_key_field"],
@@ -272,6 +279,7 @@ def realize_scene(scene: dict, *, evidence_limit: int = 12,
                     nodes[op["id"]], execution["products"][op["id"]],
                     row, facts, accessible, evidence_limit=evidence_limit,
                     source_roles=source_roles,
+                    input_products=execution["products"],
                 ))
             # Verified claims can be inherited only from actual dependency
             # parents, never from the overall Question or future Macros.

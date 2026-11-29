@@ -507,6 +507,8 @@ def _assignment(target: dict, catalog: dict[str, dict],
                 "Use GoogleSearchAction to retrieve supporting search "
                 "snippets; a separate page extraction is not required."
             )
+    if any(step.get("computation_execution") for step in target["operator_chain"]):
+        workflows.append("Use ExecuteCodeAction to compute the required result from the available operands.")
     instruction = (
         f"{source_intro}. {action} "
         + " ".join(dict.fromkeys(workflows))
