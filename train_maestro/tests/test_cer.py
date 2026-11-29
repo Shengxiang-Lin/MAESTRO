@@ -670,14 +670,14 @@ class TransitionV8Tests(unittest.TestCase):
             {"task_id":"private","operation":"verify_conflicting_evidence","kind":"repair","target_fields":["event_year"],
              "source_ids":["event_ledger"],"known_identifiers":["EVT-123"],"model":"model_1","tools":["GoogleSearchAction"],"descendants":[]}]}
         label={"reference_action":action,"reward_state":state}
-        actual, reason=validated_action(decision,label,"Provisional.",side="untrusted")
+        actual, reason=validated_action(decision,label,side="untrusted")
         self.assertEqual(reason,"validated_reference")
         self.assertNotIn("oracle",str(actual))
         self.assertNotIn("private",str(actual))
         bad=deepcopy(decision)
         bad["reference_action"]["params"]["tasks"][0]["context"]="ENT-secret"
-        self.assertIsNone(validated_action(bad,{**label,"reference_action":bad["reference_action"]},"",side="untrusted")[0])
-        self.assertIsNone(validated_action(decision,{**label,"reward_state":{**state,"scorable":False}},"",side="untrusted")[0])
+        self.assertIsNone(validated_action(bad,{**label,"reference_action":bad["reference_action"]},side="untrusted")[0])
+        self.assertIsNone(validated_action(decision,{**label,"reward_state":{**state,"scorable":False}},side="untrusted")[0])
 
     def test_native_continuation_and_cache(self):
         import re

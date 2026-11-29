@@ -138,7 +138,7 @@ def thinking_sequence(tokenizer, prompt, implication):
     return thinking_target(tokenizer, thinking_prefix(tokenizer, prompt), implication)
 
 
-def tokenize_pairs(lines, tokenizer, *, split, mapping, schema=SCHEMA):
+def tokenize_pairs(lines, tokenizer, *, split, mapping):
     # Identical clean prompts can recur across fault pairs. Bounded reuse avoids
     # holding every rendered prompt in memory; each candidate still checks its
     # exact full-sequence prefix against the native tokenization.
@@ -149,7 +149,7 @@ def tokenize_pairs(lines, tokenizer, *, split, mapping, schema=SCHEMA):
     seen = set()
     for line in lines:
         row = json.loads(line)
-        if row.get("schema") != schema:
+        if row.get("schema") != SCHEMA:
             raise ValueError("wrong Thinking CER schema; run evidence-export")
         if row["pair_id"] in seen or (mapping is not None and mapping.get(row["scene_id"]) != split):
             raise ValueError("duplicate or cross-split evidence pair")
@@ -179,16 +179,16 @@ def tokenize_pairs(lines, tokenizer, *, split, mapping, schema=SCHEMA):
 class CERDataset(Dataset):
     """One item per original pair, both directions under exact O1 prompts."""
     def __init__(self, path, tokenizer, max_length, *, ranking=True, split=None,
-                 mapping=None, cache_dir=None, schema=SCHEMA):
+                 mapping=None, cache_dir=None):
         self.rows = []
         self.overlong = 0
         self.ranking_pairs = 0
         self.directional_ranking = {"clean": 0, "untrusted": 0}
         self.generation_coverage = {"clean": 0, "untrusted": 0}
         pairs, self.cache_hit = load_or_build(
-            path, tokenizer=tokenizer, schema=schema, split=split, mapping=mapping,
+            path, tokenizer=tokenizer, schema=SCHEMA, split=split, mapping=mapping,
             directory=cache_dir,
-            build=lambda lines: tokenize_pairs(lines, tokenizer, split=split, mapping=mapping, schema=schema))
+            build=lambda lines: tokenize_pairs(lines, tokenizer, split=split, mapping=mapping))
         for pair in pairs:
             # Same filtering for CF and SFT-only ablations; never discard the
             # length checks of eligible negative candidates.
@@ -430,9 +430,9 @@ def main(argv=None):
     cache_dir = data_root / "token_cache"
     evidence_train = CERDataset(args.train_file, tokenizer, args.max_length,
                                 ranking=args.cf_weight > 0, split="train", mapping=mapping,
-                                cache_dir=cache_dir, schema=schema)
+                                cache_dir=cache_dir)
     val = CERDataset(args.val_file, tokenizer, args.max_length, ranking=True, split="val",
-                     mapping=mapping, cache_dir=cache_dir, schema=schema)
+                     mapping=mapping, cache_dir=cache_dir)
     train = PairedDataset(evidence_train, seed=args.seed)
     if not len(val) or val.overlong:
         raise ValueError("empty or overlong validation data")

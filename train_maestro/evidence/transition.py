@@ -44,7 +44,7 @@ def transition_text(*, side, scenario, evidence, question, instruction, semantic
     return (f"The delivered statement provides the reported support for {scope}.",
             "Assess remaining requirements separately; this handoff alone does not establish global completion.")
 
-def validated_action(decision, label, readiness, *, side):
+def validated_action(decision, label, *, side):
     """Decision-time contract filter, not a full semantic proof of free text.
     Do not copy oracle reasoning; completion needs a literal visible answer.
     """
@@ -95,6 +95,6 @@ def validated_action(decision, label, readiness, *, side):
 def enrich_side(current, *, decision, label, side, scenario, instruction, semantic, basis):
     impact, readiness = transition_text(side=side, scenario=scenario, evidence=current["implication"],
         question=decision["question"], instruction=instruction, semantic=semantic, basis=basis)
-    action, reason = validated_action(decision, label, readiness, side=side)
+    action, reason = validated_action(decision, label, side=side)
     current.update(task_impact=impact, decision_readiness=readiness, continuation_action=action)
     return reason

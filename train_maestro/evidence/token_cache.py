@@ -91,8 +91,6 @@ def _decode_pair(pair):
                 raise ValueError("invalid cached token boundary")
             item["candidates"][key] = (ids, prefix)
         from .continuation import validate_cached_continuation
-        if "continuation" not in item or item["continuation"] is None:
-            raise ValueError("missing cached continuation")
         validate_cached_continuation(item)
     return pair
 
