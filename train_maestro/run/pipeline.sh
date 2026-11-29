@@ -41,6 +41,31 @@ if [[ "${1:-}" == "dataset" ]]; then
   exit 0
 fi
 
+# Preferred Stage2 backend: native verl V1 separate_async. Run this in the
+# independent verl environment; keep old TRL entrypoints for reproductions.
+case "${1:-help}" in
+  verl-check|verl-pilot|verl-grpo|verl-stage2)
+    _verl_command="${1#verl-}"
+    shift
+    EVIDENCE_CONFIG="${EVIDENCE_CONFIG:-$ROOT/train_maestro/evidence/config.yaml}"
+    profile_args=(--config "$EVIDENCE_CONFIG")
+    if [[ $# -gt 0 && "$1" != --* ]]; then
+      profile_args+=(--profile "$1")
+      shift
+    fi
+    assignments="$(python -m train_maestro.evidence.config "${profile_args[@]}")" || exit 1
+    eval "$assignments"
+    export MODEL RUN_ROOT DA_GRPO_CONFIG
+    export DA_TRAIN_FILE="$EVIDENCE_DATA/train.jsonl"
+    if [[ "$_verl_command" == "stage2" ]]; then
+      export STAGE1_ADAPTER="$EVIDENCE_CKPT/adapter"
+    else
+      unset STAGE1_ADAPTER
+    fi
+    exec python -m train_maestro.policy.verl_backend.launch "$_verl_command" "$@"
+    ;;
+esac
+
 # The stable async profile uses its own native TRL process and outputs.
 case "${1:-help}" in
   async-check|async-pilot|async-grpo)
@@ -181,6 +206,10 @@ Usage: bash train_maestro/run/pipeline.sh COMMAND
   audit-pilot    Inspect recent rewards
   audit-context  Inspect raw/compact Judge context lengths without starting vLLM
   audit-judge    Summarize measured Judge API token usage
+  verl-stage2    Preferred Stage2: verl V1 separate_async from CER adapter
+  verl-grpo      Pure verl V1 GRPO control (base model)
+  verl-check     Validate shared data/tokenizer and native verl Hydra config
+  verl-pilot     Two-sync-iteration native verl smoke test
   async-check    Validate isolated stable TRL async profile
   async-pilot    Launch short native AsyncGRPO pilot (pass --help for flags)
   async-grpo     Launch native AsyncGRPO training

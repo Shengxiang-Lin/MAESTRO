@@ -1,0 +1,17 @@
+# MAESTRO Stage2: upstream V1 separate_async, not experimental V0.
+upstream_commit: 22a8903ae6e661adc19ea9f8af2b9397eb5773c9
+trainer_gpus: 1
+rollout_gpus: 1
+rollout_tp: 1
+hybrid_switch: true
+hybrid_gpu_memory_utilization: 0.40
+standalone_gpu_memory_utilization: 0.70
+max_num_seqs: 32
+# 4 prompts × 8 candidates per optimizer update; 2 updates per weight sync.
+mini_batch_prompts: 4
+parameter_sync_step: 2
+max_off_policy_threshold: 1
+learning_rate: 0.000005
+epochs: 1
+save_optimizer_steps: 10
+save_total_limit: 2
