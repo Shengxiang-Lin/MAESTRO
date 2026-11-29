@@ -83,7 +83,7 @@ def make_lora_backbone(model_name: str, *, load_in_4bit: bool,
 
 
 
-# Stable serialized adapter manifest identifier; retain for v8 resume and inference.
+# Stable serialized adapter manifest identifier; retain for existing checkpoint resume and inference.
 CHECKPOINT_SCHEMA = "maestro.stage1_cer_checkpoint.v7"
 
 
@@ -98,7 +98,7 @@ def text_tokenizer(processor_or_tokenizer):
     return tokenizer
 
 
-def thinking_prefix(tokenizer, prompt):
+def prepare_thinking_prefix(tokenizer, prompt):
     """Render and verify the exact native assistant prefix once per prompt."""
     original_prompt({"prompt": prompt})
     rendered = tokenizer.apply_chat_template(
@@ -119,7 +119,7 @@ def thinking_prefix(tokenizer, prompt):
     return rendered, prefix, opening
 
 
-def thinking_target(tokenizer, prepared, implication):
+def tokenize_evidence_target(tokenizer, prepared, implication):
     """Still tokenize the complete sequence to detect boundary merges."""
     if not valid_implication(implication):
         raise ValueError("invalid Thinking supervision")
@@ -133,9 +133,9 @@ def thinking_target(tokenizer, prepared, implication):
     return full, len(prefix)
 
 
-def thinking_sequence(tokenizer, prompt, implication):
+def tokenize_evidence_sequence(tokenizer, prompt, implication):
     """Score a partial native Thinking prefix, never its termination or an action."""
-    return thinking_target(tokenizer, thinking_prefix(tokenizer, prompt), implication)
+    return tokenize_evidence_target(tokenizer, prepare_thinking_prefix(tokenizer, prompt), implication)
 
 
 def tokenize_pairs(lines, tokenizer, *, split, mapping):
@@ -144,13 +144,13 @@ def tokenize_pairs(lines, tokenizer, *, split, mapping):
     # exact full-sequence prefix against the native tokenization.
     @lru_cache(maxsize=256)
     def prepare(content):
-        return thinking_prefix(tokenizer, [{"role": "user", "content": content}])
+        return prepare_thinking_prefix(tokenizer, [{"role": "user", "content": content}])
 
     seen = set()
     for line in lines:
         row = json.loads(line)
         if row.get("schema") != SCHEMA:
-            raise ValueError("wrong Thinking CER schema; run evidence-export")
+            raise ValueError("wrong CER transition schema; run pipeline.sh dataset")
         if row["pair_id"] in seen or (mapping is not None and mapping.get(row["scene_id"]) != split):
             raise ValueError("duplicate or cross-split evidence pair")
         seen.add(row["pair_id"])
@@ -168,7 +168,7 @@ def tokenize_pairs(lines, tokenizer, *, split, mapping):
                 raise ValueError("identical contrastive targets")
             prompt = original_prompt(current)
             prepared = prepare(prompt[0]["content"])
-            evidence = {key: thinking_target(tokenizer, prepared, answers[key])
+            evidence = {key: tokenize_evidence_target(tokenizer, prepared, answers[key])
                         for key in candidate_keys(eligible)}
             pair[side] = {"rank": eligible, "candidates": evidence,
                           "scenario": row["audit"]["scenario"], "side": side}
@@ -292,7 +292,7 @@ def score_continuation(model, continuation, *, attention_backend):
     return checkpoint(run, ids, use_reentrant=False) if torch.is_grad_enabled() else run(ids)
 
 
-def score_row(model, item, *, attention_backend="sdpa", cf_weight=.3, temperature=1., transition_weight=1., generation_weight=.5):
+def compute_example_loss(model, item, *, attention_backend="sdpa", cf_weight=.3, temperature=1., transition_weight=1., generation_weight=.5):
     scores = {key: score_candidate(model, *tokens, attention_backend=attention_backend)
               for key, tokens in item["candidates"].items()}
     result = row_objective(scores, item["rank"], cf_weight=cf_weight, temperature=temperature)
@@ -313,7 +313,7 @@ def evaluate(model, dataset, *, attention_backend="sdpa", cf_weight=.3,
     try:
         with torch.no_grad():
             for item in tqdm(dataset.evaluation_rows(), total=2*len(dataset), desc="CER validation (both sides)", unit="row"):
-                result = score_row(model, item, attention_backend=attention_backend,
+                result = compute_example_loss(model, item, attention_backend=attention_backend,
                     cf_weight=cf_weight, temperature=temperature, transition_weight=transition_weight,
                     generation_weight=generation_weight)
                 loss, pred, cf, margins = result[:4]
@@ -451,9 +451,9 @@ def main(argv=None):
                       "train_directional_ranking": evidence_train.directional_ranking,
                       "val_directional_ranking": val.directional_ranking}), flush=True)
     coverage = {"train": evidence_train.generation_coverage, "val": val.generation_coverage}
-    print(json.dumps({"v8_generation_coverage": coverage, "weights": {"transition": args.transition_weight, "generation": args.generation_weight}}), flush=True)
+    print(json.dumps({"generation_coverage": coverage, "weights": {"transition": args.transition_weight, "generation": args.generation_weight}}), flush=True)
     if args.generation_weight > 0 and any(not count for group in coverage.values() for count in group.values()):
-        raise ValueError("v8 has no complete response supervision in at least one train/val direction")
+        raise ValueError("Stage1 has no complete response supervision in at least one train/val direction")
     if args.generation_weight > 0 and any(count < len(ds)/2 for ds in (evidence_train, val) for count in ds.generation_coverage.values()):
         print("[MAESTRO/Stage1] WARNING: <50% complete response coverage; inspect audit before full training", flush=True)
     if args.check_only:
@@ -525,7 +525,7 @@ def main(argv=None):
             self.component_count = 0
 
         def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
-            results = [score_row(model, item, **kw) for item in inputs["cer_items"]]
+            results = [compute_example_loss(model, item, **kw) for item in inputs["cer_items"]]
             loss = torch.stack([x[0] for x in results]).mean()
             if not torch.isfinite(loss):
                 raise RuntimeError("nonfinite CER loss")

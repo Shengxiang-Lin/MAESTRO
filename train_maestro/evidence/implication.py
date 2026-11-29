@@ -408,7 +408,7 @@ def joint_derivation(sides, tasks, tid, refs):
     return ex
 
 
-def construct(sides, scene, tid, issues, snapshot, scenario):
+def build_evidence_implication(sides, scene, tid, issues, snapshot, scenario):
     tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
     refs = sorted({r["task_id"] for issue in issues for r in issue.get("report_refs", [])
                    if r.get("task_id") in sides[1]["reports"]})
