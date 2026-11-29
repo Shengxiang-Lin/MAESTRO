@@ -44,8 +44,12 @@ def task_progress(scene: dict, delivered: dict, selected_ids: list[str],
         raise ValueError("decision_progress_unknown_or_duplicate_task")
     if completing and selected_ids:
         raise ValueError("decision_progress_completion_with_dispatch")
-    requested = {req["execution_binding"]["macro_task_id"]: req
-                 for req in requests}
+    requested = {}
+    for req in requests:
+        tid = req["execution_binding"]["macro_task_id"]
+        if tid not in tasks or tid not in selected_ids:
+            raise ValueError("decision_progress_request_outside_dispatch")
+        requested.setdefault(tid, []).append(req)
     handoffs = []
     for tid, report in delivered.items():
         finish = report.get("finish_result") or {}
@@ -58,8 +62,21 @@ def task_progress(scene: dict, delivered: dict, selected_ids: list[str],
     pending = []
     for tid in selected_ids:
         task = tasks[tid]
-        req = requested.get(tid, {})
+        reqs = requested.get(tid, [])
+        req = reqs[0] if reqs else {}
+        # Grouped field requests must not overwrite each other. Distinguish
+        # fields under investigation from the complete handoff schema.
+        focus_fields = list(dict.fromkeys(
+            field for item in reqs for field in item.get("target_fields", [])
+        ))
+        checks = []
+        for item in reqs:
+            for scope in (item.get("repair_scope") or {}).get("field_scopes", []):
+                if scope not in checks:
+                    checks.append(scope)
         pending.append({
+            "current_focus_fields": focus_fields or list(task["outputs"]["typed_relation"]),
+            "field_acquisition_candidates": checks,
             "required_outputs": list(task["outputs"]["typed_relation"]),
             "prerequisite_fields": [
                 list(tasks[parent]["outputs"]["typed_relation"])
@@ -71,6 +88,10 @@ def task_progress(scene: dict, delivered: dict, selected_ids: list[str],
                                  "derive_from_returned_evidence"),
             "verification_focus": req.get("verification_focus"),
             "observed_need": req.get("main_visible_justification"),
+            "observed_needs": list(dict.fromkeys(
+                item["main_visible_justification"] for item in reqs
+                if item.get("main_visible_justification")
+            )),
         })
     return {
         "version": VERSION,

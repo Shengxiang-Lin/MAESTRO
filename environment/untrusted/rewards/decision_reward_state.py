@@ -114,6 +114,8 @@ def capture_decision_state(
             "model": contract["model"],
             "priority": priority,
             "evidence_units": [f"{tid}::{field}" for field in fields],
+            **({"repair_scope": goal["repair_scope"]}
+               if "repair_scope" in goal else {}),
         })
 
     # Gold is only permitted in this PRIVATE scorer snapshot. The Main

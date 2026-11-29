@@ -278,3 +278,18 @@ Run a read-only diagnostic on an existing frozen dataset with:
 
 No existing dataset is rewritten by this command. Scene-level splits and
 clean/untrusted mixing are the downstream trainer's responsibility.
+
+## Field-level repair scope
+
+For new v3 scenes, repair requests record direct source-schema candidates for
+the public verification attribute (or outstanding handoff fields), their
+acquisition tools, direct consumer fields and conservative graph reachability.
+A schema candidate is not proof of a subject/value or an independently
+verified source. The full executable Macro contract remains authoritative;
+we do not silently slice operators or remove required tools. Grouped field
+requests remain distinct in the teacher progress projection. Long repair
+instructions retain their source/key/tool/output clauses instead of silently
+truncating them; the author guard rejects instructions above the bounded
+4500-character limit. The supervision audit counts selected repair fields
+and candidate acquisition tools. These private routing hints are not extra
+policy input fields.
