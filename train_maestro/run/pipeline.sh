@@ -24,6 +24,7 @@ cd "$ROOT"
 prepare_dataset() {
   local extra=()
   if [[ -n "$DA_SPLIT_MAP" ]]; then extra+=(--split-map "$DA_SPLIT_MAP"); fi
+  if [[ "${EVIDENCE_VARIANT:-v7}" != v7 ]]; then extra+=(--variant "$EVIDENCE_VARIANT"); fi
   printf '[MAESTRO/Dataset] Source: %s\n[MAESTRO/Dataset] Output: %s\n' "$DA_UNIFIED_DIR" "$EVIDENCE_DATA"
   python -m train_maestro.data.shared \
     --source-dir "$DA_UNIFIED_DIR" --output-dir "$EVIDENCE_DATA" \

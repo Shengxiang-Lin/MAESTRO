@@ -44,7 +44,8 @@ def load_config(path=DEFAULT_CONFIG):
     require_keys(cfg, ("default_profile", "paths", "profiles", "training", "data", "smoke", "runtime"), "root")
     require_keys(cfg["paths"], ("unified_dir", "split_map", "experiment_root", "data_name", "checkpoint_name"), "paths")
     require_keys(cfg["training"], TRAINING_OPTIONS, "training")
-    require_keys(cfg["data"], ("split_seed",), "data")
+    if not isinstance(cfg["data"], dict) or set(cfg["data"]) not in ({"split_seed"}, {"split_seed", "variant"}) or cfg["data"].get("variant", "v7") not in ("v7", "v8"):
+        raise ValueError("Invalid Stage1 data configuration")
     require_keys(cfg["smoke"], ("max_steps", "save_steps", "checkpoint_name"), "smoke")
     require_keys(cfg["runtime"], ("pythonunbuffered", "pytorch_alloc_conf", "unsloth_disable_statistics"), "runtime")
     profiles = cfg["profiles"]
@@ -102,6 +103,7 @@ def dataset_values(cfg):
         "DA_UNIFIED_DIR": runtime.repo_path(paths["unified_dir"]),
         "DA_SPLIT_MAP": runtime.repo_path(paths["split_map"]) if paths["split_map"] else "",
         "DA_SPLIT_SEED": cfg["data"]["split_seed"],
+        "EVIDENCE_VARIANT": cfg["data"].get("variant", "v7"),
         "EVIDENCE_DATA": runtime.repo_path(paths["experiment_root"]) / paths["data_name"],
     }
 
