@@ -177,6 +177,32 @@ class GeneralVisibleClaimStateTests(unittest.TestCase):
         self.assertFalse(state["sufficient_to_accept"])
         self.assertTrue(state["internal_disagreement"])
 
+    def test_multiple_observations_are_not_conflicting_and_record_summary_is(self):
+        from environment.untrusted.reporting.surface import render_records
+        world = scene()
+        world["macro_graph"]["tasks"][0]["outputs"]["typed_relation"] = [
+            "entity_final", "observation_id", "observation_year"]
+        result = render_records([
+            {"values": {"entity_final": "Foxmere District", "observation_id": "OBS-A",
+                        "observation_year": 2026}, "source_fact_refs": ["alpha:F001"]},
+            {"values": {"entity_final": "Foxmere District", "observation_id": "OBS-B",
+                        "observation_year": 2021}, "source_fact_refs": ["alpha:F001"]},
+        ])
+        delivery = {"finish_result": {"status": "done", "result": result,
+                    "summary": 'Record 1: entity_final = "Harrowgate District".'}}
+        data = audit_visible_claim_states(world, [{"attempt": 1, "action": "delegate_task",
+            "result": {"subtask_results": [delivery]}}], task_ids_by_round={1: ["a"]})
+        snap = data["rounds"][0]
+        by_id = {x["claim_id"]: x for x in snap["claim_nodes"]}
+        conflicts = [e for e in snap["claim_relations"] if e["relation"] == "same_report_conflict"]
+        self.assertEqual(len(conflicts), 1)
+        a, b = by_id[conflicts[0]["from"]], by_id[conflicts[0]["to"]]
+        self.assertEqual(a["attribute"], "entity_final")
+        self.assertEqual({a["value"], b["value"]}, {"Foxmere District", "Harrowgate District"})
+        self.assertEqual(a["record_index"], b["record_index"])
+        self.assertFalse(any(s["status"] == "intra_report_conflict" for s in snap["claim_states"].values()
+                             if s["attribute"] in {"observation_id", "observation_year"}))
+
     def test_task_dependencies_do_not_become_independent_confirmation(self):
         data = replay([
             ("a", 4, "done", None),

@@ -338,6 +338,9 @@ def audit_visible_claim_states(scene: dict, trajectory: list[dict], *,
                 claim["subject"], claim["attribute"],
                 claim["valid_scope"], type(claim["value"]).__name__,
             )
+            # Row-position scopes are valid only within the same returned report.
+            if claim["valid_scope"].startswith("local_record:"):
+                key += (claim["report_task_id"],)
             grouped[key].append(claim)
         current = {}
         relations = []
