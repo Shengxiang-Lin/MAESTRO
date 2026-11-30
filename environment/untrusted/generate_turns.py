@@ -133,6 +133,7 @@ def _signature(inputs: tuple[Path, Path], settings: dict) -> dict:
         "reporting/work_evidence.py",
         "inspection/publication_guard.py",
         "state_machine.py", "reporting/author.py",
+        "inspection/state_evidence.py", "inspection/state_conflicts.py",
         "trusted_prefix.py",
         "trajectory_builder.py", "generate_turns.py",
         "publication.py", "storage.py", "output_layout.py", "../identifiers.py",
