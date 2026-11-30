@@ -1,7 +1,7 @@
 """Read-only aggregate metrics over frozen Question Scenes.
 
-Full statistics remain available for diagnostic and historical replay.
-Production reports expose only maintained coverage and quality metrics.
+Detailed current Task Plan statistics remain available for diagnostics.
+Production reports expose a compact projection of those metrics.
 """
 from __future__ import annotations
 
@@ -34,7 +34,9 @@ def _abstract_question(question: str, spec: dict) -> str:
 
 
 def quality_report(scenes: list[dict], *, no_progress: bool = False) -> dict:
-    """Deterministic quality metrics over the same frozen source-scoped data."""
+    """Deterministic quality metrics for the maintained Task Plan generator."""
+    if any(s.get("problem_spec", {}).get("reasoning_pattern") != "task_plan" for s in scenes):
+        raise ValueError("quality_requires_task_plan_scenes")
     from tqdm.auto import tqdm
 
     results, exact_questions, shapes, programs = [], Counter(), Counter(), Counter()
@@ -45,43 +47,14 @@ def quality_report(scenes: list[dict], *, no_progress: bool = False) -> dict:
     graph_contract_failures = Counter()
     semantic_language_warnings = Counter()
     semantic_warning_examples = []
-    semantic_evidence_checked = 0
-    semantic_evidence_enforced = 0
-    semantic_evidence_flagged = 0
-    semantic_evidence_flags = Counter()
-    semantic_evidence_examples = []
     modalities, scenario_reviews, question_reviews = Counter(), Counter(), Counter()
     one_source = Counter()
     cf_sensitive = Counter()
     acquisition_scenes = 0
-    graph_modes = Counter()
-    macro_first_modes = Counter()
-    macro_v2_modes = Counter()
-    macro_v2_resolution_modes = Counter()
-    macro_v2_goals = Counter()
-    numeric_goal_answer_counts = {
-        "comparison": Counter(), "calculation": Counter(),
-    }
-    numeric_goal_versioned = 0
-    question_semantic_lock_versioned = 0
-    macro_v2_evidence_sizes = []
-    macro_v2_local_source_counts = []
-    macro_v2_media_pairs = Counter()
-    macro_v2_information_audits = []
-    macro_v2_output_contracts = 0
-    macro_v2_difficulty_profiles = {"medium": [], "hard": []}
-    macro_v2_realism_scenes = 0
-    typed_grammar_scenes = 0
-    typed_grammar_variants = Counter()
-    typed_grammar_local_sequences = Counter()
-    typed_grammar_equivalence_checked = 0
-    typed_grammar_equivalence_passed = 0
+    macro_audited_scenes = 0
     macro_first_handoffs = 0
     macro_first_handoff_passes = 0
     macro_first_local_ops = []
-    graph_lookup_total = 0
-    graph_counterfactual_pass = 0
-    graph_parallel_widths = []
     keyed_lookup_total = 0
     # Task Plan stores counterfactuals in macro_first_audit, not in the
     # older evidence_acquisition block. Count its actual Gold operations
@@ -91,8 +64,6 @@ def quality_report(scenes: list[dict], *, no_progress: bool = False) -> dict:
     task_plan_clue_keyed_lookup_total = 0
     task_plan_clue_keyed_lookup_scenes = 0
     task_plan_keyed_source_mismatches = 0
-    v2_keyed_lookup_total = 0
-    v2_keyed_lookup_scenes = 0
     acquisition_depths = []
     clue_counterfactual_pass = 0
     full_read_bypass_count = 0
@@ -119,10 +90,6 @@ def quality_report(scenes: list[dict], *, no_progress: bool = False) -> dict:
             if text:
                 exact_questions[text] += 1
             if spec:
-                if spec.get("reasoning_pattern") == "macro_first":
-                    macro_first_modes[spec["macro_plan"]["pattern"]] += 1
-                if spec.get("reasoning_pattern") == "evidence_graph":
-                    graph_modes[spec["evidence_graph"]["archetype"]] += 1
                 difficulties[spec["difficulty_target"]] += 1
                 families[spec["family"]] += 1
                 patterns[spec.get("reasoning_pattern", "approval_legacy")] += 1
@@ -224,15 +191,6 @@ def quality_report(scenes: list[dict], *, no_progress: bool = False) -> dict:
                             predicate = semantic.get("predicate")
                             if predicate:
                                 operational_media_fields[predicate] += 1
-                if spec.get("version") == "maestro.problem_spec.v4":
-                    for node in nodes:
-                        if node["op"] == "compare_fields":
-                            observed = node["right_field"]
-                            if any(x in observed for x in (
-                                "clip_", "utterance_", "region_",
-                                "visual_", "spoken_"
-                            )):
-                                operational_media_fields[spec["reasoning_pattern"]] += 1
             if "macro_graph" in scene:
                 profile = macro_graph_profile(scene["macro_graph"])
                 graph_counts[profile["signature"]] += 1
@@ -252,18 +210,12 @@ def quality_report(scenes: list[dict], *, no_progress: bool = False) -> dict:
                 )
                 macro_audit = audit.get("macro_first_audit", {})
                 if macro_audit:
+                    macro_audited_scenes += 1
                     handoffs = macro_audit["handoff_counterfactuals"]
                     macro_first_handoffs += handoffs["edge_count"]
                     macro_first_handoff_passes += handoffs["sensitive_edges"]
                     macro_first_local_ops.extend(
                         macro_audit["primitive_ops_inside_macros"])
-                graph_audit = audit.get("evidence_graph_audit", {})
-                if graph_audit:
-                    graph_lookup_total += graph_audit["keyed_lookup_count"]
-                    graph_counterfactual_pass += int(
-                        graph_audit["source_counterfactuals_pass"])
-                    graph_parallel_widths.append(
-                        graph_audit["effective_parallel_wave_width"])
                 acquisition = audit.get("evidence_acquisition", {})
                 if acquisition:
                     acquisition_scenes += 1
@@ -395,131 +347,9 @@ def quality_report(scenes: list[dict], *, no_progress: bool = False) -> dict:
                 "operator chains and source roles; not a semantic uniqueness proof."
             ),
         },
-        "semantic_evidence_diagnostics": {
-            "v2_scenes_checked": semantic_evidence_checked,
-            "versioned_contract_enforced_scenes": semantic_evidence_enforced,
-            "scenes_with_flags": semantic_evidence_flagged,
-            "flag_counts": dict(semantic_evidence_flags),
-            "first_examples": semantic_evidence_examples,
-            "scope": (
-                "High-confidence lexical and schema/predicate diagnostics. "
-                "Older unversioned V2 scenes are assessed read-only and "
-                "remain replay compatible; flags are not an NL equivalence proof."
-            ),
-        },
-        "macro_first_v2": {
-            "scenes": sum(macro_v2_modes.values()),
-            "typed_operator_grammar": {
-                "versioned_scenes": typed_grammar_scenes,
-                "witness_equivalence_checked": typed_grammar_equivalence_checked,
-                "witness_equivalence_passed": typed_grammar_equivalence_passed,
-                "variant_histogram": dict(sorted(typed_grammar_variants.items())),
-                "distinct_role_operator_sequences": len(
-                    typed_grammar_local_sequences
-                ),
-                "role_operator_sequence_histogram": dict(sorted(
-                    typed_grammar_local_sequences.items()
-                )),
-                "interpretation": (
-                    "Type-safe equivalent relational execution plans; "
-                    "structural variation is not by itself new evidence "
-                    "or increased reasoning hardness."
-                ),
-            },
-            "numeric_goal_diversity": {
-                "versioned_numeric_scenes": numeric_goal_versioned,
-                "versioned_question_semantic_lock_scenes":
-                    question_semantic_lock_versioned,
-                "histogram_by_goal": {
-                    kind: dict(sorted(values.items()))
-                    for kind, values in numeric_goal_answer_counts.items()
-                },
-                "distinct_answers_by_goal": {
-                    kind: len(values)
-                    for kind, values in numeric_goal_answer_counts.items()
-                },
-                "max_answer_frequency_share_by_goal": {
-                    kind: (
-                        round(max(values.values()) / sum(values.values()), 4)
-                        if values else None
-                    ) for kind, values in numeric_goal_answer_counts.items()
-                },
-                "interpretation": (
-                    "Distribution over successfully published scenes; "
-                    "a seeded sampler does not guarantee a perfectly "
-                    "balanced accepted subset."
-                ),
-            },
-            "pattern_distribution": dict(macro_v2_modes),
-            "goal_resolution_distribution": dict(macro_v2_resolution_modes),
-            "goal_field_distribution": dict(macro_v2_goals),
-            "source_observation_count_histogram": dict(
-                sorted(Counter(macro_v2_evidence_sizes).items())
-            ),
-            "source_count_per_macro_histogram": dict(
-                sorted(Counter(macro_v2_local_source_counts).items())
-            ),
-            "video_audio_joint_macros": macro_v2_media_pairs[
-                "video_audio_in_one_macro"
-            ],
-            "versioned_output_contract_scenes": macro_v2_output_contracts,
-            "schema_locked_scene_count": macro_v2_realism_scenes,
-            "keyed_lookup_count": v2_keyed_lookup_total,
-            "scenes_with_keyed_lookup": v2_keyed_lookup_scenes,
-            "structural_difficulty_by_target": {
-                label: {
-                    "scenes": len(items),
-                    "mean_macro_tasks": (
-                        round(sum(p["macro_task_count"] for p in items)
-                              / len(items), 3) if items else None
-                    ),
-                    "mean_source_observations": (
-                        round(sum(p["source_observation_total"] for p in items)
-                              / len(items), 3) if items else None
-                    ),
-                    "mean_keyed_hops": (
-                        round(sum(p["keyed_index_hops"] for p in items)
-                              / len(items), 3) if items else None
-                    ),
-                    "mean_primitive_ops": (
-                        round(sum(p["primitive_ops_total"] for p in items)
-                              / len(items), 3) if items else None
-                    ),
-                    "mean_multimodal_alternatives": (
-                        round(sum(p.get("alternative_candidates", 0)
-                                  for p in items
-                                  if "alternative_candidates" in p)
-                              / sum("alternative_candidates" in p for p in items),
-                              3)
-                        if any("alternative_candidates" in p for p in items)
-                        else None
-                    ),
-                } for label, items in macro_v2_difficulty_profiles.items()
-            },
-            "information_necessity": {
-                "audited_multimodal_scenes": len(macro_v2_information_audits),
-                "candidate_discrimination_passed": sum(
-                    r["passed"] for r in macro_v2_information_audits
-                ),
-                "mean_left_candidates": (
-                    round(sum(r["left_candidate_count"]
-                              for r in macro_v2_information_audits)
-                          / len(macro_v2_information_audits), 3)
-                    if macro_v2_information_audits else None
-                ),
-                "mean_right_candidates": (
-                    round(sum(r["right_candidate_count"]
-                              for r in macro_v2_information_audits)
-                          / len(macro_v2_information_audits), 3)
-                    if macro_v2_information_audits else None
-                ),
-                "scope": "Actual candidate-set discrimination, not an optimal search lower bound",
-            },
-            "scope": "Synthetic heterogeneous observations, no real media decoding or open-web tools.",
-        },
         "macro_first": {
-            "scenes": sum(macro_first_modes.values()),
-            "pattern_distribution": dict(macro_first_modes),
+            "scenes": macro_audited_scenes,
+            "pattern_distribution": dict(patterns),
             "cross_macro_handoff_count": macro_first_handoffs,
             "sensitive_cross_macro_handoff_count": macro_first_handoff_passes,
             "handoff_dependency_pass_rate": (
@@ -532,31 +362,15 @@ def quality_report(scenes: list[dict], *, no_progress: bool = False) -> dict:
             ),
             "scope": "Frozen Macro DAGs with deterministic local Gold Solvers, not autonomous subagent runs.",
         },
-        "evidence_graph": {
-            "scenes": sum(graph_modes.values()),
-            "archetype_distribution": dict(graph_modes),
-            "keyed_lookup_count": graph_lookup_total,
-            "source_counterfactual_full_pass_rate": (
-                round(graph_counterfactual_pass / sum(graph_modes.values()), 4)
-                if graph_modes else None
-            ),
-            "mean_max_parallel_wave_width": (
-                round(sum(graph_parallel_widths) / len(graph_parallel_widths), 3)
-                if graph_parallel_widths else None
-            ),
-            "scope": "Frozen synthetic typed graphs, not independently solved agent tasks.",
-        },
         "evidence_acquisition": {
             "scenes_with_keyed_clue_chain": (
                 acquisition_scenes + task_plan_clue_keyed_lookup_scenes
             ),
             "scenes_with_keyed_acquisition": (
-                acquisition_scenes + v2_keyed_lookup_scenes
-                + task_plan_keyed_lookup_scenes
+                acquisition_scenes + task_plan_keyed_lookup_scenes
             ),
             "keyed_lookup_count": (
-                keyed_lookup_total + v2_keyed_lookup_total
-                + task_plan_keyed_lookup_total
+                keyed_lookup_total + task_plan_keyed_lookup_total
             ),
             "clue_chain_keyed_lookup_count": (
                 keyed_lookup_total + task_plan_clue_keyed_lookup_total
@@ -572,8 +386,6 @@ def quality_report(scenes: list[dict], *, no_progress: bool = False) -> dict:
             "task_plan_keyed_source_contract_mismatches": (
                 task_plan_keyed_source_mismatches
             ),
-            "v2_keyed_lookup_count": v2_keyed_lookup_total,
-            "v2_scenes_with_keyed_lookup": v2_keyed_lookup_scenes,
             "mean_evidence_acquisition_depth": (
                 round(sum(acquisition_depths) / len(acquisition_depths), 3)
                 if acquisition_depths else None
@@ -629,64 +441,10 @@ def quality_report(scenes: list[dict], *, no_progress: bool = False) -> dict:
             "Structural and text signatures diagnose diversity, not sufficient novelty.",
         ],
     }
-    # Evidence audit is private teacher data; these are actual source-pair
-    # relations and source-ablation state changes, not Graph signatures.
-    ledgers = [item["evidence_ledger"] for item in scenes
-               if "evidence_ledger" in item]
-    evidence_counts = Counter()
-    for ledger in ledgers:
-        evidence_counts.update(ledger["relation_counts"])
-    data["evidence_relations"] = {
-        "versioned_scenes": len(ledgers),
-        "scenes_with_comparable_pairs": sum(
-            x["independent_comparable_pairs"] > 0 for x in ledgers
-        ),
-        "independent_comparable_pairs": sum(
-            x["independent_comparable_pairs"] for x in ledgers
-        ),
-        "verification_sensitive_pairs": sum(
-            x["verification_sensitive_pairs"] for x in ledgers
-        ),
-        "relation_counts": dict(evidence_counts),
-        "reference_wave_trust": {
-            "versioned_scenes": sum(
-                "reference_wave_trust" in x for x in ledgers
-            ),
-            "scheduling_modes": dict(Counter(
-                x["reference_wave_trust"]["mode"] for x in ledgers
-                if "reference_wave_trust" in x
-            )),
-            "cross_wave_claim_pairs": sum(
-                x["reference_wave_trust"]["cross_wave_claim_pairs"]
-                for x in ledgers if "reference_wave_trust" in x
-            ),
-            "answer_relevant_claim_pairs": sum(
-                x["reference_wave_trust"]["answer_relevant_claim_pairs"]
-                for x in ledgers if "reference_wave_trust" in x
-            ),
-            "answer_relevant_cross_wave_pairs": sum(
-                x["reference_wave_trust"]["answer_relevant_cross_wave_pairs"]
-                for x in ledgers if "reference_wave_trust" in x
-            ),
-            "trust_state_transitions": sum(
-                len(x["reference_wave_trust"]["transitions"])
-                for x in ledgers if "reference_wave_trust" in x
-            ),
-            "scope": (
-                "Potential visibility from completed reference Macro waves;"
-                " distinct from actual freeform Main-visible report text."
-            ),
-        },
-        "scope": (
-            "Exact source-grounded comparable Claim pairs. Warrant changes "
-            "are source-ablation counterfactuals, not chronological Main actions; "
-            "version-supersession cases require actual versioned records."
-        ),
-    }
     knowledge_scenes = [
         scene for scene in scenes
         if scene.get("problem_spec", {}).get("reasoning_pattern")
-        in {"typed_knowledge_v1", "typed_knowledge_v2", "typed_knowledge_v3", "typed_knowledge_v4", "task_graph_first_v1", "task_graph_first_v2", "task_plan"}
+        == "task_plan"
     ]
     if knowledge_scenes:
         role_counts = Counter(
@@ -710,57 +468,7 @@ def quality_report(scenes: list[dict], *, no_progress: bool = False) -> dict:
                     "counterfactual_source_tests", {}).values())
             for scene in knowledge_scenes
         )
-        v2_scenes = [
-            scene for scene in knowledge_scenes
-            if scene["problem_spec"]["reasoning_pattern"] == "typed_knowledge_v2"
-        ]
-        necessity = [
-            scene.get("difficulty_audit", {}).get("macro_first_audit", {}).get(
-                "candidate_information_necessity", {}
-            )
-            for scene in v2_scenes
-        ]
-        v3_scenes = [
-            scene for scene in knowledge_scenes
-            if scene["problem_spec"]["reasoning_pattern"] == "typed_knowledge_v3"
-        ]
-        v3_audits = [
-            scene.get("difficulty_audit", {}).get("macro_first_audit", {}).get(
-                "candidate_information_necessity", {}
-            ) for scene in v3_scenes
-        ]
-        v4_scenes = [
-            scene for scene in knowledge_scenes
-            if scene["problem_spec"]["reasoning_pattern"] == "typed_knowledge_v4"
-        ]
-        v4_audits = [
-            scene.get("difficulty_audit", {}).get(
-                "macro_first_audit", {}).get(
-                "candidate_information_necessity", {}
-            ) for scene in v4_scenes
-        ]
-        graph_first_scenes = [
-            scene for scene in knowledge_scenes
-            if scene["problem_spec"]["reasoning_pattern"] == "task_graph_first_v1"
-        ]
-        graph_first_audits = [
-            scene.get("difficulty_audit", {}).get("macro_first_audit", {}).get(
-                "candidate_information_necessity", {}
-            ) for scene in graph_first_scenes
-        ]
-        graph_v2_scenes = [
-            scene for scene in knowledge_scenes
-            if scene["problem_spec"]["reasoning_pattern"] == "task_graph_first_v2"
-        ]
-        graph_v2_audits = [
-            scene.get("difficulty_audit", {}).get("macro_first_audit", {}).get(
-                "candidate_information_necessity", {}
-            ) for scene in graph_v2_scenes
-        ]
-        current_scenes = [
-            scene for scene in knowledge_scenes
-            if scene["problem_spec"]["reasoning_pattern"] == "task_plan"
-        ]
+        current_scenes = knowledge_scenes
         current_audits = [
             scene.get("difficulty_audit", {}).get("macro_first_audit", {}).get(
                 "candidate_information_necessity", {}
@@ -1088,245 +796,7 @@ def quality_report(scenes: list[dict], *, no_progress: bool = False) -> dict:
                     "No historical generator Specs are nested."
                 ),
             },
-            "task_graph_first_v2": {
-                "scenes_checked": len(graph_v2_scenes),
-                "information_necessity_passed": sum(
-                    a.get("passed", False) for a in graph_v2_audits
-                ),
-                "local_event_relation_distribution": dict(Counter(
-                    s["problem_spec"]["task_first_v2_relation_sketch"][
-                        "event_goal"] for s in graph_v2_scenes
-                )),
-                "abstract_macro_shape_distribution": dict(Counter(
-                    s["problem_spec"]["task_first_macro_graph"]["shape"]
-                    for s in graph_v2_scenes
-                )),
-                "unique_local_relation_signatures": len({
-                    tuple((
-                        s["problem_spec"]["task_first_macro_graph"]["shape"],
-                        s["problem_spec"]["task_first_v2_relation_sketch"][
-                            "event_relation"]["operator"],
-                        s["problem_spec"]["task_first_v2_relation_sketch"][
-                            "event_relation"]["field"],
-                    )) for s in graph_v2_scenes
-                }),
-                "status_or_year_field_necessary": sum(
-                    bool(a.get("local_relation_field_necessary"))
-                    and all(a["local_relation_field_necessary"].values())
-                    for a in graph_v2_audits
-                ),
-                "event_keyed_cases": sum(
-                    a.get("event_handoff_alternative_plan", {}).get(
-                        "required", False)
-                    for a in graph_v2_audits
-                ),
-                "event_keyed_bypass_blocked": sum(
-                    a.get("event_handoff_alternative_plan", {}).get(
-                        "required", False)
-                    and a.get("event_handoff_alternative_plan", {}).get(
-                        "bypass_introduces_real_alternatives", False
-                    ) and a.get("event_handoff_alternative_plan", {}).get(
-                        "source_candidate_sets_differ_by_event", False
-                    )
-                    for a in graph_v2_audits
-                ),
-                "limitation": (
-                    "A bounded replacement-plan re-execution checks that "
-                    "project_id cannot replace event_id without admitting "
-                    "other real YAGO answers. Status and year selection "
-                    "are two actually compiled local relation families. "
-                    "This is not proof against all possible strategies."
-                ),
-            },
-            "task_graph_first_v1": {
-                "scenes": len(graph_first_scenes),
-                "information_necessity_passed": sum(
-                    r.get("passed", False) for r in graph_first_audits
-                ),
-                "identification_unique": sum(
-                    r.get("identification_unique", False)
-                    for r in graph_first_audits
-                ),
-                "completed_event_status_causal": sum(
-                    r.get("required_field_necessity", {}).get(
-                        "event_status", False)
-                    for r in graph_first_audits
-                ),
-                "real_yago_fork_causal": sum(
-                    r.get("required_field_necessity", {}).get(
-                        "real_fork_motif_object", False)
-                    for r in graph_first_audits
-                ),
-                "both_reference_sources_causal": sum(
-                    bool(r.get("simulated_directory_necessity"))
-                    and all(r["simulated_directory_necessity"].values())
-                    for r in graph_first_audits
-                ),
-                "abstract_graph_shape_distribution": dict(Counter(
-                    scene["task_first_macro_graph"]["shape"]
-                    if "task_first_macro_graph" in scene else
-                    scene["problem_spec"]["task_first_macro_graph"]["shape"]
-                    for scene in graph_first_scenes
-                )),
-                "distinct_graph_role_topologies": len({
-                    tuple(
-                        (node["role"], tuple(node["depends_on"]))
-                        for node in s["problem_spec"]["task_first_macro_graph"]["nodes"]
-                    ) for s in graph_first_scenes
-                }),
-                "synthetic_scheduled_event_count": sum(
-                    len(s["problem_spec"]["task_first_evidence"][
-                        "scheduled_event_records"])
-                    for s in graph_first_scenes
-                ),
-                "causal_vs_context_scope": (
-                    "Event status and the real fork are checked by executable "
-                    "field-level counterfactuals; organizer and venue remain "
-                    "explicitly contextual, not credited as causal work."
-                ),
-            },
-            "causal_hybrid_v4": {
-                "scenes_checked": len(v4_scenes),
-                "necessity_passed": sum(
-                    a.get("passed", False) for a in v4_audits
-                ),
-                "identification_unique": sum(
-                    a.get("identification_unique", False) for a in v4_audits
-                ),
-                "all_single_clues_necessary": sum(
-                    bool(a.get("single_clue_necessary"))
-                    and all(a["single_clue_necessary"].values())
-                    for a in v4_audits
-                ),
-                "all_discovery_macros_necessary": sum(
-                    bool(a.get("discovery_macro_necessary"))
-                    and all(a["discovery_macro_necessary"].values())
-                    for a in v4_audits
-                ),
-                "both_simulated_directories_necessary": sum(
-                    bool(a.get("link_branch_necessary"))
-                    and all(a["link_branch_necessary"].values())
-                    for a in v4_audits
-                ),
-                "synthetic_event_necessary": sum(
-                    a.get("synthetic_event_necessary", False)
-                    for a in v4_audits
-                ),
-                "genuine_yago_fork_necessary": sum(
-                    a.get("grounded_real_fork_necessary", False)
-                    for a in v4_audits
-                ),
-                "macro_shape_distribution": dict(Counter(
-                    s["problem_spec"]["macro_plan"]["hybrid_shape"]
-                    for s in v4_scenes
-                )),
-                "required_real_motif_distribution": dict(Counter(
-                    s["problem_spec"]["macro_plan"]["real_fork"]["motif_kind"]
-                    for s in v4_scenes
-                )),
-                "fictional_project_count": sum(
-                    len(s["problem_spec"]["macro_plan"]["synthetic_graph"]["projects"])
-                    for s in v4_scenes
-                ),
-                "fictional_event_count": sum(
-                    len(s["problem_spec"]["macro_plan"]["synthetic_graph"]["events"])
-                    for s in v4_scenes
-                ),
-                "fictional_relation_count": sum(
-                    len(s["problem_spec"]["macro_plan"]["synthetic_truth"])
-                    for s in v4_scenes
-                ),
-                "source_lineage_note": (
-                    "Real YAGO Fork assertions are actually queried and "
-                    "joined with synthetic event constraints. All fictional "
-                    "projects/events/organizers/venues and their relations "
-                    "remain simulated, not historical RDF facts. Fork "
-                    "necessity is measured with controlled interventions."
-                ),
-            },
-            "hybrid_world_v3": {
-                "scenes_checked": len(v3_scenes),
-                "necessity_passed": sum(
-                    a.get("passed", False) for a in v3_audits
-                ),
-                "identification_unique": sum(
-                    a.get("identification_unique", False) for a in v3_audits
-                ),
-                "all_clue_relaxations_ambiguous": sum(
-                    bool(a.get("clue_relaxation_necessary"))
-                    and all(a["clue_relaxation_necessary"].values())
-                    for a in v3_audits
-                ),
-                "all_discovery_relaxations_ambiguous": sum(
-                    bool(a.get("discovery_relaxation_necessary"))
-                    and all(a["discovery_relaxation_necessary"].values())
-                    for a in v3_audits
-                ),
-                "both_synthetic_branches_necessary": sum(
-                    bool(a.get("synthetic_branch_necessity"))
-                    and all(a["synthetic_branch_necessity"].values())
-                    for a in v3_audits
-                ),
-                "all_discovery_bypass_ambiguous": sum(
-                    a.get("all_discovery_filters_removed", {}).get(
-                        "ambiguous", False
-                    ) for a in v3_audits
-                ),
-                "real_yago_motif_distribution": dict(Counter(
-                    s["problem_spec"]["macro_plan"]["real_motif"]["kind"]
-                    for s in v3_scenes
-                )),
-                "macro_shape_distribution": dict(Counter(
-                    s["problem_spec"]["macro_plan"]["hybrid_shape"]
-                    for s in v3_scenes
-                )),
-                "synthetic_entity_count": sum(
-                    len(s["problem_spec"]["macro_plan"]["synthetic_entities"])
-                    for s in v3_scenes
-                ),
-                "synthetic_true_relation_count": sum(
-                    len(s["problem_spec"]["macro_plan"]["synthetic_truth"])
-                    for s in v3_scenes
-                ),
-                "source_lineage_note": (
-                    "YAGO facts are real. Fictional projects and their "
-                    "associations are not YAGO facts. Extra mined YAGO motif "
-                    "edges are context and not yet consumed as a required "
-                    "Macro source. Simulated candidate claims may be false."
-                ),
-            },
-            "necessity_v2": {
-                "scenes_checked": len(v2_scenes),
-                "passed": sum(a.get("passed", False) for a in necessity),
-                "identification_unique": sum(
-                    a.get("identification_unique", False) for a in necessity
-                ),
-                "all_clue_relaxations_ambiguous": sum(
-                    bool(a.get("source_counterfactuals"))
-                    and all(
-                        row.get("has_real_competing_answer", False)
-                        for row in a["source_counterfactuals"].values()
-                    ) for a in necessity
-                ),
-                "all_discovery_relaxations_ambiguous": sum(
-                    bool(a.get("discovery_counterfactuals"))
-                    and all(
-                        row.get("has_real_competing_answer", False)
-                        for row in a["discovery_counterfactuals"].values()
-                    ) for a in necessity
-                ),
-                "no_discovery_bypass_blocked": sum(
-                    a.get("all_discovery_filters_removed", {}).get(
-                        "ambiguous", False
-                    ) for a in necessity
-                ),
-                "scope": (
-                    "Executable filter-relaxation checks with complete "
-                    "real-YAGO alternative paths, not a proof of globally "
-                    "optimal agent information acquisition."
-                ),
-            },
-            "version": "typed_knowledge_v1_v2_v3_v4_and_task_graph_first_v1_v2_and_task_plan",
+            "version": "task_plan",
             "pattern_distribution": dict(Counter(
                 scene["problem_spec"]["reasoning_pattern"]
                 for scene in knowledge_scenes
@@ -1349,39 +819,8 @@ def quality_report(scenes: list[dict], *, no_progress: bool = False) -> dict:
                 "observations are fictional information carriers. Strict "
                 "Replay is self-contained, not independent online YAGO verification."
             ),
-            "scope": (
-                "Canonical, versioned knowledge and hybrid-world subgrammars; "
-                "not arbitrary six-role Macro DAGs or externally verified "
-                "fictional media."
-            ),
+            "scope": "Maintained output-first Task Plan; synthetic evidence, not verified media.",
         }
-    # Current Task Plan scene banks should not publish walls of zero-valued
-    # statistics for retired generation experiments. Keep the general
-    # Replay/graph/reasoning metrics and exact Task Plan necessity audit.
-    # Older scene banks retain their original report shape for reproducible
-    # historical tests and existing consumers.
-    if scenes and all(
-        scene.get("problem_spec", {}).get("reasoning_pattern") == "task_plan"
-        and scene["problem_spec"]["macro_plan"].get("knowledge_world_mode")
-        == "compose"
-        for scene in scenes
-    ):
-        data.pop("macro_first_v2", None)
-        data.pop("semantic_evidence_diagnostics", None)
-        data.pop("evidence_graph", None)
-        data.pop("evidence_relations", None)
-        knowledge = data.get("knowledge_world_grounding")
-        if knowledge is not None:
-            keep = (
-                "single_task_plan", "scenes", "pattern_distribution",
-                "yago_relation_hops_histogram", "macro_count_histogram",
-                "macro_roles", "all_source_counterfactuals_passed",
-                "all_handoffs_necessary", "provenance_note", "scope",
-            )
-            data["knowledge_world_grounding"] = {
-                "version": "task_plan_compose_v2",
-                **{key: knowledge[key] for key in keep if key in knowledge},
-            }
     relation_audits = [s.get("difficulty_audit", {}).get("realized_evidence_relations")
                        for s in scenes]
     relation_audits = [a for a in relation_audits if a is not None]

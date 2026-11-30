@@ -110,3 +110,12 @@ Schema and manifest versions remain intentional compatibility contracts.
 ## Stage-owned Thinking supervision
 
 Trusted Main and Untrusted each publish a compact Thinking sidecar after reviewed decisions. Unified Export joins them by decision ID and verifies exact prompt/action hashes. Stage 1/Stage 2 sample selection belongs in train_maestro. The 10,000 target is a reviewed next-decision budget, not guaranteed yield; inspect the published gap and scenario coverage before training.
+
+## Offline maintenance
+
+`environment/maintenance/` contains explicit legacy-bank maintenance tools:
+reference-bank combination, exact prompt inspection, and archived Thinking.
+They are not canonical generation stages, are not called by the three YAML
+workflows, and must not overwrite frozen source data. For retired module paths,
+use the matching historical Git revision. New batches construct Thinking within
+Trusted and Untrusted and do not need these maintenance tools.

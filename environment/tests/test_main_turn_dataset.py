@@ -856,7 +856,7 @@ class MainTurnDatasetTests(unittest.TestCase):
 
 
     def test_optional_export_rebuilds_exact_full_prompts_and_checks_identity(self):
-        from environment.trusted.main.rebuild_prompts import export_full_prompts
+        from environment.maintenance.rebuild_prompts import export_full_prompts
         from hashlib import sha256
 
         scene = fixture(9)

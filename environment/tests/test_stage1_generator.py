@@ -244,6 +244,12 @@ class Stage1GeneratorTests(unittest.TestCase):
             self.assertEqual(len(rows), 3)
             from environment.generate_question.auditing.report import quality_report, production_report
             full_quality = quality_report(rows, no_progress=True)
+            self.assertNotIn("macro_first_v2", full_quality)
+            self.assertNotIn("evidence_graph", full_quality)
+            self.assertEqual(full_quality["macro_first"]["scenes"], len(rows))
+            self.assertNotIn("hybrid_world_v3", full_quality["knowledge_world_grounding"])
+            with self.assertRaisesRegex(ValueError, "quality_requires_task_plan_scenes"):
+                quality_report([{"problem_spec": {"reasoning_pattern": "typed_knowledge_v3"}}], no_progress=True)
             compact_quality = production_report(full_quality)
             for key in ("status", "checked", "question_publishable", "replay_pass", "replay_fail", "issue_counts"):
                 self.assertEqual(compact_quality[key], full_quality[key])
