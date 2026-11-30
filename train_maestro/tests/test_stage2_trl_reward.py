@@ -63,7 +63,7 @@ def state():
 def row(sample_id=SAMPLE):
     return {
         "prompt": [{"role": "user", "content": VISIBLE}],
-        "data_source": "maestro_stage4",
+        "data_source": "maestro_untrusted",
         "ground_truth": "secret gold answer",
         "extra_info_json": json.dumps({
             "sample_id": sample_id, "has_expert": True,

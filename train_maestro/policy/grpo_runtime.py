@@ -318,9 +318,9 @@ def load_dataset_rows(path: Path) -> list[dict]:
         messages = row.get("prompt")
         info = row.get("extra_info")
         reward_data = row.get("reward_model")
-        if (row.get("data_source") != "maestro_stage4" or
+        if (row.get("data_source") != "maestro_untrusted" or
                 not isinstance(info, dict) or
-                not str(info.get("decision_id", "")).startswith("stage4:")):
+                not str(info.get("decision_id", "")).startswith("untrusted:")):
             raise ValueError(f"Stage2 requires Untrusted decisions only; re-export GRPO data (row {i})")
         if (not isinstance(messages, list) or len(messages) != 1 or
             messages[0].get("role") != "user" or

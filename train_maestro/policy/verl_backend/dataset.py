@@ -16,7 +16,7 @@ def public_rows(rows):
     return [
         {
             "prompt": row["prompt"],
-            "data_source": "maestro_stage4",
+            "data_source": "maestro_untrusted",
             "reward_model": {"style": "rule", "ground_truth": ""},
             "extra_info": {"sample_id": json.loads(row["extra_info_json"])["sample_id"]},
         }

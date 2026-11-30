@@ -67,7 +67,7 @@ class AsyncGlobalReward:
                     skip_failed_groups=self.skip_failed_groups,
                 )
             return self._reward(
-                completions=completions, data_source=["maestro_stage4"] * n,
+                completions=completions, data_source=["maestro_untrusted"] * n,
                 ground_truth=[""] * n,
                 extra_info_json=[json.dumps({"sample_id": sid})] * n,
             )

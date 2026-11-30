@@ -274,7 +274,7 @@ class SingleTurnBranchTests(unittest.TestCase):
                 "published_single_turn_trusted_prior_history"
             ], {"preserved": summary["single_turn_accepted"]})
             self.assertEqual(
-                sum(summary["published_single_turn_evidence_relations_4a"].values()),
+                sum(summary["published_single_turn_evidence_relations"].values()),
                 summary["single_turn_accepted"],
             )
             self.assertEqual(

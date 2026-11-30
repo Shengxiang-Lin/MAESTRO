@@ -533,7 +533,7 @@ def _publish(output: Path, planned: list[dict],
             counters["rejected_validation"]
         ),
         "published_episodes": len(episodes),
-        "published_single_turn_evidence_relations_4a": dict(
+        "published_single_turn_evidence_relations": dict(
             published_single_turn_relations
         ),
         "published_scenario_families": dict(published_scenario_families),
@@ -544,7 +544,7 @@ def _publish(output: Path, planned: list[dict],
         "published_single_turn_parallelism": dict(
             published_single_turn_parallel
         ),
-        "published_single_turn_detected_conflicts_4a": dict(
+        "published_single_turn_detected_conflicts": dict(
             published_single_turn_conflict_kinds
         ),
         "published_single_turn_trusted_prior_history": dict(
