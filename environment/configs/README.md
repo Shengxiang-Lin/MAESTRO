@@ -140,3 +140,8 @@ manually. Estimate the 500-candidate capped capacity conservatively from the
 pilot's accepted Trusted fraction and capacity per original candidate, then
 allow for review rejections. The pilot is not proof of production capacity.
 For a new run, use a fresh directory and the production YAML defaults.
+
+New Thinking includes conditional impact on previously returned evidence only
+when both a known dependency and a public field/key witness are present.
+Independent selected dispatches can proceed without waiting for a repair.
+Future task IDs, hidden blocked-task lists and Gold are not serialized.

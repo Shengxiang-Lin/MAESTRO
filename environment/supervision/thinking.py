@@ -688,6 +688,56 @@ def progress_lines(question, reports, anchored, selected, tasks, relations, publ
     return requirements, result[:10] + next_steps
 
 
+def dependency_impact_lines(selected, reports, anchored, state, public):
+    """Explain conditional impact on already visible evidence, not hidden future tasks."""
+    by_task = _by_task(anchored)
+    result = []
+    for i, opt in enumerate(selected, 1):
+        if opt["operation"] not in REPAIR:
+            continue
+        parent = by_task.get(opt["task_id"])
+        if parent is None:
+            continue
+        fields = [field for field in opt["target_fields"]
+                  if mentions_field(parent["task"] + "\n" + parent["result"], field)]
+        if not fields:
+            continue
+        # Dependency metadata validates scope; the later public assignment
+        # must independently name the repaired field or its returned key.
+        keys = [item["claim"]["value"] for item in anchored.values()
+                if item["task_id"] == opt["task_id"]
+                and item["claim"]["attribute"] in fields
+                and isinstance(item["claim"]["value"], str)
+                and PUBLIC_IDENTIFIER.fullmatch(item["claim"]["value"])]
+        for tid in opt.get("descendants", []):
+            child = by_task.get(tid)
+            if child is None or child["round"] <= parent["round"]:
+                continue
+            if not (any(mentions_field(child["task"], field) for field in fields)
+                    or any(_mentions(child["task"], key) for key in keys)):
+                continue
+            line = (f"- Dispatch {i} rechecks " + ", ".join(fields)
+                    + f" from {_report_name(parent)}; {_report_name(child)} "
+                    "used a related field or key. Treat that downstream finding as provisional "
+                    "until the recheck establishes whether its input needs updating.")
+            if _safe(line, public) and line not in result:
+                result.append(line)
+    # Explain independent forward progress in terms of the actual current
+    # batch, without enumerating the unobserved remainder of the task graph.
+    repairs = [opt for opt in selected if opt["operation"] in REPAIR]
+    if repairs:
+        for i, opt in enumerate(selected, 1):
+            if opt["operation"] in REPAIR:
+                continue
+            if any(opt["task_id"] in repair.get("descendants", []) for repair in repairs):
+                continue
+            fields = ", ".join(opt["target_fields"])
+            line = f"- Dispatch {i} can advance {fields} without waiting for the selected repair results."
+            if _safe(line, public):
+                result.append(line)
+    return result[:4]
+
+
 def construct(row, label, snapshot, *, scene=None):
     """Return one analysis and diagnostics; a guard failure never changes Action."""
     action = row["reference_action"]
@@ -800,6 +850,8 @@ def construct(row, label, snapshot, *, scene=None):
                          " requires " in line or "partial delivery" in line
                          or "reported status" in line or "conflicting reported values" in line]
     lines.extend(concrete_progress[:5])
+    impacts = dependency_impact_lines(selected, reports, anchored, state, public)
+    lines.extend(impacts)
     if selected:
         ready = [", ".join(o["target_fields"]) for o in selected if o["operation"] not in REPAIR]
         repair = [", ".join(o["target_fields"]) for o in selected if o["operation"] in REPAIR]
@@ -852,7 +904,8 @@ def construct(row, label, snapshot, *, scene=None):
                 "emitted_dependency_links": len(groups["dependency"]),
                 "emitted_joint_witnesses": len(joints),
                 "emitted_joint_repair_witnesses": len(repair_joints),
-                "task_requirements": bool(goals), "progress_statements": len(concrete_progress) + 1,
+                "task_requirements": bool(goals), "progress_statements": len(concrete_progress) + len(impacts) + 1,
+                "dependency_impact_statements": len(impacts),
                 "emitted_direct_results": len(direct),
                 "emitted_literal_results": sum(kind == "literal_result" for _, kind in direct),
                 "emitted_historical_links": len(historical_links),
