@@ -308,6 +308,8 @@ class Stage2CanonicalPreparationTests(unittest.TestCase):
             self.assertEqual(summary["private_state_rows"], 4)
             self.assertEqual(summary["workproduct_audit"]["counts"]["selected_attempts"], 4)
             self.assertEqual(summary["workproduct_audit"]["trusted_contracts_verified"], 4)
+            from train_maestro.policy.grpo_runtime import verify_workproduct_audit
+            self.assertEqual(verify_workproduct_audit(output / "train.parquet"), summary["workproduct_audit"])
             self.assertNotIn("private_only", str(summary["workproduct_audit"]))
             self.assertTrue((output / "private/scenes.jsonl").is_file())
             self.assertTrue((output / "private/claim_state_supervision.jsonl").is_file())

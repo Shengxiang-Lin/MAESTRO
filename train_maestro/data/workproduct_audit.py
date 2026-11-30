@@ -40,7 +40,9 @@ def audit_workproducts(source, manifest, rows):
                 raise ValueError("invalid workproduct dependency/version contract")
             available, missing = set(product["available_fields"]), set(product["missing_fields"])
             fields = set(task.get("outputs", {}).get("typed_relation", []))
-            if available & missing or not (available | missing) <= fields:
+            # Partial delivery uses a sentinel for omitted rows, not a schema field.
+            missing_fields = missing - ({"remaining_rows"} if product.get("status") == "partial" else set())
+            if available & missing or not (available | missing_fields) <= fields:
                 raise ValueError("invalid workproduct field contract")
             values = [item["values"] for item in product["rows"]]
             if any(not isinstance(value, dict) for value in values):

@@ -13,6 +13,7 @@ import tempfile
 import yaml
 
 from train_maestro.policy import grpo_runtime as runtime
+from train_maestro.policy.global_judge import RUBRIC_VERSION
 
 ROOT = Path(__file__).resolve().parents[3]
 DEFAULT = Path(__file__).with_name("config.yaml")
@@ -212,6 +213,7 @@ def main(argv=None):
     from transformers import AutoTokenizer
     from train_maestro.policy.verl_backend.dataset import prepare, write_prepared
     tokenizer = AutoTokenizer.from_pretrained(str(cfg["paths"]["model"]))
+    runtime.verify_workproduct_audit(cfg["paths"]["train_parquet"])
     rows, refs, audits = prepare(cfg["paths"]["train_parquet"], tokenizer,
                                  cfg["rollout"]["max_prompt_tokens"],
                                  pilot_rows=32 if args.command == "pilot" else 0)
@@ -226,7 +228,7 @@ def main(argv=None):
     if not os.environ.get(judge["api_key_env"]):
         raise RuntimeError("Missing Judge API key: " + judge["api_key_env"])
     fingerprint = {
-        "reward_rubric": __import__("train_maestro.policy.global_judge", fromlist=["RUBRIC_VERSION"]).RUBRIC_VERSION,
+        "reward_rubric": RUBRIC_VERSION,
         "settings": s, "model": str(cfg["paths"]["model"]), "adapter": adapter,
         "adapter_sha256": hashlib.sha256((Path(adapter) / "adapter_model.safetensors").read_bytes()).hexdigest() if adapter else None,
         "data_sha256": hashlib.sha256(json.dumps(rows, ensure_ascii=False, sort_keys=True).encode()).hexdigest(),
