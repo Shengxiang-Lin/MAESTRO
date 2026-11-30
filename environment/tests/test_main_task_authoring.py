@@ -6,7 +6,6 @@ import json
 import unittest
 
 from environment.generate_question.execution.evidence_tools import (
-    legacy_tools_from_task,
 )
 from environment.trusted.main.action_author import (
     _assignment,
@@ -654,11 +653,7 @@ class FrozenTaskProseTests(unittest.TestCase):
             actions = turn["output"]["params"]["tasks"]
             for task, tid in zip(actions, audit["private_macro_alignment"]):
                 self.assertEqual(task["model"], "model_1")
-                expected_tools = task_map[tid].get("required_tools")
-                if expected_tools is None:
-                    expected_tools = legacy_tools_from_task(
-                        task_map[tid], source_catalog(scene),
-                    )
+                expected_tools = task_map[tid]["required_tools"]
                 self.assertEqual(task["tools"], expected_tools)
                 if task_map[tid]["source_ids"]:
                     self.assertIn(

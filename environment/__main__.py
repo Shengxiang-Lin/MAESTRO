@@ -39,7 +39,7 @@ def parser() -> argparse.ArgumentParser:
     audit.add_argument("--scenes", type=Path,
                        help="Default: <generation.output_dir>/questions/scenes.jsonl")
     audit.add_argument("--diagnostics", action=argparse.BooleanOptionalAction, default=False,
-                       help="Report detailed historical and engineering statistics")
+                       help="Report detailed Question audit statistics")
     audit.add_argument("--output", type=Path,
                        help="Default: <generation.output_dir>/quality_recheck.json")
     trusted = sub.add_parser(
@@ -130,9 +130,9 @@ def main(argv: list[str] | None = None) -> int:
     else:
         config_args = args_from_config(config)
         directory = config_args.output_dir
-        # A deterministic Stage-1 run publishes constructed/scenes.jsonl.
+        # A deterministic Question run publishes constructed/scenes.jsonl.
         # Optional LLM Question authoring publishes questions/scenes.jsonl.
-        # Prefer the frozen Stage-1 summary over either guessed path.
+        # Prefer the frozen Question summary over either guessed path.
         if cli.scenes is not None:
             scenes = cli.scenes
         elif (directory / "summary.json").is_file():
@@ -141,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             final_scenes = manifest.get("final_scenes")
             if not final_scenes:
-                raise ValueError("stage1_summary_missing_final_scenes")
+                raise ValueError("question_summary_missing_final_scenes")
             scenes = Path(final_scenes)
         else:
             scenes = directory / (

@@ -251,7 +251,7 @@ def construct_scenes(args) -> dict:
     if not args.overwrite and any(p.exists() for p in files.values()):
         if files["summary"].exists() or not checkpoint.exists():
             raise FileExistsError(
-                "Destination already contains a completed or legacy scene bank; "
+                "Destination already contains a completed scene bank; "
                 "choose a new directory or enable overwrite"
             )
     order = list(seeds)

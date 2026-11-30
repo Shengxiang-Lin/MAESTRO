@@ -101,7 +101,7 @@ def _generate_batch(args) -> dict:
             prior_state = authored.output_dir / "question_authoring_progress.json"
             if not prior_state.is_file():
                 raise ValueError(
-                    "completed_legacy_question_bank_has_no_resume_checkpoint"
+                    "completed_question_bank_has_no_resume_checkpoint"
                 )
             previous_signature = json.loads(
                 prior_state.read_text(encoding="utf-8")

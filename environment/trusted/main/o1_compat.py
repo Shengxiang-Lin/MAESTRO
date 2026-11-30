@@ -85,7 +85,7 @@ def trusted_author_context(
         raise TypeError("orchestration_subtask_history_must_be_string")
     instruction = o1_initial_instruction(scene)
     if "task_input" not in scene["public"]:
-        # Legacy scenes enumerate sources in O1 modal_inputs rather than the
+        # Scenes without an initial reference card enumerate sources in O1 modal_inputs rather than the
         # initial instruction. Keep every publicly visible source and URL.
         sources = source_catalog(scene)
         source_lines = [
@@ -96,7 +96,7 @@ def trusted_author_context(
                 "simulated-web-index://" + sid
                 if (scene.get("problem_spec", {}).get(
                     "evidence_tool_contract_version", ""
-                ).endswith(".v2")
+                ) == "maestro.execution_tools.o1"
                     and source["modality_hint"] in {"text", "table"})
                 else "workspace://" + sid
             )
@@ -162,7 +162,7 @@ def o1_prompt_from_history(
                     "simulated-web-index://" + sid
                     if (scene.get("problem_spec", {}).get(
                             "evidence_tool_contract_version", ""
-                        ).endswith(".v2")
+                        ) == "maestro.execution_tools.o1"
                         and source["modality_hint"] in {"text", "table"})
                     else "workspace://" + sid
                 ),

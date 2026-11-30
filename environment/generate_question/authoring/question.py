@@ -757,14 +757,13 @@ def naturalize_one(spec: dict, *, author, critic, max_revisions: int = 2,
         }, ensure_ascii=False)
         try:
             from environment.generate_question.authoring.prompt_templates import (
-                QUESTION_AUTHOR, QUESTION_CRITIC, QUESTION_AUTHOR_SINGLE_SLOT,
+                QUESTION_AUTHOR_SINGLE_SLOT,
                 TASK_PLAN_QUESTION_AUTHOR, TASK_PLAN_QUESTION_CRITIC,
             )
-            v2 = spec.get("reasoning_pattern") == "macro_first_v2"
             system_prompt = (
                 TASK_PLAN_QUESTION_AUTHOR if compact_task_plan
                 else QUESTION_AUTHOR_SINGLE_SLOT if spec.get("scene_realism_version")
-                else QUESTION_AUTHOR if v2 else AUTHOR_SYSTEM
+                else AUTHOR_SYSTEM
             )
             candidate = author.complete_json(system_prompt, user_text)
             raw = candidate.get("question")
@@ -792,7 +791,7 @@ def naturalize_one(spec: dict, *, author, critic, max_revisions: int = 2,
                 continue
             critic_prompt = (
                 TASK_PLAN_QUESTION_CRITIC if compact_task_plan
-                else QUESTION_CRITIC if v2 else CRITIC_SYSTEM
+                else CRITIC_SYSTEM
             )
             if compact_task_plan:
                 # The Critic needs answer/constraint semantics, not a

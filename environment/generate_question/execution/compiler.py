@@ -390,7 +390,6 @@ def compile_frozen_macro_plan(spec: dict, program: dict,
         chain = [dict(by_node[nid]) for nid in ids]
         tool_fields = (
             {"required_tools": tools_from_primitive_steps(chain)}
-            if spec.get("evidence_tool_contract_version") else {}
         )
         tasks.append({
             "task_id": "work_" + mid,

@@ -10,7 +10,7 @@ import re
 from copy import deepcopy
 
 from environment.generate_question.execution.evidence_tools import (
-    legacy_tools_from_task, registered_o1_tool_names,
+    registered_o1_tool_names,
     tools_from_primitive_steps,
 )
 from .generation_meta import GENERATION_PROCESS_RE
@@ -534,17 +534,11 @@ def _assignment(target: dict, catalog: dict[str, dict],
         + f" Return {output} and briefly explain "
           "which available observations support the finding."
     )
-    if "required_tools" in target:
-        tools = list(target["required_tools"])
-        if tools != tools_from_primitive_steps(target["operator_chain"]):
-            raise ValueError("trusted_main_macro_acquisition_tool_drift")
-    else:
-        if any("evidence_acquisition" in step
-               for step in target["operator_chain"]):
-            raise ValueError("trusted_main_frozen_acquisition_tools_missing")
-        # Pre-contract Scene snapshots remain usable, but should be
-        # regenerated at Stage 1 for fully audited tool requirements.
-        tools = legacy_tools_from_task(target, catalog)
+    if "required_tools" not in target:
+        raise ValueError("trusted_main_frozen_acquisition_tools_missing")
+    tools = list(target["required_tools"])
+    if tools != tools_from_primitive_steps(target["operator_chain"]):
+        raise ValueError("trusted_main_macro_acquisition_tool_drift")
     if any(name not in registered_o1_tool_names() for name in tools):
         raise ValueError("trusted_main_unknown_o1_tool_in_assignment")
     contract = compile_task_contract(target, catalog) if compile_contract else None
