@@ -78,8 +78,8 @@ Both trusted internal steps retain their independent Author/Critic logs.
 Do not resume old code-signature journals after this refactor; use a fresh
 output directory.
 
-The canonical data exporter writes `views/trusted_decisions.jsonl`,
-`views/untrusted_decisions.jsonl` and `views/decision_pairs.jsonl`. Stable
+The canonical data exporter writes `views/decision_pairs.jsonl` and compact
+supervision metadata. Source subsets are filters on `decisions.jsonl`. Stable
 historical internal decision IDs and pair-field identifiers are unchanged
 for existing training adapters; output paths use functional names. Training/evaluation
 splits must be disjoint by Scene.

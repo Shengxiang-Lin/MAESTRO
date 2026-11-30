@@ -242,6 +242,14 @@ class Stage1GeneratorTests(unittest.TestCase):
                 for line in (root / "generated" / "scenes.jsonl").read_text().splitlines()
             ]
             self.assertEqual(len(rows), 3)
+            from environment.generate_question.auditing.report import quality_report, production_report
+            full_quality = quality_report(rows, no_progress=True)
+            compact_quality = production_report(full_quality)
+            for key in ("status", "checked", "question_publishable", "replay_pass", "replay_fail", "issue_counts"):
+                self.assertEqual(compact_quality[key], full_quality[key])
+            self.assertEqual(compact_quality["macro_graph_diversity"]["graph_to_question_contract_failures"],
+                             full_quality["macro_graph_diversity"]["graph_to_question_contract_failures"])
+            self.assertNotIn("top_repeated_abstract_shapes", compact_quality["question_surface"])
             self.assertFalse((opts.output_dir / "difficulty_audit.jsonl").exists())
             self.assertFalse((opts.output_dir / "private/diagnostics/scene_audit.jsonl").exists())
             self.assertTrue(all("difficulty_audit" in row for row in rows))

@@ -45,8 +45,7 @@ and `baseline/da-grpo`. It additionally exposes *non-prompt metadata*:
 - `paired_clean_case_id`, `paired_clean_decision_id`, and
   `clean_reference_id` on Stage-4 decisions
 - an explicit `views/decision_pairs.jsonl` Stage4-to-Stage3 mapping
-- directly usable `views/trusted_decisions.jsonl` and
-  `views/untrusted_decisions.jsonl` for separate sampling/training
+- filter `decisions.jsonl` by `source` for separate sampling/training; no duplicate source views
 
 **These fields are exporter metadata, not text added to Main prompts.**
 The existing `source: "clean" | "untrusted"` and Case
@@ -74,8 +73,6 @@ final_500_10000/unified/
   cases.jsonl                         # all clean and reviewed fault Cases
   decisions.jsonl                     # Stage3+Stage4, trust-tagged
   views/
-    trusted_decisions.jsonl            # trusted only
-    untrusted_decisions.jsonl            # untrusted feedback, correct teacher action
     decision_pairs.jsonl              # same-Scene, same-round counterfactual links
   private/
     decision_labels.jsonl             # evaluator-only expert and reward state
@@ -120,7 +117,7 @@ The Trusted Main accepted-scene publication can be a **subset** of the original
 Stage-1 Scene bank. The exporter validates the Stage-4 manifest against
 `trusted/main/accepted_scenes.jsonl` when present, while preserving compatibility
 with older Stage-3 exports that only provide the original Stage-1 input.
-All three new view hashes are recorded in `manifest.json` and checked by
+The pair index hash is recorded in `manifest.json` and checked by
 `--verify-manifest`.
 
 
@@ -158,8 +155,6 @@ environment/data/unified/
   cases.jsonl
   decisions.jsonl
   views/
-    trusted_decisions.jsonl
-    untrusted_decisions.jsonl
     decision_pairs.jsonl
   private/
     decision_labels.jsonl
@@ -261,8 +256,11 @@ New unified exports add `views/orchestration_supervision.jsonl` and
 `decision_supervision_report.json`, SHA256-bound under
 `manifest.json.decision_supervision`. The view contains every accepted
 canonical decision exactly once, including initial planning, normal
-progression, all accepted untrusted next decisions and completion. It preserves
-the original O1 prompt and native reviewed reference action exactly.
+progression, all accepted untrusted next decisions and completion. New exports
+store only identity, eligibility, operations and other metadata in the view.
+Join by `decision_id` to `decisions.jsonl` for the unchanged O1 prompt and
+native reviewed reference action. The manifest records `layout: decision_metadata_v1`.
+Historical frozen full views remain strictly auditable.
 It does not construct a new reasoning trace from a scenario label, copy private
 state into policy inputs, choose a training split, or perform sampling.
 The native reference action reasoning is a reviewed decision explanation,

@@ -38,6 +38,8 @@ def parser() -> argparse.ArgumentParser:
     audit.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     audit.add_argument("--scenes", type=Path,
                        help="Default: <generation.output_dir>/questions/scenes.jsonl")
+    audit.add_argument("--diagnostics", action=argparse.BooleanOptionalAction, default=False,
+                       help="Report detailed historical and engineering statistics")
     audit.add_argument("--output", type=Path,
                        help="Default: <generation.output_dir>/quality_recheck.json")
     trusted = sub.add_parser(
@@ -148,7 +150,7 @@ def main(argv: list[str] | None = None) -> int:
         output = cli.output or directory / "quality_recheck.json"
         result = audit_questions(argparse.Namespace(
             scenes=scenes, max_records=None, output=output,
-            no_progress=False,
+            no_progress=False, diagnostics=cli.diagnostics,
         ))
         report_location = output
     print(f"{cli.command}: {result['status']} | details: {report_location}")
