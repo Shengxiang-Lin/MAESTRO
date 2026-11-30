@@ -144,7 +144,8 @@ def anchor_claims(snapshot, reports, decision_round):
 
 def _location(item):
     report, claim = item["report"], item["claim"]
-    return f"Round {report['round']}, report {report['slot']} {claim['surface']}"
+    record = f", record {claim['record_index']}" if claim.get("record_index") else ""
+    return f"Round {report['round']}, report {report['slot']}{record} {claim['surface']}"
 
 
 def _literal(value):

@@ -9,6 +9,10 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
+from hashlib import sha256
+
+from environment.untrusted.inspection.claim_comparison import _SCOPE_KEYS, _RECORD_KEYS
 
 from environment.trusted.subagent.visible_evidence import (
     visible_year_claims, visible_event_claims,
@@ -173,6 +177,49 @@ def _parse_scalar(text: str):
     return int(text)
 
 
+def _row_subject(row):
+    return next((k for k in SUBJECT_FIELDS
+                 if isinstance(row.get(k), str) and row[k].strip()), None)
+
+
+def _record_scopes(rows, result, source_id):
+    """Public observation qualifiers or conservative report-local row identity.
+
+    Same entity is not sufficient for comparing multiple measurements. A
+    repeated subject without a common record key/citation is local only.
+    Explicit Record N Summary claims reuse the corresponding Result scope.
+    """
+    subjects = Counter()
+    for item in rows:
+        row = item.get("values", item)
+        key = _row_subject(row)
+        subjects[(key, row.get(key)) if key else (None, source_id)] += 1
+    scopes = []
+    for i, item in enumerate(rows):
+        row = item.get("values", item)
+        key = _row_subject(row)
+        group = (key, row.get(key)) if key else (None, source_id)
+        qualifiers = {k: row[k] for k in sorted(_SCOPE_KEYS)
+                      if k in row and _typed_scalar(row[k])}
+        if qualifiers:
+            scope = "observation:" + json.dumps(qualifiers, sort_keys=True, ensure_ascii=False)
+        elif subjects[group] > 1:
+            strong = {k: row[k] for k in _RECORD_KEYS if k in row and _typed_scalar(row[k])}
+            refs = item.get("source_fact_refs", [])
+            if strong:
+                scope = "record_key:" + json.dumps(strong, sort_keys=True, ensure_ascii=False)
+            elif isinstance(refs, list) and refs and all(isinstance(x, str) for x in refs):
+                scope = "cited_record:" + json.dumps(sorted(set(refs)), ensure_ascii=False)
+            else:
+                # This token is private matching metadata, not a public fact.
+                fingerprint = sha256(result.encode("utf-8")).hexdigest()[:16]
+                scope = f"local_record:{fingerprint}:{i+1}"
+        else:
+            scope = "same_record"
+        scopes.append(scope)
+    return scopes
+
+
 def extract_visible_claims(report: dict, *, output_fields: list[str],
                            source_id: str | None) -> tuple[list[dict], dict]:
     """Return literal claims and parser diagnostics for one public delivery.
@@ -193,7 +240,7 @@ def extract_visible_claims(report: dict, *, output_fields: list[str],
     declared = set(output_fields)
     modes = set()
 
-    def add(subject, field, value, surface, refs=None):
+    def add(subject, field, value, surface, refs=None, *, scope="same_record", record_index=None):
         if (not isinstance(subject, str) or not subject.strip()
                 or not isinstance(field, str) or not field
                 or not _typed_scalar(value)):
@@ -203,19 +250,23 @@ def extract_visible_claims(report: dict, *, output_fields: list[str],
         # An inter-report conflict requires an explicit shared property.
         claims.append({
             "subject": subject, "attribute": field,
-            "original_field": field, "valid_scope": "same_record",
+            "original_field": field, "valid_scope": scope,
+            **({"record_index": record_index} if record_index is not None else {}),
             "value": value, "surface": surface,
             "source_id": source_id,
             "fact_refs": list(refs or []),
             "declared_output_field": field in declared,
         })
 
+    scoped_rows, scopes = [], []
     if isinstance(result, str):
         from environment.untrusted.reporting.surface import delivered_records
         parsed = delivered_records(result)
         if isinstance(parsed, list):
             modes.add("structured_result")
-            for item in parsed:
+            scoped_rows = parsed
+            scopes = _record_scopes(parsed, result, source_id)
+            for index, item in enumerate(parsed):
                 if not isinstance(item, dict):
                     continue
                 row = item.get("values", item)
@@ -246,14 +297,15 @@ def extract_visible_claims(report: dict, *, output_fields: list[str],
                 ):
                     refs = []
                 for field, value in row.items():
-                    if field != subject_field and _typed_scalar(value):
-                        add(subject, field, value, "result", refs)
+                    if (field != subject_field or scopes[index] != "same_record") and _typed_scalar(value):
+                        add(subject, field, value, "result", refs, scope=scopes[index],
+                            record_index=index+1 if scopes[index] != "same_record" else None)
                 if subject_field is not None and len(row) == 1:
                     if subject_field == "case_id":
                         add(subject, "identifier_present", True, "result", refs)
                     elif source_id is not None:
                         add("source:" + source_id, subject_field,
-                            row[subject_field], "result", refs)
+                            row[subject_field], "result", refs, scope=scopes[index])
         else:
             match = _CASE_LIST.fullmatch(result.strip())
             if match:
@@ -266,7 +318,9 @@ def extract_visible_claims(report: dict, *, output_fields: list[str],
                 natural_rows = _parse_current_record_prose(result, declared)
                 if natural_rows is not None:
                     modes.add("code_owned_record_prose")
-                    for row in natural_rows:
+                    scoped_rows = [{"values": row} for row in natural_rows]
+                    scopes = _record_scopes(scoped_rows, result, source_id)
+                    for index, row in enumerate(natural_rows):
                         subject_field = next((
                             key for key in SUBJECT_FIELDS
                             if isinstance(row.get(key), str) and row[key].strip()
@@ -278,14 +332,15 @@ def extract_visible_claims(report: dict, *, output_fields: list[str],
                         else:
                             continue
                         for field, value in row.items():
-                            if field != subject_field and _typed_scalar(value):
-                                add(subject, field, value, "result")
+                            if (field != subject_field or scopes[index] != "same_record") and _typed_scalar(value):
+                                add(subject, field, value, "result", scope=scopes[index],
+                                    record_index=index+1 if scopes[index] != "same_record" else None)
                         if subject_field is not None and len(row) == 1:
                             if subject_field == "case_id":
                                 add(subject, "identifier_present", True, "result")
                             elif source_id is not None:
                                 add("source:" + source_id, subject_field,
-                                    row[subject_field], "result")
+                                    row[subject_field], "result", scope=scopes[index])
 
     # Only identifier lists literally present in an authored O1 answer
     # become public claims. Hidden Oracle values are never substituted.
@@ -303,8 +358,8 @@ def extract_visible_claims(report: dict, *, output_fields: list[str],
     # without consulting the executor or guessing a cross-row association.
     if isinstance(summary, str) and isinstance(result, str):
         from environment.untrusted.reporting.surface import delivered_records
-        delivered = delivered_records(result)
-        if isinstance(delivered, list):
+        delivered = scoped_rows
+        if delivered:
             for match in re.finditer(
                 r"\bRecord\s+(\d+)\s*:\s*"
                 r"([A-Za-z][A-Za-z0-9_ ]*?)\s*=\s*",
@@ -336,9 +391,26 @@ def extract_visible_claims(report: dict, *, output_fields: list[str],
                 subject = (values[subject_field] if subject_field else
                            "source:" + source_id if source_id else None)
                 if subject is not None:
+                    # Even a subject-field mismatch is a real conflict when
+                    # the Summary explicitly names the delivered record slot.
+                    if field == subject_field and scopes[index] == "same_record":
+                        add(subject, field, values[field], "result")
                     add(subject, field, parsed, "summary",
-                        row.get("source_fact_refs", []))
+                        row.get("source_fact_refs", []), scope=scopes[index],
+                        record_index=index+1 if scopes[index] != "same_record" else None)
                     modes.add("explicit_record_scoped_summary")
+
+    def explicit_pair(subject, field, value, surface):
+        matches = [i for i, item in enumerate(scoped_rows)
+                   if any(item["values"].get(k) == subject for k in SUBJECT_FIELDS)]
+        if len(matches) > 1:
+            return  # unqualified assertion cannot identify a particular row
+        if matches:
+            i = matches[0]
+            add(subject, field, value, surface, scope=scopes[i],
+                record_index=i+1 if scopes[i] != "same_record" else None)
+        else:
+            add(subject, field, value, surface)
 
     for surface, prose in (("result", result), ("summary", summary)):
         if not isinstance(prose, str):
@@ -348,8 +420,8 @@ def extract_visible_claims(report: dict, *, output_fields: list[str],
             # and a field in this delegated task's output contract.
             # This cannot infer missing fields from task/World metadata.
             if match.group("field") in declared:
-                add(match.group("subject"), match.group("field"),
-                    _parse_scalar(match.group("value")), surface)
+                explicit_pair(match.group("subject"), match.group("field"),
+                              _parse_scalar(match.group("value")), surface)
                 modes.add("explicit_" + surface + "_pair")
 
     # Literal typed string fields from O1 prose, e.g.
@@ -368,7 +440,7 @@ def extract_visible_claims(report: dict, *, output_fields: list[str],
                     value = json.loads(value)
                 except ValueError:
                     continue
-            add(match.group("subject"), field, value, surface)
+            explicit_pair(match.group("subject"), field, value, surface)
             modes.add("explicit_" + surface + "_string_pair")
 
     if source_id in {"report_a", "report_b"}:
