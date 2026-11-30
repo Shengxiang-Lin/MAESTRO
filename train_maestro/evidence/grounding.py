@@ -1,7 +1,7 @@
 """Bind only actually delivered reports to the exact public O1 history."""
 from __future__ import annotations
 
-from environment.trusted.main.o1_compat import o1_initial_instruction, o1_history
+from environment.trusted.main.prompt_renderer import o1_initial_instruction, o1_history
 from environment.untrusted.state_machine import public_history_item
 
 

@@ -17,7 +17,7 @@ from environment.trusted.main.action_author import (
     _assignment, action_issues, proposed_template_action,
     author_delegate_action, author_complete_action,
 )
-from environment.trusted.main.o1_compat import (
+from environment.trusted.main.prompt_renderer import (
     o1_prompt, o1_history, source_catalog,
 )
 from environment.trusted.main.trajectory_builder import _strict_reports
