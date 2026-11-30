@@ -7,7 +7,7 @@ Teacher task dependencies are recorded in the private audit, never passed
 as completed observations to Main or mixed into its public history.
 
 One synchronous returned batch forms one snapshot; one atomic fault is
-supported by the Stage-4 runner. Failed retry reports revoke earlier
+supported by the Untrusted runner. Failed retry reports revoke earlier
 claims from that same task instead of silently preserving clean values.
 """
 from __future__ import annotations

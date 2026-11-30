@@ -343,7 +343,7 @@ class LanguageExceptionTests(unittest.TestCase):
             )
             self.assertEqual(
                 stage4c["private_audit"]["language_exception"]["phase"],
-                "stage4c",
+                "main_review",
             )
             self.assertGreater(
                 len(stage4c["private_audit"]["subagent_report_reviews"]), 0

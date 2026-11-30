@@ -159,4 +159,4 @@ class StructuralStage1Tests(unittest.TestCase):
         decision = audit["decision_audit"][0]["task_ids"]
         self.assertIn(parent["task_id"], decision)
         self.assertNotIn(target["task_id"], decision)
-        self.assertTrue(audit["stage3_prior_history_preserved"])
+        self.assertTrue(audit["trusted_prior_history_preserved"])

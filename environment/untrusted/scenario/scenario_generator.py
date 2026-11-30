@@ -1,6 +1,6 @@
 """Private one-atom plan for the latest frozen Sub-Agent feedback batch.
 
-The source Macro DAG and all earlier Stage-3 reports are immutable. No
+The source Macro DAG and all earlier Trusted Main reports are immutable. No
 future fault events, delayed witnesses, multiple atoms or recovery rollout.
 """
 from __future__ import annotations

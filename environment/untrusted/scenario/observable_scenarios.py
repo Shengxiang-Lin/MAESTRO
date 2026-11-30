@@ -1,4 +1,4 @@
-"""Stage-4 scenario targets: Main-visible insufficiency and inconsistency.
+"""Untrusted scenario targets: Main-visible insufficiency and inconsistency.
 
 This is the ONLY source of scenario labels and operator-to-target mapping.
 Targets are private generation plans; realized classes are independently
@@ -158,7 +158,7 @@ def comparable_incoming_tasks(
     """Find latest-batch tasks with an *actual* comparable public peer.
 
     Historical evidence is read exclusively from frozen, already delivered
-    Stage-3 reports. No World values, hidden Gold, or synthetic rechecks.
+    Trusted Main reports. No World values, hidden Gold, or synthetic rechecks.
     A derived parent-child result is not an independent rival assertion.
     """
     if not base_episode:
@@ -211,7 +211,7 @@ def feasible_fault_targets(
     """Enumerate feasible (scenario, incoming task, atom) *in scenario order*.
 
     The feasibility gate is conservative but not an oracle: an executable
-    operator is only a candidate. Stage 4A must independently establish the
+    operator is only a candidate. Evidence simulation must independently establish the
     requested observable scenario after applying a real fault.
     """
     allowed = set(kinds)

@@ -1,6 +1,6 @@
 """Choose independent, visibly actionable Main-turn counterfactuals.
 
-A Stage-3 feedback round can generate many one-fault variants. We keep only
+A Trusted Main feedback round can generate many one-fault variants. We keep only
 variants whose *current received reports* establish a public problem and for
 which the frozen dependency-safe planner has emitted one legal next action.
 No future Sub-Agent response or globally successful recovery is required.
@@ -350,8 +350,8 @@ def select_single_turn_candidates(
             "parallel_task_count": dispatch_size,
             "max_legal_parallelism": legal_width,
             "claim_focus": [list(item) for item in focus],
-            "stage3_prior_history_preserved": audit.get(
-                "stage3_prior_history_preserved"
+            "trusted_prior_history_preserved": audit.get(
+                "trusted_prior_history_preserved"
             ),
             "observable_issue_kinds": list(family) if issues or conflicts else [],
             "observable_witnesses": issues,
@@ -392,7 +392,7 @@ def select_single_turn_candidates(
     # Round-robin observable scenario classes FIRST. Within each class,
     # preserve the original source-relation, fault, action, and round
     # diversity. Infeasible classes naturally produce zero candidates;
-    # no quota creates synthetic facts or silently rewrites Stage 3.
+    # no quota creates synthetic facts or silently rewrites Trusted Main.
     queues = {key: list(value) for key, value in pools.items()}
     scenario_keys = defaultdict(list)
     for key in queues:

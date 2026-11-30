@@ -1,4 +1,4 @@
-"""Read-only Stage-1 evidence-affordance analysis for Stage-4 dataset design.
+"""Read-only Stage-1 evidence-affordance analysis for Untrusted dataset design.
 
 Different Macro tasks may be *execution-independent* but their outputs
 may merely be complementary, not capable of verifying one another.
