@@ -1,4 +1,4 @@
-"""Independent, same-fact source claims across Stage-1 sibling Macros."""
+"""Independent, same-fact source claims across Question sibling Macros."""
 from __future__ import annotations
 
 from copy import deepcopy
@@ -16,12 +16,12 @@ from environment.untrusted.reporting.surface import render_records
 from environment.untrusted.scenario.observable_scenarios import (
     classify_observable_scenario, comparable_incoming_tasks,
 )
-from environment.tests.stage4_fixtures import sample
+from environment.tests.untrusted_fixtures import sample
 
 
 class CorroborationPlanTests(unittest.TestCase):
     def test_shared_upstream_scope_does_not_hide_sibling_cross_check(self):
-        from environment.tests.current_stage1 import current_scene
+        from environment.tests.question_fixtures import current_scene
         from environment.untrusted.inspection.evidence_affordances import (
             analyze_scene_evidence_affordances,
         )
@@ -175,7 +175,7 @@ class PublicCorroborationTests(unittest.TestCase):
 
     def test_offline_b3_pilot_without_internal_conflict_detector(self):
         """Do not rely on a simultaneous B1 to unlock a real B3 branch."""
-        from environment.tests.b3_corroboration_pilot import run_pilot
+        from environment.tests.cross_source_validation import run_pilot
         with patch.object(
             ExecutionState, "_visible_report_internal_conflict",
             return_value=None,

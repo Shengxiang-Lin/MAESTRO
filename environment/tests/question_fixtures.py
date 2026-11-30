@@ -1,4 +1,4 @@
-"""Current-only Stage-1 Scene fixtures shared by downstream pipeline tests.
+"""Current-only Question Scene fixtures shared by downstream pipeline tests.
 
 No retired approval/macro-first/typed-knowledge constructors are imported.
 """
@@ -18,7 +18,7 @@ def _scene(i: int, difficulty: str, relation_profile: str = "legacy"):
         Edge("https://example.org/person", p+"birthPlace", "https://example.org/town"),
         Edge("https://example.org/town", p+"containedInPlace", "https://example.org/region"),
         Edge("https://example.org/region", p+"containedInPlace", "https://example.org/country"),
-    ], input_file="current-stage1-fixture.ttl", scanned=3)
+    ], input_file="question-fixture.ttl", scanned=3)
     index = YagoKnowledgeIndex(graph)
     # A tiny three-edge fixture can have a coincidental reference-word/clue
     # collision for a handful of ordinals. Select the first fully guarded,

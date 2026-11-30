@@ -100,7 +100,7 @@ class TaskContractTests(unittest.TestCase):
         self.assertFalse(compile_task_contract(target, {})['operator_supported'])
 
     def test_no_fallback_rejects_scene_and_publishes_no_partial_turns(self):
-        from environment.tests.current_stage1 import current_scene
+        from environment.tests.question_fixtures import current_scene
         from environment.tests.test_main_turn_dataset import reviewed_rows
         from environment.trusted.main.trajectory_builder import build_episode
 
@@ -124,9 +124,9 @@ class TaskContractTests(unittest.TestCase):
         self.assertEqual(status['authoring']['mode'], 'llm_reviewed_contract_frozen')
 
     def test_completion_fallback_counts_as_failed_scene_in_strict_mode(self):
-        from environment.tests.current_stage1 import current_scene
+        from environment.tests.question_fixtures import current_scene
         from environment.tests.test_main_turn_dataset import reviewed_rows
-        from environment.tests.test_stage3_natural_task_prose import (
+        from environment.tests.test_main_task_authoring import (
             TaskProseAuthor, PassingCritic,
         )
         from environment.trusted.main.trajectory_builder import build_episode

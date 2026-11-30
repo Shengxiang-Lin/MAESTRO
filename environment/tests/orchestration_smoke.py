@@ -1,4 +1,4 @@
-"""Small reproducible Stage-2/3/4 pairing pilot (no LLM endpoint).
+"""Small reproducible Trusted/Untrusted pairing pilot (no LLM endpoint).
 
 Uses synthetic Task Plan fixtures, the real Macro Oracle and public Finish
 Results. Stage 3 and Stage 4 use deterministic template-language mode so
@@ -12,7 +12,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 
-from environment.tests.current_stage1 import current_scene
+from environment.tests.question_fixtures import current_scene
 from environment.trusted.subagent.realize import realize_scene
 from environment.trusted.subagent.reporting import code_owned_result
 from environment.trusted.main.trajectory_builder import build_episode
@@ -99,7 +99,7 @@ def run_pilot(output_dir: Path, *, count: int = 4,
     _write_jsonl(output_dir / "trusted" / "main" / "main_turns.jsonl", turns)
     _write_jsonl(output_dir / "trusted" / "main" / "accepted_scenes.jsonl", scenes)
     # These frozen offline fixtures are generated directly through
-    # build_episode rather than the Stage-3 CLI. Supply the matching
+    # build_episode rather than the Trusted Main CLI. Supply the matching
     # source manifest required by the canonical exporter, including
     # its scene digest and exact O1 prompt settings.
     (output_dir / "trusted" / "main" / "manifest.json").write_text(

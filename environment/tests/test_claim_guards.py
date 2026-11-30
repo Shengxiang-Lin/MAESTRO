@@ -1,4 +1,4 @@
-"""Regression checks for Stage-4 public claims and outcome-aware selection."""
+"""Regression checks for Untrusted public claims and outcome-aware selection."""
 from __future__ import annotations
 
 import unittest

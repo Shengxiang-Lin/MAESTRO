@@ -323,7 +323,7 @@ class Stage1GeneratorTests(unittest.TestCase):
             audit_scene, compile_and_validate,
         )
         from environment.generate_question.authoring.question import reference_question
-        from environment.tests.current_stage1 import current_scene
+        from environment.tests.question_fixtures import current_scene
 
         self.assertEqual(MAX_MACRO_TASKS, 12)
         # Ordinal 9 uses the output-first hard route with exactly 12 Macros.

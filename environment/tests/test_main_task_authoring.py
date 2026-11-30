@@ -20,7 +20,7 @@ from environment.trusted.main.o1_compat import (
     source_catalog, o1_prompt_from_turn, trusted_author_context,
 )
 from environment.trusted.main.trajectory_builder import build_episode
-from environment.tests.current_stage1 import current_scene
+from environment.tests.question_fixtures import current_scene
 from environment.tests.test_main_turn_dataset import reviewed_rows
 
 
@@ -98,7 +98,7 @@ class PassingCritic:
 
 
 class CriticDispatchBoundaryTests(unittest.TestCase):
-    """Do not let a Critic redesign a code-frozen Stage-3 investigation."""
+    """Do not let a Critic redesign a code-frozen Trusted Main investigation."""
 
     @staticmethod
     def _assignment_and_prompt():
@@ -248,7 +248,7 @@ class FrozenTaskProseTests(unittest.TestCase):
             "The observation points to a geographic dependency; I will "
             "check the regional register.", {},
         ), [])
-        # The Stage-3 Author should no longer be primed by the terms
+        # The Trusted Main Author should no longer be primed by the terms
         # that caused the repeated public reasoning leak.
         self.assertNotIn("fixed", TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM.casefold())
         self.assertNotIn("frozen", TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM.casefold())
