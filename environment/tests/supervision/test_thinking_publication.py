@@ -9,7 +9,7 @@ from environment.supervision.publication import (
     CONSTRUCTOR_FILES, constructor_source_hashes,
 )
 from environment.supervision.thinking import construct
-from environment.tests.test_decision_thinking import example
+from environment.tests.supervision.test_decision_thinking import example
 from environment.untrusted.storage import _atomic_json, _atomic_jsonl
 from environment.data_export.source_io import digest
 

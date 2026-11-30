@@ -38,7 +38,12 @@ jobs:
           if git grep -nE 'stage[234]:|stage[234]_(decision|case)_id|maestro_stage[34]|o1_compat|stage_local_claims|stage_local_claim_issues|_stage_scope_issues|environment\.tests\.(stage[1-4]|current_stage1|test_stage[1-4]|test_current_stage_pipeline)' -- '*.py'; then
             exit 1
           fi
+      - name: Check test package layout
+        run: |
+          if git grep -nE 'environment\.tests\.test_[a-zA-Z_0-9]+|environment/tests/test_[a-zA-Z_0-9]+\.py' -- '*.py' '*.md' '*.sh' '*.yml' '*.yaml'; then
+            exit 1
+          fi
       - name: Compile environment
         run: python -m compileall -q environment
       - name: Run environment tests
-        run: python -m unittest discover -s environment/tests -p 'test_*.py' -v
+        run: python -m environment.tests

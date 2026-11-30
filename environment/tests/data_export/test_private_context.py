@@ -11,7 +11,7 @@ from environment.data_export.private_context import (
     collect_private_context, publish_private_context, verify_private_context,
 )
 from environment.data_export.source_io import digest, read_jsonl
-from environment.tests.test_data_audit import example
+from environment.tests.data_export.test_data_audit import example
 
 
 def write(path: Path, rows) -> None:

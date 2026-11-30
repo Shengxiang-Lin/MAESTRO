@@ -10,7 +10,7 @@ import yaml
 
 from environment.tests.untrusted_fixtures import sample
 from environment.tests.question_fixtures import current_scene
-from environment.tests.test_question_pipeline import accepted_reports
+from environment.tests.question.test_question_pipeline import accepted_reports
 from environment.trusted.main.trajectory_builder import build_episode
 from environment.untrusted.generate_turns import (
     generate_turns, _plan_fault_candidates,

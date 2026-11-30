@@ -20,7 +20,7 @@ from environment.untrusted.runtime.evidence_planning import (
     evidence_assignment, evidence_request,
 )
 from environment.untrusted.review_pipeline import _visibility_issues
-from environment.tests.test_claim_guards import PublicVerificationFocusTests
+from environment.tests.untrusted import test_claim_guards
 
 
 def handoff(rows, *, summary="Completed the evidence retrieval.", refs=True):
@@ -124,7 +124,7 @@ class ResultInternalConflictTests(unittest.TestCase):
         self.assertEqual(found[0]["field"], "metric_a")
 
     def test_state_planner_and_critic_share_the_same_witness(self):
-        state = PublicVerificationFocusTests.state(disputed=False)
+        state = test_claim_guards.PublicVerificationFocusTests.state(disputed=False)
         state.public_reports["M1"] = handoff([
             {"entity_final": "PRJ-A", "metric_count": 20},
             {"entity_final": "PRJ-A", "metric_count": 21},

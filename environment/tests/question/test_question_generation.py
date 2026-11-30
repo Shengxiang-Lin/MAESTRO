@@ -64,7 +64,7 @@ class Stage1GeneratorTests(unittest.TestCase):
         """Catch dormant legacy imports, not only imports reached by a pilot."""
         import ast
         from pathlib import Path
-        package = Path(__file__).resolve().parents[1] / "generate_question"
+        package = Path(__file__).resolve().parents[2] / "generate_question"
         failures = []
         for file in sorted(package.rglob("*.py")):
             tree = ast.parse(file.read_text(encoding="utf-8"), filename=str(file))

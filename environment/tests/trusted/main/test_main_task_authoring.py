@@ -18,7 +18,7 @@ from environment.trusted.main.prompt_renderer import (
 )
 from environment.trusted.main.trajectory_builder import build_episode
 from environment.tests.question_fixtures import current_scene
-from environment.tests.test_main_turn_dataset import reviewed_rows
+from environment.tests.trusted.main.test_main_turn_dataset import reviewed_rows
 
 
 def author_task_prose(assignments):

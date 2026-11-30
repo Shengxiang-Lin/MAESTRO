@@ -10,7 +10,7 @@ from environment.untrusted.config import DEFAULT_CONFIG as UNTRUSTED_CONFIG
 
 class TrustedPackageLayoutTests(TestCase):
     def test_current_packages_have_no_retired_compatibility_directories(self):
-        root = Path(__file__).resolve().parents[1]
+        root = Path(__file__).resolve().parents[2]
         for dirname in ("implement_subtask", "base_orchestration",
                         "untrusted_orchestration"):
             self.assertFalse((root / dirname).exists(), dirname)
