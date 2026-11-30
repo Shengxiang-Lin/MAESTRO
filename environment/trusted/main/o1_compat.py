@@ -29,7 +29,7 @@ def o1_initial_instruction(scene: dict) -> str:
     card = scene["public"].get("task_input")
     if card is None:
         return question
-    if card.get("version") != "macro_goal_reference_card_v2":
+    if card.get("version") != "macro_goal_reference_card":
         raise ValueError("orchestration_unknown_task_reference_card")
     observations = card["observations"]
     if not observations:

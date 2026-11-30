@@ -326,7 +326,7 @@ def generate_turns(
         "scenario_mode": "single_turn",
         "perturbation_operations": operations,
         "perturbation_kernels": kinds,
-        "observable_issue_schema": "maestro.observable_issue.v3",
+        "observable_issue_schema": "maestro.observable_issue",
         "candidate_strategy": "enumerate",
         "max_candidates_per_round": max_candidates_per_round,
         "max_distractors_per_fault": max_distractors_per_fault,

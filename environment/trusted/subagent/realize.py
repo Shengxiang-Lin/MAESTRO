@@ -362,7 +362,7 @@ def realize_scene(scene: dict, *, evidence_limit: int = 12,
                 **({"compact_event_claim": compact_event_claim}
                    if compact_event_claim else {}),
                 **({"closed_candidate_delivery": True}
-                   if (scene["problem_spec"]["macro_plan"].get("relation_profile") == "joint_candidates_v1"
+                   if (scene["problem_spec"]["macro_plan"].get("relation_profile") == "joint_candidates"
                        and not macro["depends_on"] and terminal_schema == ["case_id"])
                    else {}),
                 **({"result_encoding": "typed_evidence_json_v1"}
@@ -402,7 +402,7 @@ def realize_scene(scene: dict, *, evidence_limit: int = 12,
     if sorted(map(_canonical, terminal["answer"])) != sorted(
         map(_canonical, scene["gold_answer"])
     ):
-        raise ValueError("stage2_terminal_answer_mismatch")
+        raise ValueError("subagent_terminal_answer_mismatch")
     return {
         "scene_task_id": scene["task_id"],
         "question": scene["question"],
@@ -410,7 +410,7 @@ def realize_scene(scene: dict, *, evidence_limit: int = 12,
         "reference_waves": graph["reference_waves"],
         "macro_tasks": records,
         "macro_task_count": len(records),
-        "provenance": "frozen_stage1_world_and_program_exact_replay",
+        "provenance": "frozen_question_world_and_program_exact_replay",
     }
 
 

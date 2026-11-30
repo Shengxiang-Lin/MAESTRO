@@ -12,7 +12,7 @@ from environment.trusted.subagent.realize import realize_scene
 class JointCandidateProfileTests(unittest.TestCase):
     def test_current_profile_uses_three_necessary_independent_sets(self):
         for i in (0, 1, 2):
-            scene = current_scene(i, relation_profile="joint_candidates_v1")
+            scene = current_scene(i, relation_profile="joint_candidates")
             audit = scene["difficulty_audit"]["evidence_relation_audit"]
             self.assertTrue(audit["passed"])
             self.assertEqual(audit["joint_intersection_size"], 1)

@@ -51,7 +51,7 @@ def _user_task_identity(spec: dict, question: str) -> tuple:
     card = spec.get("task_input")
     if card is None:
         return (title,)
-    if card.get("version") != "macro_goal_reference_card_v2":
+    if card.get("version") != "macro_goal_reference_card":
         raise ValueError("unsupported_task_input_version")
     observations = tuple(sorted(
         (
@@ -224,7 +224,7 @@ def construct_scenes(args) -> dict:
     if args.target < 1 or args.max_records < 1:
         raise ValueError("target and max-records must be positive")
     if not getattr(args, "knowledge_yago", None):
-        raise ValueError("knowledge_yago_required_for_stage1")
+        raise ValueError("knowledge_yago_required_for_question")
     from environment.generate_question.grounding.yago import load_yago
     from environment.generate_question.planning.knowledge_index import YagoKnowledgeIndex
     knowledge_graph = load_yago(
