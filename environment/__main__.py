@@ -31,6 +31,8 @@ def parser() -> argparse.ArgumentParser:
                           help="Override generation.target from YAML")
     generate.add_argument("--flush-every", type=int,
                           help="Commit a durable checkpoint every N LLM reports")
+    generate.add_argument("--diagnostics", action=argparse.BooleanOptionalAction, default=None,
+                          help="Publish optional per-Scene diagnostic projections")
     audit = sub.add_parser("quality",
                            help="Read-only strict replay and MacroGraph/Question audit")
     audit.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
@@ -46,6 +48,8 @@ def parser() -> argparse.ArgumentParser:
     trusted.add_argument("--scenes", type=Path)
     trusted.add_argument("--output-dir", type=Path)
     trusted.add_argument("--max-scenes", type=int)
+    trusted.add_argument("--diagnostics", action=argparse.BooleanOptionalAction, default=None,
+                         help="Publish optional detailed review projections")
     untrusted = sub.add_parser(
         "generate-untrusted-turns",
         help="Branch trusted Main history at a returned Sub-Agent batch and simulate evidence failures",
@@ -84,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
     if cli.command == "generate-trusted":
         overrides = _cli_overrides(cli, (
             ("scenes", "scenes_path"), ("output_dir", "output_dir"),
-            ("max_scenes", "max_scenes"),
+            ("max_scenes", "max_scenes"), ("diagnostics", "diagnostics"),
         ))
         summary = generate_trusted_from_config(cli.config, **overrides)
         out = overrides.get("output_dir") or load_trusted_config(
@@ -117,6 +121,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         if cli.flush_every is not None:
             options.flush_every = cli.flush_every
+        if cli.diagnostics is not None:
+            options.diagnostics = cli.diagnostics
         result = generate_questions(options)
         report_location = options.output_dir / "summary.json"
     else:

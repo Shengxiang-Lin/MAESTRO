@@ -29,7 +29,7 @@ jq '{status,available_scenarios,published_scenario_types,main_training_turns}' "
 
 ## Worker defaults
 
-All maintained Environment generation stages default to 10 workers: Scenario and
+All maintained Environment generation stages default to 16 workers: Scenario and
 Question authoring, Trusted Sub-Agent reports and Main trajectories (including
 Main-only retests), Untrusted generation. Thinking is deterministic and constructed within both orchestration stages. Explicit
 worker overrides remain supported where exposed. Worker counts govern concurrent
@@ -82,3 +82,7 @@ directory for a new structural batch. Historical frozen Scenes remain
 replayable; old generation YAML difficulty keys are intentionally rejected.
 
 For a custom batch root, `generate-untrusted-turns` accepts explicit `--scenes`, `--reports`, `--clean-episodes` and `--output-dir`. All must match the same Trusted reference. For exploratory joint-candidate settings, override `joint_candidate_probability` in a copy of `questions.yaml` rather than maintaining a separate historical pilot config.
+
+Question, Trusted and Untrusted default to `generation.diagnostics: false`.
+Use `--diagnostics` on the corresponding generation command for detailed
+projections. Durable replay state and private reward supervision remain required.

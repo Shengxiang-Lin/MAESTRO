@@ -12,7 +12,7 @@ _SECTIONS = {
     "input": {"scenes"},
     "generation": {
         "output_dir", "max_scenes", "evidence_limit", "max_attempts",
-        "sub_model", "model_alias",
+        "sub_model", "model_alias", "diagnostics",
     },
     "model": {"api_base", "author", "critic", "api_key_env", "timeout"},
     "subagent": {
@@ -57,6 +57,7 @@ def load_config(path: str | Path = DEFAULT_CONFIG) -> dict:
         "scenes_path": _path(source_cfg.get("scenes")),
         "output_dir": _path(generate.get("output_dir")),
         "max_scenes": generate.get("max_scenes"),
+        "diagnostics": generate.get("diagnostics", False),
         "evidence_limit": generate.get("evidence_limit", 12),
         "max_attempts": generate.get("max_attempts", 16),
         "sub_model": generate.get("sub_model"),
@@ -66,18 +67,20 @@ def load_config(path: str | Path = DEFAULT_CONFIG) -> dict:
         "critic_model": model.get("critic") or model.get("author"),
         "api_key_env": model.get("api_key_env"),
         "timeout": model.get("timeout", 180),
-        "subagent_workers": sub.get("workers", 10),
+        "subagent_workers": sub.get("workers", 16),
         "subagent_max_revisions": sub.get("max_revisions", 2),
         "subagent_temperature": sub.get("temperature", 0.55),
         "subagent_author_max_tokens": sub.get("author_max_tokens", 1100),
         "subagent_critic_max_tokens": sub.get("critic_max_tokens", 800),
         "flush_every": sub.get("flush_every", 1),
-        "main_workers": main.get("workers", 10),
+        "main_workers": main.get("workers", 16),
         "main_max_revisions": main.get("max_revisions", 2),
         "main_temperature": main.get("temperature", 0.1),
         "main_author_max_tokens": main.get("author_max_tokens", 2800),
         "main_critic_max_tokens": main.get("critic_max_tokens", 1200),
     }
+    if type(result["diagnostics"]) is not bool:
+        raise ValueError("trusted_invalid_diagnostics")
     for name in (
         "api_base", "author_model", "critic_model", "sub_model", "model_alias",
     ):

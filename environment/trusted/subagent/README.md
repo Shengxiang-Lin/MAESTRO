@@ -15,3 +15,8 @@ The private per-Macro journal is resumable. A failed or fallback report is
 never treated as LLM-reviewed-positive feedback for the trusted Main
 substep. The internal Python function `generate_subagent_reports` remains
 available for unit tests and diagnostics; it is not a second production CLI.
+
+The per-Macro `private/diagnostics/review_audit.jsonl` is opt-in through
+`generation.diagnostics: true` or `generate-trusted --diagnostics`.
+The accepted/rejected journal, complete Scene publication, rejection file,
+and aggregate summary remain mandatory; disabling diagnostics does not skip review.

@@ -12,6 +12,7 @@ generation:
   macro_task_range: [9, 12]
   joint_candidate_probability: 0.35  # sample closed joint candidate obligations independently
   flush_every: 1
+  diagnostics: false  # optional duplicate per-Scene audit projection
   knowledge_yago: data/world-source/YAGO-4.6
   knowledge_max_triples: 1000000
   knowledge_max_edges: 250000
@@ -25,7 +26,7 @@ scenario:
   critic_model: null
   api_key_env: null
   critic_api_key_env: null
-  workers: 10
+  workers: 16
   max_revisions: 2
   timeout: 180
 
@@ -37,6 +38,6 @@ question:
   critic_model: local-qwen3.5-9b
   api_key_env: null
   critic_api_key_env: null
-  workers: 10
+  workers: 16
   max_revisions: 2
   timeout: 180

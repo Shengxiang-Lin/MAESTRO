@@ -242,6 +242,19 @@ class Stage1GeneratorTests(unittest.TestCase):
                 for line in (root / "generated" / "scenes.jsonl").read_text().splitlines()
             ]
             self.assertEqual(len(rows), 3)
+            self.assertFalse((opts.output_dir / "difficulty_audit.jsonl").exists())
+            self.assertFalse((opts.output_dir / "private/diagnostics/scene_audit.jsonl").exists())
+            self.assertTrue(all("difficulty_audit" in row for row in rows))
+            opts.output_dir = root / "diagnostic"
+            opts.diagnostics = True
+            diagnostic_result = construct_scenes(opts)
+            self.assertEqual(diagnostic_result["generated"], 3)
+            diagnostic_rows = [json.loads(line) for line in
+                               (opts.output_dir / "scenes.jsonl").read_text().splitlines()]
+            self.assertEqual(rows, diagnostic_rows)
+            audit_rows = [json.loads(line) for line in
+                          (opts.output_dir / "private/diagnostics/scene_audit.jsonl").read_text().splitlines()]
+            self.assertEqual([row["task_id"] for row in rows], [row["task_id"] for row in audit_rows])
             self.assertTrue(all(row["problem_spec"]["macro_plan"][
                 "composer_policy"] == "output_first" for row in rows))
             self.assertTrue(all(

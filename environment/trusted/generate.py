@@ -40,7 +40,8 @@ def generate_trusted(*, scenes_path: Path, output_dir: Path,
                      main_author_max_tokens: int,
                      main_critic_max_tokens: int,
                      subagent_clients: tuple | None = None,
-                     main_clients: tuple | None = None) -> dict:
+                     main_clients: tuple | None = None,
+                     diagnostics: bool = False) -> dict:
     """Execute the *only* maintained trusted Stage: evidence -> reports -> Main.
 
     Rejects missing/incomplete teacher reports from the Main reference. All
@@ -89,6 +90,7 @@ def generate_trusted(*, scenes_path: Path, output_dir: Path,
             "max_revisions": subagent_max_revisions,
             "max_scenes": None, "timeout": timeout,
             "flush_every": flush_every, "overwrite": False,
+            "diagnostics": diagnostics,
         },
         clients=subagent_clients,
     )

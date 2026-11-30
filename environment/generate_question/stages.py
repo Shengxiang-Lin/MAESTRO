@@ -6,6 +6,7 @@ import json
 import os
 import random
 from collections import Counter
+from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
@@ -199,14 +200,24 @@ def read_jsonl(path: Path, *, limit: int | None = None) -> list[dict]:
     return entries
 
 
-def _out_files(output_dir: Path) -> dict:
-    return {
+def _out_files(output_dir: Path, *, diagnostics: bool = False) -> dict:
+    files = {
         "private": output_dir / "scenes.jsonl",
         "public": output_dir / "questions.jsonl",
-        "audit": output_dir / "difficulty_audit.jsonl",
         "summary": output_dir / "summary.json",
         "failed": output_dir / "failed.jsonl",
     }
+    if diagnostics:
+        files["audit"] = output_dir / "private" / "diagnostics" / "scene_audit.jsonl"
+    return files
+
+
+def _audit_stream(files):
+    path = files.get("audit")
+    if path is None:
+        return nullcontext(None)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path.open("w", encoding="utf-8")
 
 
 def construct_scenes(args) -> dict:
@@ -235,7 +246,7 @@ def construct_scenes(args) -> dict:
         raise ValueError(
             f"not enough scene/topic seeds: {len(seeds)} for target {args.target}"
         )
-    files = _out_files(args.output_dir)
+    files = _out_files(args.output_dir, diagnostics=getattr(args, "diagnostics", False))
     checkpoint = args.output_dir / "scenario_authoring_progress.json"
     if not args.overwrite and any(p.exists() for p in files.values()):
         if files["summary"].exists() or not checkpoint.exists():
@@ -373,7 +384,7 @@ def construct_scenes(args) -> dict:
     args.output_dir.mkdir(parents=True, exist_ok=True)
     with (files["private"].open("w", encoding="utf-8") as private,
           files["public"].open("w", encoding="utf-8") as public,
-          files["audit"].open("w", encoding="utf-8") as audit,
+          _audit_stream(files) as audit,
           files["failed"].open("w", encoding="utf-8") as failed):
         for record in failed_cases:
             failed.write(json.dumps(record, ensure_ascii=False) + "\n")
@@ -387,13 +398,14 @@ def construct_scenes(args) -> dict:
                     generated.append(scene)
                     private.write(json.dumps(scene, ensure_ascii=False) + "\n")
                     public.write(json.dumps(scene["public"], ensure_ascii=False) + "\n")
-                    audit.write(json.dumps({
-                        "task_id": scene["task_id"],
-                        "scenario_authoring": (
-                            scene["problem_spec"].get("scenario_authoring")
-                        ),
-                        **scene["difficulty_audit"],
-                    }, ensure_ascii=False) + "\n")
+                    if audit is not None:
+                        audit.write(json.dumps({
+                            "task_id": scene["task_id"],
+                            "scenario_authoring": (
+                                scene["problem_spec"].get("scenario_authoring")
+                            ),
+                            **scene["difficulty_audit"],
+                        }, ensure_ascii=False) + "\n")
                 except (ValueError, TypeError, KeyError) as exc:
                     rejected[type(exc).__name__ + ":" + str(exc)[:140]] += 1
                     case = {
@@ -405,7 +417,8 @@ def construct_scenes(args) -> dict:
                     failed_cases.append(case)
                     failed.write(json.dumps(case, ensure_ascii=False) + "\n")
                 for writer in (private, public, audit, failed):
-                    writer.flush()
+                    if writer is not None:
+                        writer.flush()
                 bar.set_postfix({
                     "accepted": len(generated),
                     "rejected": len(failed_cases),
@@ -464,7 +477,7 @@ def construct_scenes(args) -> dict:
         "source_observation_policy": (
             "fictional_synthetic_media_annotations_not_original_perception"
         ),
-        "llm_question_review": "off_use_refine-questions_or_generate_with_question_model",
+        "llm_question_review": "off_until_question_authoring",
         "files": {key: str(value) for key, value in files.items()},
     }
     _json(files["summary"], summary)
@@ -574,7 +587,7 @@ def review_questions(args) -> dict:
             if scene.get("question_authoring") is not None:
                 raise ValueError("input already naturalized")
             bar.set_postfix({"accepted": ix, "rejected": 0}, refresh=False)
-    files = _out_files(args.output_dir)
+    files = _out_files(args.output_dir, diagnostics=getattr(args, "diagnostics", False))
     progress_path = args.output_dir / "question_authoring_progress.json"
     if not args.overwrite and any(path.exists() for path in files.values()):
         running_summary = (
@@ -659,7 +672,7 @@ def review_questions(args) -> dict:
 
             with (files["private"].open("w", encoding="utf-8") as private,
                   files["public"].open("w", encoding="utf-8") as public,
-                  files["audit"].open("w", encoding="utf-8") as audit,
+                  _audit_stream(files) as audit,
                   files["failed"].open("w", encoding="utf-8") as failed):
                 def publish(index, good, scene, meta, *, snapshot=True):
                     nonlocal accepted_count, rejected_count
@@ -669,11 +682,12 @@ def review_questions(args) -> dict:
                         accepted_count += 1
                         private.write(json.dumps(scene, ensure_ascii=False) + "\n")
                         public.write(json.dumps(scene["public"], ensure_ascii=False) + "\n")
-                        audit.write(json.dumps({
-                            "task_id": scene["task_id"],
-                            "difficulty": scene["difficulty_audit"],
-                            "question_authoring": review,
-                        }, ensure_ascii=False) + "\n")
+                        if audit is not None:
+                            audit.write(json.dumps({
+                                "task_id": scene["task_id"],
+                                "difficulty": scene["difficulty_audit"],
+                                "question_authoring": review,
+                            }, ensure_ascii=False) + "\n")
                     else:
                         rejected_count += 1
                         failed.write(json.dumps({
@@ -687,7 +701,8 @@ def review_questions(args) -> dict:
                     # Make user-visible output available immediately, while
                     # the journal checkpoint guarantees crash-safe replay.
                     for stream in (private, public, audit, failed):
-                        stream.flush()
+                        if stream is not None:
+                            stream.flush()
                     if snapshot:
                         _json(files["summary"], summary())
 

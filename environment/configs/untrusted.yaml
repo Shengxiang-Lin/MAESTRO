@@ -29,7 +29,7 @@ generation:
   max_cost: 80
   max_retries: 1
   max_parallel_tasks: 4
-  workers: 10
+  workers: 16
   mode: llm
   diagnostics: false  # optional per-candidate diagnostic projections
   report_max_revisions: 2

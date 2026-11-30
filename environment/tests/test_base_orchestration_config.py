@@ -36,8 +36,8 @@ class TrajectoryConfigurationTests(TestCase):
             "/questions/scenes.jsonl"
         ))
         self.assertTrue(str(cfg["output_dir"]).endswith("/trusted"))
-        self.assertEqual(cfg["subagent_workers"], 10)
-        self.assertEqual(cfg["main_workers"], 10)
+        self.assertEqual(cfg["subagent_workers"], 16)
+        self.assertEqual(cfg["main_workers"], 16)
         self.assertEqual(cfg["author_model"], "local-qwen3.5-9b")
         from environment.config import DEFAULT_CONFIG as QUESTIONS
         from environment.untrusted.config import DEFAULT_CONFIG as UNTRUSTED
@@ -58,8 +58,8 @@ class TrajectoryConfigurationTests(TestCase):
             result = generate_from_config()
         self.assertEqual(result["status"], "done")
         kwargs = runner.call_args.kwargs
-        self.assertEqual(kwargs["subagent_workers"], 10)
-        self.assertEqual(kwargs["main_workers"], 10)
+        self.assertEqual(kwargs["subagent_workers"], 16)
+        self.assertEqual(kwargs["main_workers"], 16)
         self.assertEqual(kwargs["subagent_max_revisions"], 2)
         self.assertEqual(kwargs["main_max_revisions"], 2)
         self.assertEqual(kwargs["max_attempts"], 16)

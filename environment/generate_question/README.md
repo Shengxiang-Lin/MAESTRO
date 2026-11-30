@@ -107,3 +107,8 @@ The private audit checks cross-wave corroboration using the existing
 semantic claim comparator, never inherited provenance. This is not yet
 proof that Stage 2 publishes the claim or Stage 3 can observe a fault.
 Historical frozen Worlds keep their original replay and audit shape.
+
+Per-Scene audit fields remain in the frozen Scene records and strict aggregate
+quality report. The duplicate diagnostic projection is disabled by default;
+set `generation.diagnostics: true` or `--diagnostics` to publish
+`private/diagnostics/scene_audit.jsonl` in each Question substep.
