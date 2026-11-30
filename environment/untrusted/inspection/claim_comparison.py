@@ -230,14 +230,20 @@ def result_internal_claim_conflicts(
                     key in a and key in b and a[key] is not None
                     and _same(a[key], b[key]) for key in _RECORD_KEYS
                 )
-                if not shared_refs and not same_key:
+                if not shared_refs and not same_key and not (
+                    "observation_id" in a and "observation_id" in b
+                    and a["observation_id"] is not None
+                    and _same(a["observation_id"], b["observation_id"])
+                ):
                     continue
                 # If an explicit time/version qualifier differs, the rows
                 # may be different real observations, not conflicting claims.
-                if any(
-                    k in a and k in b and not _same(a[k], b[k])
-                    for k in _SCOPE_KEYS
-                ):
+                same_observation = ("observation_id" in a and "observation_id" in b
+                                    and a["observation_id"] is not None
+                                    and _same(a["observation_id"], b["observation_id"]))
+                scope_keys = {"observation_id", "record_version", "version"} if same_observation else _SCOPE_KEYS
+                if any(k in a and k in b and not _same(a[k], b[k])
+                       for k in scope_keys):
                     continue
                 for field in sorted(a.keys() & b.keys()):
                     if field in _SUBJECT_FIELDS or field in _RECORD_KEYS:

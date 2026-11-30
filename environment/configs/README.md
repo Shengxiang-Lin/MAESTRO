@@ -145,3 +145,14 @@ New Thinking includes conditional impact on previously returned evidence only
 when both a known dependency and a public field/key witness are present.
 Independent selected dispatches can proceed without waiting for a repair.
 Future task IDs, hidden blocked-task lists and Gold are not serialized.
+
+For a read-only comparison of an already frozen Unified Pilot against current
+claim extraction and Thinking logic, without model calls or overwriting data:
+
+```bash
+python -m environment.maintenance.revalidate_pilot --input-dir "$ROOT/unified"
+```
+
+This validates recorded file hashes and reconstructs snapshots from the actual
+received history and archived bindings. It does not re-review actions or replay
+new reward semantics. Use a fresh production batch for changed code signatures.

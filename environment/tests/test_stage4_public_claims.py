@@ -85,6 +85,14 @@ class ResultInternalConflictTests(unittest.TestCase):
              "observation_id": "obs-5eba5df7a9a3", "metric_a": 8},
         ])), [])
 
+    def test_same_observation_year_disagreement_is_a_record_conflict(self):
+        findings = result_internal_claim_conflicts(handoff([
+            {"entity_final": "Westmere District", "observation_id": "OBS-A",
+             "observation_year": 2026},
+            {"entity_final": "Westmere District", "observation_id": "OBS-A",
+             "observation_year": 2021}], refs=False))
+        self.assertEqual([x["field"] for x in findings], ["observation_year"])
+
     def test_numeric_equivalence_and_repeated_identical_values_not_fault(self):
         self.assertEqual(result_internal_claim_conflicts(handoff([
             {"entity_final": "Alderwick Valley", "metric_a": 1},

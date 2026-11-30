@@ -1,0 +1,144 @@
+"""Read-only replay of archived supervision with the current Environment code.
+
+This is a diagnostic comparison, NOT a data migration or a training exporter.
+It verifies the frozen files, reconstructs visible claim snapshots from the
+actual delivered history and archived round bindings, and recomputes Thinking.
+It intentionally keeps original actions and reward states immutable.
+"""
+from __future__ import annotations
+
+import argparse
+from collections import Counter, defaultdict
+import json
+from pathlib import Path
+
+from environment.data_export.source_io import digest, read_jsonl
+from environment.data_export.cases import validate_case_references
+from environment.data_export.decision_supervision import build
+from environment.supervision.thinking import _index, construct
+from environment.untrusted.inspection.visible_claim_state import audit_visible_claim_states
+
+
+def frozen_inputs(root):
+    manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    hashes = {}
+    for group in ("base_file_sha256", "derived_file_sha256"):
+        hashes.update(manifest[group])
+    for group in ("private_context", "evidence_context", "decision_supervision"):
+        hashes.update(manifest[group]["file_sha256"])
+    thinking = manifest["thinking_supervision"]
+    hashes[thinking["file"]] = thinking["sha256"]
+    for name, expected in hashes.items():
+        path = root / name
+        if digest(path) != expected:
+            raise ValueError("frozen_pilot_hash_mismatch:" + name)
+    return manifest, len(hashes)
+
+
+def replay_snapshot(case, scene, decision_round, old_snapshots):
+    if decision_round == 1:
+        return None
+    cid = case["case_id"]
+    clean_id = "clean:" + case["scene_id"]
+    episode = case["clean"] if case["kind"] == "clean" else case["untrusted"]["episode"]
+    steps = [step for step in episode["trajectory"] if step["attempt"] < decision_round]
+    bindings = {}
+    for step in steps:
+        if step["action"] != "delegate_task":
+            continue
+        rnd = step["attempt"]
+        # The fault Case's final returned batch has its own binding.
+        # Its earlier history is the immutable clean prefix.
+        current = old_snapshots.get((cid, rnd+1))
+        if current is None and case["kind"] == "fault_injected" and rnd+1 < decision_round:
+            current = old_snapshots.get((clean_id, rnd+1))
+        if current is None or current["task_id"] != case["scene_id"]:
+            raise ValueError("frozen_pilot_missing_round_binding:" + cid)
+        ids = [event["macro_task_id"] for event in current["report_events"]]
+        if len(ids) != len(step["result"]["subtask_results"]):
+            raise ValueError("frozen_pilot_round_binding_cardinality:" + cid)
+        bindings[rnd] = ids
+    audit = audit_visible_claim_states(scene, steps, task_ids_by_round=bindings)
+    snap = next((s for s in audit["rounds"] if s["main_can_act_from_round"] == decision_round), None)
+    if snap is None:
+        raise ValueError("frozen_pilot_missing_replayed_snapshot:" + cid)
+    return {**snap, "task_id": case["scene_id"], "round_sample_id": cid}
+
+
+def run(root, *, sample_limit=6):
+    root = Path(root)
+    manifest, checked = frozen_inputs(root)
+    decisions = read_jsonl(root / "decisions.jsonl")
+    labels = read_jsonl(root / "private/decision_labels.jsonl")
+    scenes = read_jsonl(root / "private/scenes.jsonl")
+    cases = read_jsonl(root / "cases.jsonl")
+    validate_case_references(cases, layout=manifest.get("case_layout"))
+    by_scene = _index(scenes, lambda s: s["task_id"])
+    by_case = _index(cases, lambda c: c["case_id"])
+    by_label = _index(labels, lambda l: l["decision_id"])
+    old_thinking = _index(read_jsonl(root / manifest["thinking_supervision"]["file"]),
+                          lambda t: t["decision_id"])
+    old_snapshots = _index(read_jsonl(root / "private/claim_state_supervision.jsonl"),
+                           lambda s: (s["round_sample_id"], s["main_can_act_from_round"]))
+    if set(old_thinking) != {d["decision_id"] for d in decisions}:
+        raise ValueError("frozen_pilot_thinking_coverage")
+    rows, eligibility = build(decisions, labels, scenes)
+    stats = defaultdict(Counter)
+    changed_status, samples, sampled = [], [], set()
+    old_relations, new_relations = Counter(), Counter()
+    for row in rows:
+        did, cid, rnd = row["decision_id"], row["case_id"], row["decision_round"]
+        case = by_case[cid]
+        scene = by_scene[row["scene_id"]]
+        group = ("clean" if row["source"] == "clean"
+                 else case["untrusted"]["observable_scenario"]["scenario_id"])
+        snap = replay_snapshot(case, scene, rnd, old_snapshots)
+        if snap is not None:
+            old = old_snapshots[(cid, rnd)]
+            old_relations.update(e["relation"] for e in old["claim_relations"])
+            new_relations.update(e["relation"] for e in snap["claim_relations"])
+        item = construct(row, by_label[did], snap, scene=scene)
+        prior = old_thinking[did]
+        if prior["input_sha256"] != item["input_sha256"]:
+            raise ValueError("frozen_pilot_action_identity_changed:" + did)
+        counts = stats[group]
+        counts["decisions"] += 1
+        counts["old_" + prior["status"]] += 1
+        counts["new_" + item["status"]] += 1
+        if prior["status"] != item["status"]:
+            changed_status.append({"decision_id": did, "before": prior["status"],
+                                   "after": item["status"], "reason": item.get("reason")})
+        if item["status"] == "constructed":
+            for key in ("emitted_conflict_pairs", "emitted_joint_repair_witnesses",
+                        "dependency_impact_statements"):
+                counts[key] += item["diagnostics"].get(key, 0)
+            if group not in sampled and len(samples) < sample_limit:
+                sampled.add(group)
+                samples.append({"scenario": group, "decision_id": did,
+                                "thinking": item["thinking"]})
+        else:
+            counts["reason:" + item["reason"]] += 1
+    # All inputs remain frozen; this output is only a comparison on stdout.
+    _, after = frozen_inputs(root)
+    if checked != after:
+        raise ValueError("frozen_pilot_source_changed")
+    return {"verified_files": checked, "decisions": len(rows),
+            "eligible": eligibility["eligible_by_deterministic_checks"],
+            "by_scenario": {k: dict(v) for k, v in sorted(stats.items())},
+            "old_claim_relations": dict(old_relations), "new_claim_relations": dict(new_relations),
+            "changed_status": changed_status, "samples": samples,
+            "limits": "Read-only replay of archived decisions and bindings. No LLM calls, new action reviews, reward replay, or proof of production capacity."}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input-dir", type=Path, required=True)
+    parser.add_argument("--sample-limit", type=int, default=7)
+    args = parser.parse_args(argv)
+    print(json.dumps(run(args.input_dir, sample_limit=args.sample_limit),
+                     ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

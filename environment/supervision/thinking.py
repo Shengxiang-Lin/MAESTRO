@@ -718,7 +718,7 @@ def dependency_impact_lines(selected, reports, anchored, state, public):
                 continue
             line = (f"- Dispatch {i} rechecks " + ", ".join(fields)
                     + f" from {_report_name(parent)}; {_report_name(child)} "
-                    "used a related field or key. Treat that downstream finding as provisional "
+                    "requested a related field or key. Treat that downstream finding as provisional "
                     "until the recheck establishes whether its input needs updating.")
             if _safe(line, public) and line not in result:
                 result.append(line)
