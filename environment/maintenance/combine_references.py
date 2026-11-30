@@ -1,4 +1,4 @@
-"""Validate and combine reviewed Pilot references without regenerating reports."""
+"""Offline repair: validate and combine independently reviewed reference banks."""
 from __future__ import annotations
 
 import argparse
@@ -10,9 +10,9 @@ from tempfile import TemporaryDirectory
 from environment.data_export.source_io import settings_for
 from environment.generate_question.stages import read_jsonl
 from environment.untrusted.trusted_prefix import compile_trusted_prefixes
-from .generate_turns import _digest, _write_jsonl, _dump_json
-from .o1_compat import o1_history, o1_prompt_from_turn
-from .trajectory_builder import _hash, _history_item
+from environment.trusted.main.generate_turns import _digest, _write_jsonl, _dump_json
+from environment.trusted.main.o1_compat import o1_history, o1_prompt_from_turn
+from environment.trusted.main.trajectory_builder import _hash, _history_item
 from environment.decision_supervision import action_surface_issues
 
 

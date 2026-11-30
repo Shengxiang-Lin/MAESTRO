@@ -34,9 +34,9 @@ Reasoning may explain conditional later work while the current task instruction
 stays within its output/source/key/condition contract. Multi-parent literal
 identifier witnesses are shared with the existing reasoning fidelity guard.
 
-### Combine separately reviewed reference banks
+### Offline maintenance (not a generation stage)
 
-    python -m environment.trusted.main.combine_references --batch-dir PATH --retry-dir PATH/main_retest --output-dir PATH/main_combined
+    python -m environment.maintenance.combine_references --batch-dir PATH --retry-dir PATH/main_retest --output-dir PATH/main_combined
 
 Prefer reviewed retest episodes for the same Scene; preserve accepted original
 references for untouched Scenes. Validate original/retest input hashes,
@@ -44,3 +44,7 @@ renderer configuration, public turns, private alignment, tool assignment and
 independent trusted replay before writing a fresh publication-only bank.
 Use explicit Untrusted and Unified Export input paths for this bank; it is
 not a resumable generation journal. No LLM calls or original file edits.
+
+For exact prompt inspection of an existing reviewed bank, use
+`python -m environment.maintenance.rebuild_prompts --help`. The production
+exporter uses the canonical O1 renderer and does not call this utility.

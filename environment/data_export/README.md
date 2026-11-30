@@ -313,6 +313,8 @@ otherwise eligible. The unified exporter verifies decision identity and
 prompt/action hashes before writing views/thinking.jsonl. No splits or sampling
 occur in Environment. The legacy offline diagnostic is only for archival
 unified datasets that predate stage-owned Thinking; it is not a production step.
+If required, use `python -m environment.maintenance.archived_thinking --help`.
+The utility rejects new datasets with stage-owned Thinking to prevent duplicate pools.
 
 ### Identical observable prompts
 

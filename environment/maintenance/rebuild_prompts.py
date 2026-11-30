@@ -14,8 +14,8 @@ import os
 from pathlib import Path
 
 from environment.generate_question.stages import read_jsonl
-from .generate_turns import _digest
-from .o1_compat import o1_prompt_from_turn
+from environment.trusted.main.generate_turns import _digest
+from environment.trusted.main.o1_compat import o1_prompt_from_turn
 
 
 def export_full_prompts(*, scenes_path: Path, turns_path: Path,
@@ -32,9 +32,9 @@ def export_full_prompts(*, scenes_path: Path, turns_path: Path,
     # Refuse to claim byte-exact O1 reconstruction after relevant renderer
     # changes. Resume/checkpoint code uses the same code signature.
     saved_code = meta["code_sha256"].get("o1_compat.py")
-    if saved_code != _digest(Path(__file__).with_name("o1_compat.py")):
+    root = Path(__file__).resolve().parents[1] / "trusted" / "main"
+    if saved_code != _digest(root / "o1_compat.py"):
         raise ValueError("stage3_prompt_render_code_signature_mismatch")
-    root = Path(__file__).resolve().parent
     for source in (
         "../../../orchestra/base_main_agent.py",
         "../../../orchestra/prompts/omnigaia.py",
