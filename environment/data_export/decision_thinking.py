@@ -15,6 +15,8 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 
+from tqdm.auto import tqdm
+
 from .audit import audit_output
 from .decision_supervision import VIEW
 from .private_context import CLAIM_FILE, SCENE_FILE, verify_private_context
@@ -783,7 +785,7 @@ def construct(row, label, snapshot, *, scene=None):
                 "emitted_shared_source_pairs": len(groups["shared_source"]),
                 "emitted_dependency_links": len(groups["dependency"]),
                 "emitted_joint_witnesses": len(joints),
-                "task_requirements": bool(goals), "progress_statements": len(concrete_progress) + bool(selected),
+                "task_requirements": bool(goals), "progress_statements": len(concrete_progress) + 1,
                 "emitted_direct_results": len(direct),
                 "emitted_literal_results": sum(kind == "literal_result" for _, kind in direct),
                 "emitted_historical_links": len(historical_links),
@@ -797,13 +799,13 @@ def construct(row, label, snapshot, *, scene=None):
             }}
 
 
-def run(root, output, *, limit_per_state=None):
+def run(root, output, *, limit_per_state=None, progress=True):
     root, output = Path(root).resolve(), Path(output).resolve()
     if limit_per_state is not None and limit_per_state < 1:
         raise ValueError("invalid_analysis_limit")
     if output == root or root in output.parents or output in root.parents or output.exists():
         raise ValueError("analysis_output_must_be_fresh_and_separate")
-    audit_output(root, verify_manifest=True)
+    audit_output(root, verify_manifest=True, progress=progress)
     verify_private_context(root, require_complete=True)
     rows = read_jsonl(root / VIEW)
     scenes = _index(read_jsonl(root / SCENE_FILE), lambda x: x["task_id"])
@@ -836,7 +838,15 @@ def run(root, output, *, limit_per_state=None):
         audit_path = stage / "structured_analysis.jsonl"
         full_path = stage / "full_response_supervision.jsonl"
         distribution, reasons, coverage = Counter(), Counter(), defaultdict(Counter)
-        with audit_path.open("w", encoding="utf-8") as audit, full_path.open("w", encoding="utf-8") as full:
+        completed = Counter()
+        with (
+            audit_path.open("w", encoding="utf-8") as audit,
+            full_path.open("w", encoding="utf-8") as full,
+            tqdm(total=len(selected), desc="Construct structured Thinking",
+                 unit="decision", dynamic_ncols=True, disable=not progress) as bar,
+        ):
+            if progress:
+                bar.set_postfix(constructed=0, requires_review=0, refresh=False)
             for row in selected:
                 item = construct(row, labels[row["decision_id"]],
                                  snapshots.get((row["case_id"], row["decision_round"])),
@@ -869,6 +879,11 @@ def run(root, output, *, limit_per_state=None):
                 else:
                     reasons[item["reason"]] += 1
                 audit.write(json.dumps(item, ensure_ascii=False) + "\n")
+                completed[item["status"]] += 1
+                if progress:
+                    bar.set_postfix(constructed=completed["constructed"],
+                                    requires_review=completed["requires_review"], refresh=False)
+                bar.update(1)
         constructed = sum(v for (_, _, status), v in distribution.items() if status == "constructed")
         hashes = {p.name: digest(p) for p in (audit_path, full_path)}
         report = {"schema": SCHEMA, "selected": len(selected),
@@ -893,9 +908,11 @@ def main(argv=None):
     parser.add_argument("--input-dir", required=True, type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--limit-per-state", type=int)
+    parser.add_argument("--no-progress", action="store_true", help="Disable stderr progress bars")
     args = parser.parse_args(argv)
     print(json.dumps(run(args.input_dir, args.output_dir,
-                         limit_per_state=args.limit_per_state), ensure_ascii=False, indent=2))
+                         limit_per_state=args.limit_per_state,
+                         progress=not args.no_progress), ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":
