@@ -26,6 +26,55 @@ from environment.trusted.subagent.public_surface import reviewed_public_view
 
 
 class SingleTurnBranchTests(unittest.TestCase):
+    def test_independent_candidate_submission_is_bounded(self):
+        from concurrent.futures import Future
+        from environment.untrusted.generate_turns import _run_bounded
+
+        submitted, completed = [], []
+
+        class ControlledExecutor:
+            def submit(self, worker, item):
+                submitted.append(item)
+                self.assert_window()
+                future = Future()
+                future.set_result(worker(item))
+                return future
+
+            def assert_window(self):
+                if len(submitted) - len(completed) > 4:
+                    raise AssertionError("too many outstanding candidates")
+
+        _run_bounded(
+            ControlledExecutor(), lambda item: item * 2, range(25),
+            max_pending=4,
+            on_complete=lambda item, result: completed.append((item, result)),
+        )
+        self.assertEqual(submitted, list(range(25)))
+        self.assertEqual(sorted(completed), [(i, 2 * i) for i in range(25)])
+        with self.assertRaisesRegex(ValueError, "pending_limit"):
+            _run_bounded(ControlledExecutor(), lambda item: item, [],
+                         max_pending=0)
+
+    def test_bounded_candidate_failure_cancels_queued_work(self):
+        from concurrent.futures import Future
+        from environment.untrusted.generate_turns import _run_bounded
+
+        futures = []
+
+        class ControlledExecutor:
+            def submit(self, worker, item):
+                future = Future()
+                futures.append(future)
+                if item == 0:
+                    future.set_exception(RuntimeError("worker failed"))
+                return future
+
+        with self.assertRaisesRegex(RuntimeError, "worker failed"):
+            _run_bounded(ControlledExecutor(), lambda item: item, range(25),
+                         max_pending=4)
+        self.assertEqual(len(futures), 4)
+        self.assertTrue(all(future.cancelled() for future in futures[1:]))
+
     def test_main_checkpoint_restoration_is_shared_and_isolated(self):
         from environment.untrusted.review_pipeline import _restore_main_checkpoint
 
