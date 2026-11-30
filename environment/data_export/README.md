@@ -323,7 +323,7 @@ claims can be located. Parser abstention is not missing evidence. No Gold,
 private graph identifiers, hidden future results or provenance labels are
 copied. Verification focus may reuse the reviewed public handoff justification.
 
-The new schema is maestro.structured_decision_analysis.v1.
+The new schema is maestro.structured_decision_analysis.v2.
 `full_response_supervision.jsonl` contains only constructed Thinking + unchanged
 Action targets. `structured_analysis.jsonl` records status and coverage without
 duplicating the target. Summary distinguishes constructed from independently
@@ -342,3 +342,12 @@ is the stricter export gate. No rows are removed, no semantic equivalence of
 paraphrased task instructions is assumed, and this distinction is not a new
 reasoning-quality judgment. Training-specific deduplication remains separate.
 
+
+Structured v2 adds the exact public task goal, delivery progress, selected
+ready work and conditional remaining requirements. Separate budgets preserve
+normal agreement, explicitly shared source and linked evidence as well as
+conflict. Agreement is not independent verification. Joint set overlap
+reuses the existing case_id witness only for a selected join with complete
+public Results present in its assignment context. Missing anchors abstain.
+Unexecuted hidden DAG goals are not serialized; remaining work is conditional
+on the public question and the already reviewed rationale. No LLM calls.

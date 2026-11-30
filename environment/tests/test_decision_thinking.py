@@ -3,7 +3,7 @@ from copy import deepcopy
 import json
 import unittest
 
-from environment.data_export.decision_thinking import construct, public_reports
+from environment.data_export.decision_thinking import construct, public_reports, evidence_relations, joint_witnesses
 
 
 def example(round_number=2):
@@ -111,6 +111,59 @@ class StructuredThinkingTests(unittest.TestCase):
         result = construct(row, label, snap)
         self.assertEqual(result["diagnostics"]["emitted_conflict_pairs"], 0)
         self.assertNotIn("2025-03-03", result["thinking"])
+
+    def test_normal_agreement_and_dependency_without_independence_claim(self):
+        row, label, snap = example()
+        result = construct(row, label, snap)
+        self.assertIn("Task requirements:", result["thinking"])
+        self.assertIn("Task progress:", result["thinking"])
+        self.assertIn("Ready for current dispatch", result["thinking"])
+        self.assertIn("Remaining goal:", result["thinking"])
+        report = {"round": 1, "slot": 1, "task": "Read source_a date_a",
+                  "result": "REF-1", "status": "done"}
+        claim = {"subject": "Dossier-ABC", "attribute": "date_a",
+                 "valid_scope": "same_record", "value": "2025-03-01",
+                 "surface": "result", "source_id": "source_a", "fact_refs": ["REF-1"]}
+        later = {**report, "round": 2, "task": "Read source_a using date_a"}
+        anchored = {"a": {"report": report, "claim": claim, "task_id": "a"},
+                    "b": {"report": later, "claim": dict(claim), "task_id": "b"}}
+        snap = {"claim_relations": [{"from": "a", "to": "b", "relation": "dependent_duplicate"}],
+                "claim_dependency_edges": [{"parent_claim_id": "a", "child_claim_id": "b"}]}
+        groups = evidence_relations(snap, anchored, {"a", "b"}, [True], "Dossier-ABC")
+        self.assertEqual(len(groups["agreement"]), 1)
+        self.assertEqual(len(groups["shared_source"]), 1)
+        self.assertEqual(len(groups["dependency"]), 1)
+        self.assertIn("not proof of independent verification", groups["agreement"][0][0])
+        anchored["b"]["claim"]["value"] = "2025-03-02"
+        snap["claim_relations"][0]["relation"] = "contradicts"
+        groups = evidence_relations(snap, anchored, {"a"}, [True], "Dossier-ABC")
+        self.assertEqual(len(groups["conflict"]), 1)
+        self.assertFalse(groups["agreement"])
+
+    def test_joint_witness_uses_complete_returned_lists_only(self):
+        reports = [{"round": 1, "slot": 1, "status": "done",
+                    "result": "Dossier-A, Dossier-B"},
+                   {"round": 1, "slot": 2, "status": "done",
+                    "result": "Dossier-B, Dossier-C"}]
+        task = {"task_id": "join", "depends_on": ["a", "b"],
+                "external_inputs": ["x", "y"],
+                "operator_chain": [{"id": "z", "op": "join", "inputs": ["x", "y"],
+                                    "left_on": "case_id", "right_on": "case_id"}]}
+        scene = {"macro_graph": {"tasks": [task]}}
+        assignment = {"task_instruction": "Match the groups on case_id.",
+                      "context": "Earlier returned group 1. Previously returned result: Dossier-A, Dossier-B; Sub-Agent summary: First list. "
+                                 "Earlier returned group 2. Previously returned result: Dossier-B, Dossier-C"}
+        selected = [{"task_id": "join"}]
+        public = "Dossier-A Dossier-B Dossier-C"
+        result = joint_witnesses(selected, [assignment], scene, reports, {}, public)
+        self.assertEqual(len(result), 1)
+        self.assertIn('["Dossier-B"]', result[0])
+        reports[1]["status"] = "partial"
+        self.assertFalse(joint_witnesses(selected, [assignment], scene, reports, {}, public))
+        reports[1]["status"] = "done"
+        assignment["context"] = assignment["context"].replace("Dossier-B, Dossier-C", "Dossier-B")
+        self.assertFalse(joint_witnesses(selected, [assignment], scene, reports, {}, public))
+
 
     def test_ineligible_or_unsafe_reasoning_never_publishes(self):
         row, label, snap = example()
