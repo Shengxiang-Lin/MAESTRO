@@ -40,7 +40,7 @@ jobs:
           fi
       - name: Check test package layout
         run: |
-          if git grep -nE 'environment\.tests\.test_[a-zA-Z_0-9]+|environment/tests/test_[a-zA-Z_0-9]+\.py' -- '*.py' '*.md' '*.sh'; then
+          if git grep -nE 'environment\.tests\.test_[a-zA-Z_0-9]+|environment/tests/test_[a-zA-Z_0-9]+\.py' -- '*.py' '*.md' '*.sh' '*.yml' '*.yaml'; then
             exit 1
           fi
       - name: Compile environment

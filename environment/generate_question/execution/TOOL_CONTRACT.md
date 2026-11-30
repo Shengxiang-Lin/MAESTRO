@@ -13,5 +13,5 @@ the Macro contract. Recovery still dispatches the whole legal Macro.
 Old unversioned scenes retain their original routes and prompts; generate new
 data in a separate batch directory.
 
-    python -m unittest environment.tests.test_o1_execution_tools -v
-    python -m unittest discover -s environment/tests -p 'test_*.py' -v
+    python -m unittest environment.tests.question.test_o1_execution_tools -v
+    python -m environment.tests
