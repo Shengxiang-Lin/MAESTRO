@@ -25,7 +25,7 @@ scenario:
   critic_model: null
   api_key_env: null
   critic_api_key_env: null
-  workers: 10
+  workers: 16
   max_revisions: 2
   timeout: 180
 
@@ -37,6 +37,6 @@ question:
   critic_model: local-qwen3.5-9b
   api_key_env: null
   critic_api_key_env: null
-  workers: 10
+  workers: 16
   max_revisions: 2
   timeout: 180

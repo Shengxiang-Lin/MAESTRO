@@ -25,8 +25,8 @@ class UnifiedTrustedStageTests(unittest.TestCase):
     def test_single_config_and_separate_context_model_budgets(self):
         cfg = load_config()
         self.assertEqual(DEFAULT_CONFIG.name, "trusted.yaml")
-        self.assertEqual(cfg["subagent_workers"], 10)
-        self.assertEqual(cfg["main_workers"], 10)
+        self.assertEqual(cfg["subagent_workers"], 16)
+        self.assertEqual(cfg["main_workers"], 16)
         self.assertEqual(cfg["subagent_author_max_tokens"], 1100)
         self.assertEqual(cfg["main_author_max_tokens"], 2800)
         self.assertEqual(cfg["subagent_temperature"], 0.55)
@@ -61,7 +61,7 @@ class UnifiedTrustedStageTests(unittest.TestCase):
                 self.assertEqual(kwargs["max_scenes"], 2)
                 self.assertIs(kwargs["strict_replay"], True)
                 self.assertIs(kwargs["reporting_options"]["overwrite"], False)
-                self.assertEqual(kwargs["reporting_options"]["workers"], 10)
+                self.assertEqual(kwargs["reporting_options"]["workers"], 16)
                 return {"status": "partial", "accepted_scenes": 1}
 
             def main(**kwargs):
@@ -74,7 +74,7 @@ class UnifiedTrustedStageTests(unittest.TestCase):
                 self.assertEqual(kwargs["output_dir"], output.resolve() / "main")
                 self.assertIs(kwargs["freeze_dispatch"], True)
                 self.assertIs(kwargs["overwrite"], False)
-                self.assertEqual(kwargs["workers"], 10)
+                self.assertEqual(kwargs["workers"], 16)
                 self.assertEqual(kwargs["max_attempts"], 16)
                 self.assertIsNotNone(kwargs["author"])
                 self.assertIsNotNone(kwargs["critic"])

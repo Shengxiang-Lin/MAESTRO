@@ -29,7 +29,7 @@ jq '{status,available_scenarios,published_scenario_types,main_training_turns}' "
 
 ## Worker defaults
 
-All maintained Environment generation stages default to 10 workers: Scenario and
+All maintained Environment generation stages default to 16 workers: Scenario and
 Question authoring, Trusted Sub-Agent reports and Main trajectories (including
 Main-only retests), Untrusted generation. Thinking is deterministic and constructed within both orchestration stages. Explicit
 worker overrides remain supported where exposed. Worker counts govern concurrent

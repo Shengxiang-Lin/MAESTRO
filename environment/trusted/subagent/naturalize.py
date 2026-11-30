@@ -206,7 +206,7 @@ def naturalize_subtasks(
     api_base: str, model: str,
     critic_api_base: str | None = None, critic_model: str | None = None,
     api_key_env: str | None = None, critic_api_key_env: str | None = None,
-    workers: int = 8, max_revisions: int = 2, timeout: int = 180,
+    workers: int = 16, max_revisions: int = 2, timeout: int = 180,
     max_scenes: int | None = None, no_progress: bool = False,
     overwrite: bool = False, flush_every: int = 1,
     clients: tuple | None = None,

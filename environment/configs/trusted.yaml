@@ -19,7 +19,7 @@ model:
   timeout: 180
 
 subagent:
-  workers: 10
+  workers: 16
   max_revisions: 2
   temperature: 0.55
   author_max_tokens: 1100
@@ -27,7 +27,7 @@ subagent:
   flush_every: 1
 
 main:
-  workers: 10
+  workers: 16
   max_revisions: 2
   temperature: 0.1
   author_max_tokens: 2800

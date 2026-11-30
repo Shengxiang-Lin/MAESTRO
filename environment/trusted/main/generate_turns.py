@@ -219,7 +219,7 @@ def generate_turns(
     author_model: str | None = None,
     critic_model: str | None = None,
     overwrite: bool = False, no_progress: bool = False,
-    verbose_progress: bool = False, workers: int = 10,
+    verbose_progress: bool = False, workers: int = 16,
     freeze_dispatch: bool = False,
 ) -> dict:
     scenes_path, reports_path = Path(scenes_path), Path(reports_path)
