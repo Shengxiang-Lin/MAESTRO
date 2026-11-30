@@ -1,4 +1,4 @@
-"""Regression cases for Pilot global/local scope and reviewed recovery."""
+"""Regression cases for global/local scope and independently reviewed recovery."""
 import json
 import unittest
 
@@ -9,7 +9,6 @@ from environment.trusted.main.task_contract import compile_task_contract
 from environment.trusted.main.reasoning_fidelity import (
     build_round_evidence_contract, check_reasoning_fidelity,
 )
-from environment.trusted.main.pilot_retry import select
 from environment.tests.test_stage3_task_contract import assignment
 
 
@@ -86,11 +85,3 @@ class MainProseRecoveryTests(unittest.TestCase):
         self.assertEqual(evidence["public"]["observed_identifier_set_relations"][0]["shared_identifiers"], ["Dossier-X"])
         self.assertIn("reasoning_visible_intersection_mismatch", check_reasoning_fidelity("The intersection of the three sets contains 8 dossiers.", evidence))
         self.assertEqual(check_reasoning_fidelity("The intersection contains one dossier.", evidence), [])
-
-    def test_retry_selection(self):
-        scenes = [{"task_id": str(i)} for i in range(5)]
-        subset, bad, controls = select(scenes, scenes[1:], [{"task_id":"0"}], 2)
-        self.assertEqual(bad, ["0"])
-        self.assertEqual(len(controls), 2)
-        self.assertEqual(len(subset), 3)
-        self.assertEqual(select(scenes, scenes[1:], [{"task_id":"0"}], 2)[2], controls)
