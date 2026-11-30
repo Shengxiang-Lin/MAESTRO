@@ -85,6 +85,7 @@ class StructuredThinkingTests(unittest.TestCase):
         result = construct(row, label, snap)
         self.assertEqual(result["status"], "constructed")
         self.assertIn("Complete with the requested output format", result["thinking"])
+        self.assertGreater(result["diagnostics"]["progress_statements"], 0)
         label["reward_state"]["expected_completion_answer"] = "HIDDEN_GOLD"
         self.assertEqual(construct(row, label, snap)["status"], "requires_review")
 
