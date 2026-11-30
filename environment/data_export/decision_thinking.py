@@ -19,6 +19,9 @@ def run(root, output, *, limit_per_state=None, progress=True):
     if output == root or root in output.parents or output in root.parents or output.exists():
         raise ValueError("analysis_output_must_be_fresh_and_separate")
     audit_output(root, verify_manifest=True, progress=progress)
+    manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    if "thinking_supervision" in manifest:
+        raise ValueError("thinking_already_stage_owned_use_unified_view")
     verify_private_context(root, require_complete=True)
     # Reconstruct full rows from canonical sources after the manifest audit.
     # Both historical full and current compact views are supported.

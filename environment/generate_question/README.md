@@ -117,5 +117,7 @@ The default quality report is a compact production projection of the full strict
 audit. It retains acceptance, replay, graph contract issues, evidence and task
 coverage, and current grounding statistics. Use
 `python -m environment quality --scenes PATH --diagnostics` for the full
-historical/engineering report. Generation with `--diagnostics` also writes the
+current Task Plan engineering report. Generation with `--diagnostics` also writes the
 full report. Neither mode changes the quality gates or Scene acceptance.
+Retired generator families are not supported by the current replay engine;
+use the matching historical Git revision for their old reports.
