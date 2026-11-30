@@ -1,6 +1,6 @@
-"""Typed stage-local knowledge boundary for simulated Sub-Agent reports.
+"""Typed macro-local knowledge boundary for simulated Sub-Agent reports.
 
-Stage 2 reports must only describe properties established by THIS Macro's
+Sub-Agent reports must only describe properties established by THIS Macro's
 executed operations and upstream evidence. The complete question is context,
 not evidence of a fact already verified. These deterministic rules catch
 high-confidence unsupported claims while preserving conditional language.
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 
-CLAIM_CONTRACT_VERSION = "maestro.stage_local_claims.v1"
+CLAIM_CONTRACT_VERSION = "maestro.macro_claim_scope"
 _REPORT_CONFLICT = re.compile(
     r"\b(?:disagree(?:s|d|ment)?|discrepanc(?:y|ies)|conflict(?:s|ing)?|"
     r"contradict(?:s|ory|ing)?|differ(?:s|ed|ent|ing)?|mismatch(?:es|ed)?)\b",
@@ -180,7 +180,7 @@ def _asserts_report_disagreement(sentence: str) -> bool:
     }
 
 
-def stage_local_claim_issues(text: str, contract: dict) -> list[str]:
+def macro_claim_issues(text: str, contract: dict) -> list[str]:
     if not isinstance(text, str):
         return []
     if contract.get("reported_year_disagreement_established"):

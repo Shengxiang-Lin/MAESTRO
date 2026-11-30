@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 from environment.trusted.subagent.reporting import (
-    _normalize_author_result, _stage_scope_issues,
+    _normalize_author_result, _macro_scope_issues,
 )
 from ..state_machine import Attempt, relation_rows
 from .contract import render_delivered_result
@@ -187,9 +187,9 @@ def validate_report_draft(draft: dict, contract: dict, attempt: Attempt) -> list
     if _UNPERFORMED.search(prose):
         issues.append("claims_unperformed_media_or_web_action")
 
-    # Reuse Trusted Sub-Agent's narrow stage-local factual scope guard. The reference
+    # Reuse Trusted Sub-Agent's narrow macro-local factual scope guard. The reference
     # is this ATTEMPT's delivered relation, never the frozen Gold.
-    stage_local = {
+    macro_scope = {
         "exact_oracle_answer": exact_rows,
         "executed_operations_in_this_macro":
             contract["executed_operations_in_order"],
@@ -206,7 +206,7 @@ def validate_report_draft(draft: dict, contract: dict, attempt: Attempt) -> list
         if isinstance(text, str):
             issues.extend(
                 field + "_" + issue
-                for issue in _stage_scope_issues(text, stage_local)
+                for issue in _macro_scope_issues(text, macro_scope)
             )
 
     # Keep exact structured result comparison above and protect against

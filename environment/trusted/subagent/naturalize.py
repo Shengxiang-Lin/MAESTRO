@@ -346,8 +346,8 @@ def naturalize_subtasks(
         "visible_evidence_code_hash": file_digest(
             code_root / "visible_evidence.py"
         ),
-        "stage_local_claim_code_hash": file_digest(
-            code_root / "stage_local_claims.py"
+        "macro_claim_scope_sha256": file_digest(
+            code_root / "macro_claim_scope.py"
         ),
         "pipeline_code_hash": file_digest(Path(__file__)),
     })

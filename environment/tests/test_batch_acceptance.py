@@ -2,6 +2,9 @@
 import unittest
 from copy import deepcopy
 from environment.maintenance.validate_batch import evaluate
+from environment.data_export.cases import CASE_LAYOUT
+from environment.data_export.export import DATASET_SCHEMA
+from environment.data_export.pairing import PAIR_SCHEMA, PAIR_VIEW
 
 
 class BatchAcceptanceTests(unittest.TestCase):
@@ -18,7 +21,12 @@ class BatchAcceptanceTests(unittest.TestCase):
              **{k: 0 for k in ("decision_reward_missing", "decision_reward_unscorable",
                                "decision_reward_replay_failures", "publication_generation_process_leaks")}}
         sources = {"clean": 345, "untrusted": 250}
-        m = {"scene_count": 42, "accepted_fault_cases": 250, "paired_decisions": 250,
+        m = {"schema": DATASET_SCHEMA, "case_layout": CASE_LAYOUT,
+             "pair_schema": PAIR_SCHEMA, "derived_file_sha256": {PAIR_VIEW: "fixture"},
+             "base_file_sha256": {"decisions.jsonl": "fixture"},
+             "evidence_context": {"schema": "fixture"},
+             "decision_supervision": {"schema": "fixture"},
+             "scene_count": 42, "accepted_fault_cases": 250, "paired_decisions": 250,
              "decision_sources": sources, "decision_count": 595,
              "missing_decision_reward_states": 0, "decision_reward_states_by_source": sources,
              "private_context": {"missing_claim_snapshots": 0, "present_claim_snapshots": 553,
@@ -39,3 +47,13 @@ class BatchAcceptanceTests(unittest.TestCase):
         self.assertEqual(report["status"], "fail")
         self.assertIn("untrusted_target_not_met", report["errors"])
         self.assertIn("decision_reward_missing", report["errors"])
+
+        obsolete = deepcopy(args)
+        obsolete[4]["schema"] = "obsolete_dataset"
+        obsolete[4].pop("evidence_context")
+        obsolete[4]["derived_file_sha256"]["views/obsolete.jsonl"] = "fixture"
+        report = evaluate(*obsolete, questions=50, target=250)
+        self.assertEqual(report["status"], "fail")
+        self.assertIn("current_dataset_schema", report["errors"])
+        self.assertIn("missing_manifest_section:evidence_context", report["errors"])
+        self.assertIn("current_pair_view_layout", report["errors"])

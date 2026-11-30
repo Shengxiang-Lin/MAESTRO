@@ -10,8 +10,8 @@ import json
 import re
 
 from environment.generate_question.authoring.surface_quality import SCHEMA_LABELS
-from .stage_local_claims import (
-    compile_claim_contract, stage_local_claim_issues,
+from .macro_claim_scope import (
+    compile_claim_contract, macro_claim_issues,
     normalize_report_language,
 )
 
@@ -138,7 +138,7 @@ def _teacher_contract(record: dict, *, question: str | None,
                for atom in step["evidence_atoms"]):
             raise ValueError("oracle_atom_reference_inconsistent")
     return {
-        "stage_local_claim_contract": compile_claim_contract(record),
+        "macro_claim_contract": compile_claim_contract(record),
         "overall_question_for_context_only": question,
         "macro_task_id": record["macro_task_id"],
         "macro_is_terminal": is_terminal,
@@ -377,7 +377,7 @@ _ALL_ACTIVE_ASSERTION = re.compile(
 )
 
 
-def _stage_scope_issues(text: str, contract: dict) -> list[str]:
+def _macro_scope_issues(text: str, contract: dict) -> list[str]:
     """High-precision claims contradicted by the frozen Macro output/ops.
 
     A narrow evidence guard, not a complete semantic entailment checker.
@@ -651,12 +651,12 @@ def _guard(candidate: dict, contract: dict) -> list[str]:
             errors.append(field + "_internal_teacher_jargon")
         errors.extend(
             field + "_" + issue
-            for issue in _stage_scope_issues(value, contract)
+            for issue in _macro_scope_issues(value, contract)
         )
         errors.extend(
             field + "_" + issue
-            for issue in stage_local_claim_issues(
-                value, contract.get("stage_local_claim_contract", {})
+            for issue in macro_claim_issues(
+                value, contract.get("macro_claim_contract", {})
             )
         )
         if mismatched_entry_refs(
