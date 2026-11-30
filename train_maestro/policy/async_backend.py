@@ -23,8 +23,7 @@ def parser():
     train_file = os.environ.get("DA_TRAIN_FILE")
     if not train_file and data_root:
         root = Path(data_root)
-        train_file = str(root / ("train.parquet" if (root / "train.parquet").is_file()
-                                and not (root / "train.jsonl").is_file() else "train.jsonl"))
+        train_file = str(root / "train.parquet")
     p.add_argument("--train-file", default=train_file or None)
     p.add_argument("--server-port", type=int, default=8001)
     p.add_argument("--max-steps", type=int, default=-1)

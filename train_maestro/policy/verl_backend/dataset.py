@@ -26,8 +26,8 @@ def public_rows(rows):
 
 def prepare(train_file, tokenizer, max_prompt, *, pilot_rows=0):
     train_file = Path(train_file)
-    if train_file.name != "train.jsonl":
-        raise ValueError("verl uses the shared CER train.jsonl; run pipeline.sh dataset")
+    if train_file.name != "train.parquet":
+        raise ValueError("verl uses independent GRPO train.parquet; run pipeline.sh stage2-data")
     runtime.verify_prepared_global_context(train_file)
     root = train_file.parent
     private = root / "private"
@@ -35,7 +35,7 @@ def prepare(train_file, tokenizer, max_prompt, *, pilot_rows=0):
     result, refs, audits = {}, {}, {}
     for split in ("train", "val"):
         rows, alignment = select_scorable_rows(
-            runtime.load_dataset_rows(root / (split + ".jsonl")), states
+            runtime.load_dataset_rows(root / (split + ".parquet")), states
         )
         if pilot_rows:
             rows = rows[:pilot_rows]

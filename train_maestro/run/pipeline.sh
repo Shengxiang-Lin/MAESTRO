@@ -21,25 +21,35 @@ if [[ -f "$RUN_DIR/config.env" ]]; then
 fi
 cd "$ROOT"
 
-prepare_dataset() {
+prepare_stage1_data() {
   local extra=()
   if [[ -n "$DA_SPLIT_MAP" ]]; then extra+=(--split-map "$DA_SPLIT_MAP"); fi
-  printf '[MAESTRO/Dataset] Source: %s\n[MAESTRO/Dataset] Output: %s\n' "$DA_UNIFIED_DIR" "$EVIDENCE_DATA"
-  python -m train_maestro.data.shared \
+  printf '[MAESTRO/Stage1 data] Source: %s\nOutput: %s\n' "$DA_UNIFIED_DIR" "$EVIDENCE_DATA"
+  python -m train_maestro.evidence.data \
     --source-dir "$DA_UNIFIED_DIR" --output-dir "$EVIDENCE_DATA" \
     --seed "$DA_SPLIT_SEED" "${extra[@]}"
 }
 
-# Data construction is shared and intentionally independent of model profiles,
-# GRPO settings and stale exported experiment paths.
-if [[ "${1:-}" == "dataset" ]]; then
-  [[ $# == 1 ]] || { echo "Usage: bash train_maestro/run/pipeline.sh dataset" >&2; exit 1; }
-  EVIDENCE_CONFIG="${EVIDENCE_CONFIG:-$ROOT/train_maestro/evidence/config.yaml}"
-  assignments="$(python -m train_maestro.evidence.config --config "$EVIDENCE_CONFIG" --dataset-only)" || exit 1
-  eval "$assignments"
-  prepare_dataset
-  exit 0
-fi
+prepare_stage2_data() {
+  local extra=()
+  if [[ -n "$DA_SPLIT_MAP" ]]; then extra+=(--split-map "$DA_SPLIT_MAP"); fi
+  printf '[MAESTRO/Stage2 data] Source: %s\nOutput: %s\n' "$DA_UNIFIED_DIR" "$DA_DATA"
+  python -m train_maestro.data.prepare_grpo \
+    --source-dir "$DA_UNIFIED_DIR" --output-dir "$DA_DATA" \
+    --seed "$DA_SPLIT_SEED" --reuse-if-unchanged "${extra[@]}"
+}
+
+# Independent dataset construction: neither builder loads a base model.
+case "${1:-}" in
+  stage1-data|stage2-data)
+    [[ $# == 1 ]] || { echo "Dataset commands do not take a model profile" >&2; exit 1; }
+    EVIDENCE_CONFIG="${EVIDENCE_CONFIG:-$ROOT/train_maestro/evidence/config.yaml}"
+    assignments="$(python -m train_maestro.evidence.config --config "$EVIDENCE_CONFIG" --dataset-only)" || exit 1
+    eval "$assignments"
+    if [[ "$1" == "stage1-data" ]]; then prepare_stage1_data; else prepare_stage2_data; fi
+    exit 0
+    ;;
+esac
 
 # Preferred Stage2 backend: native verl V1 separate_async. Run this in the
 # independent verl environment; keep old TRL entrypoints for reproductions.
@@ -55,8 +65,8 @@ case "${1:-help}" in
     fi
     assignments="$(python -m train_maestro.evidence.config "${profile_args[@]}")" || exit 1
     eval "$assignments"
-    export MODEL RUN_ROOT DA_GRPO_CONFIG
-    export DA_TRAIN_FILE="$EVIDENCE_DATA/train.jsonl"
+    export MODEL RUN_ROOT DA_GRPO_CONFIG DA_DATA
+    export DA_TRAIN_FILE="$DA_DATA/train.parquet"
     if [[ "$_verl_command" == "stage2" ]]; then
       export STAGE1_ADAPTER="$EVIDENCE_CKPT/adapter"
     else
@@ -76,8 +86,7 @@ case "${1:-help}" in
       assignments="$(python -m train_maestro.evidence.config --config "$EVIDENCE_CONFIG" --profile "$1")" || exit 1
       eval "$assignments"
       shift
-      DA_DATA="$EVIDENCE_DATA"
-      DA_TRAIN_FILE="$EVIDENCE_DATA/train.jsonl"
+      DA_TRAIN_FILE="$DA_DATA/train.parquet"
     fi
     export MODEL RUN_ROOT DA_DATA DA_GRPO_CONFIG DA_TRAIN_FILE
     exec python -m train_maestro.run.async_launch "$_async_command" "$@"
@@ -121,8 +130,7 @@ case "$COMMAND" in
     fi
     if [[ "$COMMAND" == "evidence-resume" ]]; then EVIDENCE_RESUME_FROM=latest; fi
     if [[ -n "$PROFILE" || "$COMMAND" == "stage2" || "$COMMAND" == "all" ]]; then
-      DA_DATA="$EVIDENCE_DATA"
-      DA_TRAIN_FILE="$EVIDENCE_DATA/train.jsonl"
+      DA_TRAIN_FILE="$DA_DATA/train.parquet"
     fi
     fi
     ;;
@@ -139,11 +147,11 @@ STAGE2_TRAINER=da
 [[ "${DA_REWARD_MODE:-global}" == "global" ]] || { echo "Legacy reward modes retired; use the global v8 Judge" >&2; exit 1; }
 DA_REWARD_MODE=global
 DA_GRPO_CONFIG="${DA_GRPO_CONFIG:-$ROOT/train_maestro/policy/grpo_config.yaml}"
-DA_UNIFIED_DIR="${DA_UNIFIED_DIR:-$ROOT/environment/data/batches/final_500_10000/unified}"
+DA_UNIFIED_DIR="${DA_UNIFIED_DIR:-$ROOT/environment/data/pilots/production_50_250/unified}"
 DA_INCLUDE_FALLBACK="${DA_INCLUDE_FALLBACK:-0}"
 DA_SPLIT_SEED="${DA_SPLIT_SEED:-17}"
 DA_SPLIT_MAP="${DA_SPLIT_MAP:-}"
-DA_PILOT_CKPT="${DA_PILOT_CKPT:-$RUN_ROOT/checkpoints/stage2-${DA_REWARD_MODE}-v8-untrusted-shared-pilot}"
+DA_PILOT_CKPT="${DA_PILOT_CKPT:-$RUN_ROOT/checkpoints/stage2-${DA_REWARD_MODE}-pilot}"
 DA_PILOT_STEPS="${DA_PILOT_STEPS:-3}"
 DA_PILOT_ROWS="${DA_PILOT_ROWS:-16}"
 EVIDENCE_RESUME_FROM="${EVIDENCE_RESUME_FROM:-}"
@@ -168,13 +176,8 @@ resolve_stage2_defaults() {
 case "${1:-help}" in
   help|-h|--help) ;;
   *) resolve_stage2_defaults
-     if [[ -z "${DA_TRAIN_FILE:-}" ]]; then
-       if [[ -f "$DA_DATA/train.parquet" && ! -f "$DA_DATA/train.jsonl" ]]; then
-         DA_TRAIN_FILE="$DA_DATA/train.parquet"
-       else
-         DA_TRAIN_FILE="$DA_DATA/train.jsonl"
-       fi
-     fi ;;
+     DA_TRAIN_FILE="${DA_TRAIN_FILE:-$DA_DATA/train.parquet}" ;;
+
 esac
 
 say() { printf '\n[%s] %s\n' "$(date '+%H:%M:%S')" "$*"; }
@@ -186,7 +189,8 @@ need_model() { [[ -d "$MODEL" ]] || die "Set MODEL to an existing local base mod
 usage() {
   cat <<'EOF'
 Usage: bash train_maestro/run/pipeline.sh COMMAND
-  dataset          Prepare/verify one shared SFT + GRPO dataset (no model profile)
+  stage1-data      Build independent joint SFT dataset
+  stage2-data      Build independent GRPO dataset
   evidence-train   Evidence-to-action SFT + counterfactual ranking LoRA
   evidence-smoke   Short Stage1 GPU pilot in its own output directory
   evidence-resume  Resume the latest complete full-training checkpoint
@@ -216,8 +220,8 @@ Usage: bash train_maestro/run/pipeline.sh COMMAND
   status         Show checkpoints
 Stage1: EVIDENCE_DATA, EVIDENCE_CKPT, EVIDENCE_MAX_LENGTH, EVIDENCE_LR,
         EVIDENCE_EPOCHS, EVIDENCE_MAX_STEPS, EVIDENCE_GRAD_ACCUM, EVIDENCE_ATTN_BACKEND,
-        EVIDENCE_BATCH_SIZE, EVIDENCE_CF_WEIGHT, EVIDENCE_TRANSITION_WEIGHT,
-        EVIDENCE_GENERATION_WEIGHT, EVIDENCE_SAVE_STEPS,
+        EVIDENCE_BATCH_SIZE, EVIDENCE_REASONING_WEIGHT, EVIDENCE_ACTION_WEIGHT,
+        EVIDENCE_SAVE_STEPS,
         EVIDENCE_SAVE_TOTAL_LIMIT, EVIDENCE_RESUME_FROM, EVIDENCE_SEED.
 Both stages: MODEL, RUN_ROOT, DA_UNIFIED_DIR, DA_SPLIT_MAP, DA_SPLIT_SEED,
              GRPO_LORA_RANK, GRPO_LORA_ALPHA.
@@ -233,7 +237,7 @@ evidence_train() {
     extra+=(--resume_from_checkpoint "$EVIDENCE_RESUME_FROM")
   fi
   if [[ "$EVIDENCE_BF16_FULL" == "1" ]]; then extra+=(--bf16_full); else extra+=(--load_in_4bit); fi
-  extra+=(--transition_weight "$EVIDENCE_TRANSITION_WEIGHT" --generation_weight "$EVIDENCE_GENERATION_WEIGHT")
+  extra+=(--reasoning_weight "$EVIDENCE_REASONING_WEIGHT" --action_weight "$EVIDENCE_ACTION_WEIGHT")
   local stage1_env=()
   if [[ -n "${EVIDENCE_UNSLOTH_BLOCK_COMPILE:-}" ]]; then
     stage1_env+=("UNSLOTH_BLOCK_COMPILE=$EVIDENCE_UNSLOTH_BLOCK_COMPILE")
@@ -248,7 +252,7 @@ evidence_train() {
     --batch_size "$EVIDENCE_BATCH_SIZE" --grad_accum "$EVIDENCE_GRAD_ACCUM" \
     --lr "$EVIDENCE_LR" \
     --lora_rank "$GRPO_LORA_RANK" --lora_alpha "$GRPO_LORA_ALPHA" \
-    --cf_weight "$EVIDENCE_CF_WEIGHT" --temperature "$EVIDENCE_TEMPERATURE" "${extra[@]}"
+    "${extra[@]}"
 }
 stage2_da_args=()
 init_stage2_da_args() {
@@ -407,7 +411,7 @@ status() {
   say "MODEL=$MODEL | RUN_ROOT=$RUN_ROOT"
   say "Stage1 profile=$STAGE1_PROFILE | data=$EVIDENCE_DATA | checkpoint=$EVIDENCE_CKPT | epochs=$EVIDENCE_EPOCHS | lr=$EVIDENCE_LR | save_steps=$EVIDENCE_SAVE_STEPS | save_total_limit=$EVIDENCE_SAVE_TOTAL_LIMIT"
   for file in "$EVIDENCE_DATA/summary.json" "$EVIDENCE_CKPT/manifest.json" \
-              "$EVIDENCE_DATA/shared_manifest.json" "$DA_PILOT_CKPT/stage2_da_training.json" \
+              "$DA_DATA/summary.json" "$DA_PILOT_CKPT/stage2_da_training.json" \
               "$DA_GRPO_CKPT/stage2_da_training.json"; do
     [[ -f "$file" ]] && printf 'OK %s\n' "$file" || printf 'MISSING %s\n' "$file"
   done
@@ -418,11 +422,12 @@ stage2_evidence() {
   need "$EVIDENCE_DATA/splits.json"
   STAGE1_ADAPTER="$EVIDENCE_CKPT/adapter"
   DA_SPLIT_MAP="$EVIDENCE_DATA/splits.json"
-  DA_DATA="$EVIDENCE_DATA"
-  DA_TRAIN_FILE="$EVIDENCE_DATA/train.jsonl"
-  need "$DA_DATA/shared_manifest.json"
-  DA_GRPO_CKPT="$RUN_ROOT/checkpoints/stage2-cer-$DA_REWARD_MODE-v8-untrusted-shared-grpo"
-  DA_PILOT_CKPT="$RUN_ROOT/checkpoints/stage2-evidence-$DA_REWARD_MODE-v8-untrusted-shared-pilot"
+  DA_TRAIN_FILE="$DA_DATA/train.parquet"
+  need "$DA_DATA/summary.json"
+  need "$DA_DATA/splits.json"
+  python -m train_maestro.policy.adapter_init --adapter "$STAGE1_ADAPTER" --train-file "$DA_TRAIN_FILE"
+  DA_GRPO_CKPT="$RUN_ROOT/checkpoints/stage2-sft-$DA_REWARD_MODE-grpo"
+  DA_PILOT_CKPT="$RUN_ROOT/checkpoints/stage2-sft-$DA_REWARD_MODE-pilot"
   stage2_da_pilot; stage2_da_grpo; status
 }
 if (( BACKGROUND )); then
@@ -435,7 +440,7 @@ if (( BACKGROUND )); then
 fi
 
 case "${1:-help}" in
-  all) prepare_dataset; evidence_train; stage2_evidence ;;
+  all) prepare_stage1_data; prepare_stage2_data; evidence_train; stage2_evidence ;;
   stage2) stage2_evidence ;;
   evidence-train|evidence-smoke|evidence-resume) evidence_train ;;
   evidence-check) evidence_train --check ;;

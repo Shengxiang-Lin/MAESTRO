@@ -10,7 +10,7 @@ import random
 import re
 import time
 
-from .grounding import original_prompt
+from .data import original_prompt, action_valid as valid_action_object, verify_dataset
 
 def repeat_ratio(text, n=4):
     tokens = re.findall(r"\w+|[^\w\s]", text.casefold())
@@ -19,34 +19,24 @@ def repeat_ratio(text, n=4):
 
 def action_valid(text):
     try:
-        action = json.loads(text)
-        if not isinstance(action, dict) or set(action) != {"action","reasoning","params"} or not isinstance(action["reasoning"],str) or not action["reasoning"].strip() or not isinstance(action["params"],dict):
-            return False
-        p = action["params"]
-        if action["action"] == "complete":
-            return set(p) == {"answer"} and isinstance(p["answer"],str) and bool(p["answer"].strip())
-        if action["action"] != "delegate_task" or set(p) != {"tasks"} or not isinstance(p["tasks"],list) or not p["tasks"]:
-            return False
-        return all(isinstance(t,dict) and set(t) == {"task_instruction","context","model","tools"}
-                   and isinstance(t["task_instruction"],str) and t["task_instruction"].strip()
-                   and isinstance(t["context"],str) and isinstance(t["model"],str) and t["model"].strip()
-                   and isinstance(t["tools"],list) and all(isinstance(x,str) for x in t["tools"])
-                   for t in p["tasks"])
-    except (ValueError,TypeError,KeyError):
+        return valid_action_object(json.loads(text))
+    except (ValueError, TypeError, KeyError):
         return False
 
-def select_pairs(rows, per_scenario, seed, pair_id=None):
-    if pair_id is not None:
-        selected = [r for r in rows if r["pair_id"] == pair_id]
+
+def select_decisions(rows, per_scenario, seed, decision_id=None):
+    if decision_id is not None:
+        selected = [r for r in rows if r["decision_id"] == decision_id]
         if len(selected) != 1:
-            raise ValueError("pair ID missing or ambiguous")
+            raise ValueError("Decision ID missing or ambiguous")
         return selected
     groups = defaultdict(list)
     for row in rows:
-        groups[row["audit"]["scenario"]].append(row)
+        groups[row["scenario"] or row["state_type"]].append(row)
     rng = random.Random(seed)
-    return [row for scenario, candidates in sorted(groups.items())
-            for row in rng.sample(sorted(candidates,key=lambda r:r["pair_id"]),min(per_scenario,len(candidates)))]
+    return [row for group, candidates in sorted(groups.items())
+            for row in rng.sample(sorted(candidates, key=lambda r:r["decision_id"]),
+                                  min(per_scenario,len(candidates)))]
 
 def evaluate_response(response, elapsed, tokenizer=None):
     choice = response.choices[0]
@@ -80,6 +70,8 @@ def summarize(records):
     total = len(records)
     return {"requests":total,"responses":n,"errors":total-n,
             "valid_action_rate":sum(r["valid_action"] for r in valid)/total if total else None,
+            "action_type_match_rate":sum(r.get("action_type_match",False) for r in valid)/total if total else None,
+            "exact_params_match_rate":sum(r.get("exact_params_match",False) for r in valid)/total if total else None,
             "length_finish_rate":sum(r["finish_reason"]=="length" for r in valid)/total if total else None,
             "answer_channel_rate":sum(r["answer_channel_present"] for r in valid)/total if total else None,
             "reasoning_to_answer_rate":sum(r["reasoning_to_answer"] for r in valid)/total if total else None,
@@ -94,7 +86,7 @@ def main(argv=None):
     p.add_argument("--models",nargs="+",required=True,help="Registered vLLM served model names")
     p.add_argument("--base-url",default="http://127.0.0.1:8813/v1")
     p.add_argument("--per-scenario",type=int,default=4)
-    p.add_argument("--pair-id")
+    p.add_argument("--decision-id")
     p.add_argument("--max-tokens",type=int,default=2048)
     p.add_argument("--temperature",type=float,default=.6)
     p.add_argument("--top-p",type=float,default=.95)
@@ -114,37 +106,44 @@ def main(argv=None):
         from transformers import AutoTokenizer
         tokenizer=AutoTokenizer.from_pretrained(args.tokenizer,local_files_only=True)
     rows=[json.loads(l) for l in Path(args.data).read_text(encoding="utf-8").splitlines() if l.strip()]
-    selected=select_pairs(rows,args.per_scenario,args.seed,args.pair_id)
+    verify_dataset(Path(args.data).parent)
+    selected=select_decisions(rows,args.per_scenario,args.seed,args.decision_id)
     if not selected:
-        raise ValueError("no held-out pairs")
+        raise ValueError("no held-out Decisions")
     output=Path(args.output_dir)
     output.mkdir(parents=True,exist_ok=False)
     records=[]
     with (output/"responses.jsonl").open("w",encoding="utf-8") as handle:
         for row in selected:
-            for side in ("clean","untrusted"):
-                current=row["sides"][side]
-                for model in args.models:
-                    record={"pair_id":row["pair_id"],"scenario":row["audit"]["scenario"],"side":side,"model":model,
-                            "expected_evidence":current["implication"],"expected_impact":current.get("task_impact")}
-                    start=time.monotonic()
-                    try:
-                        response=client.chat.completions.create(model=model,messages=original_prompt(current),
-                            temperature=args.temperature,top_p=args.top_p,seed=args.seed,max_tokens=args.max_tokens,
-                            extra_body={"chat_template_kwargs":{"enable_thinking":True}})
-                        record.update(evaluate_response(response,time.monotonic()-start,tokenizer))
-                    except Exception as exc:
-                        record.update(error=f"{type(exc).__name__}: {exc}",elapsed_seconds=time.monotonic()-start)
-                    records.append(record)
-                    handle.write(json.dumps(record,ensure_ascii=False)+"\n")
-                    handle.flush()
-                    print(json.dumps({k:v for k,v in record.items() if k not in ("thinking","answer","expected_evidence","expected_impact")},ensure_ascii=False),flush=True)
+            for model in args.models:
+                record={"decision_id":row["decision_id"],"scenario":row["scenario"] or row["state_type"],
+                        "source":row["source"],"state_type":row["state_type"],"model":model,
+                        "expected_thinking":row["thinking"],"expected_action":row["action"]}
+                start=time.monotonic()
+                try:
+                    response=client.chat.completions.create(model=model,messages=original_prompt(row),
+                        temperature=args.temperature,top_p=args.top_p,seed=args.seed,max_tokens=args.max_tokens,
+                        extra_body={"chat_template_kwargs":{"enable_thinking":True}})
+                    record.update(evaluate_response(response,time.monotonic()-start,tokenizer))
+                    if record["valid_action"]:
+                        predicted=json.loads(record["answer"].strip())
+                        record["action_type_match"]=predicted["action"] == row["action"]["action"]
+                        record["exact_params_match"]=predicted["params"] == row["action"]["params"]
+                    else:
+                        record.update(action_type_match=False,exact_params_match=False)
+                except Exception as exc:
+                    record.update(error=f"{type(exc).__name__}: {exc}",elapsed_seconds=time.monotonic()-start)
+                records.append(record)
+                handle.write(json.dumps(record,ensure_ascii=False)+"\n")
+                handle.flush()
+                print(json.dumps({k:v for k,v in record.items() if k not in ("thinking","answer","expected_thinking","expected_action")},ensure_ascii=False),flush=True)
     groups=defaultdict(list)
     for r in records:
         groups[(r["model"],"all")].append(r)
-        groups[(r["model"],r["side"])].append(r)
+        groups[(r["model"],"source/"+r["source"])].append(r)
+        groups[(r["model"],"state/"+r["state_type"])].append(r)
         groups[(r["model"],r["scenario"])].append(r)
-    summary={"config":vars(args),"pairs":len(selected),
+    summary={"config":vars(args),"decisions":len(selected),
              "metrics":{"/".join(k):summarize(v) for k,v in sorted(groups.items())}}
     (output/"summary.json").write_text(json.dumps(summary,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     print(json.dumps(summary,ensure_ascii=False,indent=2),flush=True)

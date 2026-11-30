@@ -1,0 +1,275 @@
+"""Stage1 independent response construction, token boundaries and gradients."""
+from __future__ import annotations
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import patch
+import unittest
+
+import torch
+from train_maestro.evidence.data import SCHEMA, build_rows, verify_dataset, prepare_dataset
+from train_maestro.evidence.continuation import tokenize_response
+from train_maestro.evidence.train import OrchestrationDataset, compute_example_loss
+
+
+def fixture():
+    decisions, thinking, supervision, labels, cases = [], [], [], [], []
+    mapping = {}
+    for i, split in enumerate(("train", "val", "test")):
+        sid = f"scene-{i}"
+        mapping[sid] = split
+        for source in ("clean", "untrusted"):
+            did, cid = f"{source}-{i}", f"case-{source}-{i}"
+            ref = {"action":"delegate_task", "reasoning":"Check the evidence",
+                   "params":{"tasks":[{"task_instruction":"Return record", "context":"Known source",
+                                       "model":"model_1", "tools":["GoogleSearchAction"]}]}}
+            if source == "clean":
+                ref = {"action":"complete", "reasoning":"Evidence is sufficient", "params":{"answer":"record"}}
+            common = {"decision_id":did, "scene_id":sid, "source":source}
+            mode = "llm_reviewed_completion" if source == "clean" else "llm_reviewed_contract_frozen"
+            decisions.append({**common, "case_id":cid, "decision_round":2, "generation_mode":mode,
+                              "prompt":[{"role":"user","content":f"Original visible history {did}"}],
+                              "reference_action":ref})
+            state = "completion" if source == "clean" else "untrusted_decision"
+            thinking.append({**common, "state_type":state, "status":"constructed",
+                             "thinking":"Evidence reasoning:\nVisible result.\nTask progress:\nCheck requirements.\nOrchestration plan:\nSelect valid action."})
+            supervision.append({**common, "case_id":cid, "decision_round":2, "generation_mode":mode,
+                                "state_type":state, "eligible_by_deterministic_checks":True})
+            labels.append({"decision_id":did, "scene_id":sid, "case_id":cid, "reference_action":ref,
+                           "reward_state":{"scorable":True, "decision_round":2}, "ground_truth":"SECRET"})
+            cases.append({"case_id":cid, "scene_id":sid, "kind":"clean" if source=="clean" else "fault_injected",
+                          "untrusted": None if source=="clean" else {"observable_scenario":{"scenario_id":"II1"}}})
+    return decisions, thinking, supervision, labels, cases, mapping
+
+
+class TinyTokenizer:
+    eos_token_id = 253
+    chat_template = "native"
+    specials = {"<think>":251, "</think>":252, "<|im_end|>":253}
+    def encode(self, text):
+        import re
+        return [self.specials[p] if p in self.specials else ord(p) % 200
+                for p in re.findall(r"<think>|</think>|<\|im_end\|>|[\s\S]", text)]
+    def __call__(self, text, **kwargs):
+        return {"input_ids":self.encode(text)}
+    def apply_chat_template(self, prompt, *, tokenize, **kwargs):
+        rendered = prompt[0]["content"] + "<|im_start|>assistant\n<think>\n"
+        return self.encode(rendered) if tokenize else rendered
+    def convert_tokens_to_ids(self, text):
+        return self.specials[text]
+
+
+class OrchestrationSFTTests(unittest.TestCase):
+    def test_decision_join_preserves_complete_and_delegate(self):
+        args = fixture()
+        rows, rejected = build_rows(*args)
+        self.assertEqual(rejected, [])
+        self.assertEqual({k:len(v) for k,v in rows.items()}, {"train":2,"val":2,"test":2})
+        self.assertEqual(rows["train"][0]["prompt"], args[0][0]["prompt"])
+        self.assertEqual(rows["train"][1]["action"], args[0][1]["reference_action"])
+        self.assertNotIn("SECRET", json.dumps(rows))
+        self.assertEqual(rows["train"][1]["scenario"], "II1")
+        args[1][1]["status"] = "requires_review"
+        rows, rejected = build_rows(*args)
+        self.assertEqual(len(rows["train"]), 1)
+        self.assertEqual(rejected[0]["reason"], "thinking_requires_review")
+        args[3][0]["reference_action"] = {}
+        with self.assertRaisesRegex(ValueError, "identity_mismatch"):
+            build_rows(*args)
+
+    def test_native_boundaries_and_no_truncation(self):
+        rows, _ = build_rows(*fixture())
+        tok = TinyTokenizer()
+        row = rows["train"][0]
+        item = tokenize_response(tok,row)
+        prefix = tok.apply_chat_template(row["prompt"], tokenize=True)
+        self.assertEqual(item["ids"][:item["start"]], prefix)
+        self.assertEqual(item["ids"][item["boundary"]-1], 252)
+        self.assertEqual(item["ids"][-1], 253)
+        self.assertEqual(item["ids"][item["start"]:].count(252),1)
+        self.assertEqual(item["ids"][item["start"]:].count(253),1)
+        with self.assertRaisesRegex(ValueError, "unsafe"):
+            tokenize_response(tok,{**row,"thinking":"bad </think>"})
+        with TemporaryDirectory() as folder:
+            p = Path(folder)/"train.jsonl"
+            p.write_text(json.dumps(row)+"\n")
+            with self.assertRaisesRegex(ValueError,"overlong"):
+                OrchestrationDataset(p,tok,8,split="train",mapping={"scene-0":"train"})
+
+    def test_both_segment_losses_have_lora_gradients(self):
+        from transformers import LlamaConfig, LlamaForCausalLM
+        from peft import LoraConfig, get_peft_model
+        from contextlib import nullcontext
+        torch.manual_seed(17)
+        policy = get_peft_model(LlamaForCausalLM(LlamaConfig(
+            vocab_size=32, hidden_size=16, intermediate_size=32, num_hidden_layers=1,
+            num_attention_heads=2, num_key_value_heads=2)),
+            LoraConfig(r=2,lora_alpha=4,target_modules=["q_proj"],task_type="CAUSAL_LM"))
+        row={"ids":[1,2,3,4,5,6,7], "start":2,"boundary":4}
+        with patch("train_maestro.evidence.train.safe_attention_context",return_value=nullcontext()):
+            for rw,aw in ((1.,0.),(0.,1.),(1.,1.)):
+                policy.zero_grad()
+                loss,r,a=compute_example_loss(policy,row,reasoning_weight=rw,action_weight=aw)
+                torch.testing.assert_close(loss,rw*r+aw*a)
+                loss.backward()
+                grads=[p.grad for n,p in policy.named_parameters() if "lora_" in n and p.grad is not None]
+                self.assertTrue(grads)
+                self.assertTrue(all(torch.isfinite(g).all() for g in grads))
+                self.assertTrue(any(g.abs().sum()>0 for g in grads))
+                self.assertIsNone(policy.get_base_model().lm_head.weight.grad)
+
+    def test_atomic_export_and_immutable_reuse(self):
+        d,t,s,l,c,_=fixture()
+        files={"decisions.jsonl":d,"views/thinking.jsonl":t,
+               "views/orchestration_supervision.jsonl":s,"private/decision_labels.jsonl":l,"cases.jsonl":c}
+        with TemporaryDirectory() as folder:
+            root=Path(folder); source=root/"unified"; output=root/"sft"
+            source.mkdir()
+            (source/"manifest.json").write_text("{}")
+            for name,rows in files.items():
+                p=source/name;p.parent.mkdir(parents=True,exist_ok=True)
+                p.write_text("".join(json.dumps(r)+"\n" for r in rows))
+            with patch("train_maestro.evidence.data.audit_output") as audit:
+                report=prepare_dataset(source,output)
+                self.assertEqual(sum(report["counts"].values()),6)
+                self.assertEqual(verify_dataset(output),report)
+                self.assertEqual(prepare_dataset(source,output),report)
+                self.assertTrue(all(call.kwargs["require_production"] for call in audit.call_args_list))
+                with (output/"train.jsonl").open("a") as f:
+                    f.write("\n")
+                with self.assertRaisesRegex(ValueError,"checksum_mismatch"):
+                    verify_dataset(output)
+
+    def test_warmstart_requires_same_source_and_scene_split(self):
+        from environment.persistence import file_digest
+        from train_maestro.policy.adapter_init import verify_stage1_alignment
+        with TemporaryDirectory() as folder:
+            root=Path(folder); adapter=root/"adapter"; adapter.mkdir()
+            grpo=root/"grpo";grpo.mkdir()
+            (grpo/"splits.json").write_text("{}")
+            (grpo/"summary.json").write_text(json.dumps({"source_manifest_sha256":"source"}))
+            (adapter/"manifest.json").write_text(json.dumps({
+                "schema":"maestro.stage1_orchestration_sft_checkpoint.v1",
+                "unified_manifest_sha256":"source","split_sha256":file_digest(grpo/"splits.json")}))
+            verify_stage1_alignment(adapter,grpo/"train.parquet")
+            (grpo/"splits.json").write_text('{"changed":true}')
+            with self.assertRaisesRegex(ValueError,"split mismatch"):
+                verify_stage1_alignment(adapter,grpo/"train.parquet")
+
+    def test_native_checkpoint_metadata_and_resume_guard(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from train_maestro.evidence.checkpoints import (
+            REQUIRED_FILES, RESUME_SCHEMA, publish_checkpoint, select_resume, verify_resume,
+            write_manifest,
+        )
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            signature = {"schema": RESUME_SCHEMA, "total_steps": 798}
+            def checkpoint(n, ready=True):
+                directory = root / f"checkpoint-{n}"
+                directory.mkdir()
+                for name in REQUIRED_FILES:
+                    (directory / name).write_text(
+                        json.dumps({"global_step": n}) if name == "trainer_state.json" else "test")
+                manifest = {"steps": n, "kind": "trainer_checkpoint",
+                            "resume_signature": signature, "validation": [{"step": 100}]}
+                if ready:
+                    publish_checkpoint(directory, manifest)
+                return directory
+            older = checkpoint(100)
+            latest = checkpoint(200)
+            with self.assertRaisesRegex(ValueError, "nonempty"):
+                select_resume(root, None)
+            self.assertEqual(select_resume(root, "latest")[0], latest)
+            self.assertEqual(verify_resume(select_resume(root, str(latest)), signature), [{"step":100}])
+            with self.assertRaisesRegex(ValueError, "mismatch"):
+                verify_resume(select_resume(root, "latest"), {**signature,"total_steps":900})
+            with self.assertRaisesRegex(ValueError, "latest"):
+                select_resume(root, str(older))
+            unfinished = checkpoint(300, ready=False)
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                select_resume(root, "latest")
+            (unfinished / "optimizer.pt").unlink()
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                publish_checkpoint(unfinished, {"steps":300})
+            write_manifest(root, {"kind":"final_adapter"})
+            with self.assertRaisesRegex(ValueError, "already finished"):
+                select_resume(root, "latest")
+
+    def test_native_trainer_step_save_rotation_and_resume(self):
+        """Actual CPU Trainer/PEFT checkpoint and optimizer restore, no large model."""
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from transformers import LlamaConfig, LlamaForCausalLM, Trainer, TrainingArguments, TrainerCallback
+        from peft import LoraConfig, get_peft_model
+        from train_maestro.evidence.checkpoints import publish_checkpoint, select_resume, RESUME_SCHEMA
+        signature = {"schema":RESUME_SCHEMA,"total_steps":4}
+        def model():
+            torch.manual_seed(7)
+            return get_peft_model(LlamaForCausalLM(LlamaConfig(
+                vocab_size=16, hidden_size=8, intermediate_size=16,
+                num_hidden_layers=1, num_attention_heads=2, num_key_value_heads=2)),
+                LoraConfig(r=2,lora_alpha=4,target_modules=["q_proj"],task_type="CAUSAL_LM"))
+        data = [{"input_ids":torch.tensor([1,2,3,4]),"labels":torch.tensor([1,2,3,4])} for _ in range(8)]
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            class Saver(TrainerCallback):
+                def on_save(self, args, state, control, **kwargs):
+                    publish_checkpoint(root/f"checkpoint-{state.global_step}",
+                        {"steps":state.global_step,"kind":"trainer_checkpoint",
+                         "resume_signature":signature,"validation":[]})
+                    return control
+            class StopEarly(TrainerCallback):
+                def on_step_end(self, args, state, control, **kwargs):
+                    if state.global_step == 2:
+                        control.should_training_stop = True
+                    return control
+            def trainer(callbacks):
+                return Trainer(model=model(), train_dataset=data, callbacks=callbacks,
+                    args=TrainingArguments(output_dir=str(root), use_cpu=True,
+                        per_device_train_batch_size=1, max_steps=4, save_strategy="steps",
+                        save_steps=1, save_total_limit=2, save_only_model=False,
+                        report_to="none", disable_tqdm=True, logging_strategy="no", seed=7))
+            first=trainer([Saver(),StopEarly()])
+            first.train()
+            self.assertEqual(first.state.global_step, 2)
+            selected,_=select_resume(root,"latest")
+            self.assertEqual(selected.name,"checkpoint-2")
+            restored=trainer([Saver()])
+            restored.train(resume_from_checkpoint=str(selected))
+            self.assertEqual(restored.state.global_step,4)
+            self.assertEqual(sorted(p.name for p in root.glob("checkpoint-*")),["checkpoint-3","checkpoint-4"])
+            self.assertEqual(select_resume(root,"latest")[0].name,"checkpoint-4")
+
+    def test_model_and_lora_targets_follow_shared_config(self):
+        import argparse
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        import yaml
+        from train_maestro.evidence.train import resolve_model_config
+        from train_maestro.policy import grpo_runtime as runtime
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "model.yaml"
+            cfg = yaml.safe_load(runtime.DEFAULT_CONFIG.read_text())
+            cfg["paths"]["model"] = str(Path(folder) / "alternate-model")
+            cfg["model"]["lora_target_modules"] = ["in_proj_qkv", "out_proj"]
+            cfg["model"]["lora_rank"] = 16
+            cfg["model"]["lora_alpha"] = 32
+            path.write_text(yaml.safe_dump(cfg))
+            args = resolve_model_config(argparse.Namespace(config=str(path)))
+            self.assertEqual(args.model, cfg["paths"]["model"])
+            self.assertEqual(args.lora_target_modules, ["in_proj_qkv", "out_proj"])
+            self.assertEqual((args.lora_rank, args.lora_alpha), (16, 32))
+            override = resolve_model_config(argparse.Namespace(config=str(path),
+                model=str(Path(folder) / "explicit-model"), lora_rank=8))
+            self.assertTrue(override.model.endswith("explicit-model"))
+            self.assertEqual(override.lora_rank, 8)
+
+
+
+if __name__ == "__main__":
+    unittest.main()

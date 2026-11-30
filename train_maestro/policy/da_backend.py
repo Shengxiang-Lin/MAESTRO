@@ -139,7 +139,8 @@ def train_stage2(cfg: dict, *, resume: str | None, args):
     )
     stage1_warmstart = None
     if args.stage1_adapter:
-        from train_maestro.policy.adapter_init import load_stage1_adapter
+        from train_maestro.policy.adapter_init import load_stage1_adapter, verify_stage1_alignment
+        verify_stage1_alignment(args.stage1_adapter, args.train_file)
         stage1_warmstart = load_stage1_adapter(
             policy, args.stage1_adapter,
             stage2_model=args.model,

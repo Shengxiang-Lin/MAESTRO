@@ -109,7 +109,7 @@ def build_rows(decisions, thinking, supervision, labels, cases, mapping):
         if content in prompts:
             raise ValueError("duplicate_sft_prompt:" + did)
         prompts.add(content)
-        scenario = (cs[cid].get("untrusted", {}).get("observable_scenario") or {}).get("scenario_id")
+        scenario = ((cs[cid].get("untrusted") or {}).get("observable_scenario") or {}).get("scenario_id")
         rows[mapping[sid]].append({
             "schema": SCHEMA, "decision_id": did, "scene_id": sid,
             "source": d["source"], "state_type": t["state_type"], "scenario": scenario,

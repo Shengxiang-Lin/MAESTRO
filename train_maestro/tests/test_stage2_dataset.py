@@ -315,61 +315,9 @@ class Stage2CanonicalPreparationTests(unittest.TestCase):
                 verify_prepared_global_context(output / "train.parquet"),
                 summary["private_context_file_sha256"],
             )
-            # Upgrade existing CER text data in place; both trainers consume
-            # the identical split and canonical Untrusted prompt by ID.
-            from train_maestro.data import shared
-            from train_maestro.evidence.data import DATA_FILES, SCHEMA as CER_SCHEMA
-            cer = root / "shared"
-            cer.mkdir()
-            split_map = make_splits(scenes)
-            groups = {part: [] for part in ("train", "val", "test")}
-            for index, d in enumerate(decisions):
-                part = split_map["scene_to_split"][d["scene_id"]]
-                groups[part].append({"schema":CER_SCHEMA, "pair_id":f"pair-{index}",
-                    "scene_id":d["scene_id"], "decision_round":d["decision_round"],
-                    "sides":{"clean":{"decision_id":f"clean-{index}", "prompt":[{"role":"user","content":"Clean"}],
-                                     "implication":"Clean fact", "ranking_eligible":True},
-                             "untrusted":{"decision_id":d["decision_id"],"prompt":d["prompt"],
-                                          "implication":"Untrusted fact","ranking_eligible":True}},
-                    "audit":{"scenario":"II1"}})
-            for part, items in groups.items():
-                shared.write_jsonl(cer / (part + ".jsonl"), items)
-            for name in DATA_FILES:
-                if not (cer/name).exists():
-                    (cer/name).write_text("{}")
-            (cer/"splits.json").write_text(json.dumps(split_map))
-            cer_summary = {"manifest_sha256":digest(base/"manifest.json")}
-            (cer/"summary.json").write_text(json.dumps(cer_summary))
-            (cer/"token_cache").mkdir()
-            (cer/"token_cache/sentinel").write_text("preserve")
-            before = {name:digest(cer/name) for name in DATA_FILES}
-            with patch.object(shared, "prepare_dataset", return_value=cer_summary):
-                joint = shared.prepare_shared(base, cer)
-                self.assertEqual(joint["cer_pairs"], joint["grpo_samples"])
-                self.assertEqual(joint["cer_only_pairs"], dict.fromkeys(groups, 0))
-                self.assertEqual(joint, shared.prepare_shared(base, cer))
-            self.assertEqual(before, {name:digest(cer/name) for name in DATA_FILES})
-            self.assertEqual((cer/"token_cache/sentinel").read_text(),"preserve")
-            self.assertFalse(list(cer.glob("*.parquet")))
-            self.assertTrue(all("prompt" not in item for item in
-                                shared.iter_jsonl(cer/"private/grpo_metadata.jsonl")))
-            self.assertEqual(verify_prepared_global_context(cer/"train.jsonl"),
-                             summary["private_context_file_sha256"])
-            private = load_private_states(cer/"private/decision_reward_states.jsonl")
-            for part, items in groups.items():
-                converted = load_dataset_rows(cer/(part+".jsonl"))
-                self.assertEqual([r["prompt"] for r in converted],
-                                 [p["sides"]["untrusted"]["prompt"] for p in items])
-                compatible, report = select_scorable_rows(converted, private)
-                self.assertEqual(len(compatible), len(items))
-                self.assertEqual(report["excluded"], {})
-                self.assertTrue(all("SECRET_GOLD" not in str(r["prompt"]) for r in converted))
-            bad = cer/"private/grpo_metadata.jsonl"
-            saved = bad.read_bytes()
-            bad.write_bytes(saved + b"\n")
-            with self.assertRaisesRegex(ValueError,"checksum mismatch"):
-                load_dataset_rows(cer/"train.jsonl")
-            bad.write_bytes(saved)
+            # Stage2 no longer projects rows from a Stage1 SFT JSONL.
+            with self.assertRaisesRegex(ValueError, "independent GRPO Parquet"):
+                load_dataset_rows(output / "train.jsonl")
             # Reject old mixed-source summaries and clean rows independently.
             summary_path = output / "summary.json"
             original_summary = summary_path.read_text(encoding="utf-8")
