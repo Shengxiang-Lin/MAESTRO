@@ -14,6 +14,16 @@ from .thinking import SCHEMA, _hash_json, _index, construct
 FILE = "thinking.jsonl"
 MANIFEST = "thinking_manifest.json"
 VIEW = "views/thinking.jsonl"
+CONSTRUCTOR_FILES = (
+    "thinking.py", "thinking_context.py", "thinking_relations.py",
+    "thinking_witnesses.py", "thinking_progress.py",
+)
+
+
+def constructor_source_hashes():
+    """Identify every local constructor source, not only its entry point."""
+    root = Path(__file__).parent
+    return {name: digest(root / name) for name in CONSTRUCTOR_FILES}
 
 
 def publish_stage(root, decisions, labels, snapshots, scenes, *, source, progress=True):
@@ -47,12 +57,14 @@ def publish_stage(root, decisions, labels, snapshots, scenes, *, source, progres
             bar.set_postfix(constructed=states["constructed"], requires_review=states["requires_review"], refresh=False)
     verify_rows(output, decisions)
     _atomic_jsonl(root / FILE, output)
+    source_hashes = constructor_source_hashes()
     report = {"schema": SCHEMA, "source": source, "decisions": len(output),
               "constructed": states["constructed"], "requires_review": states["requires_review"],
               "review_reasons": dict(sorted(reasons.items())),
               "coverage": dict(sorted(coverage.items())),
               "file_sha256": digest(root / FILE),
-              "constructor_sha256": digest(Path(__file__).with_name("thinking.py"))}
+              "constructor_sha256": source_hashes["thinking.py"],
+              "constructor_source_sha256": source_hashes}
     _atomic_json(root / MANIFEST, report)
     return report
 

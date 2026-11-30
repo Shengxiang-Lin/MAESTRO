@@ -1,9 +1,13 @@
 """Stage-owned Thinking retains action identity and rejects incomplete joins."""
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from environment.supervision.publication import verify_rows, publish_unified, FILE, MANIFEST, VIEW
+from environment.supervision.publication import (
+    verify_rows, publish_stage, publish_unified, FILE, MANIFEST, VIEW,
+    CONSTRUCTOR_FILES, constructor_source_hashes,
+)
 from environment.supervision.thinking import construct
 from environment.tests.test_decision_thinking import example
 from environment.untrusted.storage import _atomic_json, _atomic_jsonl
@@ -11,6 +15,25 @@ from environment.data_export.source_io import digest
 
 
 class StageThinkingPublicationTests(unittest.TestCase):
+    def test_constructor_manifest_records_every_split_source(self):
+        from environment.supervision import thinking
+
+        expected = {
+            "thinking.py", "thinking_context.py", "thinking_relations.py",
+            "thinking_witnesses.py", "thinking_progress.py",
+        }
+        self.assertEqual(set(CONSTRUCTOR_FILES), expected)
+        hashes = constructor_source_hashes()
+        self.assertEqual(hashes, {
+            name: digest(Path(thinking.__file__).with_name(name)) for name in expected
+        })
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            result = publish_stage(root, [], [], [], [], source="clean", progress=False)
+            self.assertEqual(result["constructor_source_sha256"], hashes)
+            self.assertEqual(result["constructor_sha256"], hashes["thinking.py"])
+            self.assertEqual(json.loads((root / MANIFEST).read_text()), result)
+
     def test_identity_and_review_status(self):
         row, label, snap = example()
         item = construct(row, label, snap)
