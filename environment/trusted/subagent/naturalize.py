@@ -9,8 +9,7 @@ from pathlib import Path
 from tqdm.auto import tqdm
 
 from environment.authoring.clients import review_clients
-from environment.persistence import write_json_atomic as _write_json
-from environment.generate_question.stages import read_jsonl
+from environment.persistence import read_jsonl, write_json_atomic as _write_json
 from .reporting import author_critic_report
 from environment.streaming import (
     OrderedJournal, StreamingError, file_digest, output_lock,

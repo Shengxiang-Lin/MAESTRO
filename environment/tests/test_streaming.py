@@ -17,6 +17,41 @@ from environment.streaming import (
 
 
 class StreamingTests(unittest.TestCase):
+    def test_shared_jsonl_reader_limit_and_strict_objects(self):
+        from environment.persistence import read_jsonl
+        from environment.generate_question.stages import read_jsonl as question_read
+        from environment.data_export.source_io import read_jsonl as export_read
+        from environment.trusted.main.generate_turns import read_jsonl as main_read
+        from environment.trusted.subagent.naturalize import read_jsonl as subagent_read
+
+        for reader in (question_read, export_read, main_read, subagent_read):
+            self.assertIs(reader, read_jsonl)
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "records.jsonl"
+            with self.assertRaises(FileNotFoundError):
+                read_jsonl(path)
+            path.write_bytes('{"name":"证据"}\r\n\n{"count":2}\nnot-json\n'.encode())
+            self.assertEqual(read_jsonl(path, limit=0), [])
+            self.assertEqual(read_jsonl(path, limit=1), [{"name": "证据"}])
+            self.assertEqual(read_jsonl(path, limit=2, progress=True),
+                             [{"name": "证据"}, {"count": 2}])
+            with self.assertRaisesRegex(ValueError, r":4: invalid_json"):
+                read_jsonl(path)
+            for bad in (True, -1, 1.5):
+                with self.assertRaisesRegex(ValueError, "jsonl_limit"):
+                    read_jsonl(path, limit=bad)
+            for row in (b"null", b"[]", b"1", b'"text"'):
+                path.write_bytes(b"\n" + row + b"\n")
+                with self.assertRaisesRegex(ValueError, r":2: expected_json_object"):
+                    read_jsonl(path)
+            path.write_bytes(b'{}\n\xff\n')
+            with self.assertRaisesRegex(ValueError, r":2: invalid_utf8"):
+                read_jsonl(path)
+            path.write_bytes(b"\n  \r\n")
+            self.assertEqual(read_jsonl(path), [])
+            path.write_bytes(b'{"last": true}')
+            self.assertEqual(read_jsonl(path), [{"last": True}])
+
     def test_shared_publication_keeps_existing_byte_formats(self):
         from environment.persistence import (
             file_digest, write_json_atomic, write_jsonl_atomic,

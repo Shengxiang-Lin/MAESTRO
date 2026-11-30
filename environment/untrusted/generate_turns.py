@@ -34,18 +34,11 @@ from .output_layout import production_summary
 from .inspection.publication_guard import review_turn_surface
 from .storage import _atomic_json, _atomic_jsonl
 from environment.input_validation import require_input_files
-from environment.persistence import file_digest as _hash_file
+from environment.persistence import file_digest as _hash_file, read_jsonl
 from .scenario.candidate_exploration import expand_all_rounds
 from .scenario.single_turn_selection import select_single_turn_candidates, capacity_report
 from .scenario.round_sampling import select_feedback_rounds
 from environment.untrusted.inspection.evidence_affordances import analyze_scene_evidence_affordances
-
-
-def _jsonl(path: Path) -> list[dict]:
-    if not path.is_file():
-        raise FileNotFoundError(str(path))
-    return [json.loads(row) for row in path.read_text(encoding="utf-8").splitlines()
-            if row.strip()]
 
 
 # Evidence simulation is CPU-bound; threads do not parallelize Python replay under
@@ -384,15 +377,15 @@ def generate_turns(
         "clean_reference_mode": "reviewed_trusted",
     }
     signature = _signature(paths, settings)
-    scenes = _jsonl(paths[0])[:max_scenes]
-    trusted_reports = _jsonl(paths[1])
+    scenes = read_jsonl(paths[0])[:max_scenes]
+    trusted_reports = read_jsonl(paths[1])
     rows_by_scene = defaultdict(list)
     for row in trusted_reports:
         rows_by_scene[row["scene_task_id"]].append(row)
     # Independently recompile Stage-1/2 evidence and DAG, then verify that
     # every supplied Trusted Clean Reference preserves its actual returned
     # reports and legal task waves. Never substitute a template episode.
-    external_rows = _jsonl(paths[2])
+    external_rows = read_jsonl(paths[2])
     external_clean = {row["task_id"]: row for row in external_rows}
     if len(external_clean) != len(external_rows):
         raise ValueError("untrusted_duplicate_external_clean_reference")

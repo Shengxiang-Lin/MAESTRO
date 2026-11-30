@@ -1,4 +1,4 @@
-"""Shared byte-stable file hashing and atomic JSON/JSONL publication.
+"""Shared JSONL reading, byte-stable hashing and atomic publication.
 
 Durable ordered-stream checkpoints retain their separate fsync protocol.
 These helpers publish by same-directory replacement; callers own writer
@@ -10,6 +10,50 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+
+from tqdm.auto import tqdm
+
+
+def read_jsonl(
+    path: Path, *, limit: int | None = None, progress: bool = False,
+    desc: str | None = None,
+) -> list[dict]:
+    """Read UTF-8 JSON objects line by line, with optional byte progress.
+
+    Blank lines are ignored. A limit counts records, not physical lines;
+    no further records are parsed after the limit is reached.
+    """
+    path = Path(path)
+    if not path.is_file():
+        raise FileNotFoundError(path)
+    if limit is not None and (type(limit) is not int or limit < 0):
+        raise ValueError("jsonl_limit_must_be_nonnegative_integer")
+    if limit == 0:
+        return []
+    rows = []
+    with path.open("rb") as handle, tqdm(
+        total=path.stat().st_size, desc=desc or f"Read {path.name}",
+        unit="B", unit_scale=True, unit_divisor=1024,
+        disable=not progress, mininterval=0.5, leave=False,
+    ) as bar:
+        for number, raw in enumerate(handle, 1):
+            bar.update(len(raw))
+            try:
+                line = raw.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise ValueError(f"{path}:{number}: invalid_utf8") from exc
+            if not line.strip():
+                continue
+            try:
+                item = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"{path}:{number}: invalid_json") from exc
+            if not isinstance(item, dict):
+                raise ValueError(f"{path}:{number}: expected_json_object")
+            rows.append(item)
+            if limit is not None and len(rows) >= limit:
+                break
+    return rows
 
 
 def file_digest(path: Path) -> str:
