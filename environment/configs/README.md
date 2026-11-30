@@ -156,3 +156,15 @@ python -m environment.maintenance.revalidate_pilot --input-dir "$ROOT/unified"
 This validates recorded file hashes and reconstructs snapshots from the actual
 received history and archived bindings. It does not re-review actions or replay
 new reward semantics. Use a fresh production batch for changed code signatures.
+
+For canonical production batches, run the read-only integrity and target gate:
+
+```bash
+python -m environment.maintenance.validate_batch --batch-dir "$ROOT" --questions 500 --target 10000
+```
+
+Use `--questions 50 --target 250` for the real-model Pilot. The gate rejects
+shortfalls even when the generator exits normally, missing scenario coverage,
+nonreviewed actions, reward/snapshot gaps and publication leaks. Thinking
+requires_review rows are reported separately and must not become positive
+Thinking targets. Passing the gate does not certify semantic reasoning quality.
