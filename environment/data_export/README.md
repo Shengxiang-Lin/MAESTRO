@@ -321,3 +321,15 @@ Action targets. Resume checks the input manifest, selection and prompt
 contract. No training splits, ratio sampling or tokenization occur here.
 The original unified dataset stays immutable. Model judgments still require
 manual quality checks before full generation.
+
+### Identical observable prompts
+
+The canonical export's `--strict-conflicts` rejects identical full O1 prompts
+with distinct executable action contracts (exact `action` and `params` JSON,
+including task order, instructions, contexts, models and tools). Different
+`reasoning` text alone is reported by `reasoning_only_variant_groups` and does
+not block export. The historical `conflicting_prompt_groups` count still
+reports all full-reference differences; `action_contract_conflict_groups`
+is the stricter export gate. No rows are removed, no semantic equivalence of
+paraphrased task instructions is assumed, and this distinction is not a new
+reasoning-quality judgment. Training-specific deduplication remains separate.

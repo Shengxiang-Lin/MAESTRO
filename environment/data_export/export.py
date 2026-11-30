@@ -458,8 +458,10 @@ def export_dataset(
     # Metadata only: never modify policy prompts or expert reference actions.
     pairs = annotate_and_pair(cases, decisions)
     quality = audit_dataset(cases, decisions, labels, progress=progress)
-    if strict_conflicts and quality["conflicting_prompt_groups"]:
-        raise ValueError("conflicting_labels_for_identical_prompt")
+    if strict_conflicts and quality["action_contract_conflict_groups"]:
+        raise ValueError("conflicting_labels_for_identical_prompt:"
+                         + json.dumps(quality["action_contract_conflict_examples"],
+                                      ensure_ascii=False))
     if output_dir.exists() and any(output_dir.iterdir()):
         if not overwrite:
             raise FileExistsError("dataset_output_exists_use_new_dir_or_explicit_overwrite")
