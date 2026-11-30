@@ -33,7 +33,7 @@ from .output_layout import production_summary
 from .inspection.publication_guard import review_turn_surface
 from .storage import _atomic_json, _atomic_jsonl
 from .scenario.candidate_exploration import expand_all_rounds
-from .scenario.single_turn_selection import select_single_turn_candidates
+from .scenario.single_turn_selection import select_single_turn_candidates, capacity_report
 from .scenario.round_sampling import select_feedback_rounds
 from environment.untrusted.inspection.evidence_affordances import analyze_scene_evidence_affordances
 
@@ -616,11 +616,12 @@ def generate_turns(
             "main": "main_action_reviews",
         }.get(stage)
         units = planned if subset is None else subset
-        pending = [p for p in units if saved(directory, p) is None]
+        pending = []
         counts = Counter()
         for plan in units:
             existing = saved(directory, plan)
             if existing is None:
+                pending.append(plan)
                 continue
             counts["saved_rounds"] += 1
             if stage == "simulation":
@@ -801,12 +802,18 @@ def generate_turns(
     # and an explicit private selection ledger, including failures.
     selected_indices, selection_rows, selection_stats = (
         select_single_turn_candidates(
-            planned, [saved(stage_a, plan) for plan in planned],
+            planned, (saved(stage_a, plan) for plan in planned),
             target_main_turns=target_main_turns,
             max_selected_per_round=max_selected_per_round,
             seed=seed,
         )
     )
+    pre_review_capacity = selection_stats["capacity"]
+    _atomic_json(output / "capacity.json", {"phase": "before_review", **pre_review_capacity})
+    if not no_progress:
+        tqdm.write(f"Visible candidate capacity: {pre_review_capacity['capped_capacity']} | "
+                   f"target={target_main_turns} | structural gap={pre_review_capacity['structural_target_gap']}")
+
     def report_count(data: dict) -> int:
         audit = (data or {}).get("private_audit") or {}
         return len(audit.get("subagent_report_reviews", []))
@@ -883,14 +890,23 @@ def generate_turns(
             )
         write(journal, plan, data)
 
+    # Cache only committed final-wave outcomes, not pending checkpoints.
+    # A candidate is reviewed at most once; every restart rebuilds the cache
+    # from the signed journals.
+    publication_cache = {}
+
     def published_decision(index: int) -> bool:
+        if index in publication_cache:
+            return publication_cache[index]
         current = saved(journal, by_index[index])
-        return (
+        accepted = (
             current is not None
             and current.get("status") == "single_turn_accepted"
             and len(current.get("turns", [])) == 1
             and not any(review_turn_surface(turn) for turn in current["turns"])
         )
+        publication_cache[index] = accepted
+        return accepted
 
     # Review selected single-turn candidates and backfill failed reviews
     # with distinct, already executed 4A public-witness candidates.
@@ -1077,6 +1093,14 @@ def generate_turns(
         _atomic_jsonl(output / "private" / "diagnostics" / "candidate_selection.jsonl",
                       selection_rows)
     counts_summary = _publish(output, planned, base, diagnostics=diagnostics)
+    accepted_indices = {i for i in attempted if published_decision(i)}
+    if len(accepted_indices) != counts_summary["main_training_turns"]:
+        raise ValueError("capacity_publication_count_mismatch")
+    selection_stats["capacity"] = capacity_report(
+        selection_rows, target=target_main_turns, per_round_cap=max_selected_per_round,
+        attempted=attempted, accepted=accepted_indices,
+    )
+    _atomic_json(output / "capacity.json", {"phase": "after_review", **selection_stats["capacity"]})
     published_rows = [
         row for row in selection_rows
         if row.get("candidate_index") in attempted
