@@ -1,17 +1,16 @@
-"""Offline Untrusted feedback/Main review: review execution reports first, then Main actions.
+"""Review Untrusted execution reports before reviewing Main actions.
 
-4A freezes evidence requests, immutable actual Attempt traces, batch ordering,
-and a public-history-grounded deterministic reference schedule. 4B may change
-only report language. 4C sees ONLY the finalized report history and prior Main
-actions, never the private Attempt ledger or Gold. Evidence-bound assignments
-remain constant in scope/tools but can reuse the newly authored public context.
+Evidence simulation freezes requests, actual Attempt traces and batch ordering.
+Report review changes only language. Main authoring uses finalized public
+history and prior actions, never private Attempt data or Gold as evidence.
+Evidence-bound assignments keep their scope and tools while using the final
+public context.
 """
 from __future__ import annotations
 
 from copy import deepcopy
 from hashlib import sha256
 import json
-from typing import Callable
 
 from environment.trusted.main.action_author import (
     _assignment, action_issues, proposed_template_action,
@@ -423,6 +422,22 @@ def _replay_final_witness(scene, episode, audit, *, selected_realization, model_
     return states, witness, accessibility
 
 
+def _restore_main_checkpoint(saved_actions, *, ordinal, round_number, kind, prompt_sha256):
+    """Read the reviewed action/status for the exact current public prompt."""
+    if ordinal > len(saved_actions):
+        return None
+    cached = saved_actions[ordinal - 1]
+    if cached is None:
+        return None
+    if (cached.get("ordinal") != ordinal
+            or cached.get("round") != round_number
+            or cached.get("kind") != kind
+            or cached.get("prompt_sha256") != prompt_sha256):
+        failure = "dispatch" if kind == "delegate" else "completion"
+        raise ValueError(f"untrusted_main_checkpoint_{failure}_drift")
+    return deepcopy(cached["action"]), deepcopy(cached["authoring"])
+
+
 def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                        author=None, critic=None,
                        max_revisions: int = 2,
@@ -433,7 +448,7 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                        on_main_checkpoint=None) -> tuple[dict, list[dict], dict]:
     """4C writes all Main turns after 4B has completed, from public history."""
     episode, audit = deepcopy(episode), deepcopy(audit)
-    # Trusted Trusted Main prefix reports may still contain synthetic Macro /
+    # Trusted Main prefix reports may still contain synthetic Macro /
     # primitive IDs. Normalize their public PROSE before building either
     # Main's O1 prompt or the emitted SFT subtask_history. Never alter the
     # underlying WorkProduct / source provenance in the private ledger.
@@ -447,11 +462,9 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
             sanitize_public_report(report) for report in report_list
         ]
     fork = audit["branch_round"]
-    from .scenario.single_turn_selection import (
-        current_public_witness, admissible_realization, joint_accessibility,
-    )
+    from .scenario.single_turn_selection import current_public_witness
     from .scenario.observable_scenarios import classify_observable_scenario
-    # Lock the actual 4A classification, not its construction hint.
+    # Lock the actual fault simulation classification, not its construction hint.
     initial_issues, initial_conflicts = current_public_witness(audit, fork)
     selected_realization = classify_observable_scenario(initial_issues, initial_conflicts)
     audit["selected_realization"] = selected_realization
@@ -459,7 +472,6 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
     tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
     catalog = source_catalog(scene)
     entries, latest, turns, reviews = [], {}, [], []
-    latest_rounds, latest_versions, latest_parent_versions = {}, {}, {}
     saved_actions = list(resume_actions or [])
     expected_actions = sum(
         step["attempt"] >= fork and step["action"] in {
@@ -479,6 +491,9 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                 max_attempts=max_rounds, sub_model=sub_model,
                 model_alias=model_alias,
             )
+            kind = "delegate" if step["action"] == "delegate_task" else "complete"
+            ordinal = len(reviews) + 1
+            prompt_sha256 = sha256(prompt.encode("utf-8")).hexdigest()
             if step["action"] == "delegate_task":
                 if (uses_task_aware_supervision(scene)
                         and audit.get("execution_outcome") == "single_turn_planned"):
@@ -652,18 +667,12 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                                  if issue.split(":", 1)[0] in hints else "")
                         for issue in problems
                     ]
-                cached = (saved_actions[len(reviews)]
-                          if len(reviews) < len(saved_actions) else None)
+                cached = _restore_main_checkpoint(
+                    saved_actions, ordinal=ordinal, round_number=round_number,
+                    kind=kind, prompt_sha256=prompt_sha256,
+                )
                 if cached is not None:
-                    if (cached.get("ordinal") != len(reviews) + 1
-                            or cached.get("round") != round_number
-                            or cached.get("kind") != "delegate"
-                            or cached.get("prompt_sha256") != sha256(
-                                prompt.encode("utf-8")
-                            ).hexdigest()):
-                        raise ValueError("untrusted_main_checkpoint_dispatch_drift")
-                    action = deepcopy(cached["action"])
-                    status = deepcopy(cached["authoring"])
+                    action, status = cached
                 else:
                     action, status = author_delegate_action(
                         assignments=assignments, prompt=author_prompt,
@@ -696,18 +705,12 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                     )
             else:
                 expected = _completion_from_visible(step, latest, scene)
-                cached = (saved_actions[len(reviews)]
-                          if len(reviews) < len(saved_actions) else None)
+                cached = _restore_main_checkpoint(
+                    saved_actions, ordinal=ordinal, round_number=round_number,
+                    kind=kind, prompt_sha256=prompt_sha256,
+                )
                 if cached is not None:
-                    if (cached.get("ordinal") != len(reviews) + 1
-                            or cached.get("round") != round_number
-                            or cached.get("kind") != "complete"
-                            or cached.get("prompt_sha256") != sha256(
-                                prompt.encode("utf-8")
-                            ).hexdigest()):
-                        raise ValueError("untrusted_main_checkpoint_completion_drift")
-                    action = deepcopy(cached["action"])
-                    status = deepcopy(cached["authoring"])
+                    action, status = cached
                 else:
                     action, status = author_complete_action(
                         template=expected, prompt=prompt,
@@ -720,20 +723,16 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                     )
             if cached is None and on_main_checkpoint is not None:
                 on_main_checkpoint({
-                    "ordinal": len(reviews) + 1,
+                    "ordinal": ordinal,
                     "round": round_number,
-                    "kind": ("delegate" if step["action"] == "delegate_task"
-                             else "complete"),
-                    "prompt_sha256": sha256(
-                        prompt.encode("utf-8")
-                    ).hexdigest(),
+                    "kind": kind,
+                    "prompt_sha256": prompt_sha256,
                     "action": deepcopy(action),
                     "authoring": deepcopy(status),
                 })
             reviews.append({
                 "round": round_number,
-                "kind": ("delegate" if step["action"] == "delegate_task"
-                         else "complete"),
+                "kind": kind,
                 "authoring": deepcopy(status),
             })
             if on_main is not None:
@@ -780,19 +779,8 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                    [d["execution_binding"]["macro_task_id"]
                     for d in plans[round_number]["dispatch"]])
             returned = step["result"]["subtask_results"]
-            before_versions = dict(latest_versions)
             for tid, report in zip(ids, returned):
                 latest[tid] = report
-                latest_rounds[tid] = round_number
-                latest_versions[tid] = latest_versions.get(tid, 0) + 1
-                if all(parent in before_versions for parent in tasks[tid]["depends_on"]):
-                    latest_parent_versions[tid] = {
-                        parent: before_versions[parent] for parent in tasks[tid]["depends_on"]
-                    }
-                else:
-                    # Unreported internal execution cannot prove that two
-                    # publicly delegated queries used identical input versions.
-                    latest_parent_versions.pop(tid, None)
             entries.append(_history_batch(round_number, returned))
     execution_outcome = audit["execution_outcome"]
     had_report_fallback = any(
