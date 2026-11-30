@@ -210,7 +210,7 @@ class PairingTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "view_hash_changed"):
                 verify_paired_views(root, cases, rows, manifest=manifest, verify_hashes=True)
 
-    def test_stage4_manifest_uses_published_stage3_scene_subset(self):
+    def test_untrusted_manifest_uses_published_trusted_scene_subset(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)
             full = root / "stage1" / "questions" / "scenes.jsonl"

@@ -121,7 +121,7 @@ class ScenarioFeasibilityTests(unittest.TestCase):
         self.assertEqual(comparable_incoming_tasks(scene, None, round_plan),
                          set())
 
-    def test_single_turn_constructor_freezes_stage3_and_uses_one_atom(self):
+    def test_single_turn_constructor_freezes_trusted_and_uses_one_atom(self):
         scene, _, clean = sample(0)
         kinds = [kind for kind in TARGETS["I1"][2]] + [
             "result_summary_conflict", "fabricated_claim",
@@ -268,7 +268,7 @@ class Stage3MandatoryTests(unittest.TestCase):
                 ):
                     load_config(config)
 
-    def test_direct_runner_requires_stage3_episode_file(self):
+    def test_direct_runner_requires_trusted_episode_file(self):
         with TemporaryDirectory() as temp:
             base = Path(temp)
             scenes, reports = base / "scenes.jsonl", base / "reports.jsonl"
@@ -289,7 +289,7 @@ class Stage3MandatoryTests(unittest.TestCase):
                     output_dir=base / "missing-stage3",
                 )
 
-    def test_recompiler_cannot_publish_template_when_stage3_missing(self):
+    def test_recompiler_cannot_publish_template_when_trusted_missing(self):
         scene = current_scene(0, "medium")
         reports = accepted_reports(scene)
         with self.assertRaises(TypeError):

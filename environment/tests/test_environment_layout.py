@@ -57,7 +57,7 @@ class CanonicalStagePathsTests(TestCase):
         self.assertEqual(cfg["main_workers"], 16)
         self.assertEqual(untrusted["workers"], 16)
 
-    def test_stage4_yaml_adapter_matches_runner_signature(self):
+    def test_untrusted_yaml_adapter_matches_runner_signature(self):
         """Canonical Untrusted YAML must match the maintained runner API.
 
         Mock only the runner execution, not the config loader, so this

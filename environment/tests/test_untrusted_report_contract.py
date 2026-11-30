@@ -642,7 +642,7 @@ class StructuredFactSpineTests(unittest.TestCase):
             ),
         )
 
-    def test_natural_stage2_ids_do_not_infer_hidden_or_negated_claims(self):
+    def test_natural_subagent_ids_do_not_infer_hidden_or_negated_claims(self):
         from environment.untrusted.inspection.visible_claim_extraction import (
             extract_visible_claims,
         )

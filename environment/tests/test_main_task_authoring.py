@@ -1,4 +1,4 @@
-"""Regression tests: Stage 3 writes task prose but never schedules new work."""
+"""Regression tests: Trusted Main writes task prose but never schedules new work."""
 from __future__ import annotations
 
 from copy import deepcopy
@@ -189,7 +189,7 @@ class CriticDispatchBoundaryTests(unittest.TestCase):
         self.assertEqual(status["status"], "failed")
         self.assertEqual(critic.calls, 1)
 
-    def test_stage3_delegate_prompt_returns_to_stable_o1_scope(self):
+    def test_trusted_delegate_prompt_returns_to_stable_o1_scope(self):
         """Avoid the v3 instruction inflation and primed boilerplate."""
         prompt = TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM
         self.assertIn("an actionable request", prompt)
@@ -207,7 +207,7 @@ class CriticDispatchBoundaryTests(unittest.TestCase):
         self.assertNotIn("fixed", prompt.casefold())
         self.assertNotIn("frozen", prompt.casefold())
 
-    def test_stage3_completion_review_improvements_are_retained(self):
+    def test_trusted_completion_review_improvements_are_retained(self):
         """Prompt rollback must NOT roll back P1 or Completion review."""
         from environment.trusted.main.action_author import (
             _COMPLETE_CRITIC_SYSTEM, author_complete_action,

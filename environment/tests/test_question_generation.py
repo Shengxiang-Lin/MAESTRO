@@ -60,7 +60,7 @@ class Stage1GeneratorTests(unittest.TestCase):
             self.assertEqual(len(zipped_graph.edges), 3)
             self.assertTrue(zipped_graph.input_file.endswith(".zip"))
 
-    def test_all_stage1_relative_imports_resolve_after_cleanup(self):
+    def test_all_question_relative_imports_resolve_after_cleanup(self):
         """Catch dormant legacy imports, not only imports reached by a pilot."""
         import ast
         from pathlib import Path
@@ -336,7 +336,7 @@ class Stage1GeneratorTests(unittest.TestCase):
         self.assertEqual(rebuilt["macro_graph"]["macro_task_count"],
                          MAX_MACRO_TASKS)
 
-    def test_world_gold_replay_necessity_and_stage2(self):
+    def test_world_gold_replay_necessity_and_subagent(self):
         from environment.generate_question.planning.task_plan import make_spec, validate_spec
         from environment.generate_question.authoring.question import reference_question, guard_question
         from environment.generate_question.auditing.quality import (

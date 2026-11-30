@@ -905,7 +905,7 @@ class MainTurnDatasetTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "scene_manifest_hash_mismatch"):
                 settings_for(compact_path, scenes, "trusted")
 
-    def test_stage3_max_scenes_selects_from_reviewed_subagent_not_stage1_prefix(self):
+    def test_trusted_max_scenes_selects_from_reviewed_subagent_not_question_prefix(self):
         """Stage-2 failures do not consume max_scenes or Stage-3 attempts."""
         scenes = [fixture(i) for i in (0, 1, 2, 3, 4)]
         # Source order: no reports, complete, partial, complete, complete.
@@ -968,7 +968,7 @@ class MainTurnDatasetTests(unittest.TestCase):
                              first["main_training_turns"])
             self.assertEqual(resumed["rejected_scenes"], 0)
 
-    def test_stage3_filters_unreviewed_reports_and_rejects_duplicate_macros(self):
+    def test_trusted_filters_unreviewed_reports_and_rejects_duplicate_macros(self):
         from environment.trusted.main.generate_turns import (
             _select_reviewed_subagent_scenes,
         )
@@ -994,7 +994,7 @@ class MainTurnDatasetTests(unittest.TestCase):
                 max_scenes=1,
             )
 
-    def test_stage3_refuses_empty_reviewed_subagent_bank(self):
+    def test_trusted_refuses_empty_reviewed_subagent_bank(self):
         scene = fixture(7)
         with TemporaryDirectory() as td:
             root = Path(td)
@@ -1014,7 +1014,7 @@ class MainTurnDatasetTests(unittest.TestCase):
                 )
             self.assertFalse(out.exists())
 
-    def test_stage3_live_progress_counts_and_resume(self):
+    def test_trusted_live_progress_counts_and_resume(self):
         """Scene-level totals and SFT turn counts stay correct on restart."""
         from unittest.mock import patch
 
@@ -1359,7 +1359,7 @@ class MainTurnDatasetTests(unittest.TestCase):
                 (root / "serial" / "main_turns.jsonl").read_bytes(),
             )
 
-    def test_parallel_selection_skips_stage2_incomplete_scenes(self):
+    def test_parallel_selection_skips_subagent_incomplete_scenes(self):
         scenes = [fixture(i) for i in (25, 26, 27)]
         with TemporaryDirectory() as td:
             root = Path(td)

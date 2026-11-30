@@ -671,7 +671,7 @@ class ReportingUnitTests(unittest.TestCase):
                               status["failures"][0]["errors"])
                 self.assertEqual(len(critic.calls), 0)
 
-    def test_stage2_operator_style_report_is_normalized_before_review(self):
+    def test_subagent_operator_style_report_is_normalized_before_review(self):
         """Real local-Qwen failure: natural findings mixed with SQL-like verbs."""
         record = realize_scene(scene(42, "medium"))["macro_tasks"][0]
 
@@ -1124,7 +1124,7 @@ class ReportingUnitTests(unittest.TestCase):
         self.assertEqual(reviewed["finish_result"]["result"], str(numeric))
         self.assertEqual(reviewed["answer"], record["answer"])
 
-    def test_task_plan_preserves_stage1_observation_descriptions(self):
+    def test_task_plan_preserves_question_observation_descriptions(self):
         source_scene = scene(0, "medium")
         source = source_scene["world"]["sources"]
         self.assertTrue(any(
@@ -1274,7 +1274,7 @@ class ReportingUnitTests(unittest.TestCase):
             for issue in _guard(invented, contract)
         ))
 
-    def test_clean_stage2_success_language_is_allowed_but_tool_fiction_is_not(self):
+    def test_clean_subagent_success_language_is_allowed_but_tool_fiction_is_not(self):
         """Real O1 traces use positive self-assessment without needing a template."""
         from environment.trusted.subagent.reporting import (
             _guard, _teacher_contract, _o1_answer_requirements,
@@ -1334,7 +1334,7 @@ class ReportingUnitTests(unittest.TestCase):
         self.assertIn("Do not fail a report merely",
                       SUBAGENT_REPORT_CRITIC_SYSTEM)
 
-    def test_stage3_receives_o1_answer_and_trace(self):
+    def test_trusted_receives_o1_answer_and_trace(self):
         from environment.trusted.main.trajectory_builder import _main_report
         record = realize_scene(scene(0, "medium"))["macro_tasks"][0]
         class GroundedAuthor:
