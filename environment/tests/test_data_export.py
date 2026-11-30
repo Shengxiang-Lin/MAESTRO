@@ -303,10 +303,6 @@ class BatchCLIContractTests(unittest.TestCase):
             ])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class CompactCaseReferenceTests(unittest.TestCase):
     def test_resolve_link_without_copy_and_reject_mismatch(self):
         from environment.data_export.cases import (
@@ -341,3 +337,6 @@ class CompactCaseReferenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid_clean_link"):
             validate_case_references([owner, {**fault, "clean": owner["clean"]}],
                                      layout=CASE_LAYOUT)
+
+if __name__ == "__main__":
+    unittest.main()

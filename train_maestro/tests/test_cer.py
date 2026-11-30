@@ -225,6 +225,21 @@ class CERTests(unittest.TestCase):
         view=bind_reports(scene,case,decision)
         self.assertEqual(view["locations"],{"m":(1,1)})
         self.assertNotIn("999",str(view["reports"]))
+        # New compact fault Cases must reconstruct exactly the historical
+        # public evidence view; the later trusted result remains invisible.
+        from environment.data_export.cases import index_clean_cases, with_clean_episode
+        episode = {**case["clean"], "task_id": "s", "question": "Question",
+                   "clean_reference_id": "r"}
+        owner = {"case_id": "clean:s", "scene_id": "s", "kind": "clean",
+                 "question": "Question", "clean_reference_id": "r", "clean": episode}
+        compact = {"case_id": "fault:s", "scene_id": "s", "kind": "fault_injected",
+                   "question": "Question", "clean_reference_id": "r",
+                   "clean_case_id": "clean:s",
+                   "untrusted": {"episode": {"trajectory": [step(1, raw)]}}}
+        resolved = with_clean_episode(compact, index_clean_cases([owner, compact]))
+        self.assertEqual(bind_reports(scene, resolved, decision), view)
+        self.assertEqual(bind_reports(scene, resolved, {**decision, "source": "untrusted"}), view)
+        self.assertNotIn("999", str(bind_reports(scene, resolved, decision)))
         bad_history=history.replace('25','26')
         decision["visible_state"]["subtask_history"]=bad_history
         decision["prompt"][0]["content"]="Question\n"+bad_history
