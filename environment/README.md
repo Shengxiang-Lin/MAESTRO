@@ -47,6 +47,9 @@ environment/
     main/                # frozen dispatch, reviewed clean Main Episodes
   untrusted/             # one atomic fault, observable issue, next Main action
   authoring/clients.py   # shared LLM Author/Critic client construction
+  persistence.py         # strict JSONL reader, file hashes, atomic publication
+  streaming.py           # durable ordered generation journals
+  supervision/          # decision labels and structured Thinking
   data_export/           # clean/fault decision views + same-round pairs
 ```
 
@@ -111,6 +114,16 @@ Only the current dataset contract is supported. Use a fresh batch root.
 Trusted Main and Untrusted each publish a compact Thinking sidecar after reviewed decisions. Unified Export joins them by decision ID and verifies exact prompt/action hashes. Stage 1/Stage 2 sample selection belongs in train_maestro. The 10,000 target is a reviewed next-decision budget, not guaranteed yield; inspect the published gap and scenario coverage before training.
 
 ## Validation
+
+Run the regression suite from the repository root:
+
+```bash
+python -m unittest discover -s environment/tests -p 'test_*.py' -v
+```
+
+Shared JSONL inputs require one UTF-8 JSON object per nonblank line.
+Malformed records report the file and physical line number. Readers support
+record limits and optional byte-based progress without a pre-counting pass.
 
 Use the current, read-only quality tools:
 

@@ -16,9 +16,8 @@ from threading import current_thread
 
 from tqdm import tqdm
 
-from environment.generate_question.stages import read_jsonl
 from environment.persistence import (
-    file_digest as _digest, write_json_atomic as _dump_json,
+    read_jsonl, file_digest as _digest, write_json_atomic as _dump_json,
     write_jsonl_atomic as _write_jsonl,
 )
 from .trajectory_builder import build_episode

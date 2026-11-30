@@ -9,6 +9,14 @@ on:
       - "environment/trusted/main/**"
       - "environment/untrusted/**"
       - "environment/data_export/**"
+      - "environment/persistence.py"
+      - "environment/streaming.py"
+      - "environment/authoring/**"
+      - "environment/supervision/**"
+      - "environment/decision_supervision.py"
+      - "environment/input_validation.py"
+      - "environment/identifiers.py"
+      - "environment/generate_question/authoring/backend.py"
   workflow_dispatch:
 
 permissions:

@@ -13,7 +13,9 @@ from pathlib import Path
 from tqdm.auto import tqdm
 
 from environment.schema import normalize_label
-from environment.persistence import write_json_atomic as _json, write_jsonl_atomic as _jsonl
+from environment.persistence import (
+    read_jsonl, write_json_atomic as _json, write_jsonl_atomic as _jsonl,
+)
 from environment.generate_question.authoring.question import naturalize_one, reference_question
 from environment.generate_question.auditing.quality import compile_and_validate, validate_replay
 from environment.streaming import (
@@ -159,34 +161,6 @@ def _parallel_ordered(items, job, *, workers: int, desc: str,
                 results[futures[future]] = future.result()
                 bar.update(1)
     return results
-
-
-def read_jsonl(path: Path, *, limit: int | None = None) -> list[dict]:
-    if not path.is_file():
-        raise FileNotFoundError(
-            f"Input file does not exist: {path}. "
-            "Check the directory of this command's --scenes argument. "
-            "For generation, you can instead pass "
-            "'--mmqa data/world-source/MultiModalQA/MMQA_train.jsonl.gz' "
-            "if the file exists, or locate a scene bank using "
-            "'find environment environment -name scenes.jsonl -type f'."
-        )
-    entries = []
-    with path.open("r", encoding="utf-8") as reader:
-        for lineno, line in enumerate(reader, 1):
-            if line.strip():
-                try:
-                    row = json.loads(line)
-                except json.JSONDecodeError as exc:
-                    raise ValueError(
-                        f"invalid JSONL at {path}:{lineno}"
-                    ) from exc
-                if not isinstance(row, dict):
-                    raise ValueError(f"non_object_JSONL at {path}:{lineno}")
-                entries.append(row)
-                if limit is not None and len(entries) >= limit:
-                    break
-    return entries
 
 
 def _out_files(output_dir: Path, *, diagnostics: bool = False) -> dict:
