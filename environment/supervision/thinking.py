@@ -18,7 +18,7 @@ from environment.trusted.main.task_contract import public_identifier_join
 from environment.untrusted.runtime.evidence_operators import align_claims
 from environment.identifiers import PUBLIC_IDENTIFIER, unknown_public_identifiers
 
-SCHEMA = "maestro.structured_decision_analysis.v3"
+SCHEMA = "maestro.structured_decision_analysis"
 OPERATION = {
     "verify_conflicting_evidence": "Verify disputed evidence",
     "retry_missing_evidence": "Retry missing evidence",

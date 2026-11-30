@@ -59,8 +59,6 @@ def verify_renderer_hash(expected_sha256: str | None,
 
 
 def settings_for(turns_path: Path, scenes_path: Path, stage: str) -> dict:
-    # Historical callers may still use the v1 four-stage source tokens.
-    stage = {"stage3": "trusted", "stage4": "untrusted"}.get(stage, stage)
     path = Path(turns_path).parent / "manifest.json"
     if not path.is_file():
         raise FileNotFoundError(path)

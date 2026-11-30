@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .source_io import digest, read_jsonl
 
-PAIR_SCHEMA = "maestro.clean_fault_decision_pair.v1"
+PAIR_SCHEMA = "maestro.counterfactual_decision_pair"
 
 LEGACY_VIEW_FILES = (
     "views/trusted_decisions.jsonl",
@@ -46,11 +46,7 @@ def annotate_and_pair(cases: list[dict], decisions: list[dict]) -> list[dict]:
         source = row.get("source")
         _require(source in {"clean", "untrusted"}, "unexpected_source")
         trust = "trusted" if source == "clean" else "untrusted"
-        # New exports use role names. Historical v1 banks preserve their
-        # serialized stage value so re-auditing does not mutate identity.
-        legacy_stage = "stage3" if source == "clean" else "stage4"
-        stage = row.get("stage", trust)
-        _require(stage in {trust, legacy_stage}, "conflicting_stage")
+        stage = trust
         for field, expected in (
             ("stage", stage), ("trust_label", trust),
             ("pair_group_id", _identity(row["scene_id"], row["decision_round"])),
@@ -108,10 +104,10 @@ def annotate_and_pair(cases: list[dict], decisions: list[dict]) -> list[dict]:
             "pair_group_id": row["pair_group_id"],
             "decision_round": number,
             "clean_reference_id": ref,
-            "stage3_case_id": baseline["case_id"],
-            "stage3_decision_id": baseline["decision_id"],
-            "stage4_case_id": row["case_id"],
-            "stage4_decision_id": row["decision_id"],
+            "trusted_case_id": baseline["case_id"],
+            "trusted_decision_id": baseline["decision_id"],
+            "untrusted_case_id": row["case_id"],
+            "untrusted_decision_id": row["decision_id"],
             "pair_type": "same_scene_round_clean_vs_faulty_feedback",
             "prompt_changed": baseline["prompt"] != row["prompt"],
             "reference_action_changed": (

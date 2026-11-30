@@ -17,7 +17,7 @@ from environment.trusted.main.action_author import (
     proposed_template_action,
 )
 from environment.trusted.main.o1_compat import (
-    source_catalog, o1_prompt_from_turn, stage3_author_context as trusted_author_context,
+    source_catalog, o1_prompt_from_turn, trusted_author_context,
 )
 from environment.trusted.main.trajectory_builder import build_episode
 from environment.tests.current_stage1 import current_scene

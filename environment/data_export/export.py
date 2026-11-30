@@ -26,8 +26,8 @@ from environment.untrusted.rewards.decision_reward_state import SCHEMA as REWARD
 from .pairing import annotate_and_pair, VIEW_FILES, PAIR_VIEW, PAIR_SCHEMA
 from .cases import CASE_LAYOUT
 
-CASE_SCHEMA = "maestro.paired_case.v1"
-DATASET_SCHEMA = "maestro.dataset.v1"
+CASE_SCHEMA = "maestro.orchestration_case"
+DATASET_SCHEMA = "maestro.orchestration_dataset"
 
 
 def _sha(value) -> str:

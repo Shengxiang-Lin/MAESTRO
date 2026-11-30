@@ -6,8 +6,8 @@ from tqdm.auto import tqdm
 from environment.trusted.main.o1_compat import o1_prompt_from_turn
 from environment.trusted.main.trajectory_builder import _answer_text
 
-DECISION_SCHEMA = "maestro.main_decision.v1"
-LABEL_SCHEMA = "maestro.decision_teacher.v1"
+DECISION_SCHEMA = "maestro.orchestration_decision"
+LABEL_SCHEMA = "maestro.decision_teacher"
 
 def _build_decisions(
     sources: list[tuple[str, list[dict], dict]],
@@ -20,7 +20,6 @@ def _build_decisions(
     identities = set()
     case_rounds = set()
     for stage, turns, settings in sources:
-        stage = {"stage3": "trusted", "stage4": "untrusted"}.get(stage, stage)
         actions = Counter()
         bar = tqdm(turns, total=len(turns), desc=f"{'Trusted' if stage == 'trusted' else 'Untrusted'} Main Decisions",
                    unit="decision", disable=not progress)
@@ -36,14 +35,13 @@ def _build_decisions(
                 if sample_id != f"{scene_id}-round-{number:02d}":
                     raise ValueError("trusted_sample_id_round_mismatch")
                 case_id = "clean:" + scene_id
-                # Immutable v1 identity prefix, not the Environment stage number.
-                decision_id = "stage3:" + sample_id
+                decision_id = "trusted:" + sample_id
                 source = "clean"
             elif stage == "untrusted":
                 case_id = turn.get("round_sample_id")
                 if not isinstance(case_id, str) or case_id not in published_cases:
                     raise ValueError("untrusted_turn_without_published_case")
-                decision_id = f"stage4:{case_id}:round:{number:02d}"
+                decision_id = f"untrusted:{case_id}:round:{number:02d}"
                 source = "untrusted"
             else:
                 raise ValueError("unknown_decision_source")

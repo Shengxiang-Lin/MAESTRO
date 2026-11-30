@@ -107,7 +107,7 @@ def _fixtures():
         "recovery": {"decision_accepted": True},
     }
     stage3 = {
-        "decision_id": "stage3:scene-1-round-02",
+        "decision_id": "trusted:scene-1-round-02",
         "scene_id": "scene-1", "case_id": "clean:scene-1",
         "source": "clean", "decision_round": 2,
         "prompt": [{"role": "user", "content": "clean input"}],
@@ -115,7 +115,7 @@ def _fixtures():
                              "params": {"answer": "2025"}},
     }
     stage4 = {
-        "decision_id": "stage4:scene-1-fork-round-02-candidate-001:round:02",
+        "decision_id": "untrusted:scene-1-fork-round-02-candidate-001:round:02",
         "scene_id": "scene-1", "case_id": faulty["case_id"],
         "source": "untrusted", "decision_round": 2,
         "prompt": [{"role": "user", "content": "faulty input"}],
@@ -142,8 +142,8 @@ class PairingTests(unittest.TestCase):
         self.assertEqual(len(pairs), 1)
         pair = pairs[0]
         self.assertEqual(pair["schema"], PAIR_SCHEMA)
-        self.assertEqual(pair["stage3_decision_id"], rows[0]["decision_id"])
-        self.assertEqual(pair["stage4_decision_id"], rows[1]["decision_id"])
+        self.assertEqual(pair["trusted_decision_id"], rows[0]["decision_id"])
+        self.assertEqual(pair["untrusted_decision_id"], rows[1]["decision_id"])
         self.assertEqual(pair["clean_reference_id"], "clean-ref-1")
         self.assertEqual(pair["decision_round"], 2)
         self.assertTrue(pair["prompt_changed"])

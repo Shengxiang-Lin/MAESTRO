@@ -24,7 +24,7 @@ from environment.trusted.subagent.public_surface import (
 
 from .o1_compat import (
     o1_prompt, o1_history, o1_prompt_from_turn, source_catalog,
-    stage3_author_context as trusted_author_context,
+    trusted_author_context,
 )
 from .action_author import (
     _assignment, action_issues, completion_issues,
@@ -70,7 +70,7 @@ def clean_reference_identity(scene: dict, reports: dict[str, dict]) -> dict:
         "clean_reference_id": "clean-" + identity[:24],
         "world_sha256": world_sha,
         "macro_graph_sha256": graph_sha,
-        "stage2_public_reports_sha256": report_sha,
+        "reviewed_subagent_reports_sha256": report_sha,
     }
 
 
