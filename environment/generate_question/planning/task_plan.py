@@ -23,12 +23,11 @@ POLICY = "single_task_plan_counterfactual_v1"
 COMPACT_CLAIMS = "compact_claims_v1"
 SALT = "maestro-single-task-plan-frozen"
 MODES = ("trace", "event", "verify")
-# Sampling policy flags only: do not create another complete generator or
-# invalidate frozen task_plan scenes that omitted these fields.
+# Sampling policies within the single maintained Task Plan generator.
 CALIBRATED = "calibrated_structural_difficulty_v1"
 BLIND_EVENTS = "eligibility_blind_event_names_v1"
 GOAL_QUESTIONS = "grounded_relation_goal_question_v1"
-MACRO_GOAL_QUESTION = "macro_goal_reference_card_v2"
+MACRO_GOAL_QUESTION = "macro_goal_reference_card"
 SEMANTIC_GOALS = "goal_constrained_yago_grounding_v1"
 SYNTHETIC_WORLD = "maestro.fictional_semantic_world.v1"
 SYNTHETIC_WITNESS = "maestro.task_plan.fictional_witness.v1"
@@ -633,7 +632,7 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
         "real_fork": copy.deepcopy(grounding["real_fork"]),
     }
     spec = {
-        "version": "maestro.problem_spec.v4",
+        "version": "maestro.problem_spec",
         "task_id": f"question-tp-{ordinal:06d}-"+digest(
             seed, ordinal, plan["mode"], hops,
             *([relation_profile] if relation_profile != "mixed_access" else []),
@@ -920,7 +919,7 @@ def validate_spec(spec: dict) -> list[str]:
             seed=spec["seed"], ordinal=spec["ordinal"],
             difficulty=None if budget is not None else spec["difficulty_target"], hops=plan["hops"],
             goal_keys=tuple(plan["goal_recipe_keys"]),
-            relation_profile=plan.get("relation_profile", "mixed_access"),
+            relation_profile=plan["relation_profile"],
             macro_task_range=budget,
         )
         if (plan["goal_recipe_keys"] != [

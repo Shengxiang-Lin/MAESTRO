@@ -17,9 +17,9 @@ from functools import lru_cache
 from urllib.parse import urlparse
 from pathlib import Path
 
-EVIDENCE_TOOL_CONTRACT_VERSION = "maestro.evidence_acquisition.o1.v2"
+EVIDENCE_TOOL_CONTRACT_VERSION = "maestro.evidence_acquisition.o1"
 LEGACY_EVIDENCE_TOOL_CONTRACT_VERSION = "maestro.evidence_acquisition.o1.v1"
-EXECUTION_TOOL_CONTRACT_VERSION = "maestro.execution_tools.o1.v3"
+EXECUTION_TOOL_CONTRACT_VERSION = "maestro.execution_tools.o1"
 
 # These are the exact Action classes registered by
 # benchmark.omnigaia.tools.build_omnigaia_tools, not invented workspace tools.

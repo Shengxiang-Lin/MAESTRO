@@ -8,7 +8,7 @@ from __future__ import annotations
 # --- exact answer-field fidelity ---
 import re
 
-QUESTION_FIDELITY_VERSION = "maestro.question_fidelity.v2"
+QUESTION_FIDELITY_VERSION = "maestro.question_fidelity"
 
 _COORDINATED_IDENTITY_OUTPUT = re.compile(
     r"\bwhich\s+(?:(?:specific|matching|identified|particular)\s+)?"

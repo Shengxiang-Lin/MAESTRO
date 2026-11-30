@@ -109,7 +109,8 @@ def audit_scene(scene: dict, *, strict: bool = True) -> dict:
             raise
         issues.append("execution_error:" + type(exc).__name__ + ":" + str(exc)[:140])
         return {"status": "invalid", "issues": issues}
-    if spec.get("macro_plan", {}).get("relation_profile"):
+    from environment.generate_question.planning.evidence_plan import JOINT_CANDIDATES
+    if spec.get("macro_plan", {}).get("relation_profile") == JOINT_CANDIDATES:
         from environment.generate_question.auditing.evidence_relations import audit_evidence_relations
         evidence_relation_audit = audit_evidence_relations(scene)
         if not evidence_relation_audit["passed"]:

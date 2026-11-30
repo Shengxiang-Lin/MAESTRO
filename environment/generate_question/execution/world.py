@@ -3,7 +3,7 @@ from __future__ import annotations
 from environment.generate_question.execution.program_ir import answer_values, evaluate_program
 from environment.generate_question.planning.spec import spec_issues
 
-WORLD_VERSION = "maestro.source_observation_world.v4"
+WORLD_VERSION = "maestro.source_observation_world"
 
 def _rows(sid: str, modality: str, title: str, description: str,
           data: list[dict], *, original_handle: str | None = None) -> dict:

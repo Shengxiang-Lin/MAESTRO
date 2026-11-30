@@ -11,7 +11,7 @@ import random
 from environment.schema import digest
 
 EVIDENCE_SCHEMA = "maestro.evidence_plan.v1"
-JOINT_CANDIDATES = "joint_candidates_v1"
+JOINT_CANDIDATES = "joint_candidates"
 JOINT_CANDIDATES_RULE = (
     "The six identifying observations above form three successive pairs. "
     "Each pair can be checked independently against the complete dossier archive. "

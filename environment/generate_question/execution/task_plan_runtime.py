@@ -294,7 +294,7 @@ def generate_world(spec: dict) -> dict:
         src = _rows(
             sid, role["modality"], role["title"], role["purpose"], rows,
         )
-        if spec.get("evidence_tool_contract_version") == "maestro.execution_tools.o1.v3":
+        if spec.get("evidence_tool_contract_version") == "maestro.execution_tools.o1":
             for key in ("acquisition_route", "evidence_access",
                         "simulated_page_url", "resource_url"):
                 if key in role:
@@ -806,7 +806,7 @@ def compile_macro_solvers(spec: dict) -> dict:
         })
         outputs[mid] = terminal
     return {
-        "version": "maestro.reasoning_program.v4",
+        "version": "maestro.reasoning_program",
         "semantic_operator_pattern": PATTERN,
         "nodes": nodes, "output": outputs[plan["terminal_macro_id"]],
         "authorized_source_ids": [

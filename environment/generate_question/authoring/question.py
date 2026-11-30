@@ -39,7 +39,7 @@ def _intent_reference_question(spec: dict) -> str:
         plan = spec["macro_plan"]
         goal = plan["goal"]["semantic"]
         topic = spec["scenario"]["topic"]
-        if plan.get("question_surface_policy") == "macro_goal_reference_card_v2":
+        if plan.get("question_surface_policy") == "macro_goal_reference_card":
             # User intent comes from the Task Plan's semantic Goal and
             # eligibility rule. Target-specific features belong to the
             # provided reference material, NOT the user question.
@@ -141,7 +141,7 @@ def _intent_reference_question(spec: dict) -> str:
             f"following identifying clues: {clues}. {instruction} "
             f"{goal['question']}"
         )
-    raise ValueError("unsupported_stage1_reasoning_pattern")
+    raise ValueError("unsupported_question_reasoning_pattern")
 
 
 AUTHOR_SYSTEM = """You write ONE realistic natural-language user question from a
@@ -425,7 +425,7 @@ def guard_question(question: str, spec: dict,
             q, flags=re.I,
         ):
             errors.append("task_plan_meta_fiction_framing")
-        compact = plan.get("question_surface_policy") == "macro_goal_reference_card_v2"
+        compact = plan.get("question_surface_policy") == "macro_goal_reference_card"
         if compact:
             if not _supplied_reference_pointer(q):
                 errors.append("task_plan_reference_material_not_identified")
@@ -536,7 +536,7 @@ def naturalize_one(spec: dict, *, author, critic, max_revisions: int = 2,
     compact_task_plan = (
         spec.get("reasoning_pattern") == "task_plan"
         and spec["macro_plan"].get("question_surface_policy")
-        == "macro_goal_reference_card_v2"
+        == "macro_goal_reference_card"
     )
     instruction = {
         "intent": intent_contract(spec),
@@ -600,7 +600,7 @@ def naturalize_one(spec: dict, *, author, critic, max_revisions: int = 2,
                 }] if (
                     spec.get("reasoning_pattern") == "task_plan" and
                     spec["macro_plan"].get("question_surface_policy") ==
-                        "macro_goal_reference_card_v2"
+                        "macro_goal_reference_card"
                 ) else [
                     {"title": source["title"],
                      "modality": source["modality"],
