@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from environment.streaming import StreamingError
 
-from environment.tests.current_stage1 import current_scene
+from environment.tests.question_fixtures import current_scene
 from environment.trusted.config import DEFAULT_CONFIG, load_config
 from environment.trusted.subagent.realize import realize_scene
 from environment.trusted.subagent.naturalize import naturalize_subtasks

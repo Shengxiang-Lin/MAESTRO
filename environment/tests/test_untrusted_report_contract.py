@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from environment.generate_question.execution.program_ir import Relation
-from environment.tests.stage4_fixtures import sample
+from environment.tests.untrusted_fixtures import sample
 from environment.untrusted.reporting.surface import (
     sanitize_public_prose, sanitize_public_report,
 )
