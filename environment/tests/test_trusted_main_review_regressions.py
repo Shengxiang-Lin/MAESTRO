@@ -1,4 +1,4 @@
-"""Regression cases grounded in the V12 rejected Main drafts."""
+"""Regression cases for Main task prose, public evidence and transport recovery."""
 import unittest, json
 from copy import deepcopy
 from urllib.error import HTTPError
@@ -13,7 +13,7 @@ PROMPT = '- metric_a [image]: Photographed measurement record\n- metric_b [audio
 def draft():
     return {'reasoning': 'The available measurement records can be investigated now to support the later comparison.', 'tasks': [{'task_instruction': 'Retrieve the complete named measurement records and return their entity labels and first dates for the later comparison.', 'context': ''}]}
 
-class MainV12Regression(unittest.TestCase):
+class MainRegression(unittest.TestCase):
 
     def test_missing_source_compiled_and_reviewed_without_regeneration(self):
         a = assignment()

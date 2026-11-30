@@ -12,6 +12,7 @@ generation:
   macro_task_range: [9, 12]
   joint_candidate_probability: 0.35  # sample closed joint candidate obligations independently
   flush_every: 1
+  diagnostics: false  # optional duplicate per-Scene audit projection
   knowledge_yago: data/world-source/YAGO-4.6
   knowledge_max_triples: 1000000
   knowledge_max_edges: 250000

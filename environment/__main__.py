@@ -31,6 +31,8 @@ def parser() -> argparse.ArgumentParser:
                           help="Override generation.target from YAML")
     generate.add_argument("--flush-every", type=int,
                           help="Commit a durable checkpoint every N LLM reports")
+    generate.add_argument("--diagnostics", action=argparse.BooleanOptionalAction, default=None,
+                          help="Publish optional per-Scene diagnostic projections")
     audit = sub.add_parser("quality",
                            help="Read-only strict replay and MacroGraph/Question audit")
     audit.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
@@ -117,6 +119,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         if cli.flush_every is not None:
             options.flush_every = cli.flush_every
+        if cli.diagnostics is not None:
+            options.diagnostics = cli.diagnostics
         result = generate_questions(options)
         report_location = options.output_dir / "summary.json"
     else:
