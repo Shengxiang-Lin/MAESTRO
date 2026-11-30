@@ -1,370 +1,428 @@
-"""Optional Environment teacher-analysis pass over frozen O1 decisions.
+"""Deterministic semi-structured Thinking from audited decision supervision.
 
-Author and Critic receive only the original public policy prompt and the
-reviewed action. The analysis is a synthetic supervision target, NOT an
-observed model's hidden chain of thought. No private reward/Gold state or
-fault labels are passed to either model. An unsuccessful review never
-mutates or removes the original decision. Output is an independent sidecar
-bound to the input manifest and supervision view.
+No LLM, synthetic naturalization, Critic, or revision loop. The existing
+reviewed action explanation is reused as the assessment, not independently
+generated reasoning. Add only public-anchored claim relations and bound
+dispatch obligations; never serialize private evaluator state or Gold.
 """
 from __future__ import annotations
 
-from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
+import argparse
+from collections import Counter, defaultdict
 from hashlib import sha256
 import json
 from pathlib import Path
 import re
+from tempfile import TemporaryDirectory
 
 from .audit import audit_output
-from .decision_supervision import VIEW, _inputs, build
+from .decision_supervision import VIEW
+from .private_context import CLAIM_FILE
 from .source_io import digest, read_jsonl
+from environment.untrusted.inspection.visible_claim_extraction import extract_visible_claims
+from environment.untrusted.orchestration.action_binding import bind_tasks, _mentions
 
-SCHEMA = "maestro.reviewed_decision_analysis.v1"
-from .thinking_context import STATE_GUIDANCE, SHARED_SCOPE, public_claim_index, unknown_identifiers, visible_sections
-
-AUTHOR_SYSTEM = """Write a concise natural-language decision analysis in the
-Main Agent's own voice, before executing the next action. Explain the actual
-goal, relevant evidence or first-round constraints, and why the current
-choice advances the task. Use the question and received reports as sole
-factual evidence. Do not copy action reasoning verbatim, insert JSON actions,
-headings, or mention supervision, the supplied action or editorial feedback.
-If unable to ground the analysis, return an empty string. Return exactly
-one JSON object with a single string field: thinking.
-Any editorial constraints concern a draft only; they are NOT user feedback,
-task history, prior attempts, observations, or evidence. Write a fresh
-standalone analysis and never discuss the revision process.
-""" + SHARED_SCOPE
-
-CRITIC_SYSTEM = """Evaluate ONLY the candidate analysis for grounding and
-alignment with the current frozen action. Check facts against the actual
-question and reports, not the reference action or any parser hint.
-Do not treat earlier status done as verified truth. Evaluate the specific
-current step rather than replacing it with your preferred plan.
-If rejecting, cite the exact offending substring of the analysis and a
-verbatim relevant quote from the actual question or history; for an
-omission cite a nearby candidate sentence and the omitted public requirement.
-An unsupported claim may use a relevant passage rather than a nonexistent
-contradicting quote. Reject if a substantive claim is unsupported, a relevant
-constraint is omitted, or the rationale motivates a different action.
-Do not fabricate history or facts in your review. Return exactly:
-{"verdict":"pass" or "reject","grounded":true or false,
-"action_aligned":true or false,"issues":[{"type":"unsupported_claim" or
-"incorrect_evidence_relation" or "omitted_requirement" or
-"action_misalignment" or "process_leak","thinking_excerpt":"verbatim substring",
-"public_excerpt":"verbatim relevant question/history substring"}]}.
-A pass requires both booleans true and an empty issues array. A rejection
-requires at least one issue with literal excerpts. Do not ask for a change
-to the frozen action. Evaluate only what the candidate actually says.
-""" + SHARED_SCOPE
-
-_BAD = re.compile(
-    r"</?think>|<\|[^>]*\|>|\b(?:gold answer|oracle|teacher-only|fault injection|"
-    r"reference action|private state|macro graph|supplied (?:next )?action|"
-    r"provided next action|frozen action|(?:previous|prior|earlier|last|editorial) "
-    r"(?:review|critique|critic|draft|feedback claiming|feedback noted)|"
-    r"review feedback|critic feedback|author feedback|proposed analysis|"
-    r"revision process|simulat(?:ed|ion) (?:environment|output|history) error)\b", re.I)
-_INITIAL_PAST = re.compile(
-    r"\b(?:previous|prior|earlier|last)\s+(?:attempt|round|subtask|execution|plan)"
-    r"[^.!?;\n]{0,60}\b(?:failed|returned|rejected|retrieved|confirmed|completed|"
-    r"incorrectly|hallucinated|was wrong)\b", re.I)
-
-ISSUE_GUIDANCE = {
-    "unsupported_claim": "Remove or qualify unsupported factual assertions; rely on the actual question and returned reports.",
-    "incorrect_evidence_relation": "Recheck exact subject, attribute, scope, key and values against the original reports.",
-    "omitted_requirement": "Explain the relevant omitted requirement and its conditional relationship to this step, not a future result.",
-    "action_misalignment": "Explain why the actual current dispatch or completion follows; do not replace its parameters.",
-    "process_leak": "Write as an executing investigator; omit all references to drafting, review or supplied actions.",
+SCHEMA = "maestro.structured_decision_analysis.v1"
+OPERATION = {
+    "verify_conflicting_evidence": "Verify disputed evidence",
+    "retry_missing_evidence": "Retry missing evidence",
+    "complete_partial_evidence": "Complete partial evidence",
+    "refresh_dependent_evidence": "Refresh dependent evidence",
+    "recheck_prior_evidence": "Recheck earlier evidence",
+    "retrieve_required_evidence": "Retrieve required evidence",
+    "derive_from_returned_evidence": "Derive from returned evidence",
 }
-AUTHOR_SCHEMA = {"type": "object", "properties": {"thinking": {"type": "string"}},
-                 "required": ["thinking"], "additionalProperties": False}
-CRITIC_SCHEMA = {
-    "type": "object", "properties": {
-        "verdict": {"type": "string", "enum": ["pass", "reject"]},
-        "grounded": {"type": "boolean"}, "action_aligned": {"type": "boolean"},
-        "issues": {"type": "array", "items": {"type": "object", "properties": {
-            "type": {"type": "string", "enum": list(ISSUE_GUIDANCE)},
-            "thinking_excerpt": {"type": "string"}, "public_excerpt": {"type": "string"},
-        }, "required": ["type", "thinking_excerpt", "public_excerpt"],
-            "additionalProperties": False}},
-    }, "required": ["verdict", "grounded", "action_aligned", "issues"],
-    "additionalProperties": False,
-}
+REPAIR = set(OPERATION) - {"retrieve_required_evidence", "derive_from_returned_evidence"}
+_ID = re.compile(r"\b(?:Dossier|PRJ|ENT|EVT|OBS|Case|Entry|MK|RK|KEY[12])-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\b|\broute:[A-Za-z0-9]+\b", re.I)
+_PRIVATE = re.compile(r"</?think>|<\|[^>]*\|>|\b(?:oracle|gold answer|ground truth label|teacher-only|fault injection|private state|macro graph|work_[A-Za-z0-9_]+|reference action|supplied (?:next )?action|critic feedback|review feedback|previous review|previous draft)\b", re.I)
+_ATTEMPT = re.compile(r"(?m)^\[Attempt (\d+)\]\s+.*$")
+_SLOT = re.compile(r"(?m)^  \[(\d+)\]\s+\S+\s+([A-Za-z_?]+)\s+\| Model:.*$")
+_FIELD = re.compile(r"(?m)^ *[├└]─ (Task|Result|Summary|Trace summary):[ \t]*")
+_TYPED = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
+_HISTORY_START = "==== SUBTASK HISTORY ===="
+_HISTORY_END = "==== AVAILABLE TOOLS (for SubAgents) ===="
+_QUESTION_START = "==== QUESTION ===="
+
 
 def _hash_json(value):
+    # Preserve the previous Pilot's deterministic selection order.
     return sha256(json.dumps(value, sort_keys=True, ensure_ascii=False,
                              separators=(",", ":")).encode()).hexdigest()
 
 
-def _normalized(text):
-    return " ".join(text.casefold().split())
+def _index(rows, key):
+    out = {}
+    for row in rows:
+        k = key(row)
+        if k in out:
+            raise ValueError("duplicate_structured_analysis_identity")
+        out[k] = row
+    return out
 
 
-def thinking_issues(thinking, action, *, row=None):
-    if not isinstance(thinking, str) or not 20 <= len(thinking.strip()) <= 2400:
-        return ["invalid_thinking_length"]
-    if _BAD.search(thinking):
-        return ["thinking_control_or_private_language"]
-    if _normalized(thinking) == _normalized(action["reasoning"]):
-        return ["copied_action_reasoning"]
-    if re.search(r'"(?:action|params)"\s*:', thinking):
-        return ["thinking_contains_action_json"]
-    if row is not None:
-        if row["state_type"] == "initial_planning" and _INITIAL_PAST.search(thinking):
-            return ["invented_initial_planning_history"]
-        if unknown_identifiers(thinking, row["prompt"]):
-            return ["thinking_unknown_public_identifier"]
-    return []
+def public_sections(prompt):
+    text = prompt[0]["content"]
+    if not all(marker in text for marker in (_QUESTION_START, _HISTORY_START, _HISTORY_END)):
+        raise ValueError("unsupported_public_prompt_format")
+    _, rest = text.split(_QUESTION_START, 1)
+    question, rest = rest.split(_HISTORY_START, 1)
+    history = rest.split(_HISTORY_END, 1)[0]
+    return question.strip(), history.strip()
 
 
-def _review_status(review, thinking, prompt):
-    """Literal anchors are necessary, not sufficient, for a valid rejection."""
-    if not isinstance(review, dict) or set(review) != {
-            "verdict", "grounded", "action_aligned", "issues"}:
-        return "invalid"
-    if type(review["grounded"]) is not bool or type(review["action_aligned"]) is not bool:
-        return "invalid"
-    issues = review["issues"]
-    if not isinstance(issues, list):
-        return "invalid"
-    if review["verdict"] == "pass":
-        return "pass" if review["grounded"] and review["action_aligned"] and not issues else "invalid"
-    if review["verdict"] != "reject" or not issues:
-        return "invalid"
-    question, history, _ = visible_sections(prompt)
-    for issue in issues:
-        if (not isinstance(issue, dict) or set(issue) != {
-                "type", "thinking_excerpt", "public_excerpt"} or
-                issue["type"] not in ISSUE_GUIDANCE):
-            return "invalid"
-        draft, public = issue["thinking_excerpt"], issue["public_excerpt"]
-        if (not isinstance(draft, str) or len(draft.strip()) < 8 or draft not in thinking
-                or not isinstance(public, str) or len(public.strip()) < 8
-                or not (public in question or public in history)):
-            return "invalid"
-    return "reject"
+def public_reports(history):
+    """Recover round/slot and exact Task/Result/Summary strings, no private IDs."""
+    attempts = list(_ATTEMPT.finditer(history))
+    reports = []
+    for i, batch in enumerate(attempts):
+        body = history[batch.end():attempts[i + 1].start() if i + 1 < len(attempts) else len(history)]
+        body = body.split("\n---\nSummary:", 1)[0]
+        slots = list(_SLOT.finditer(body))
+        for j, slot in enumerate(slots):
+            text = body[slot.end():slots[j+1].start() if j+1 < len(slots) else len(body)]
+            marks = list(_FIELD.finditer(text))
+            fields = {m[1]: text[m.end():marks[k+1].start() if k+1 < len(marks) else len(text)].strip()
+                      for k, m in enumerate(marks)}
+            result = fields.get("Result", "")
+            if result.startswith('"') and result.endswith('"'):
+                result = result[1:-1]
+            reports.append({"round": int(batch[1]), "slot": int(slot[1]),
+                            "status": slot[2], "task": fields.get("Task", ""),
+                            "result": result, "summary": fields.get("Summary", "")})
+    return reports
 
 
-def _backend_diagnostic(exc):
-    """Keep bounded safe metadata; do not persist endpoint errors or raw bodies."""
-    details = getattr(exc, "diagnostic", None)
-    details = details if isinstance(details, dict) else {}
-    usage = details.get("usage")
-    return {
-        "error_type": type(exc).__name__,
-        "finish_reason": details.get("finish_reason") if details.get("finish_reason") in {
-            "stop", "length", "content_filter", "tool_calls"} else None,
-        "usage": {k: usage[k] for k in ("prompt_tokens", "completion_tokens", "total_tokens")
-                  if isinstance(usage, dict) and type(usage.get(k)) is int},
-    }
+def _claim_key(c):
+    return (c["subject"], c["attribute"], c["valid_scope"],
+            type(c["value"]).__name__, repr(c["value"]), c["surface"])
 
 
-def author_one(row, author, critic, *, max_revisions=2):
-    base = {
-        "schema": SCHEMA, "decision_id": row["decision_id"],
-        "scene_id": row["scene_id"], "source": row["source"],
-        "state_type": row["state_type"],
-        "input_sha256": _hash_json([row["prompt"], row["reference_action"]]),
-    }
+def anchor_claims(snapshot, reports, decision_round):
+    """Re-extract on the exact public slot and match frozen claim nodes.
+
+    Private source/field names may guide the parser but are never emitted
+    unless the parser finds the same claim in the actual earlier report.
+    Ambiguous slot matches abstain. No private lineage/Gold labels copied.
+    """
+    nodes = (snapshot or {}).get("claim_nodes", [])
+    by_round = defaultdict(list)
+    for node in nodes:
+        if not 1 <= node["observed_in_round"] < decision_round:
+            raise ValueError("structured_analysis_future_claim")
+        by_round[node["observed_in_round"]].append(node)
+    slots = defaultdict(list)
+    for report in reports:
+        rnd = report["round"]
+        if not 1 <= rnd < decision_round:
+            raise ValueError("structured_analysis_future_report")
+        candidates = by_round[rnd]
+        if not candidates:
+            continue
+        fields = sorted({c["attribute"] for c in candidates} |
+                        set(_TYPED.findall(report["task"])))
+        sources = sorted({c["source_id"] for c in candidates
+                          if c.get("source_id") and _mentions(report["task"], c["source_id"])})
+        source = sources[0] if len(sources) == 1 else None
+        claims, _ = extract_visible_claims(
+            {"finish_result": {"status": report["status"], "result": report["result"],
+                               "summary": report["summary"]}},
+            output_fields=fields, source_id=source,
+        )
+        for c in claims:
+            slots[(rnd, _claim_key(c))].append((report, c))
+    anchored = {}
+    for node in nodes:
+        matches = slots.get((node["observed_in_round"], _claim_key(node)), [])
+        if len(matches) != 1:
+            continue
+        report, claim = matches[0]
+        # A source-scoped subject is only meaningful when its source
+        # is explicitly named in this actual returned assignment.
+        if claim["subject"].startswith("source:") and not _mentions(
+                report["task"], claim["subject"].removeprefix("source:")):
+            continue
+        anchored[node["claim_id"]] = {
+            "report": report, "claim": claim, "task_id": node["report_task_id"],
+        }
+    return anchored
+
+
+def _location(item):
+    report, claim = item["report"], item["claim"]
+    return f"Round {report['round']}, report {report['slot']} {claim['surface']}"
+
+
+def _literal(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
+def _claim_line(item):
+    claim = item["claim"]
+    if claim["attribute"] == "identifier_present" and claim["value"] is True:
+        content = "candidate identifier " + claim["subject"]
+    else:
+        content = (claim["subject"] + " / " + claim["attribute"]
+                   + " = " + _literal(claim["value"]))
+    return "- " + _location(item) + " reports " + content + "."
+
+
+def _order(item):
+    return (-item["report"]["round"], item["report"]["slot"],
+            _claim_key(item["claim"]))
+
+
+def _safe(text, public):
+    if _PRIVATE.search(text):
+        return False
+    known = {m.group().casefold() for m in _ID.finditer(public)}
+    return all(m.group().casefold() in known for m in _ID.finditer(text))
+
+
+def construct(row, label, snapshot):
+    """Return one analysis and diagnostics; a guard failure never changes Action."""
+    action = row["reference_action"]
+    base = {"schema": SCHEMA, "decision_id": row["decision_id"],
+            "scene_id": row["scene_id"], "source": row["source"],
+            "state_type": row["state_type"],
+            "input_sha256": _hash_json([row["prompt"], action])}
+    def rejected(reason):
+        return {**base, "status": "requires_review", "reason": reason}
     if not row["eligible_by_deterministic_checks"]:
-        return {**base, "status": "skipped_reference_review", "attempts": 0, "attempt_log": []}
-    guidance = STATE_GUIDANCE[row["state_type"]]
-    # No label/reward/Scene/fault metadata crosses this boundary. The
-    # state-specific instruction is guidance, not proof of an anomaly.
-    public = {"public_prompt": row["prompt"], "next_action": row["reference_action"],
-              "public_claim_index": public_claim_index(row["prompt"])}
-    history = []
-    editorial = []
-    for attempt in range(1, max_revisions + 2):
-        item = {"attempt": attempt}
-        history.append(item)
-        try:
-            draft = author.complete_json(AUTHOR_SYSTEM + "\n" + guidance, json.dumps({
-                **public, "editorial_constraints_not_task_history": editorial,
-            }, ensure_ascii=False), response_schema=AUTHOR_SCHEMA)
-        except Exception as exc:
-            item.update(stage="author_backend", backend=_backend_diagnostic(exc))
-            editorial = ["Return exactly the required JSON object and a grounded analysis."]
-            continue
-        thinking = (draft.get("thinking") if isinstance(draft, dict)
-                    and set(draft) == {"thinking"} else None)
-        # Store actual draft (if available), not raw malformed backend body.
-        item["thinking"] = thinking
-        issues = thinking_issues(thinking, row["reference_action"], row=row)
-        if issues:
-            item.update(stage="guard", guard_issues=issues)
-            editorial = ["Write a fresh standalone analysis from the question and public history. "
-                         "Do not invent identifiers or history, copy the action explanation, "
-                         "mention editorial feedback, or output action JSON. Keep it concise."]
-            continue
-        thinking = thinking.strip()
-        item["reviews"] = []
-        status = "invalid"
-        for review_attempt in range(2):
-            try:
-                # Second independent review only if the first is malformed or
-                # lacks literal support. No first review is passed to it.
-                review = critic.complete_json(
-                    CRITIC_SYSTEM + "\n" + guidance + (
-                        "\nCheck every excerpt is verbatim before returning your verdict."
-                        if review_attempt else ""),
-                    json.dumps({**public, "proposed_thinking": thinking}, ensure_ascii=False),
-                    response_schema=CRITIC_SCHEMA)
-            except Exception as exc:
-                item["reviews"].append({"status": "backend_error", "backend": _backend_diagnostic(exc)})
-                continue
-            status = _review_status(review, thinking, row["prompt"])
-            item["reviews"].append({"status": status, "review": review})
-            if status in {"pass", "reject"}:
-                break
-        if status == "pass":
-            item["stage"] = "accepted"
-            return {**base, "status": "accepted", "attempts": attempt,
-                    "thinking": thinking, "review": review, "attempt_log": history}
-        item["stage"] = "critic_reject" if status == "reject" else "critic_invalid_or_backend"
-        # Never send the Critic's invented narrative back as task facts.
-        # Only fixed instructions by validated issue type; no draft quotes,
-        # alternate actions, or public excerpts in the revision payload.
-        editorial = (list(dict.fromkeys(ISSUE_GUIDANCE[x["type"]] for x in review["issues"]))
-                     if status == "reject" else [
-                         "Check the original question and exact returned reports before writing a fresh analysis."])
-    return {**base, "status": "rejected", "attempts": max_revisions + 1,
-            "review_feedback": [item["stage"] for item in history],
-            "attempt_log": history}
-
-
-def run(root, output, *, author, critic, author_model, critic_model,
-        workers=10, max_revisions=2, limit_per_state=None,
-        author_max_tokens=2800, critic_max_tokens=1200):
-    root, output = Path(root), Path(output)
-    if workers < 1 or max_revisions < 0 or (
-            limit_per_state is not None and limit_per_state < 1):
-        raise ValueError("invalid_analysis_generation_budget")
-    # Never mutate the input dataset, even when generation is interrupted.
-    if output.resolve() == root.resolve() or root.resolve() in output.resolve().parents:
-        raise ValueError("analysis_output_must_be_outside_unified")
-    audit_output(root, verify_manifest=True)
-    rows, _ = build(*_inputs(root))
+        return rejected("reference_not_eligible")
+    state = label["reward_state"]
+    rnd = row["decision_round"]
+    if (label["decision_id"] != row["decision_id"] or label["scene_id"] != row["scene_id"]
+            or label["case_id"] != row["case_id"] or label["reference_action"] != action
+            or state["decision_round"] != rnd or state.get("scorable") is not True):
+        raise ValueError("structured_analysis_label_mismatch")
+    if rnd > 1 and (snapshot is None or snapshot["task_id"] != row["scene_id"]
+                    or snapshot["round_sample_id"] != row["case_id"]
+                    or snapshot["main_can_act_from_round"] != rnd):
+        raise ValueError("structured_analysis_snapshot_mismatch")
+    try:
+        question, history = public_sections(row["prompt"])
+    except ValueError:
+        return rejected("unsupported_public_prompt_format")
+    public = question + "\n" + history
+    reports = public_reports(history)
+    if rnd == 1:
+        if history != "No subtasks completed yet." or reports:
+            return rejected("initial_history_not_empty")
+    elif not reports:
+        return rejected("public_history_not_parsed")
+    if not _safe(action["reasoning"], public):
+        return rejected("unsafe_existing_assessment")
     selected = []
-    counts = Counter()
+    tasks = action["params"].get("tasks", [])
+    if action["action"] == "delegate_task":
+        binding = bind_tasks(tasks, state)
+        if not binding["valid"] or state.get("can_complete"):
+            return rejected("action_binding_failed")
+        selected = binding["selected"]
+        if any(opt["operation"] not in OPERATION for opt in selected):
+            return rejected("unknown_bound_operation")
+    elif action["action"] == "complete":
+        if not state.get("can_complete") or action["params"]["answer"] != state.get("expected_completion_answer"):
+            return rejected("completion_not_state_verified")
+    else:
+        return rejected("unsupported_action")
+
+    anchored = anchor_claims(snapshot, reports, rnd)
+    relevant_ids = {opt["task_id"] for opt in selected}
+    relevant_ids.update(parent for opt in selected for parent in opt.get("required_parent_fields", {}))
+    repairing = {opt["task_id"] for opt in selected if opt["operation"] in REPAIR}
+    # Use the audited claim relation graph for disputed pairs, but require
+    # BOTH assertions to be independently located in visible report slots.
+    relations, seen = [], set()
+    for relation in (snapshot or {}).get("claim_relations", []):
+        if relation["relation"] not in {"same_report_conflict", "visible_disagreement", "contradiction"}:
+            continue
+        left, right = anchored.get(relation["from"]), anchored.get(relation["to"])
+        if left is None or right is None or not ({left["task_id"], right["task_id"]} & repairing):
+            continue
+        a, b = left["claim"], right["claim"]
+        if ((a["subject"], a["attribute"], a["valid_scope"], type(a["value"])) !=
+                (b["subject"], b["attribute"], b["valid_scope"], type(b["value"]))
+                or a["value"] == b["value"]):
+            continue
+        key = tuple(sorted((relation["from"], relation["to"])))
+        if key in seen:
+            continue
+        line = ("- " + a["subject"] + " / " + a["attribute"] + ": "
+                + _literal(a["value"]) + " (" + _location(left) + ") != "
+                + _literal(b["value"]) + " (" + _location(right)
+                + "); disagreement unresolved.")
+        if _safe(line, public):
+            relations.append((line, key))
+            seen.add(key)
+    relations = sorted(relations)[:4]
+    used = {cid for _, pair in relations for cid in pair}
+    candidates = [(cid, item) for cid, item in anchored.items()
+                  if cid not in used and (not selected or item["task_id"] in relevant_ids)]
+    # Avoid unrelated long candidate lists. Prefer fields that the selected
+    # task needs, or claims explicitly mentioned by the reviewed assessment.
+    fields = {field for opt in selected for field in opt["target_fields"]}
+    fields.update(field for opt in selected for fs in opt.get("required_parent_fields", {}).values() for field in fs)
+    candidates.sort(key=lambda pair: (
+        0 if pair[1]["claim"]["attribute"] in fields else 1,
+        0 if _mentions(action["reasoning"], pair[1]["claim"]["subject"]) else 1,
+        _order(pair[1]), pair[0]))
+    claims = []
+    for cid, item in candidates:
+        line = _claim_line(item)
+        if len(line) <= 300 and _safe(line, public) and line not in claims:
+            claims.append(line)
+        if len(claims) >= 6:
+            break
+
+    lines = []
+    if rnd == 1:
+        lines.extend(["Planning:", "- Use the supplied question and initial observations; no Sub-Agent reports yet."])
+    else:
+        if claims:
+            lines.extend(["Reported evidence:", *claims])
+        if relations:
+            lines.extend(["Evidence relations:", *[line for line, _ in relations]])
+    # Already reviewed, public-grounded decision rationale supplies semantic
+    # reasoning that the conservative claim parser cannot reconstruct (e.g.
+    # arithmetic, set intersections, scope constraints, missing records).
+    # This is deliberate reuse, not a second independent reasoning judgment.
+    lines.extend(["Assessment:", "- " + action["reasoning"].strip()])
+    repair_needs = []
+    if selected:
+        lines.append("Dispatch:")
+        for i, (opt, task) in enumerate(zip(selected, tasks), 1):
+            operation = opt["operation"]
+            focus = list(opt["target_fields"])
+            source = list(opt["source_ids"])
+            # A field or source is only a planned obligation, not a returned
+            # finding. Binding already requires these names in the instruction.
+            if not all(_mentions(task["task_instruction"], field) for field in focus + source):
+                return rejected("dispatch_scope_not_bound")
+            line = f"- {i}. {OPERATION[operation]}: " + ", ".join(focus)
+            if source:
+                line += "; sources: " + ", ".join(source)
+            elif operation in {"verify_conflicting_evidence", "derive_from_returned_evidence"}:
+                line += "; use the returned evidence"
+            if task["tools"]:
+                line += "; tools: " + ", ".join(task["tools"])
+            lines.append(line + ".")
+            required = sorted({f for fs in opt.get("required_parent_fields", {}).values() for f in fs
+                               if _mentions(task["context"], f) or _mentions(task["task_instruction"], f)})
+            if required:
+                lines.append("  Input dependencies: " + ", ".join(required) + ".")
+            if operation in REPAIR:
+                marker = " Current evidence need: "
+                need = task["context"].rsplit(marker, 1)[1].strip() if marker in task["context"] else ""
+                if need and len(need) <= 650 and _safe(need, public) and need not in repair_needs:
+                    repair_needs.append(need)
+        if repair_needs:
+            lines.extend(["Verification focus:", *["- " + n for n in repair_needs]])
+        if repairing:
+            lines.append("- Keep any work requiring unresolved evidence pending until that evidence is usable.")
+        if len(selected) > 1:
+            lines.append("- These selected tasks have no same-batch dependency; dispatch them together.")
+        if repairing and any(opt["operation"] not in REPAIR for opt in selected):
+            lines.append("- Advance the selected independent work while repairing the unresolved evidence.")
+    else:
+        lines.extend(["Completion:", "- Synthesize the requested outputs using the returned evidence and the derivation above."])
+    thinking = "\n".join(lines)
+    if not _safe(thinking, public):
+        return rejected("unsafe_structured_analysis")
+    return {**base, "status": "constructed", "thinking": thinking,
+            "diagnostics": {
+                "public_reports": len(reports), "anchored_claims": len(anchored),
+                "emitted_claims": len(claims), "emitted_conflict_pairs": len(relations),
+                "repair_focus_statements": len(repair_needs),
+                "dispatch_width": len(selected), "mixed_repair_progress": bool(
+                    repairing and any(opt["operation"] not in REPAIR for opt in selected)),
+                "assessment_source": "existing_reviewed_action_reasoning",
+            }}
+
+
+def run(root, output, *, limit_per_state=None):
+    root, output = Path(root).resolve(), Path(output).resolve()
+    if limit_per_state is not None and limit_per_state < 1:
+        raise ValueError("invalid_analysis_limit")
+    if output == root or root in output.parents or output in root.parents or output.exists():
+        raise ValueError("analysis_output_must_be_fresh_and_separate")
+    audit_output(root, verify_manifest=True)
+    rows = read_jsonl(root / VIEW)
+    labels = _index(read_jsonl(root / "private/decision_labels.jsonl"), lambda x: x["decision_id"])
+    snapshots = _index(read_jsonl(root / CLAIM_FILE),
+                       lambda x: (x["round_sample_id"], x["main_can_act_from_round"]))
+    counts, selected = Counter(), []
     for row in sorted(rows, key=lambda r: _hash_json(r["decision_id"])):
         key = (row["source"], row["state_type"])
         if limit_per_state is not None and counts[key] >= limit_per_state:
             continue
-        counts[key] += 1
         selected.append(row)
+        counts[key] += 1
     signature = {
         "schema": SCHEMA, "input_manifest_sha256": digest(root / "manifest.json"),
-        "input_view_sha256": digest(root / VIEW) if (root / VIEW).exists() else None,
+        "input_view_sha256": digest(root / VIEW),
         "selection_sha256": _hash_json([r["decision_id"] for r in selected]),
-        "author_model": author_model, "critic_model": critic_model,
-        "max_revisions": max_revisions, "limit_per_state": limit_per_state,
-        "prompt_contract_sha256": _hash_json([AUTHOR_SYSTEM, CRITIC_SYSTEM, STATE_GUIDANCE, AUTHOR_SCHEMA, CRITIC_SCHEMA, ISSUE_GUIDANCE]),
-        "code_sha256": {name: digest(Path(__file__).with_name(name)) for name in ("decision_thinking.py", "thinking_context.py")},
-        "author_max_tokens": author_max_tokens, "critic_max_tokens": critic_max_tokens,
+        "limit_per_state": limit_per_state,
+        "constructor_sha256": digest(Path(__file__)),
     }
-    output.mkdir(parents=True, exist_ok=True)
-    manifest = output / "manifest.json"
-    journal = output / "reviewed_analysis.jsonl"
-    if manifest.exists():
-        if json.loads(manifest.read_text(encoding="utf-8")) != signature:
-            raise ValueError("analysis_resume_manifest_mismatch")
-    else:
-        if any(output.iterdir()):
-            raise ValueError("analysis_output_not_empty")
-        manifest.write_text(json.dumps(signature, indent=2) + "\n", encoding="utf-8")
-    existing = read_jsonl(journal) if journal.exists() else []
-    expected = {row["decision_id"]: row for row in selected}
-    done = {}
-    for item in existing:
-        did = item["decision_id"]
-        if did in done or did not in expected:
-            raise ValueError("analysis_resume_identity_mismatch")
-        row = expected[did]
-        if item["input_sha256"] != _hash_json([row["prompt"], row["reference_action"]]):
-            raise ValueError("analysis_resume_input_drift")
-        if item["status"] not in {"accepted", "rejected", "skipped_reference_review"}:
-            raise ValueError("analysis_resume_status_invalid")
-        if item["status"] == "accepted" and thinking_issues(
-                item.get("thinking"), row["reference_action"], row=row):
-            raise ValueError("analysis_resume_invalid_thinking")
-        done[did] = item
-    pending = [row for row in selected if row["decision_id"] not in done]
-    from tqdm.auto import tqdm
-    with journal.open("a", encoding="utf-8") as handle, ThreadPoolExecutor(
-            max_workers=workers) as pool:
-        for item in tqdm(pool.map(lambda row: author_one(
-                row, author, critic, max_revisions=max_revisions), pending),
-                total=len(pending), desc="Reviewed decision analysis", unit="decision"):
-            handle.write(json.dumps(item, ensure_ascii=False) + "\n")
-            handle.flush()
-            done[item["decision_id"]] = item
-    stats = Counter()
-    full = output / "full_response_supervision.jsonl"
-    tmp = full.with_suffix(".tmp")
-    with tmp.open("w", encoding="utf-8") as handle:
-        for row in selected:
-            item = done[row["decision_id"]]
-            stats[(row["source"], row["state_type"], item["status"])] += 1
-            if item["status"] == "accepted":
-                handle.write(json.dumps({
-                    "schema": SCHEMA, "decision_id": row["decision_id"],
-                    "scene_id": row["scene_id"], "source": row["source"],
-                    "state_type": row["state_type"],
-                    "prompt": row["prompt"],
-                    "target": {"thinking": item["thinking"],
-                               "action": row["reference_action"]},
-                }, ensure_ascii=False) + "\n")
-    tmp.replace(full)
-    stages = Counter((item["state_type"], attempt["stage"])
-                     for item in done.values() for attempt in item.get("attempt_log", []))
-    review_counts = Counter(review["status"] for item in done.values()
-                            for attempt in item.get("attempt_log", [])
-                            for review in attempt.get("reviews", []))
-    report = {"schema": SCHEMA, "selected": len(selected),
-              "attempt_stage_distribution": [{"state_type": k, "stage": s, "count": n}
-                                             for (k, s), n in sorted(stages.items())],
-              "critic_review_statuses": dict(review_counts),
-              "accepted": sum(v for (_, _, s), v in stats.items() if s == "accepted"),
-              "distribution": [{"source": s, "state_type": k, "status": t, "count": n}
-                               for (s, k, t), n in sorted(stats.items())],
-              "file_sha256": {p.name: digest(p) for p in (journal, full)},
-              "limits": "Separate Author/Critic requests are not proof of semantic correctness. No tokenizer, training split, mixing, or live tool execution."}
-    (output / "summary.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".structured-analysis-", dir=output.parent) as temp:
+        stage = Path(temp) / "publication"
+        stage.mkdir()
+        audit_path = stage / "structured_analysis.jsonl"
+        full_path = stage / "full_response_supervision.jsonl"
+        distribution, reasons, coverage = Counter(), Counter(), defaultdict(Counter)
+        with audit_path.open("w", encoding="utf-8") as audit, full_path.open("w", encoding="utf-8") as full:
+            for row in selected:
+                item = construct(row, labels[row["decision_id"]],
+                                 snapshots.get((row["case_id"], row["decision_round"])))
+                distribution[(row["source"], row["state_type"], item["status"])] += 1
+                if item["status"] == "constructed":
+                    diag = item["diagnostics"]
+                    kind = row["state_type"]
+                    coverage[kind]["rows_with_anchored_claims"] += bool(diag["anchored_claims"])
+                    coverage[kind]["rows_with_emitted_claims"] += bool(diag["emitted_claims"])
+                    coverage[kind]["rows_with_conflict_pairs"] += bool(diag["emitted_conflict_pairs"])
+                    coverage[kind]["rows_with_repair_focus"] += bool(diag["repair_focus_statements"])
+                    coverage[kind]["mixed_repair_progress"] += diag["mixed_repair_progress"]
+                    thinking = item.pop("thinking")
+                    coverage[kind]["thinking_chars"] += len(thinking)
+                    full.write(json.dumps({
+                        "schema": SCHEMA, "decision_id": row["decision_id"],
+                        "scene_id": row["scene_id"], "source": row["source"],
+                        "state_type": row["state_type"], "prompt": row["prompt"],
+                        "target": {"thinking": thinking, "action": row["reference_action"]},
+                    }, ensure_ascii=False) + "\n")
+                else:
+                    reasons[item["reason"]] += 1
+                audit.write(json.dumps(item, ensure_ascii=False) + "\n")
+        constructed = sum(v for (_, _, status), v in distribution.items() if status == "constructed")
+        hashes = {p.name: digest(p) for p in (audit_path, full_path)}
+        report = {"schema": SCHEMA, "selected": len(selected),
+                  "constructed": constructed, "requires_review": len(selected) - constructed,
+                  "llm_calls": 0,
+                  "distribution": [{"source": s, "state_type": k, "status": t, "count": n}
+                                   for (s, k, t), n in sorted(distribution.items())],
+                  "review_reasons": dict(reasons),
+                  "coverage_by_state": {k: dict(v) for k, v in sorted(coverage.items())},
+                  "file_sha256": hashes,
+                  "limits": "Deterministic construction from reviewed action reasoning and conservative public claim anchors, not independently verified Thinking correctness. No hidden future values, training splits, tokenizer or live tools."}
+        (stage / "manifest.json").write_text(json.dumps({**signature, "file_sha256": hashes}, indent=2) + "\n", encoding="utf-8")
+        (stage / "summary.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        if output.exists():
+            raise ValueError("analysis_output_already_exists")
+        stage.rename(output)
     return report
 
 
 def main(argv=None):
-    import argparse
-    from environment.authoring.clients import review_clients
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input-dir", required=True, type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)
-    parser.add_argument("--api-base", default="http://127.0.0.1:8807/v1")
-    parser.add_argument("--author-model", default="local-qwen3.5-9b")
-    parser.add_argument("--critic-model", default=None)
-    parser.add_argument("--critic-api-base", default=None)
-    parser.add_argument("--api-key-env", default=None)
-    parser.add_argument("--workers", type=int, default=10)
-    parser.add_argument("--max-revisions", type=int, default=2)
     parser.add_argument("--limit-per-state", type=int)
-    parser.add_argument("--author-max-tokens", type=int, default=2800)
-    parser.add_argument("--critic-max-tokens", type=int, default=1200)
     args = parser.parse_args(argv)
-    author, critic = review_clients(
-        api_base=args.api_base, author_model=args.author_model,
-        critic_api_base=args.critic_api_base, critic_model=args.critic_model,
-        api_key_env=args.api_key_env, author_max_tokens=args.author_max_tokens,
-        critic_max_tokens=args.critic_max_tokens,
-    )
-    report = run(args.input_dir, args.output_dir, author=author, critic=critic,
-                 author_model=args.author_model,
-                 critic_model=args.critic_model or args.author_model,
-                 workers=args.workers, max_revisions=args.max_revisions,
-                 limit_per_state=args.limit_per_state, author_max_tokens=args.author_max_tokens,
-                 critic_max_tokens=args.critic_max_tokens)
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    print(json.dumps(run(args.input_dir, args.output_dir,
+                         limit_per_state=args.limit_per_state), ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":
