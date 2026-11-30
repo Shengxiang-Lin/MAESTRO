@@ -115,6 +115,15 @@ Trusted Main and Untrusted each publish a compact Thinking sidecar after reviewe
 
 ## Validation
 
+New Unified exports require both Thinking stages to use the current complete
+constructor source digest map, and retain that map in the Unified manifest.
+Production integrity checks require the current Case/Pair layout and all
+private and supervision sidecars. To audit a frozen production dataset without
+regeneration, use `python -m environment.data_export.audit --output-dir PATH --require-production`.
+Minimal generic record fixtures remain supported by the base audit; they are
+not accepted by the production gate. Archived constructor hashes are verified
+structurally without requiring equality to the current checkout.
+
 Run the regression suite from the repository root:
 
 ```bash

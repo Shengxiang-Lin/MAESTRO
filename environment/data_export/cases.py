@@ -62,8 +62,19 @@ def validate_case_references(cases, *, layout=None):
     clean_cases = index_clean_cases(cases)
     for case in cases:
         linked = "clean_case_id" in case
-        if case.get("kind") == "clean" and linked:
-            raise ValueError("case_reference:linked_clean_owner")
+        if case.get("kind") == "clean":
+            if linked:
+                raise ValueError("case_reference:linked_clean_owner")
+            if layout == CASE_LAYOUT:
+                episode = resolve_clean_episode(case, clean_cases)
+                reference = case.get("clean_reference_id")
+                if (not isinstance(reference, str) or not reference
+                        or episode.get("clean_reference_id") != reference
+                        or episode.get("task_id") != case.get("scene_id")
+                        or episode.get("question") != case.get("question")
+                        or not isinstance(episode.get("trajectory"), list)
+                        or not episode["trajectory"]):
+                    raise ValueError("case_reference:invalid_clean_owner:" + case["case_id"])
         if case.get("kind") == "fault_injected":
             if layout == CASE_LAYOUT and not linked:
                 raise ValueError("case_reference:missing_clean_link")

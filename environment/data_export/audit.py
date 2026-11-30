@@ -15,8 +15,8 @@ from statistics import median
 from tqdm.auto import tqdm
 
 from .source_io import digest, read_jsonl
-from .pairing import PAIR_VIEW, verify_paired_views
-from .cases import validate_case_references
+from .pairing import PAIR_SCHEMA, PAIR_VIEW, verify_paired_views
+from .cases import CASE_LAYOUT, validate_case_references
 
 SCHEMA = "maestro.base_quality.v1"
 
@@ -245,22 +245,39 @@ def audit_dataset(cases: list[dict], decisions: list[dict],
     }
 
 
+def _require_production_manifest(manifest, base_files):
+    """Require the complete current export contract, not minimal test inputs."""
+    _check(isinstance(manifest, dict), "invalid_manifest")
+    _check(manifest.get("schema") == "maestro.orchestration_dataset", "current_dataset_schema")
+    _check(manifest.get("case_layout") == CASE_LAYOUT, "current_case_layout")
+    _check(manifest.get("pair_schema") == PAIR_SCHEMA, "current_pair_schema")
+    for name in ("base_file_sha256", "derived_file_sha256", "private_context",
+                 "evidence_context", "decision_supervision", "thinking_supervision"):
+        _check(isinstance(manifest.get(name), dict) and bool(manifest[name]),
+               "missing_manifest_section:" + name)
+    _check(set(manifest["base_file_sha256"]) == set(base_files), "base_file_set")
+    _check(set(manifest["derived_file_sha256"]) == {PAIR_VIEW}, "current_pair_view_layout")
+
+
 def audit_output(output_dir: Path, *, verify_manifest: bool = False,
-                 progress: bool = False) -> dict:
+                 require_production: bool = False, progress: bool = False) -> dict:
+    """Audit generic records; production additionally requires all current sidecars."""
+    if require_production and not verify_manifest:
+        raise ValueError("base_data_quality:production_requires_manifest_verification")
     root = Path(output_dir)
     files = {
         "cases.jsonl": root / "cases.jsonl",
         "decisions.jsonl": root / "decisions.jsonl",
         "private/decision_labels.jsonl": root / "private/decision_labels.jsonl",
     }
-    if verify_manifest:
-        manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
-        for name, path in files.items():
-            _check(digest(path) == manifest["base_file_sha256"].get(name),
-                   "base_source_checksum_changed:" + name)
     manifest = None
     if verify_manifest:
         manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+        if require_production:
+            _require_production_manifest(manifest, files)
+        for name, path in files.items():
+            _check(digest(path) == manifest["base_file_sha256"].get(name),
+                   "base_source_checksum_changed:" + name)
         if "private_context" in manifest:
             from .private_context import verify_private_context
             verify_private_context(root, require_complete=False)
@@ -281,7 +298,7 @@ def audit_output(output_dir: Path, *, verify_manifest: bool = False,
         validate_case_references(cases, layout=manifest["case_layout"])
     if manifest and "thinking_supervision" in manifest:
         from environment.supervision.publication import verify_unified
-        verify_unified(root, manifest, decisions)
+        verify_unified(root, manifest, decisions, require_constructor=require_production)
     if (root / PAIR_VIEW).is_file() or (manifest and "derived_file_sha256" in manifest):
         verify_paired_views(root, cases, decisions, manifest=manifest,
                             verify_hashes=verify_manifest)
@@ -293,10 +310,13 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--verify-manifest", action="store_true")
+    parser.add_argument("--require-production", action="store_true",
+                        help="Require the complete current production export contract")
     parser.add_argument("--no-progress", action="store_true")
     args = parser.parse_args(argv)
     print(json.dumps(audit_output(
-        args.output_dir, verify_manifest=args.verify_manifest,
+        args.output_dir, verify_manifest=args.verify_manifest or args.require_production,
+        require_production=args.require_production,
         progress=not args.no_progress,
     ), ensure_ascii=False, indent=2))
     return 0
