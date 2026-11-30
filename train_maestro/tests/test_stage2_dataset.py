@@ -179,7 +179,7 @@ class Stage2CanonicalPreparationTests(unittest.TestCase):
             ), patch("train_maestro.data.prepare_grpo.verify_private_context",
                      return_value={"file_sha256": {}}), patch(
                 "train_maestro.data.prepare_grpo.validate_selected_claims"
-            ):
+            ), patch("train_maestro.data.prepare_grpo.audit_workproducts", return_value={}):
                 summary = prepare(
                     source_dir=source, output_dir=output,
                     reward_mode="global", dry_run=True,
@@ -264,6 +264,24 @@ class Stage2CanonicalPreparationTests(unittest.TestCase):
                 base, scenes=world, decisions=decisions,
                 claim_path=claim_path, manifest=source_manifest,
             )
+            from environment.data_export.evidence_context import TRUSTED, UNTRUSTED, SCHEMA
+            evidence = {
+                TRUSTED: [{"scene_task_id": sid, "macro_task_id": "A",
+                           "output_schema": [], "depends_on": [], "authorized_source_ids": [],
+                           "private_only": True} for sid in scenes],
+                UNTRUSTED: [{"decision_id": d["decision_id"], "scene_id": d["scene_id"],
+                             "case_id": d["case_id"], "decision_round": d["decision_round"],
+                             "observed_round": 1, "macro_task_id": "A", "attempt_version": 1,
+                             "used_parent_versions": {}, "available_fields": [],
+                             "missing_fields": [], "rows": [], "private_only": True}
+                            for d in decisions],
+            }
+            for name, records in evidence.items():
+                (base / name).write_text("".join(json.dumps(x)+"\n" for x in records))
+            source_manifest["evidence_context"] = {
+                "schema": SCHEMA, "file_sha256": {n: digest(base/n) for n in evidence},
+                "trusted_reports": len(scenes), "untrusted_attempts": len(decisions),
+            }
             (base / "manifest.json").write_text(
                 json.dumps(source_manifest), encoding="utf-8",
             )
@@ -288,6 +306,9 @@ class Stage2CanonicalPreparationTests(unittest.TestCase):
             summary = prepare(**arguments)
             self.assertEqual(sum(summary["counts"].values()), 4)
             self.assertEqual(summary["private_state_rows"], 4)
+            self.assertEqual(summary["workproduct_audit"]["counts"]["selected_attempts"], 4)
+            self.assertEqual(summary["workproduct_audit"]["trusted_contracts_verified"], 4)
+            self.assertNotIn("private_only", str(summary["workproduct_audit"]))
             self.assertTrue((output / "private/scenes.jsonl").is_file())
             self.assertTrue((output / "private/claim_state_supervision.jsonl").is_file())
             self.assertEqual(digest(output / "private/scenes.jsonl"),

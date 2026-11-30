@@ -105,6 +105,43 @@ def response():
 
 
 class GlobalContextTests(unittest.TestCase):
+    def test_explicit_graph_and_repair_scope_are_witness_bound(self):
+        data = scene()
+        st = state()
+        st["actionable"][0].update(kind="repair", operation="verify_conflicting_evidence",
+            target_fields=["status"], repair_scope={"field_scopes":[
+                {"field":"status","direct_acquisition_candidates":[{"source_id":"source_A",
+                  "operator":"scan","tools":["GoogleSearchAction"],"private_truth":"SECRET"}],
+                 "scope_policy":"retain_full_executable_macro"},
+                {"field":"hidden_only","direct_acquisition_candidates":[]}],
+                "direct_consumers":[{"task_id":"B","potentially_affected_fields":["status"]}]})
+        snap = claim_record()
+        snap["claim_nodes"][0]["valid_scope"] = "same_record"
+        snap["claim_nodes"].append({**snap["claim_nodes"][0], "claim_id":"c2",
+                                   "report_task_id":"B","value":"Denied"})
+        snap["claim_states"]["project|status"].update(
+            valid_scope="same_record", supporting_claim_ids=["c1","c2"])
+        snap["claim_relations"] = [{"from":"c1","to":"c2","relation":"contradicts"}]
+        snap["claim_dependency_edges"] = [{"parent_claim_id":"c1","child_claim_id":"c2",
+                                            "relation":"same_subject_task_dependency"}]
+        snap["task_dependency_edges"][0]["parent_report_observed"] = True
+        snap["transitions"][0]["claim_key"] = "project|status"
+        ctx = build_global_context(data,st,snap,round_number=3)
+        graph = ctx["historical_assessment"]["evidence_relations"]
+        self.assertEqual(len(graph["claim_relations"]),1)
+        self.assertEqual(len(graph["claim_dependencies"]),1)
+        self.assertEqual(len(graph["task_dependencies"]),1)
+        self.assertEqual(len(graph["state_changes"]),1)
+        scope = ctx["remaining_work"]["goals"][0]["repair_reference"]
+        self.assertEqual(scope["observable_fields_to_review"][0]["field"],"status")
+        self.assertEqual(len(scope["observable_fields_to_review"]),1)
+        self.assertNotIn("SECRET",str(ctx))
+        self.assertNotIn("hidden_only",str(ctx))
+        self.assertNotIn("answer_supporting_subject_private",str(ctx))
+        snap["claim_relations"][0]["to"] = "future"
+        with self.assertRaisesRegex(ValueError,"active distinct"):
+            build_global_context(data,st,snap,round_number=3)
+
     def test_reference_separates_history_remaining_work_and_completion_truth(self):
         data = scene()
         st = state()
