@@ -4,7 +4,7 @@ This is the **first internal step** of `python -m environment generate-trusted`.
 Its settings are in `environment/configs/trusted.yaml`, not a separate
 `subagent_reports.yaml`.
 
-The code deterministically realizes each accepted Stage-1 Macro Task under
+The code deterministically realizes each accepted Question Macro Task under
 `trusted/subagent/oracle/`, then runs the independent Author/Critic to
 naturalize `answer`, `summary` and `trace_summary`. The exact typed
 WorkProduct, supporting FactRefs and source-scope execution are immutable.

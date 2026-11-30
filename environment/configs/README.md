@@ -30,8 +30,7 @@ jq '{status,available_scenarios,published_scenario_types,main_training_turns}' "
 ## Worker defaults
 
 All maintained Environment generation stages default to 16 workers: Scenario and
-Question authoring, Trusted Sub-Agent reports and Main trajectories (including
-Main-only retests), Untrusted generation. Thinking is deterministic and constructed within both orchestration stages. Explicit
+Question authoring, Trusted Sub-Agent reports and Main trajectories, Untrusted generation. Thinking is deterministic and constructed within both orchestration stages. Explicit
 worker overrides remain supported where exposed. Worker counts govern concurrent
 generation jobs, not the number of delegated tasks in an O1 action; the
 Untrusted `max_parallel_tasks` and runtime/training limits are unchanged.
@@ -52,9 +51,7 @@ budgets. No repeated input/report/oracle paths or separate Main YAML.
   `accepted_scenes.jsonl`, `episodes.jsonl`, `main_turns.jsonl`.
 - `trusted/summary.json` records both substages and final status.
 
-Historical v1 serialized identifiers and exported dataset schema
-identifiers persist for training compatibility, but there is only **one**
-trusted generation command.
+There is one Trusted generation command and one current data contract.
 
 ## Untrusted pipeline
 
@@ -78,8 +75,7 @@ Stage 1 now uses `generation.macro_task_range: [9, 12]` rather than
 difficulty buckets; the two YAGO hop bounds are independent.
 `joint_candidate_probability` controls the initial closed-candidate
 obligation sampling, not a quota on accepted Scenes. Use a fresh output
-directory for a new structural batch. Historical frozen Scenes remain
-replayable; old generation YAML difficulty keys are intentionally rejected.
+directory for a new structural batch. The current Scene schema is required; retired generation YAML keys are rejected.
 
 For a custom batch root, `generate-untrusted-turns` accepts explicit `--scenes`, `--reports`, `--clean-episodes` and `--output-dir`. All must match the same Trusted reference. For exploratory joint-candidate settings, override `joint_candidate_probability` in a copy of `questions.yaml` rather than maintaining a separate historical pilot config.
 
@@ -110,7 +106,7 @@ be skipped on a resume (their completion summaries/manifests are immutable).
 
 ```bash
 set -euo pipefail
-ROOT=environment/data/pilots/production_50_250
+ROOT=environment/data/pilots/production_canonical_50_250
 python -m environment generate-questions --target 50 --output-dir "$ROOT/question"
 python -m environment generate-trusted \
   --scenes "$ROOT/question/questions/scenes.jsonl" \
@@ -150,11 +146,11 @@ For a read-only comparison of an already frozen Unified Pilot against current
 claim extraction and Thinking logic, without model calls or overwriting data:
 
 ```bash
-python -m environment.maintenance.revalidate_pilot --input-dir "$ROOT/unified"
+python -m environment.maintenance.audit_supervision --input-dir "$ROOT/unified"
 ```
 
 This validates recorded file hashes and reconstructs snapshots from the actual
-received history and archived bindings. It does not re-review actions or replay
+received history and recorded bindings. It does not re-review actions or replay
 new reward semantics. Use a fresh production batch for changed code signatures.
 
 For canonical production batches, run the read-only integrity and target gate:
@@ -169,6 +165,5 @@ nonreviewed actions, reward/snapshot gaps and publication leaks. Thinking
 requires_review rows are reported separately and must not become positive
 Thinking targets. Passing the gate does not certify semantic reasoning quality.
 
-New Unified decisions expose `stage: trusted` or `stage: untrusted`. Old
-banks with `stage3`/`stage4` stage values remain readable. The frozen v1
-Decision ID prefixes and pair keys remain stable for existing CER consumers.
+Unified decisions use role-based IDs and stage values. Only the current
+Question / Trusted / Untrusted data contract is supported.

@@ -17,7 +17,7 @@ trusted/
   main/
     episodes.jsonl           # accepted clean O1 Episodes
     main_turns.jsonl         # accepted Main decision data
-    accepted_scenes.jsonl    # exact accepted Stage-1 Scene subset
+    accepted_scenes.jsonl    # exact accepted Question Scene subset
     summary.json
     journal/                 # independently resumable per-round Main review
 ```

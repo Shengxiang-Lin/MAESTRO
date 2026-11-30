@@ -5,8 +5,6 @@ from copy import deepcopy
 import json
 import unittest
 
-from environment.generate_question.execution.evidence_tools import (
-)
 from environment.trusted.main.action_author import (
     _assignment,
     _trusted_main_task_prose_issues,

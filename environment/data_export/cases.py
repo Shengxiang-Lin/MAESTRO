@@ -6,7 +6,7 @@ never add the resolved episode to a Main policy prompt.
 """
 from __future__ import annotations
 
-CASE_LAYOUT = "clean_reference_links_v1"
+CASE_LAYOUT = "clean_reference_links"
 
 
 def index_clean_cases(cases):

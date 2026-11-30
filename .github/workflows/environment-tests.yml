@@ -33,10 +33,11 @@ jobs:
           if git grep -nE 'environment\.trusted\.(main|subagent)\.config|environment\.untrusted\.offline_pipeline|trajectory_builder import build_branch|dataset\.prepare_da_grpo|attach_to_unified|discover_context_sources|questions_joint_pilot\.yaml' -- '*.py' '*.md' '*.sh'; then
             exit 1
           fi
-      - name: Audit retired identity and module references
+      - name: Check canonical identity names
         run: |
-          git grep -nE 'stage[234]:|stage[234]_(decision|case)_id|maestro_stage[34]|environment\.tests\.(stage[1-4]|current_stage1|test_stage[1-4]|test_current_stage_pipeline)' -- '*.py' || true
-          git grep -nE 'maestro\.[A-Za-z0-9_.]+\.v[234]|macro_goal_reference_card_v2|joint_candidates_v1|legacy_tools_from_task|_legacy_source_acquisition_policy|\b(def|class) [A-Za-z0-9_]*(stage[1-4]|_v[234])' -- environment '*.py' || true
+          if git grep -nE 'stage[234]:|stage[234]_(decision|case)_id|maestro_stage[34]|environment\.tests\.(stage[1-4]|current_stage1|test_stage[1-4]|test_current_stage_pipeline)' -- '*.py'; then
+            exit 1
+          fi
       - name: Compile environment
         run: python -m compileall -q environment
       - name: Run environment tests
