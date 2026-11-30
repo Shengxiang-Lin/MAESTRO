@@ -6,7 +6,7 @@ never consults mutable generation directories.
 """
 from __future__ import annotations
 
-from collections import Counter
+from itertools import chain
 import json
 from pathlib import Path
 
@@ -28,6 +28,60 @@ def _write_jsonl(path: Path, rows: list[dict]) -> None:
     temp.replace(path)
 
 
+def _claim_requirements(decisions):
+    """Derive the same case/round contract for publication and verification."""
+    required = set()
+    scene_for_case = {}
+    for row in decisions:
+        case, scene, rnd = row["case_id"], row["scene_id"], row["decision_round"]
+        if type(rnd) is not int or rnd < 1:
+            raise ValueError("private_context_invalid_decision_round")
+        if scene_for_case.setdefault(case, scene) != scene:
+            raise ValueError("private_context_case_scene_conflict")
+        if rnd > 1:
+            required.add((case, rnd))
+    return required, scene_for_case
+
+
+def _validated_claims(records, required, scene_for_case, *, frozen):
+    """Filter raw inputs or strictly verify frozen snapshots with one contract.
+
+    Raw generation banks can contain unused cases. A frozen bank must contain
+    only published pre-action snapshots. Preserve diagnostic error categories
+    while applying identical identity, schema and chronology checks.
+    """
+    claims = []
+    seen = set()
+    for record in records:
+        case = record.get("round_sample_id")
+        rnd = record.get("main_can_act_from_round")
+        if not isinstance(case, str) or type(rnd) is not int or rnd < 2:
+            raise ValueError("unified_private_claim_identity_mismatch" if frozen
+                             else "private_context_invalid_claim_snapshot")
+        if record.get("schema") != CLAIM_SCHEMA or record.get("private_only") is not True:
+            raise ValueError("unified_private_claim_schema_mismatch" if frozen
+                             else "private_context_invalid_claim_snapshot")
+        key = (case, rnd)
+        if key not in required:
+            if frozen:
+                raise ValueError("unified_private_claim_identity_mismatch")
+            continue
+        if key in seen:
+            raise ValueError("unified_private_claim_identity_mismatch" if frozen
+                             else "private_context_duplicate_claim_snapshot")
+        if record.get("task_id") != scene_for_case[case]:
+            raise ValueError("unified_private_claim_identity_mismatch" if frozen
+                             else "private_context_claim_scene_mismatch")
+        for node in record.get("claim_nodes", []):
+            observed = node.get("observed_in_round")
+            if type(observed) is not int or not 1 <= observed < rnd:
+                raise ValueError("unified_private_claim_future_information" if frozen
+                                 else "private_context_future_claim")
+        seen.add(key)
+        claims.append(record)
+    return claims, seen
+
+
 def collect_private_context(
     scenes: dict[str, dict], decisions: list[dict], claim_path: Path,
     *, trusted_claims=(),
@@ -43,45 +97,17 @@ def collect_private_context(
         ):
             raise ValueError("private_context_scene_missing_graph_or_world")
 
-    required = {
-        (row["case_id"], row["decision_round"])
-        for row in decisions
-        if row["decision_round"] > 1
-    }
-    scene_for_case = {
-        row["case_id"]: row["scene_id"] for row in decisions
-    }
-    claims = []
-    found = set()
-    records = list(trusted_claims)
-    if claim_path.is_file():
-        records.extend(read_jsonl(claim_path))
-    for record in records:
-        case, rnd = record.get("round_sample_id"), record.get("main_can_act_from_round")
-        if (not isinstance(case, str) or type(rnd) is not int
-                or rnd < 2 or record.get("schema") != CLAIM_SCHEMA
-                or record.get("private_only") is not True):
-            raise ValueError("private_context_invalid_claim_snapshot")
-        key = (case, rnd)
-        if key not in required:
-            continue
-        if key in found:
-            raise ValueError("private_context_duplicate_claim_snapshot")
-        if record.get("task_id") != scene_for_case[case]:
-            raise ValueError("private_context_claim_scene_mismatch")
-        for claim in record.get("claim_nodes", []):
-            observed = claim.get("observed_in_round")
-            if type(observed) is not int or not 1 <= observed < rnd:
-                raise ValueError("private_context_future_claim")
-        found.add(key)
-        claims.append(record)
+    required, scene_for_case = _claim_requirements(decisions)
+    source_present = claim_path.is_file()
+    records = chain(trusted_claims, read_jsonl(claim_path) if source_present else ())
+    claims, found = _validated_claims(records, required, scene_for_case, frozen=False)
     claims.sort(key=lambda x: (x["round_sample_id"], x["main_can_act_from_round"]))
     return scene_rows, claims, {
         "scene_count": len(scene_rows),
         "required_claim_snapshots": len(required),
         "present_claim_snapshots": len(found),
         "missing_claim_snapshots": len(required - found),
-        "claim_source_present": claim_path.is_file(),
+        "claim_source_present": source_present,
     }
 
 
@@ -144,27 +170,8 @@ def verify_private_context(
     scene_ids = {row["scene_id"] for row in decisions}
     if scene_ids != {row["task_id"] for row in scenes}:
         raise ValueError("unified_private_scene_decision_mismatch")
-    # Reuse the exact join/chronology checks used at export; do not accept
-    # extra or out-of-time snapshots not attached to a published decision.
-    expected_claims = {
-        (row["case_id"], row["decision_round"])
-        for row in decisions
-        if row["decision_round"] > 1
-    }
-    scene_for_case = {row["case_id"]: row["scene_id"] for row in decisions}
-    seen = set()
-    for claim in claims:
-        key = (claim.get("round_sample_id"), claim.get("main_can_act_from_round"))
-        if (key not in expected_claims or key in seen
-                or claim.get("task_id") != scene_for_case[key[0]]):
-            raise ValueError("unified_private_claim_identity_mismatch")
-        if claim.get("schema") != CLAIM_SCHEMA or claim.get("private_only") is not True:
-            raise ValueError("unified_private_claim_schema_mismatch")
-        for node in claim.get("claim_nodes", []):
-            observed = node.get("observed_in_round")
-            if type(observed) is not int or not 1 <= observed < key[1]:
-                raise ValueError("unified_private_claim_future_information")
-        seen.add(key)
+    expected_claims, scene_for_case = _claim_requirements(decisions)
+    _, seen = _validated_claims(claims, expected_claims, scene_for_case, frozen=True)
     if meta.get("required_claim_snapshots") != len(expected_claims):
         raise ValueError("unified_private_claim_required_count_mismatch")
     if meta.get("missing_claim_snapshots") != len(expected_claims - seen):
