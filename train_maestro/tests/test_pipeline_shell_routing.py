@@ -112,6 +112,13 @@ class PipelineShellRoutingTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("\nBLOCK_COMPILE=unset\n", result.stdout)
             # GRPO uses a separate dataset, not Stage1 JSONL.
+            grpo_data = base / "experiment" / "stage2_grpo"
+            for name in ("train.parquet", "summary.json", "splits.json",
+                         "private/decision_reward_states.jsonl", "private/scenes.jsonl",
+                         "private/claim_state_supervision.jsonl"):
+                path = grpo_data / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("mock")
             result = call("preflight")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn(f"--train_file {base/'experiment'/'stage2_grpo'/'train.parquet'}", result.stdout)

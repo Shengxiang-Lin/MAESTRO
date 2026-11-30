@@ -123,26 +123,20 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "No reward-compatible"):
             convert(self.decisions, teachers, self.splits, reward_mode="global")
 
-    def test_shared_pool_filters_only_grpo_eligible_pairs(self):
-        from train_maestro.data.shared import align_rewards
-        pairs = {s: [] for s in ("train", "val", "test")}
-        for i, d in enumerate((self.fault, self.fallback, self.other)):
-            pairs[self.splits[d["scene_id"]]].append({
-                "pair_id": f"p{i}", "scene_id": d["scene_id"],
-                "decision_round": d["decision_round"],
-                "sides": {"untrusted": {"decision_id": d["decision_id"], "prompt": d["prompt"]}}})
+    def test_independent_grpo_includes_all_eligible_decisions(self):
+        # A reviewed decision outside the former paired SFT pool must still
+        # be selected independently by the GRPO converter.
         extra = decision("scene_A", 4)
-        rows, states, meta, report = align_rewards(
-            pairs, self.decisions + [extra], self.teachers, self.splits)
-        self.assertEqual(report["cer_pairs"], dict.fromkeys(pairs, 1))
-        self.assertEqual(report["grpo_samples"], {"train":1,"val":0,"test":1})
-        self.assertEqual(report["cer_only_pairs"], {"train":0,"val":1,"test":0})
-        self.assertEqual(report["canonical_untrusted_outside_cer"], 1)
-        self.assertEqual(len(states), 2)
-        self.assertTrue(all("prompt" not in m for m in meta))
-        pairs["train"][0]["sides"]["untrusted"]["prompt"] = [{"role":"user","content":"wrong"}]
-        with self.assertRaisesRegex(ValueError,"decision mismatch"):
-            align_rewards(pairs, self.decisions, self.teachers, self.splits)
+        teachers = {**self.teachers, extra["decision_id"]: teacher(extra)}
+        rows, states, report = convert(
+            self.decisions + [extra], teachers, self.splits, reward_mode="global",
+        )
+        self.assertEqual(report["selected_counts"], {"train": 2, "val": 0, "test": 1})
+        self.assertEqual(len(states), 3)
+        self.assertEqual({r["extra_info"]["decision_id"] for r in rows["train"]},
+                         {self.fault["decision_id"], extra["decision_id"]})
+        self.assertTrue(all("SECRET_GOLD" not in str(r["prompt"])
+                            for subset in rows.values() for r in subset))
 
     def test_frozen_scene_splits_are_stable(self):
         one = make_splits(["scene_A", "scene_B", "scene_C", "scene_D"], seed=17)
