@@ -86,10 +86,16 @@ class UnifiedTrustedStageTests(unittest.TestCase):
             ), patch(
                 "environment.trusted.generate.generate_turns",
                 side_effect=main,
-            ):
+            ), patch(
+                "environment.trusted.generate.publish_thinking",
+                return_value={"constructed": 1},
+            ) as thinking:
                 summary = generate_from_config(
                     scenes_path=scenes, output_dir=output, max_scenes=2,
                 )
+            thinking.assert_called_once_with(scenes.resolve(), output.resolve() / "subagent/subtasks.jsonl",
+                                             output.resolve() / "main")
+            self.assertEqual(summary["thinking"], {"constructed": 1})
             self.assertEqual(events, ["subagent", "main"])
             self.assertEqual(summary["status"], "partial")
             self.assertEqual(summary["subagent_accepted_scenes"], 1)

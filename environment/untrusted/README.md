@@ -65,7 +65,7 @@ recovery.
 
 The 500-batch defaults bound candidate exploration to 24 variants per
 feedback round and 8 distractors per fault, selecting up to 2 per round
-against a global **2,000 positive Main-turn budget**. These are upper
+against a global **10,000 positive Main-turn budget**. These are upper
 bounds, not a guaranteed number of positive samples or exhaustive coverage.
 
 Default output contains the accepted public `main_turns.jsonl` and
@@ -156,3 +156,7 @@ reviewed reports, public scenario, scorable state and selected request
 operation/fields/claim focus. Publication independently repeats this check.
 Failures are not repaired by accessing hidden values or changing the plan.
 The one-step supervision and fault taxonomy remain unchanged.
+
+## Stage-owned Thinking supervision
+
+Untrusted constructs Thinking from reviewed decisions, final visible claim snapshots and reward state. thinking.jsonl and thinking_manifest.json are stage-owned, with review-required rows separated by status; they do not change the original accepted action.

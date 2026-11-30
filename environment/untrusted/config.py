@@ -226,9 +226,15 @@ def generate_from_config(
         "report_critic_max_tokens", "report_api_key_env",
     ):
         cfg.pop(key)
-    return generate_turns(
+    result = generate_turns(
         **cfg, overwrite=False, no_progress=False,
         author=author, critic=critic,
         report_author=report_author, report_critic=report_critic,
         main_mode=main_mode, report_mode=report_mode,
     )
+    if result.get("main_training_turns", 0):
+        from .orchestration.thinking import publish_thinking
+        from .storage import _atomic_json
+        result["thinking"] = publish_thinking(cfg["scenes_path"], cfg["output_dir"])
+        _atomic_json(cfg["output_dir"] / "summary.json", result)
+    return result

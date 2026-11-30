@@ -13,6 +13,7 @@ from environment.authoring.clients import review_clients
 from .config import DEFAULT_CONFIG, _path, load_config
 from .subagent.combined import generate_subagent_reports
 from .main.generate_turns import generate_turns
+from .main.thinking import publish_thinking
 
 
 def _summary(path: Path, result: dict) -> None:
@@ -134,6 +135,8 @@ def generate_trusted(*, scenes_path: Path, output_dir: Path,
         "clean_episodes": str(main_dir / "episodes.jsonl"),
         "reports": str(report_dir / "subtasks.jsonl"),
     }
+    if clean.get("accepted_scenes", 0):
+        result["thinking"] = publish_thinking(scenes_path, report_dir / "subtasks.jsonl", main_dir)
     _summary(output_dir / "summary.json", result)
     return result
 

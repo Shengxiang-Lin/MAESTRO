@@ -275,6 +275,9 @@ def audit_output(output_dir: Path, *, verify_manifest: bool = False,
     labels = read_jsonl(files["private/decision_labels.jsonl"],
                         progress=progress, desc="Read base labels")
     quality = audit_dataset(cases, decisions, labels, progress=progress)
+    if manifest and "thinking_supervision" in manifest:
+        from environment.supervision.publication import verify_unified
+        verify_unified(root, manifest, decisions)
     present = [(root / name).is_file() for name in VIEW_FILES]
     if any(present) or (manifest and "derived_file_sha256" in manifest):
         _check(all(present), "incomplete_paired_views")

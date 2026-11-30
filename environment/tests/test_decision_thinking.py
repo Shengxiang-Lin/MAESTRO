@@ -3,7 +3,7 @@ from copy import deepcopy
 import json
 import unittest
 
-from environment.data_export.decision_thinking import (
+from environment.supervision.thinking import (
     construct, public_reports, evidence_relations, joint_witnesses,
     literal_identifier_list, historical_witnesses, direct_result_evidence,
 )

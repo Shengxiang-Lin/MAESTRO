@@ -1,7 +1,7 @@
 # Canonical three-stage generation (500 candidate Scenes)
 
 Three maintained YAML files share the batch root
-`environment/data/batches/final_500_2000/`:
+`environment/data/batches/final_500_10000/`:
 
 | Stage | YAML | Purpose |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ After trusted generation, inspect its aggregated summary and internal
 diagnostics before starting the untrusted stage:
 
 ```bash
-ROOT=environment/data/batches/final_500_2000
+ROOT=environment/data/batches/final_500_10000
 jq '{status,generated,rejected,final_scenes}' "$ROOT/question/summary.json"
 jq '{status,subagent_status,subagent_accepted_scenes,main_status,main_accepted_scenes}' "$ROOT/trusted/summary.json"
 jq '{status,accepted_scenes,rejected_scenes,fully_llm_reviewed_scenes}' "$ROOT/trusted/main/summary.json"
@@ -31,7 +31,7 @@ jq '{status,available_scenarios,published_scenario_types,main_training_turns}' "
 
 All maintained Environment generation stages default to 10 workers: Scenario and
 Question authoring, Trusted Sub-Agent reports and Main trajectories (including
-Main-only retests), Untrusted generation, and reviewed Thinking export. Explicit
+Main-only retests), Untrusted generation. Thinking is deterministic and constructed within both orchestration stages. Explicit
 worker overrides remain supported where exposed. Worker counts govern concurrent
 generation jobs, not the number of delegated tasks in an O1 action; the
 Untrusted `max_parallel_tasks` and runtime/training limits are unchanged.
@@ -60,8 +60,8 @@ trusted generation command.
 
 `untrusted.yaml` requires `trusted/main/accepted_scenes.jsonl`,
 `trusted/subagent/subtasks.jsonl` and `trusted/main/episodes.jsonl`.
-A clean reference is mandatory. The 500-batch defaults use 24 candidates
-per round, 8 distractors per fault, 2 selected per round and a **2,000**
+A clean reference is mandatory. The 500-batch defaults use 48 candidates
+per round, 8 distractors per fault, 8 selected per round and a **10,000**
 positive-decision budget. These are upper bounds, not guaranteed yields.
 II1 requires actually comparable public claims; independent corroboration
 requires explicit separate source origins;

@@ -31,3 +31,7 @@ and strict no-fallback publication remain unchanged.
 See `environment/authoring/clients.py` for shared backend construction,
 `subagent/README.md` for result/fact provenance, and `main/README.md`
 for legal Main history and acceptance rules.
+
+## Stage-owned Thinking supervision
+
+Trusted Main constructs Thinking from strict replay of accepted episodes. main/thinking.jsonl contains a status and (when constructed) Thinking text per Main decision; main/thinking_manifest.json records hashes and coverage. Original actions and episodes are unchanged.
