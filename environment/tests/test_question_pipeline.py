@@ -1,4 +1,4 @@
-"""Regression: current Stage-1 Task Plan must feed Trusted Sub-Agent, 3 and 4.
+"""Regression: current Question Task Plan must feed Trusted Sub-Agent, 3 and 4.
 
 All evidence is synthetic and locally replayed; no remote LLM or YAGO dump.
 """
@@ -8,7 +8,7 @@ from copy import deepcopy
 import json
 import unittest
 
-from environment.tests.current_stage1 import current_scene
+from environment.tests.question_fixtures import current_scene
 from environment.generate_question.planning.spec import spec_issues
 from environment.generate_question.auditing.quality import validate_replay
 from environment.trusted.subagent.realize import realize_scene

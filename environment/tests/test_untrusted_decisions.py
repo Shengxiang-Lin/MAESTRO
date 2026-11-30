@@ -18,7 +18,7 @@ from environment.untrusted.review_pipeline import (
 from environment.untrusted.scenario.single_turn_selection import (
     select_single_turn_candidates, coordination_pattern, evidence_relation,
 )
-from environment.tests.stage4_fixtures import sample
+from environment.tests.untrusted_fixtures import sample
 from environment.trusted.main.trajectory_builder import (
     build_episode, clean_reference_identity, _strict_reports,
 )
@@ -145,9 +145,9 @@ class SingleTurnBranchTests(unittest.TestCase):
         self.assertFalse(trusted_scope_conflict(assignment,report))
 
     def test_cardinality_native_replay_and_publication(self):
-        # Build a genuine current Stage-1 scene with a scalar count goal,
+        # Build a genuine current Question scene with a scalar count goal,
         # then use the audited public ledger/assignment surface.
-        from environment.tests.current_stage1 import current_scene
+        from environment.tests.question_fixtures import current_scene
         from environment.trusted.subagent.realize import realize_scene
         from environment.untrusted.inspection.cardinality import cardinality_contract
         from environment.untrusted.scenario.observable_scenarios import (

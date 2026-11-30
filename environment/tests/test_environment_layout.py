@@ -58,7 +58,7 @@ class CanonicalStagePathsTests(TestCase):
         self.assertEqual(untrusted["workers"], 16)
 
     def test_stage4_yaml_adapter_matches_runner_signature(self):
-        """Canonical Stage-4 YAML must match the maintained runner API.
+        """Canonical Untrusted YAML must match the maintained runner API.
 
         Mock only the runner execution, not the config loader, so this
         catches stale translated options before expensive 4A enumeration.

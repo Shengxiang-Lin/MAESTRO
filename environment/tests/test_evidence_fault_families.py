@@ -1,4 +1,4 @@
-"""Stage-4 two-family fault contracts; no backend or private Oracle required."""
+"""Untrusted two-family fault contracts; no backend or private Oracle required."""
 from __future__ import annotations
 
 import json
@@ -7,7 +7,7 @@ import unittest
 from environment.untrusted.reporting.surface import delivered_records
 
 from environment.generate_question.execution.program_ir import Relation
-from environment.tests.stage4_fixtures import sample
+from environment.tests.untrusted_fixtures import sample
 from environment.untrusted.runtime.atomic_faults import AtomicFault
 from environment.untrusted.runtime.faults import run_attempt, relation_rows
 from environment.untrusted.reporting.author import naturalize_report

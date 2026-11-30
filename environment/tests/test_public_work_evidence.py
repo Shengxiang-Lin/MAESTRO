@@ -19,8 +19,8 @@ from environment.untrusted.trajectory_builder import build_faulted_decision
 from environment.untrusted.state_machine import (
     ExecutionState, deterministic_report,
 )
-from environment.tests.stage4_fixtures import source_pair_scene
-from environment.tests.stage4_fixtures import sample
+from environment.tests.untrusted_fixtures import source_pair_scene
+from environment.tests.untrusted_fixtures import sample
 
 
 def relation(values, refs=("source:F1",)):
