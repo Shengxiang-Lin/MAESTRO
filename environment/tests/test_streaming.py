@@ -1,11 +1,14 @@
 """Shared environment ordered streaming, durable checkpoint, and resume regressions."""
 from __future__ import annotations
 
+import hashlib
 import json
 import tempfile
 import time
 import unittest
+from concurrent.futures import Future
 from pathlib import Path
+from unittest.mock import patch
 
 from environment.streaming import (
     OrderedJournal, StreamingError, output_lock, run_ordered,
@@ -122,6 +125,92 @@ class StreamingTests(unittest.TestCase):
                                                                b'"answer": 4'))
             with self.assertRaisesRegex(StreamingError, "hash_mismatch"):
                 OrderedJournal(root, "secure", "first", ["a"])
+
+    def test_slow_first_item_bounds_all_uncommitted_results(self):
+        # Deterministic executor: task zero finishes only when it is the sole
+        # outstanding future. Every later task finishes immediately.
+        first = Future()
+        submissions = []
+        before_first = []
+
+        class ControlledExecutor:
+            def __init__(self, max_workers):
+                self.max_workers = max_workers
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                pass
+
+            def submit(self, job, item):
+                submissions.append(item)
+                if item == 0:
+                    return first
+                result = Future()
+                result.set_result(job(item))
+                return result
+
+        def controlled_wait(futures, **kwargs):
+            ready = {f for f in futures if f.done()}
+            if not ready:
+                before_first.extend(submissions)
+                first.set_result(0)
+                ready = {first}
+            return ready, set(futures) - ready
+
+        with tempfile.TemporaryDirectory() as td:
+            with OrderedJournal(Path(td), "bounded", "sig",
+                                [str(i) for i in range(12)]) as journal:
+                with patch("environment.streaming.ThreadPoolExecutor", ControlledExecutor), \
+                     patch("environment.streaming.wait", controlled_wait):
+                    run_ordered(list(range(12)), lambda i: i,
+                                lambda i: (True, {"value": i}, {}),
+                                journal=journal, workers=2, no_progress=True)
+                self.assertEqual(before_first, [0, 1, 2, 3])
+                self.assertEqual(submissions, list(range(12)))
+                self.assertEqual([row["value"] for _, row, _ in journal.replay()],
+                                 list(range(12)))
+
+    def test_resume_rejects_wrong_outcome_identity_before_append(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            with OrderedJournal(root, "identity", "sig", ["a", "b"]) as journal:
+                journal.append(0, True, {"value": 1})
+            target = root / "identity_accepted.jsonl"
+            data = target.read_bytes().replace(b'"task_id": "a"', b'"task_id": "b"')
+            target.write_bytes(data)
+            state_path = root / "identity_progress.json"
+            state = json.loads(state_path.read_text())
+            state["sha256"]["accepted"] = hashlib.sha256(data).hexdigest()
+            state_path.write_text(json.dumps(state))
+            with self.assertRaisesRegex(StreamingError, "outcome_does_not_match_audit"):
+                OrderedJournal(root, "identity", "sig", ["a", "b"])
+
+    def test_bad_serialization_does_not_leave_half_record(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            with OrderedJournal(root, "atomic", "sig", ["a"]) as journal:
+                with self.assertRaises(TypeError):
+                    journal.append(0, True, {"value": 1}, {"bad": object()})
+                self.assertEqual(journal.completed, 0)
+                journal.append(0, True, {"value": 2})
+                self.assertEqual(journal.replay(), [(True, {"value": 2}, {})])
+            with OrderedJournal(root, "atomic", "sig", ["a"]) as journal:
+                self.assertEqual(journal.replay(), [(True, {"value": 2}, {})])
+
+    def test_checkpoint_rejects_noninteger_counts(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            with OrderedJournal(root, "counts", "sig", ["a"]) as journal:
+                journal.append(0, True, {"value": 1})
+            target = root / "counts_progress.json"
+            state = json.loads(target.read_text())
+            for bad in (True, 1.0, "1", -1):
+                with self.subTest(count=bad):
+                    target.write_text(json.dumps(dict(state, accepted=bad)))
+                    with self.assertRaisesRegex(StreamingError, "invalid_checkpoint_counts"):
+                        OrderedJournal(root, "counts", "sig", ["a"])
 
     def test_directory_lock_and_double_writer(self):
         with tempfile.TemporaryDirectory() as td:

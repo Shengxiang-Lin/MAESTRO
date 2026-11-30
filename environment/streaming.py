@@ -6,8 +6,7 @@ record. A committed checkpoint stores the exact byte offsets and hashes.
 On resume, uncommitted tails are truncated and the original task order
 and model/config/code signature must match before any new calls are made.
 
-Ported to the independent environment package from the tested
-environment.question_generation.streaming design.
+Shared by Question and Trusted generation; the checkpoint schema is stable.
 """
 from __future__ import annotations
 
@@ -121,8 +120,10 @@ class OrderedJournal:
                     "Checkpoint signature, task order, or inputs changed; "
                     "choose a new output directory or explicitly overwrite"
                 )
-            if not 0 <= self.completed <= len(task_ids):
-                raise StreamingError("invalid_checkpoint_completed")
+            if (any(type(self.state.get(key)) is not int or self.state[key] < 0
+                    for key in ("completed", "accepted", "rejected"))
+                    or self.completed > len(task_ids)):
+                raise StreamingError("invalid_checkpoint_counts")
             if self.accepted + self.rejected != self.completed:
                 raise StreamingError("inconsistent_checkpoint_counts")
             for key, path in self.paths.items():
@@ -193,42 +194,54 @@ class OrderedJournal:
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise StreamingError("invalid_committed_JSONL:" + key) from exc
 
-    def _validate_audit(self) -> None:
+    def _validated_outcomes(self):
+        """Check the ordered audit and outcome streams before exposing any row."""
         audit = self._read("audit")
         if len(audit) != self.completed:
             raise StreamingError("committed_audit_length_mismatch")
-        accepted = rejected = 0
-        for index, record in enumerate(audit):
-            if (record.get("index") != index
-                    or record.get("task_id") != self.task_ids[index]
-                    or type(record.get("accepted")) is not bool):
+        outcomes = {key: self._read(key) for key in ("accepted", "rejected")}
+        if any(len(outcomes[key]) != count for key, count in
+               (("accepted", self.accepted), ("rejected", self.rejected))):
+            raise StreamingError("committed_outcome_counts_mismatch")
+        positions = {"accepted": 0, "rejected": 0}
+        for index, entry in enumerate(audit):
+            if (not isinstance(entry, dict)
+                    or type(entry.get("index")) is not int
+                    or entry["index"] != index
+                    or entry.get("task_id") != self.task_ids[index]
+                    or type(entry.get("accepted")) is not bool):
                 raise StreamingError("committed_audit_order_mismatch")
-            accepted += record["accepted"]
-            rejected += not record["accepted"]
-        if (accepted, rejected) != (self.accepted, self.rejected):
+            ok = entry["accepted"]
+            key = "accepted" if ok else "rejected"
+            pos = positions[key]
+            if pos >= len(outcomes[key]):
+                raise StreamingError("committed_audit_counts_mismatch")
+            item = outcomes[key][pos]
+            if (not isinstance(item, dict)
+                    or item.get("task_id") != entry["task_id"]
+                    or not isinstance(item.get("payload"), dict)):
+                raise StreamingError("outcome_does_not_match_audit")
+            positions[key] += 1
+            yield ok, item["payload"], entry.get("meta", {})
+        if (positions["accepted"], positions["rejected"]) != (self.accepted, self.rejected):
             raise StreamingError("committed_audit_counts_mismatch")
-        for key, count in (("accepted", accepted), ("rejected", rejected)):
-            if len(self._read(key)) != count:
-                raise StreamingError("committed_outcome_counts_mismatch:" + key)
+
+    def _validate_audit(self) -> None:
+        # Exhaust the same validator used by replay before opening append handles.
+        for _ in self._validated_outcomes():
+            pass
 
     def replay(self) -> list[tuple[bool, dict, dict]]:
         """Recover committed outcomes in exact original input order."""
         self.flush()
-        accepted = iter(self._read("accepted"))
-        rejected = iter(self._read("rejected"))
-        replayed = []
-        for entry in self._read("audit"):
-            ok = entry["accepted"]
-            item = next(accepted if ok else rejected)
-            if item.get("task_id") != entry["task_id"]:
-                raise StreamingError("outcome_does_not_match_audit")
-            replayed.append((ok, item["payload"], entry.get("meta", {})))
-        return replayed
+        return list(self._validated_outcomes())
 
     def append(self, index: int, ok: bool, payload: dict,
                meta: dict | None = None) -> None:
-        if index != self.completed:
+        if type(index) is not int or index != self.completed or index >= len(self.task_ids):
             raise StreamingError("out_of_order_append")
+        if not isinstance(payload, dict):
+            raise StreamingError("invalid_outcome_payload")
         ident = self.task_ids[index]
         rows = {
             "accepted" if ok else "rejected": {
@@ -239,8 +252,10 @@ class OrderedJournal:
                 "accepted": bool(ok), "meta": meta or {},
             },
         }
-        for key, obj in rows.items():
-            data = _line(obj)
+        # Serialize the whole outcome before touching either stream. A bad
+        # audit object must not leave an uncheckpointed half-record in memory.
+        encoded = {key: _line(obj) for key, obj in rows.items()}
+        for key, data in encoded.items():
             self.handles[key].write(data)
             self.offsets[key] += len(data)
             self.hashes[key].update(data)
@@ -286,7 +301,8 @@ def run_ordered(items: list, job, classify, *, journal: OrderedJournal,
 
     All writes, callbacks, and tqdm updates run on the caller's thread.
     A slow earlier item can delay ordered disk publication, but not the
-    visible completed/accepted/rejected counters.
+    visible completed/accepted/rejected counters. Bound all submitted but
+    uncommitted items (running futures and buffered results together).
     """
     if type(workers) is not int or workers < 1:
         raise ValueError("workers must be positive")
@@ -310,7 +326,8 @@ def run_ordered(items: list, job, classify, *, journal: OrderedJournal,
         with ThreadPoolExecutor(max_workers=workers) as pool:
             def submit():
                 nonlocal next_submit
-                while next_submit < len(items) and len(futures) < 2 * workers:
+                while (next_submit < len(items)
+                       and next_submit - journal.completed < 2 * workers):
                     index = next_submit
                     futures[pool.submit(job, items[index])] = index
                     next_submit += 1
