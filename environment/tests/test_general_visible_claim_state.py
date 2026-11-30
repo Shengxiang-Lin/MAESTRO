@@ -203,6 +203,25 @@ class GeneralVisibleClaimStateTests(unittest.TestCase):
         self.assertFalse(any(s["status"] == "intra_report_conflict" for s in snap["claim_states"].values()
                              if s["attribute"] in {"observation_id", "observation_year"}))
 
+    def test_same_observation_with_different_year_is_comparable(self):
+        from environment.untrusted.inspection.visible_claim_extraction import extract_visible_claims
+        from environment.untrusted.runtime.evidence_operators import align_claims
+        fields = ["entity_final", "observation_id", "observation_year"]
+        def claims(rows):
+            return extract_visible_claims({"finish_result": {"status": "done",
+                "result": json.dumps(rows), "summary": ""}},
+                output_fields=fields, source_id="alpha")[0]
+        left = {"entity_final": "Foxmere District", "observation_id": "OBS-A",
+                "observation_year": 2026}
+        right = {**left, "observation_year": 2021}
+        other = {**left, "observation_id": "OBS-B"}
+        a = next(c for c in claims([left, other]) if c["attribute"] == "observation_year"
+                 and c["value"] == 2026 and c["record_index"] == 1)
+        b = next(c for c in claims([right]) if c["attribute"] == "observation_year")
+        self.assertTrue(align_claims(a, b)["comparable"])
+        c = next(c for c in claims([other]) if c["attribute"] == "observation_year")
+        self.assertFalse(align_claims(a, c)["comparable"])
+
     def test_task_dependencies_do_not_become_independent_confirmation(self):
         data = replay([
             ("a", 4, "done", None),

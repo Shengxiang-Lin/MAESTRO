@@ -206,6 +206,29 @@ class StructuredThinkingTests(unittest.TestCase):
         self.assertFalse(joint_repair_witnesses(selected, tasks, scene, reports, {},
                                                "Joint uniqueness", public))
 
+    def test_dependency_impact_only_names_public_returned_tasks_and_selected_advance(self):
+        from environment.supervision.thinking import dependency_impact_lines
+        reports = [{"round": 1, "slot": 1, "task": "Return event_id.",
+                    "result": "EVT-ABC"},
+                   {"round": 2, "slot": 1, "task": "Use EVT-ABC to obtain entity_final.",
+                    "result": "Alderwick"}]
+        anchored = {"a": {"task_id": "work_M1", "report": reports[0],
+                          "claim": {"attribute": "event_id", "value": "EVT-ABC"}},
+                    "b": {"task_id": "work_M2", "report": reports[1],
+                          "claim": {"attribute": "entity_final", "value": "Alderwick"}}}
+        selected = [{"task_id": "work_M1", "operation": "verify_conflicting_evidence",
+                     "target_fields": ["event_id"], "descendants": ["work_M2", "work_M99"]},
+                    {"task_id": "work_M3", "operation": "retrieve_required_evidence",
+                     "target_fields": ["metric_a"]}]
+        public = "Return event_id. Use EVT-ABC to obtain entity_final. metric_a"
+        out = dependency_impact_lines(selected, reports, anchored, {}, public)
+        self.assertEqual(len(out), 2)
+        self.assertIn("provisional", out[0])
+        self.assertIn("without waiting", out[1])
+        self.assertNotIn("work_M", " ".join(out))
+        reports[1]["task"] = "Retrieve entity_final independently."
+        self.assertEqual(len(dependency_impact_lines(selected, reports, anchored, {}, public)), 1)
+
     def test_global_evidence_survives_unrelated_dispatch(self):
         row, label, snap = example()
         snap["claim_nodes"][0]["report_task_id"] = "work_M88"

@@ -225,6 +225,10 @@ def run_pilot(output_dir: Path, *, count: int = 4,
             "prompt" in row or "reference_action" in row
             for row in _read_jsonl(output_dir / "unified" / VIEW)):
         raise RuntimeError("paired_pilot_noncompact_supervision")
+    from environment.maintenance.revalidate_pilot import run as revalidate
+    replay = revalidate(output_dir / "unified", sample_limit=0)
+    if replay["decisions"] != unified["decision_count"] or replay["changed_status"]:
+        raise RuntimeError("paired_pilot_frozen_revalidation_mismatch")
     if sum(unified["thinking_supervision"]["status_counts"].values()) != unified["decision_count"]:
         raise RuntimeError("stage234_pilot_thinking_export_mismatch")
 

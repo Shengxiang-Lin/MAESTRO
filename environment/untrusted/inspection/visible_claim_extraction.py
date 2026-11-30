@@ -201,14 +201,20 @@ def _record_scopes(rows, result, source_id):
         group = (key, row.get(key)) if key else (None, source_id)
         qualifiers = {k: row[k] for k in sorted(_SCOPE_KEYS)
                       if k in row and _typed_scalar(row[k])}
-        if qualifiers:
-            scope = "observation:" + json.dumps(qualifiers, sort_keys=True, ensure_ascii=False)
+        strong = {k: row[k] for k in _RECORD_KEYS if k in row and _typed_scalar(row[k])}
+        if "observation_id" in qualifiers:
+            # A changed measurement year for the SAME observation must
+            # remain comparable. Explicit version qualifiers are separate.
+            identity = {k: qualifiers[k] for k in
+                        ("observation_id", "record_version", "version") if k in qualifiers}
+            scope = "observation:" + json.dumps(identity, sort_keys=True, ensure_ascii=False)
+        elif qualifiers:
+            scope = "observation:" + json.dumps({**strong, **qualifiers}, sort_keys=True, ensure_ascii=False)
+        elif strong:
+            scope = "record_key:" + json.dumps(strong, sort_keys=True, ensure_ascii=False)
         elif subjects[group] > 1:
-            strong = {k: row[k] for k in _RECORD_KEYS if k in row and _typed_scalar(row[k])}
             refs = item.get("source_fact_refs", [])
-            if strong:
-                scope = "record_key:" + json.dumps(strong, sort_keys=True, ensure_ascii=False)
-            elif isinstance(refs, list) and refs and all(isinstance(x, str) for x in refs):
+            if isinstance(refs, list) and refs and all(isinstance(x, str) for x in refs):
                 scope = "cited_record:" + json.dumps(sorted(set(refs)), ensure_ascii=False)
             else:
                 # This token is private matching metadata, not a public fact.
