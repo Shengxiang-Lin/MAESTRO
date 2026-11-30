@@ -25,7 +25,7 @@ class PipelineShellRoutingTests(unittest.TestCase):
         self.assertEqual(a["EVIDENCE_EPOCHS"], 1)
         self.assertEqual(a["EVIDENCE_TRANSITION_WEIGHT"], 1.0)
         self.assertEqual(a["EVIDENCE_GENERATION_WEIGHT"], 0.5)
-        self.assertIn("final_cer_2000_v8", str(a["EVIDENCE_DATA"]))
+        self.assertIn("final_500_10000", str(a["EVIDENCE_DATA"]))
         self.assertEqual(a["GRPO_LORA_RANK"], 32)
         self.assertEqual(a["EVIDENCE_SAVE_STEPS"], 100)
         self.assertEqual(a["EVIDENCE_UNSLOTH_BLOCK_COMPILE"], "")

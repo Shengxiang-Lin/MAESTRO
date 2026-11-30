@@ -24,7 +24,7 @@ Run `dataset` once for both models and both training stages. The current `train/
 Reuse the frozen unified export. No API key, teacher requests, or GPU are
 required for data preparation. Keep the previous Scene split with DA_SPLIT_MAP.
 
-    export DA_UNIFIED_DIR=environment/data/batches/final_500_2000/unified
+    export DA_UNIFIED_DIR=environment/data/batches/final_500_10000/unified
     export RUN_ROOT=workspace/maestro/custom_evidence_experiment
     python -m train_maestro.data.shared --source-dir "$DA_UNIFIED_DIR" --output-dir "$RUN_ROOT/stage1_cer" --split-map /path/to/splits.json
     cat "$RUN_ROOT/stage1_cer/summary.json"
@@ -84,7 +84,7 @@ Optional diagnostics: `preflight` checks inputs and starts/reuses vLLM without t
 
 Default: BF16 LoRA rank 32 alpha 64, 8 generations per prompt, DAPO loss, KL 0.01, DeepSeek v4.1 Flash Judge. See policy/grpo_config.yaml for GPU placement and batch settings. Don't resume checkpoints across different initialization or reward objectives. Pilot must produce valid actions and nonzero within-group reward variance before full training.
 
-The v8 Judge uses fresh default cache/checkpoint names. Existing unified exports and Scene split maps can be reused. Do not resume earlier Judge optimizers or use their caches. Review evidence findings, severity, weighted reward and group variance in reward_diagnostics.jsonl before full training.
+The v8 Judge uses fresh default cache/checkpoint names. Only Unified exports satisfying the current production contract can be reused; any explicit Scene split map must match that exact Scene bank. Do not resume earlier Judge optimizers or use their caches. Review evidence findings, severity, weighted reward and group variance in reward_diagnostics.jsonl before full training.
 
 Inspect actual pilot rewards (including valid-only variance, per-dimension scores and severity counts):
 

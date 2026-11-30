@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from environment.data_export.source_io import digest
 
@@ -125,6 +126,27 @@ def fixture(root: Path):
 @unittest.skipUnless(importlib.util.find_spec("pyarrow") is not None,
                      "pyarrow required by method-local Parquet preparation")
 class BaselineDataPreparationTests(unittest.TestCase):
+    def setUp(self):
+        # Minimal conversion fixtures are deliberately not production batches.
+        # Exercise the real generic audit, replacing only the production gate
+        # at this unit-test boundary; no runtime bypass is exposed.
+        from environment.data_export.audit import audit_output
+        def audit_fixture(root, *, verify_manifest, require_production, progress):
+            self.assertTrue(require_production)
+            return audit_output(root, verify_manifest=verify_manifest, progress=progress)
+        guard = patch("baseline.dataset_common.audit_output", side_effect=audit_fixture)
+        guard.start()
+        self.addCleanup(guard.stop)
+
+    def test_production_loader_rejects_minimal_fixture(self):
+        from baseline.dataset_common import load_base
+        from environment.data_export.audit import audit_output
+        with TemporaryDirectory() as tmp:
+            source = fixture(Path(tmp))
+            with patch("baseline.dataset_common.audit_output", wraps=audit_output):
+                with self.assertRaisesRegex(ValueError, "current_case_layout"):
+                    load_base(source)
+
     def test_sft_and_grpo_own_outputs_share_scene_split(self):
         import pyarrow.parquet as pq
 

@@ -18,7 +18,7 @@ from environment.data_export.source_io import read_jsonl, digest
 from environment.data_export.splits import load_splits, make_splits
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_SOURCE = ROOT / "environment/data/unified"
+DEFAULT_SOURCE = ROOT / "environment/data/batches/final_500_10000/unified"
 
 REVIEWED_MODES = frozenset({
     "llm_reviewed", "llm_reviewed_completion",
@@ -41,7 +41,7 @@ def load_base(source_dir: Path, *, progress: bool = False) -> tuple[list[dict], 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if manifest.get("schema") != "maestro.orchestration_dataset":
         raise ValueError("invalid_unified_dataset_schema")
-    audit_output(root, verify_manifest=True, progress=progress)
+    audit_output(root, verify_manifest=True, require_production=True, progress=progress)
     decisions = read_jsonl(root / "decisions.jsonl", progress=progress,
                            desc="Load base decisions")
     labels = read_jsonl(root / "private/decision_labels.jsonl", progress=progress,

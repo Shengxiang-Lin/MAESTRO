@@ -278,6 +278,19 @@ class Stage2CanonicalPreparationTests(unittest.TestCase):
             output = root / "prepared"
             arguments = {"source_dir": base, "output_dir": output,
                          "reward_mode": "global"}
+            # The minimal fixture has real reward/claim sidecars but no
+            # production Case/Pair/Thinking layout. Assert the strict loader
+            # rejects it, then test conversion under the generic record audit.
+            with self.assertRaisesRegex(ValueError, "current_case_layout"):
+                prepare(**arguments)
+            from environment.data_export.audit import audit_output
+            def audit_fixture(root, *, verify_manifest, require_production, progress):
+                self.assertTrue(require_production)
+                return audit_output(root, verify_manifest=verify_manifest, progress=progress)
+            guard = patch("train_maestro.data.prepare_grpo.audit_output",
+                          side_effect=audit_fixture)
+            guard.start()
+            self.addCleanup(guard.stop)
             summary = prepare(**arguments)
             self.assertEqual(sum(summary["counts"].values()), 4)
             self.assertEqual(summary["private_state_rows"], 4)

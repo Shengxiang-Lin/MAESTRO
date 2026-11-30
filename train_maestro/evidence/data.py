@@ -47,7 +47,7 @@ def export_dataset(source, output, *, seed=17, split_map=None):
         raise ValueError("output_must_be_outside_frozen_unified")
     if output.exists() and any(output.iterdir()):
         raise ValueError("output exists; use a fresh directory")
-    audit_output(source, verify_manifest=True)
+    audit_output(source, verify_manifest=True, require_production=True)
     decisions = read_jsonl(source / "decisions.jsonl")
     verify_private_context(source, decisions=decisions)
     verify_evidence_context(source)

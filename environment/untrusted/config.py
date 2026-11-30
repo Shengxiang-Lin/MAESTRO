@@ -112,7 +112,7 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> dict:
         type(config["branches_per_scene"]) is not int
         or config["branches_per_scene"] < 1
     ):
-        raise ValueError("untrusted_invalid_round_debug_cap")
+        raise ValueError("untrusted_invalid_branches_per_scene")
     if config["round_sampling_strategy"] not in {
         "chronological", "stratified", "evidence_aware",
     }:

@@ -42,7 +42,7 @@ One `trusted.yaml` config owns the **single** input Scene bank,
 Main dispatch settings, model service, and context-local LLM token/review
 budgets. No repeated input/report/oracle paths or separate Main YAML.
 
-- `trusted/subagent/oracle/` is deterministically **rebuilt** from Stage-1
+- `trusted/subagent/oracle/` is deterministically **rebuilt** from Question
   Scenes. Typed evidence and source citations remain code-owned.
 - `trusted/subagent/` publishes only fully reviewed Sub-Agent reports.
   Partial review failures exclude entire Scenes.
@@ -71,7 +71,7 @@ Use fresh output directories when code, inputs or substantive parameters
 change; do not mix incompatible checkpoint signatures.
 
 
-Stage 1 now uses `generation.macro_task_range: [9, 12]` rather than
+Question generation uses `generation.macro_task_range: [9, 12]` rather than
 difficulty buckets; the two YAGO hop bounds are independent.
 `joint_candidate_probability` controls the initial closed-candidate
 obligation sampling, not a quota on accepted Scenes. Use a fresh output
@@ -98,6 +98,18 @@ are upper bounds on this frozen candidate bank, not guaranteed positives.
 
 ## Real-model 50 / 250 pilot
 
+The fresh-batch runner executes all three generation stages, Unified Export
+and the strict batch gate without changing the YAML budgets on disk:
+
+```bash
+bash environment/run_batch.sh environment/data/pilots/production_50_250 50 250
+```
+
+It intentionally refuses existing roots. For an interrupted batch, use the
+individual commands below with the original revision, paths and options.
+The runner never starts the full batch automatically. After the Pilot passes,
+inspect samples and capacity, then use a different root with `500 10000`.
+
 Run from the repository root with the configured local model service reachable.
 Use a fresh root for the initial pilot, and the same exact root, code revision,
 input files and options to resume interrupted substeps. Do not change caps
@@ -117,7 +129,7 @@ python -m environment generate-untrusted-turns \
   --clean-episodes "$ROOT/trusted/main/episodes.jsonl" \
   --max-scenes 50 --target-main-turns 250 --output-dir "$ROOT/untrusted"
 python -m environment.data_export --batch-dir "$ROOT"
-python -m environment.data_export.audit --output-dir "$ROOT/unified" --verify-manifest
+python -m environment.data_export.audit --output-dir "$ROOT/unified" --require-production
 jq '{status,generated,rejected}' "$ROOT/question/summary.json"
 jq '{status,subagent_accepted_scenes,main_accepted_scenes,thinking}' "$ROOT/trusted/summary.json"
 jq '{phase,capped_capacity,structural_target_gap,review_attempts,accepted,review_acceptance_rate,remaining_capped_reserve,unavoidable_review_gap,target_gap}' "$ROOT/untrusted/capacity.json"
@@ -136,6 +148,10 @@ manually. Estimate the 500-candidate capped capacity conservatively from the
 pilot's accepted Trusted fraction and capacity per original candidate, then
 allow for review rejections. The pilot is not proof of production capacity.
 For a new run, use a fresh directory and the production YAML defaults.
+For the 500 / 10,000 target, the required average is 20 accepted next decisions
+per original candidate. A 50-candidate pilot capped at 250 demonstrates only
+5 per candidate if it reaches the cap; inspect the capacity and review reserve
+rather than extrapolating the capped accepted count.
 
 New Thinking includes conditional impact on previously returned evidence only
 when both a known dependency and a public field/key witness are present.
