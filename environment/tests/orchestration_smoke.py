@@ -106,8 +106,8 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         json.dumps({
             "scenes_sha256": digest(output_dir / "scenes.jsonl"),
             "code_sha256": {
-                "o1_compat.py": digest(Path(__file__).resolve().parents[1]
-                                       / "trusted/main/o1_compat.py"),
+                "prompt_renderer.py": digest(Path(__file__).resolve().parents[1]
+                                       / "trusted/main/prompt_renderer.py"),
             },
             "max_attempts": 16,
             "sub_model": "qwen3-8b",

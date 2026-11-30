@@ -22,7 +22,7 @@ from environment.trusted.subagent.public_surface import (
     public_finish_result, reviewed_public_view,
 )
 
-from .o1_compat import (
+from .prompt_renderer import (
     o1_prompt, o1_history, o1_prompt_from_turn, source_catalog,
     trusted_author_context,
 )

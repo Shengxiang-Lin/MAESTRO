@@ -140,7 +140,7 @@ def _signature(inputs: tuple[Path, Path], settings: dict) -> dict:
         "runtime/evidence_operators.py",
         "../generate_question/execution/compiler.py",
         "../generate_question/execution/program_ir.py",
-        "../trusted/main/o1_compat.py",
+        "../trusted/main/prompt_renderer.py",
         "../trusted/main/trajectory_builder.py",
         "../trusted/main/action_author.py",
         "../trusted/main/task_contract.py",

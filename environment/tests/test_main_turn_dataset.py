@@ -13,7 +13,7 @@ from environment.tests.question_fixtures import current_scene
 from environment.trusted.subagent.realize import realize_scene
 from environment.trusted.main.trajectory_builder import build_episode
 from environment.trusted.main.generate_turns import generate_turns
-from environment.trusted.main.o1_compat import o1_prompt, o1_history, o1_prompt_from_turn
+from environment.trusted.main.prompt_renderer import o1_prompt, o1_history, o1_prompt_from_turn
 from environment.trusted.main.action_author import action_issues
 
 
@@ -339,7 +339,7 @@ class MainTurnDatasetTests(unittest.TestCase):
             _assignment, proposed_template_action, author_delegate_action,
             completion_issues,
         )
-        from environment.trusted.main.o1_compat import source_catalog
+        from environment.trusted.main.prompt_renderer import source_catalog
         scene = fixture(1)
         target = scene["macro_graph"]["tasks"][0]
         rows = {r["macro_task_id"]: r for r in reviewed_rows(scene)}
@@ -445,7 +445,7 @@ class MainTurnDatasetTests(unittest.TestCase):
         from environment.trusted.main.action_author import (
             _assignment, proposed_template_action,
         )
-        from environment.trusted.main.o1_compat import source_catalog
+        from environment.trusted.main.prompt_renderer import source_catalog
         scene = fixture(0)
         graph = scene["macro_graph"]
         target = next(t for t in graph["tasks"] if t["depends_on"])
@@ -857,7 +857,7 @@ class MainTurnDatasetTests(unittest.TestCase):
 
     def test_canonical_renderer_rebuilds_exact_prompts_and_checks_identity(self):
         from environment.data_export.source_io import settings_for
-        from environment.trusted.main.o1_compat import o1_prompt_from_turn
+        from environment.trusted.main.prompt_renderer import o1_prompt_from_turn
         from hashlib import sha256
 
         scene = fixture(9)

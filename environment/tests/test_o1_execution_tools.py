@@ -9,7 +9,7 @@ from environment.generate_question.execution.evidence_tools import (
 )
 from environment.tests.question_fixtures import current_scene
 from environment.trusted.main.action_author import _assignment
-from environment.trusted.main.o1_compat import source_catalog, o1_initial_instruction
+from environment.trusted.main.prompt_renderer import source_catalog, o1_initial_instruction
 from environment.trusted.subagent.realize import realize_scene
 
 class O1ExecutionToolTests(unittest.TestCase):

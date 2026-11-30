@@ -14,7 +14,7 @@ from .perturbation import describe as describe_perturbation
 from environment.trusted.main.action_author import (
     _assignment, action_issues, author_delegate_action,
 )
-from environment.trusted.main.o1_compat import (
+from environment.trusted.main.prompt_renderer import (
     o1_history, o1_prompt, source_catalog,
 )
 from environment.trusted.main.trajectory_builder import (

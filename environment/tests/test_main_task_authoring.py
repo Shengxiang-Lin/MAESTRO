@@ -13,7 +13,7 @@ from environment.trusted.main.action_author import (
     trusted_main_reasoning_issues, TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM,
     proposed_template_action,
 )
-from environment.trusted.main.o1_compat import (
+from environment.trusted.main.prompt_renderer import (
     source_catalog, o1_prompt_from_turn, trusted_author_context,
 )
 from environment.trusted.main.trajectory_builder import build_episode

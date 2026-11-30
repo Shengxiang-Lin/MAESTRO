@@ -66,13 +66,13 @@ def settings_for(turns_path: Path, scenes_path: Path, stage: str) -> dict:
     if stage == "trusted":
         expected = manifest.get("scenes_sha256")
         cfg = manifest
-        code_hash = (manifest.get("code_sha256") or {}).get("o1_compat.py")
+        code_hash = (manifest.get("code_sha256") or {}).get("prompt_renderer.py")
     elif stage == "untrusted":
         recorded = manifest.get("input_sha256") or []
         expected = recorded[0] if recorded else None
         cfg = manifest.get("settings") or {}
         code_hash = (manifest.get("source_code_sha256") or {}).get(
-            "../trusted/main/o1_compat.py"
+            "../trusted/main/prompt_renderer.py"
         )
     else:
         raise ValueError("unknown_generation_stage")
@@ -80,7 +80,7 @@ def settings_for(turns_path: Path, scenes_path: Path, stage: str) -> dict:
         raise ValueError(f"{stage}_scene_manifest_hash_mismatch")
     verify_renderer_hash(
         code_hash,
-        ROOT / "environment/trusted/main/o1_compat.py",
+        ROOT / "environment/trusted/main/prompt_renderer.py",
         stage,
     )
     max_attempts = cfg.get("max_attempts", cfg.get("max_rounds"))
