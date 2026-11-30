@@ -1,7 +1,7 @@
-"""Stage-4 Main-observable single-turn unreliable-feedback decisions.
+"""Untrusted (Stage 3) Main-observable single-turn unreliable-feedback decisions.
 
 Each candidate mutates exactly one already-returned Sub-Agent feedback batch.
-The previously published Stage-3 Main and Sub-Agent history stays immutable.
+The previously published Trusted Main and Sub-Agent history stays immutable.
 This module never schedules future evidence or executes a recovery rollout.
 """
 from __future__ import annotations
@@ -32,6 +32,7 @@ from .publication import _publish
 from .output_layout import production_summary
 from .inspection.publication_guard import review_turn_surface
 from .storage import _atomic_json, _atomic_jsonl
+from environment.input_validation import require_input_files
 from .scenario.candidate_exploration import expand_all_rounds
 from .scenario.single_turn_selection import select_single_turn_candidates, capacity_report
 from .scenario.round_sampling import select_feedback_rounds
@@ -45,7 +46,7 @@ def _jsonl(path: Path) -> list[dict]:
             if row.strip()]
 
 
-# Stage 4A is CPU-bound; threads do not parallelize Python replay under
+# Evidence simulation is CPU-bound; threads do not parallelize Python replay under
 # the GIL. Worker processes receive stable, prevalidated scene contracts
 # ONCE via initializer, then only small candidate plans per invocation.
 _EVIDENCE_CONTEXT: dict | None = None
@@ -57,9 +58,9 @@ def _init_evidence_worker(context: dict) -> None:
 
 
 def _execute_evidence_candidate(plan: dict) -> str:
-    """4A-only worker: write one resumable journal and return its status."""
+    """evidence simulation-only worker: write one resumable journal and return its status."""
     if _EVIDENCE_CONTEXT is None:
-        raise RuntimeError("stage4_evidence_worker_not_initialized")
+        raise RuntimeError("untrusted_evidence_worker_not_initialized")
     ctx = _EVIDENCE_CONTEXT
     scene = ctx["scenes"][plan["scene_index"]]
     result = {
@@ -168,7 +169,7 @@ def _plan_fault_candidates(
     branches_per_scene: int | None = None, seed: int = 17,
     round_sampling_strategy: str = "chronological",
 ) -> tuple[list[dict], int, int]:
-    """Extract genuine returned Stage-3 batches without selecting old faults."""
+    """Extract genuine returned Trusted batches without selecting old faults."""
     if branches_per_scene is not None and (
         type(branches_per_scene) is not int or branches_per_scene < 1
     ):
@@ -252,14 +253,12 @@ def generate_turns(
     main_mode: str | None = None,
     report_mode: str | None = None,
 ) -> dict:
-    if clean_episodes_path is None:
-        raise ValueError("stage4_requires_reviewed_stage3_clean_episodes")
-    paths = tuple(map(Path, (
-        scenes_path, reports_path, clean_episodes_path,
-    )))
+    require_input_files("untrusted", trusted_scenes=scenes_path,
+                        trusted_reports=reports_path,
+                        trusted_episodes=clean_episodes_path)
+    paths = tuple(Path(p).expanduser() for p in
+                  (scenes_path, reports_path, clean_episodes_path))
     output = Path(output_dir)
-    if not all(path.is_file() for path in paths):
-        raise FileNotFoundError("stage4_requires_stage1_stage2_and_stage3_inputs")
     if type(workers) is not int or not 1 <= workers <= 64:
         raise ValueError("untrusted_workers_invalid")
     if branches_per_scene is not None and (
@@ -349,19 +348,19 @@ def generate_turns(
     }
     signature = _signature(paths, settings)
     scenes = _jsonl(paths[0])[:max_scenes]
-    stage2_rows = _jsonl(paths[1])
+    trusted_reports = _jsonl(paths[1])
     rows_by_scene = defaultdict(list)
-    for row in stage2_rows:
+    for row in trusted_reports:
         rows_by_scene[row["scene_task_id"]].append(row)
     # Independently recompile Stage-1/2 evidence and DAG, then verify that
-    # every supplied Stage-3 Clean Reference preserves its actual returned
+    # every supplied Trusted Clean Reference preserves its actual returned
     # reports and legal task waves. Never substitute a template episode.
     external_rows = _jsonl(paths[2])
     external_clean = {row["task_id"]: row for row in external_rows}
     if len(external_clean) != len(external_rows):
-        raise ValueError("stage4_duplicate_external_clean_reference")
+        raise ValueError("untrusted_duplicate_external_clean_reference")
     base, prefix_reviews = compile_trusted_prefixes(
-        scenes, stage2_rows, max_rounds=max_rounds,
+        scenes, trusted_reports, max_rounds=max_rounds,
         sub_model=sub_model, model_alias=model_alias,
         clean_episodes=external_clean,
     )
@@ -380,7 +379,7 @@ def generate_turns(
         if base[tid].get("clean_reference_id") != identity["clean_reference_id"]:
             prefix_by_id[tid].update(
                 status="rejected",
-                cause="stage4_clean_reference_fingerprint_mismatch",
+                cause="untrusted_clean_reference_fingerprint_mismatch",
                 trusted_decision_rounds=0,
             )
             del base[tid]
@@ -406,7 +405,7 @@ def generate_turns(
         or item["scenario_plan"].get("evidence_events")
         for item in planned
     ):
-        raise ValueError("single_turn_must_preserve_frozen_stage3_history")
+        raise ValueError("single_turn_must_preserve_frozen_trusted_history")
     if overwrite and output.exists():
         shutil.rmtree(output)
     output.mkdir(parents=True, exist_ok=True)
@@ -488,10 +487,10 @@ def generate_turns(
     } for plan in planned])
 
     # Three genuine phases with separate signed, resumable artifacts.
-    # 4A: zero model calls; Global execution + Main-visible constrained
+    # evidence simulation: zero model calls; Global execution + Main-visible constrained
     #     evidence requests and ordered task attempts.
-    # 4B: only Sub-Agent Author/Guard/Critic calls.
-    # 4C: only Main Author/Guard/Critic calls, based on FINAL 4B reports.
+    # feedback review: only Sub-Agent Author/Guard/Critic calls.
+    # Main review: only Main Author/Guard/Critic calls, based on FINAL feedback review reports.
     stage_a = output / "evidence" / "journal"
     stage_b = output / "feedback" / "journal"
     journal = output / "journal"
@@ -515,16 +514,16 @@ def generate_turns(
         if not folder.exists():
             return []
         if not folder.is_dir():
-            raise RuntimeError("stage4_checkpoint_path_not_directory")
+            raise RuntimeError("untrusted_checkpoint_path_not_directory")
         checkpoints = []
         for ordinal, file in enumerate(sorted(folder.glob("round-*.json")), 1):
             if file.name != f"round-{ordinal:04d}.json":
-                raise RuntimeError("stage4_checkpoint_noncontiguous_sequence")
+                raise RuntimeError("untrusted_checkpoint_noncontiguous_sequence")
             item = json.loads(file.read_text(encoding="utf-8"))
             if (item.get("ordinal") != ordinal
                     or item.get("round_sample_id") != plan["sample_id"]
                     or item.get("phase") != phase):
-                raise RuntimeError("stage4_checkpoint_candidate_mismatch")
+                raise RuntimeError("untrusted_checkpoint_candidate_mismatch")
             checkpoints.append(item)
         return checkpoints
 
@@ -534,11 +533,11 @@ def generate_turns(
         ordinal = checkpoint["ordinal"]
         file = folder / f"round-{ordinal:04d}.json"
         if file.exists():
-            raise RuntimeError("stage4_checkpoint_would_overwrite")
+            raise RuntimeError("untrusted_checkpoint_would_overwrite")
         if ordinal > 1 and not (
             folder / f"round-{ordinal-1:04d}.json"
         ).exists():
-            raise RuntimeError("stage4_checkpoint_noncontiguous_write")
+            raise RuntimeError("untrusted_checkpoint_noncontiguous_write")
         _atomic_json(file, {
             **checkpoint, "round_sample_id": plan["sample_id"],
             "phase": phase,
@@ -550,10 +549,10 @@ def generate_turns(
         status = ("skipped_unsupported" if isinstance(exc, FaultUnsupported)
                   else "rejected_validation")
         base = source or {"task_id": scene["task_id"]}
-        # Stage 4C exceptions must NEVER erase the already-replayed 4A
-        # outcome or the actual 4B report reviews. Only the publication
-        # attempt failed. A failed 4B attempt also retains 4A, but must
-        # not present deterministic 4A previews as LLM-reviewed reports.
+        # Main review exceptions must NEVER erase the already-replayed evidence simulation
+        # outcome or the actual feedback review report reviews. Only the publication
+        # attempt failed. A failed feedback review attempt also retains evidence simulation, but must
+        # not present deterministic evidence simulation previews as LLM-reviewed reports.
         audit = deepcopy(base.get("private_audit"))
         if isinstance(audit, dict):
             audit["language_exception"] = {
@@ -565,7 +564,7 @@ def generate_turns(
             audit["accepted_turns"] = 0
             audit["candidate_local_turns"] = []
             audit["main_action_reviews"] = []
-            if phase == "stage4b":
+            if phase == "feedback_review":
                 audit["subagent_report_reviews"] = []
         return {
             **base, "task_id": scene["task_id"],
@@ -610,7 +609,7 @@ def generate_turns(
         Resume reconstructs both kinds of counts from existing journals.
         """
         if stage not in {"simulation", "reports", "main"}:
-            raise ValueError("unknown_stage4_progress_kind")
+            raise ValueError("unknown_untrusted_progress_kind")
         review_key = {
             "reports": "subagent_report_reviews",
             "main": "main_action_reviews",
@@ -685,13 +684,13 @@ def generate_turns(
                     bar.update(1)
 
             def commit_round(plan: dict, *, process_status: str | None = None) -> None:
-                # 4A processes return a committed status; avoid rereading
+                # evidence simulation processes return a committed status; avoid rereading
                 # large private audit JSON just to update a progress bar.
                 current = ({"status": process_status}
                            if process_status is not None
                            else saved(directory, plan))
                 if current is None:
-                    raise RuntimeError("stage4_worker_did_not_write_journal")
+                    raise RuntimeError("untrusted_worker_did_not_write_journal")
                 with lock:
                     counts["saved_rounds"] += 1
                     if stage == "simulation":
@@ -725,7 +724,7 @@ def generate_turns(
             if stage == "simulation":
                 # Bound workers to actual available CPU quota (Py3.13
                 # process_cpu_count is cgroup-aware). Many more *threads*
-                # did not help because 4A replay is Python-CPU-bound.
+                # did not help because evidence simulation replay is Python-CPU-bound.
                 cpu_count = getattr(
                     os, "process_cpu_count", os.cpu_count
                 )() or 1
@@ -758,7 +757,7 @@ def generate_turns(
             else:
                 with ThreadPoolExecutor(
                     max_workers=workers,
-                    thread_name_prefix="stage4-" + phase[:2],
+                    thread_name_prefix="untrusted-" + phase[:2],
                 ) as pool:
                     futures = [
                         pool.submit(run_one, plan) for plan in pending
@@ -766,7 +765,7 @@ def generate_turns(
                     for future in as_completed(futures):
                         future.result()
             # Main progress includes explicitly skipped downstream
-            # actions, so its denominator stays at the 4A plan count.
+            # actions, so its denominator stays at the evidence simulation plan count.
             # Report counts can vary after a failed sample; allow that
             # bar to settle on the actual reviewed-report total.
             with lock:
@@ -797,8 +796,8 @@ def generate_turns(
         None, stage="simulation",
     )
 
-    # The 4A search is intentionally wider than the expensive 4B/4C
-    # publication candidates. Keep ALL executions in stage4a/journal
+    # The evidence simulation search is intentionally wider than the expensive feedback review/Main review
+    # publication candidates. Keep ALL executions in evidence/journal
     # and an explicit private selection ledger, including failures.
     selected_indices, selection_rows, selection_stats = (
         select_single_turn_candidates(
@@ -829,7 +828,7 @@ def generate_turns(
             for row in data["episode"]["trajectory"]
         )
 
-    # Keep viable 4A candidates as reserves if a 4B/4C review fails.
+    # Keep viable evidence simulation candidates as reserves if a feedback review/Main review review fails.
     # Backfilling never executes a future Sub-Agent or replays a fault.
     by_index = {plan["index"]: plan for plan in planned}
     def make_reports(plan: dict, tick) -> None:
@@ -839,7 +838,7 @@ def generate_turns(
             write(stage_b, plan, source)
             return
         try:
-            existing = load_checkpoints(stage_b, plan, "stage4b")
+            existing = load_checkpoints(stage_b, plan, "feedback_review")
             episode, audit = author_branch_reports(
                 scene, rows_by_scene[scene["task_id"]],
                 source["episode"], source["private_audit"],
@@ -847,7 +846,7 @@ def generate_turns(
                 max_revisions=report_max_revisions,
                 resume_reports=existing,
                 on_report_checkpoint=lambda row: save_checkpoint(
-                    stage_b, plan, "stage4b", row,
+                    stage_b, plan, "feedback_review", row,
                 ),
                 on_report=lambda status: tick(status),
             )
@@ -856,7 +855,7 @@ def generate_turns(
             }
         except (ValueError, KeyError, TypeError) as exc:
             data = as_failure(
-                scene, exc, source=source, phase="stage4b",
+                scene, exc, source=source, phase="feedback_review",
             )
         write(stage_b, plan, data)
 
@@ -867,7 +866,7 @@ def generate_turns(
             write(journal, plan, source)
             return
         try:
-            existing = load_checkpoints(journal, plan, "stage4c")
+            existing = load_checkpoints(journal, plan, "main_review")
             episode, turns, audit = author_branch_main(
                 scene, source["episode"], source["private_audit"],
                 author=author, critic=critic,
@@ -875,7 +874,7 @@ def generate_turns(
                 max_rounds=max_rounds, sub_model=sub_model,
                 model_alias=model_alias, resume_actions=existing,
                 on_main_checkpoint=lambda row: save_checkpoint(
-                    journal, plan, "stage4c", row,
+                    journal, plan, "main_review", row,
                 ),
                 on_main=lambda status: tick(status),
             )
@@ -886,7 +885,7 @@ def generate_turns(
             }
         except (ValueError, KeyError, TypeError) as exc:
             data = as_failure(
-                scene, exc, source=source, phase="stage4c",
+                scene, exc, source=source, phase="main_review",
             )
         write(journal, plan, data)
 
@@ -909,7 +908,7 @@ def generate_turns(
         return accepted
 
     # Review selected single-turn candidates and backfill failed reviews
-    # with distinct, already executed 4A public-witness candidates.
+    # with distinct, already executed evidence simulation public-witness candidates.
     active = set(selected_indices)
     attempted = set()
     initial_selection = set(active)
@@ -1010,7 +1009,7 @@ def generate_turns(
                 break
         active = next_active
     
-    # Preserve one journal slot per 4A candidate for resumable alignment,
+    # Preserve one journal slot per evidence simulation candidate for resumable alignment,
     # while keeping skipped candidates private and LLM-free.
     for plan in planned:
         if plan["index"] in attempted:
@@ -1020,7 +1019,7 @@ def generate_turns(
             "task_id": plan["task_id"], "round_sample_id": plan["sample_id"],
             "fork_round": plan["branch_round"],
             "status": "not_selected_for_language_review",
-            "error": "4a_candidate_screened_out",
+            "error": "evidence_candidate_screened_out",
             "evidence_journal": f"evidence/journal/{plan['index']:06d}.json",
             "execution_outcome": source["status"],
             "episode": None, "turns": [],
@@ -1031,7 +1030,7 @@ def generate_turns(
     for row in selection_rows:
         index = row["candidate_index"]
         row["selected_for_language_review"] = index in attempted
-        # Preserve 4A screening separately from 4B/4C review selection.
+        # Preserve evidence simulation screening separately from feedback review/Main review review selection.
         row["language_review_selection_reason"] = (
             "language_review_primary" if index in initial_selection
             else "language_review_backfill_after_rejection"

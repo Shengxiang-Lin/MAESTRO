@@ -52,7 +52,7 @@ budgets. No repeated input/report/oracle paths or separate Main YAML.
   `accepted_scenes.jsonl`, `episodes.jsonl`, `main_turns.jsonl`.
 - `trusted/summary.json` records both substages and final status.
 
-The Stage-2/Stage-3 historic journal names and exported dataset schema
+Historical v1 serialized identifiers and exported dataset schema
 identifiers persist for training compatibility, but there is only **one**
 trusted generation command.
 

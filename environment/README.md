@@ -119,3 +119,13 @@ They are not canonical generation stages, are not called by the three YAML
 workflows, and must not overwrite frozen source data. For retired module paths,
 use the matching historical Git revision. New batches construct Thinking within
 Trusted and Untrusted and do not need these maintenance tools.
+
+### Naming contract
+
+Environment Stage 1 is Question, Stage 2 is Trusted (Sub-Agent and Main), and
+Stage 3 is Untrusted (evidence simulation, feedback review, Main review).
+Unified Export is not a fourth generation stage. Runtime functions, errors and
+progress use role names. Existing v1 serialized identity prefixes such as
+`stage3:` (trusted) and `stage4:` (untrusted), and legacy paired-view fields,
+are compatibility identifiers, not the current stage numbers. Do not renumber
+frozen records or reuse their output directories after code signature changes.

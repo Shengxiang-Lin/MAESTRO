@@ -238,7 +238,7 @@ def naturalize_subtasks(
     ):
         raise ValueError("max_scenes must be null or positive")
     if not source_subtasks.is_file() or not source_scene_index.is_file():
-        raise FileNotFoundError("Stage-2 oracle subtasks and scene_index required")
+        raise FileNotFoundError("trusted_subagent_missing_oracle_subtasks_or_scene_index")
     if output_dir.resolve() in {
         source_subtasks.parent.resolve(), source_scene_index.parent.resolve()
     }:

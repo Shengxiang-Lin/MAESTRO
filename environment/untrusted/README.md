@@ -9,13 +9,13 @@ The untrusted stage **requires** `trusted/main/accepted_scenes.jsonl`, reviewed
 `trusted/subagent/subtasks.jsonl` and matching reviewed `trusted/main/episodes.jsonl`.
 For a custom batch root, pass `--scenes`, `--reports`, `--clean-episodes` and
 `--output-dir` together; all three inputs must belong to the same Trusted run.
-The code still independently recompiles Stage-1/2 execution to **validate**
-the supplied Stage-3 dispatch waves and returned evidence; this is not a
+The code still independently recompiles Question and Trusted Sub-Agent execution to **validate**
+the supplied Trusted Main dispatch waves and returned evidence; this is not a
 replacement or alternate source of Main history.
 
-From a **reviewed Stage-3 Clean Reference**, perturb one already returned
+From a **reviewed Trusted Clean Reference**, perturb one already returned
 Sub-Agent feedback batch and produce **one** independently reviewed Main
-next-decision label. Historical Stage-3 Main dispatches and earlier reports
+next-decision label. Historical Trusted Main dispatches and earlier reports
 stay unchanged. No hidden Oracle truth enters the Main prompt; no future
 Sub-Agent task is executed to certify recovery.
 
@@ -39,8 +39,8 @@ fault or Gold value never establishes an observable witness.
 
 ## Runtime modules
 
-- `trusted_prefix.py`: validates the supplied Stage-3 Episode against
-  independently compiled Stage-1/2 trusted evidence
+- `trusted_prefix.py`: validates the supplied Trusted Episode against
+  independently compiled Question and Trusted Sub-Agent evidence
 - `scenario/`: I1/I2/I3/II1/II2/II3 feasibility, one-fault candidates,
   round sampling and scenario-first selection
 - `runtime/`: actual atomic faults, evidence requests and replay

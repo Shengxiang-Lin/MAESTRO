@@ -90,16 +90,16 @@ def _load_rounds(directory: Path, *, task_id: str) -> list[dict]:
     if not directory.exists():
         return []
     if not directory.is_dir():
-        raise RuntimeError("stage3_checkpoint_path_not_directory")
+        raise RuntimeError("trusted_main_checkpoint_path_not_directory")
     paths = sorted(directory.glob("round-*.json"))
     saved = []
     for number, path in enumerate(paths, 1):
         if path.name != f"round-{number:04d}.json":
-            raise RuntimeError("stage3_checkpoint_round_gap_or_bad_name")
+            raise RuntimeError("trusted_main_checkpoint_round_gap_or_bad_name")
         row = json.loads(path.read_text(encoding="utf-8"))
         if (row.get("round") != number
                 or row.get("turn", {}).get("task_id") != task_id):
-            raise RuntimeError("stage3_checkpoint_wrong_round_or_scene")
+            raise RuntimeError("trusted_main_checkpoint_wrong_round_or_scene")
         saved.append(row)
     return saved
 
@@ -108,7 +108,7 @@ def _save_round(directory: Path, checkpoint: dict) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"round-{checkpoint['round']:04d}.json"
     if path.exists():
-        raise RuntimeError("stage3_checkpoint_would_overwrite_existing_round")
+        raise RuntimeError("trusted_main_checkpoint_would_overwrite_existing_round")
     _dump_json(path, checkpoint)
 
 
@@ -136,7 +136,7 @@ def _rebuild_publication(
             continue
         saved = json.loads(file.read_text(encoding="utf-8"))
         if saved.get("task_id") != scene["task_id"]:
-            raise RuntimeError("stage3_journal_scene_order_changed")
+            raise RuntimeError("trusted_main_journal_scene_order_changed")
         if saved["status"]["status"] == "accepted":
             accepted_scenes.append(scene)
             episodes.append(saved["episode"])
@@ -146,9 +146,9 @@ def _rebuild_publication(
             failures.append({
                 "task_id": scene["task_id"], **saved["status"],
             })
-    # Stage 4 must consume only Scenes with accepted reviewed Clean References.
-    # This prevents partial Stage-3 batches from producing missing-reference
-    # rejections just because the original Stage-1 source is larger.
+    # Untrusted must consume only Scenes with accepted reviewed Clean References.
+    # This prevents partial Trusted Main batches from producing missing-reference
+    # rejections just because the original Question source is larger.
     _write_jsonl(output_dir / "accepted_scenes.jsonl", accepted_scenes)
     _write_jsonl(output_dir / "episodes.jsonl", episodes)
     _write_jsonl(output_dir / "main_turns.jsonl", turns)
@@ -158,23 +158,23 @@ def _rebuild_publication(
 
 
 
-def _select_stage2_accepted_scenes(
-    stage1_scenes: list[dict], stage2_reports: dict[str, list[dict]],
+def _select_reviewed_subagent_scenes(
+    question_scenes: list[dict], subagent_reports: dict[str, list[dict]],
     *, max_scenes: int | None,
 ) -> tuple[list[dict], dict[str, int]]:
-    """Choose complete, reviewed Stage-2 Scenes in original Stage-1 order.
+    """Choose complete, reviewed Trusted Sub-Agent Scenes in original Question order.
 
-    Stage 2 publishes a whole Scene atomically, so absent/incomplete reports
-    mean *not eligible*, not a Stage-3 rejection. The stricter replay, source,
+    Trusted Sub-Agent publishes a whole Scene atomically, so absent/incomplete reports
+    mean *not eligible*, not a Trusted Main rejection. The stricter replay, source,
     and evidence checks still run inside build_episode for every selected
     Scene; this lightweight filter is not a replacement for validation.
     """
     selected: list[dict] = []
     counts = Counter()
-    for scene in stage1_scenes:
-        rows = stage2_reports.get(scene["task_id"], [])
+    for scene in question_scenes:
+        rows = subagent_reports.get(scene["task_id"], [])
         if not rows:
-            counts["no_published_stage2_reports"] += 1
+            counts["no_published_subagent_reports"] += 1
             continue
         expected = [
             task_id for wave in scene["macro_graph"]["reference_waves"]
@@ -182,30 +182,30 @@ def _select_stage2_accepted_scenes(
         ]
         ids = [row.get("macro_task_id") for row in rows]
         # Do not silently treat malformed/duplicate published reports as a
-        # legitimate Stage-2 failure. Duplicates indicate a corrupt bank.
+        # legitimate Trusted Sub-Agent failure. Duplicates indicate a corrupt bank.
         if len(ids) != len(set(ids)):
             raise ValueError(
-                "stage3_duplicate_stage2_macro_report:" + scene["task_id"]
+                "trusted_main_duplicate_subagent_macro_report:" + scene["task_id"]
             )
         if len(ids) != len(expected) or set(ids) != set(expected):
-            counts["incomplete_stage2_reports"] += 1
+            counts["incomplete_subagent_reports"] += 1
             continue
         if any(
             not isinstance(row.get("report_authoring"), dict)
             or row["report_authoring"].get("status") != "accepted"
             for row in rows
         ):
-            counts["unreviewed_stage2_reports"] += 1
+            counts["unreviewed_subagent_reports"] += 1
             continue
-        counts["eligible_stage2_scenes"] += 1
+        counts["eligible_subagent_scenes"] += 1
         if max_scenes is None or len(selected) < max_scenes:
             selected.append(scene)
-    counts["stage1_scenes"] = len(stage1_scenes)
-    counts["selected_stage3_scenes"] = len(selected)
-    counts["skipped_without_accepted_stage2"] = (
-        counts["no_published_stage2_reports"]
-        + counts["incomplete_stage2_reports"]
-        + counts["unreviewed_stage2_reports"]
+    counts["question_scenes"] = len(question_scenes)
+    counts["selected_main_scenes"] = len(selected)
+    counts["skipped_without_reviewed_subagent"] = (
+        counts["no_published_subagent_reports"]
+        + counts["incomplete_subagent_reports"]
+        + counts["unreviewed_subagent_reports"]
     )
     return selected, dict(counts)
 
@@ -224,35 +224,36 @@ def generate_turns(
 ) -> dict:
     scenes_path, reports_path = Path(scenes_path), Path(reports_path)
     output_dir = Path(output_dir)
-    if not scenes_path.is_file() or not reports_path.is_file():
-        raise FileNotFoundError("stage3_requires_stage1_scenes_and_stage2_reports")
+    from environment.input_validation import require_input_files
+    require_input_files("trusted_main", question_scenes=scenes_path,
+                        reviewed_subagent_reports=reports_path)
     if max_scenes is not None and (
         type(max_scenes) is not int or max_scenes < 1
     ):
-        raise ValueError("stage3_max_scenes_must_be_positive")
+        raise ValueError("trusted_main_max_scenes_must_be_positive")
     if type(max_revisions) is not int or not 0 <= max_revisions <= 8:
-        raise ValueError("stage3_max_revisions_must_be_0_to_8")
+        raise ValueError("trusted_main_max_revisions_must_be_0_to_8")
     if bool(author) != bool(critic):
-        raise ValueError("stage3_requires_both_author_and_critic")
+        raise ValueError("trusted_main_requires_both_author_and_critic")
     if type(freeze_dispatch) is not bool:
-        raise ValueError("stage3_freeze_dispatch_must_be_boolean")
+        raise ValueError("trusted_main_freeze_dispatch_must_be_boolean")
     if type(workers) is not int or not 1 <= workers <= 64:
-        raise ValueError("stage3_workers_must_be_between_1_and_64")
+        raise ValueError("trusted_main_workers_must_be_between_1_and_64")
     mode = "llm_reviewed" if author is not None else "template"
-    # Selection is based on Stage-2 PUBLISHED whole-Scene reports, not
-    # Stage-1 row positions. max_scenes counts eligible Stage-2 Scenes.
-    stage1_rows = read_jsonl(scenes_path)
-    stage1_ids = [row["task_id"] for row in stage1_rows]
-    if len(set(stage1_ids)) != len(stage1_ids):
-        raise ValueError("stage3_duplicate_scene_task_id")
+    # Selection is based on Trusted Sub-Agent PUBLISHED whole-Scene reports, not
+    # Question row positions. max_scenes counts eligible Trusted Sub-Agent Scenes.
+    question_rows = read_jsonl(scenes_path)
+    question_ids = [row["task_id"] for row in question_rows]
+    if len(set(question_ids)) != len(question_ids):
+        raise ValueError("trusted_main_duplicate_scene_task_id")
     reports = defaultdict(list)
     for row in read_jsonl(reports_path):
         reports[row["scene_task_id"]].append(row)
-    scene_rows, selection = _select_stage2_accepted_scenes(
-        stage1_rows, reports, max_scenes=max_scenes,
+    scene_rows, selection = _select_reviewed_subagent_scenes(
+        question_rows, reports, max_scenes=max_scenes,
     )
     if not scene_rows:
-        raise ValueError("stage3_no_complete_accepted_stage2_scenes")
+        raise ValueError("trusted_main_no_complete_accepted_subagent_scenes")
     signature = _signature(
         scenes_path, reports_path, max_scenes=max_scenes,
         sub_model=sub_model, model_alias=model_alias,
@@ -265,15 +266,15 @@ def generate_turns(
             scenes_path.parent.resolve(), reports_path.parent.resolve(),
             scenes_path.resolve(), reports_path.resolve(),
         }:
-            raise ValueError("stage3_output_overwrites_input")
+            raise ValueError("trusted_main_output_overwrites_input")
         shutil.rmtree(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     manifest = output_dir / "manifest.json"
     if manifest.exists():
         if json.loads(manifest.read_text(encoding="utf-8")) != signature:
-            raise ValueError("stage3_resume_input_or_code_signature_mismatch")
+            raise ValueError("trusted_main_resume_input_or_code_signature_mismatch")
     elif any(output_dir.iterdir()):
-        raise ValueError("stage3_existing_output_without_manifest")
+        raise ValueError("trusted_main_existing_output_without_manifest")
     else:
         _dump_json(manifest, signature)
     journal = output_dir / "journal"
@@ -361,7 +362,7 @@ def generate_turns(
             "mode": mode,
             "workers": workers,
             "requested_scenes": len(scene_rows),
-            "stage2_selection": selection,
+            "subagent_selection": selection,
             "processed_scenes": current,
             "accepted_scenes": counts["accepted"],
             "rejected_scenes": counts["rejected"],
@@ -377,7 +378,7 @@ def generate_turns(
               desc="Trusted Main orchestration", unit="scene", position=0,
               dynamic_ncols=True, disable=no_progress) as outer:
         def update_progress() -> None:
-            # Match Stage 2's live accepted/rejected/written counters.
+            # Match Trusted Sub-Agent's live accepted/rejected/written counters.
             # "written" counts committed Scenes, while "turns" counts
             # publishable Main decisions from accepted complete Episodes.
             outer.set_postfix({
@@ -472,7 +473,7 @@ def generate_turns(
         "mode": mode,
         "workers": workers,
         "requested_scenes": len(scene_rows),
-        "stage2_selection": selection,
+        "subagent_selection": selection,
         "accepted_scenes": len(episodes),
         "rejected_scenes": len(failures),
         "rejection_causes": dict(failure_causes),

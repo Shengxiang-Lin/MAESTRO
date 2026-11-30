@@ -863,7 +863,7 @@ class MainTurnDatasetTests(unittest.TestCase):
         with TemporaryDirectory() as td:
             folder = Path(td)
             scenes = folder / "source_scenes.jsonl"
-            reports = folder / "stage2_reports.jsonl"
+            reports = folder / "subagent_reports.jsonl"
             scenes.write_text(json.dumps(scene, ensure_ascii=False) + "\n",
                               encoding="utf-8")
             reports.write_text(
@@ -923,7 +923,7 @@ class MainTurnDatasetTests(unittest.TestCase):
                     output_path=folder / "should_not_exist.jsonl",
                 )
 
-    def test_stage3_max_scenes_selects_from_accepted_stage2_not_stage1_prefix(self):
+    def test_stage3_max_scenes_selects_from_reviewed_subagent_not_stage1_prefix(self):
         """Stage-2 failures do not consume max_scenes or Stage-3 attempts."""
         scenes = [fixture(i) for i in (0, 1, 2, 3, 4)]
         # Source order: no reports, complete, partial, complete, complete.
@@ -957,13 +957,13 @@ class MainTurnDatasetTests(unittest.TestCase):
             self.assertEqual(first["requested_scenes"], 2)
             self.assertEqual(first["accepted_scenes"], 2)
             self.assertEqual(first["rejected_scenes"], 0)
-            stats = first["stage2_selection"]
-            self.assertEqual(stats["stage1_scenes"], 5)
-            self.assertEqual(stats["eligible_stage2_scenes"], 3)
-            self.assertEqual(stats["selected_stage3_scenes"], 2)
-            self.assertEqual(stats["no_published_stage2_reports"], 1)
-            self.assertEqual(stats["incomplete_stage2_reports"], 1)
-            self.assertEqual(stats["skipped_without_accepted_stage2"], 2)
+            stats = first["subagent_selection"]
+            self.assertEqual(stats["question_scenes"], 5)
+            self.assertEqual(stats["eligible_subagent_scenes"], 3)
+            self.assertEqual(stats["selected_main_scenes"], 2)
+            self.assertEqual(stats["no_published_subagent_reports"], 1)
+            self.assertEqual(stats["incomplete_subagent_reports"], 1)
+            self.assertEqual(stats["skipped_without_reviewed_subagent"], 2)
             published = [
                 json.loads(row) for row in
                 (out / "main_turns.jsonl").read_text(
@@ -981,20 +981,20 @@ class MainTurnDatasetTests(unittest.TestCase):
             )
             self.assertEqual((out / "failed.jsonl").read_text(), "")
             resumed = generate_turns(**{**kwargs, "workers": 1})
-            self.assertEqual(resumed["stage2_selection"], stats)
+            self.assertEqual(resumed["subagent_selection"], stats)
             self.assertEqual(resumed["main_training_turns"],
                              first["main_training_turns"])
             self.assertEqual(resumed["rejected_scenes"], 0)
 
     def test_stage3_filters_unreviewed_reports_and_rejects_duplicate_macros(self):
         from environment.trusted.main.generate_turns import (
-            _select_stage2_accepted_scenes,
+            _select_reviewed_subagent_scenes,
         )
         scenes = [fixture(5), fixture(6)]
         unreviewed = reviewed_rows(scenes[0])
         unreviewed[0]["report_authoring"]["status"] = "failed"
         good = reviewed_rows(scenes[1])
-        selected, stats = _select_stage2_accepted_scenes(
+        selected, stats = _select_reviewed_subagent_scenes(
             scenes, {
                 scenes[0]["task_id"]: unreviewed,
                 scenes[1]["task_id"]: good,
@@ -1002,17 +1002,17 @@ class MainTurnDatasetTests(unittest.TestCase):
         )
         self.assertEqual([x["task_id"] for x in selected],
                          [scenes[1]["task_id"]])
-        self.assertEqual(stats["unreviewed_stage2_reports"], 1)
-        self.assertEqual(stats["selected_stage3_scenes"], 1)
+        self.assertEqual(stats["unreviewed_subagent_reports"], 1)
+        self.assertEqual(stats["selected_main_scenes"], 1)
         with self.assertRaisesRegex(
-            ValueError, "stage3_duplicate_stage2_macro_report",
+            ValueError, "trusted_main_duplicate_subagent_macro_report",
         ):
-            _select_stage2_accepted_scenes(
+            _select_reviewed_subagent_scenes(
                 scenes, {scenes[1]["task_id"]: good + [good[0]]},
                 max_scenes=1,
             )
 
-    def test_stage3_refuses_empty_accepted_stage2_bank(self):
+    def test_stage3_refuses_empty_reviewed_subagent_bank(self):
         scene = fixture(7)
         with TemporaryDirectory() as td:
             root = Path(td)
@@ -1024,7 +1024,7 @@ class MainTurnDatasetTests(unittest.TestCase):
             reports.write_text("", encoding="utf-8")
             out = root / "stage3"
             with self.assertRaisesRegex(
-                ValueError, "stage3_no_complete_accepted_stage2_scenes",
+                ValueError, "stage3_no_complete_accepted_subagent_scenes",
             ):
                 generate_turns(
                     scenes_path=scenes, reports_path=reports,
@@ -1086,11 +1086,11 @@ class MainTurnDatasetTests(unittest.TestCase):
             self.assertEqual(summary["accepted_scenes"], 1)
             self.assertEqual(summary["rejected_scenes"], 0)
             self.assertEqual(summary["status"], "done")
-            self.assertEqual(summary["stage2_selection"]["stage1_scenes"], 2)
+            self.assertEqual(summary["subagent_selection"]["question_scenes"], 2)
             self.assertEqual(
-                summary["stage2_selection"]["no_published_stage2_reports"], 1,
+                summary["subagent_selection"]["no_published_subagent_reports"], 1,
             )
-            self.assertEqual(summary["stage2_selection"]["selected_stage3_scenes"], 1)
+            self.assertEqual(summary["subagent_selection"]["selected_main_scenes"], 1)
             self.assertGreater(summary["main_training_turns"], 1)
             self.assertEqual(len(bars), 2)
             self.assertEqual(bars[0].initial, 0)
@@ -1109,7 +1109,7 @@ class MainTurnDatasetTests(unittest.TestCase):
             saved = json.loads((root / "out" / "summary.json").read_text())
             self.assertEqual(saved["main_training_turns"], summary["main_training_turns"])
             self.assertEqual(saved["accepted_scenes"] + saved["rejected_scenes"], 1)
-            self.assertEqual(saved["stage2_selection"], summary["stage2_selection"])
+            self.assertEqual(saved["subagent_selection"], summary["subagent_selection"])
 
     def test_round_journal_resumes_without_reauthoring_completed_round(self):
         """A process crash after round 1 must preserve round-1 O1 labels."""
@@ -1406,7 +1406,7 @@ class MainTurnDatasetTests(unittest.TestCase):
             self.assertEqual(result["status"], "done")
             self.assertEqual(result["requested_scenes"], 2)
             self.assertEqual(
-                result["stage2_selection"]["no_published_stage2_reports"], 1,
+                result["subagent_selection"]["no_published_subagent_reports"], 1,
             )
             rows = [
                 json.loads(x) for x in
@@ -1434,7 +1434,7 @@ class MainTurnDatasetTests(unittest.TestCase):
             for value in (0, -1, 65, 2.0, True):
                 with self.subTest(workers=value):
                     with self.assertRaisesRegex(
-                        ValueError, "stage3_workers_must_be_between"
+                        ValueError, "trusted_main_workers_must_be_between"
                     ):
                         generate_turns(
                             scenes_path=scenes_path,
