@@ -21,14 +21,14 @@ class CanonicalStagePathsTests(TestCase):
         cfg = load_trusted(TRUSTED)
         untrusted = load_untrusted(UNTRUSTED)
         root = Path(__file__).resolve().parents[1] / "data"
-        batch = root / "batches" / "final_500_2000"
+        batch = root / "batches" / "final_500_10000"
         self.assertEqual(QUESTIONS.name, "questions.yaml")
         self.assertEqual(TRUSTED.name, "trusted.yaml")
         self.assertEqual(UNTRUSTED.name, "untrusted.yaml")
         self.assertEqual(stage1["generation"]["target"], 500)
         self.assertGreaterEqual(stage1["input"]["max_records"], 500)
         self.assertEqual(stage1["generation"]["output_dir"],
-                         "environment/data/batches/final_500_2000/question")
+                         "environment/data/batches/final_500_10000/question")
         trusted = batch / "trusted"
         self.assertEqual(cfg["output_dir"], trusted)
         self.assertEqual(cfg["scenes_path"], batch / "question/questions/scenes.jsonl")
@@ -41,7 +41,9 @@ class CanonicalStagePathsTests(TestCase):
         self.assertEqual(untrusted["output_dir"], batch / "untrusted")
         self.assertGreaterEqual(cfg["max_scenes"], untrusted["max_scenes"])
         self.assertEqual(untrusted["max_scenes"], 500)
-        self.assertEqual(untrusted["target_main_turns"], 2000)
+        self.assertEqual(untrusted["target_main_turns"], 10000)
+        self.assertEqual(untrusted["max_selected_per_round"], 8)
+        self.assertEqual(untrusted["max_candidates_per_round"], 48)
         self.assertIsNone(untrusted["branches_per_scene"])
         self.assertEqual(untrusted["round_sampling_strategy"], "chronological")
         self.assertNotIn("decision_unit", untrusted)

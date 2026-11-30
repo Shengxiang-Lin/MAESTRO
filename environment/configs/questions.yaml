@@ -6,7 +6,7 @@ input:
   max_records: 2000  # room for rejected/duplicate candidate ProblemSpecs
 
 generation:
-  output_dir: environment/data/batches/final_500_2000/question
+  output_dir: environment/data/batches/final_500_10000/question
   target: 500
   seed: 17
   macro_task_range: [9, 12]

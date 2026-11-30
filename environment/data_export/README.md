@@ -59,16 +59,16 @@ One-command export for the maintained 500-candidate batch:
 
 ```bash
 python -m environment.data_export \
-  --batch-dir environment/data/batches/final_500_2000
+  --batch-dir environment/data/batches/final_500_10000
 python -m environment.data_export.audit \
-  --output-dir environment/data/batches/final_500_2000/unified \
+  --output-dir environment/data/batches/final_500_10000/unified \
   --verify-manifest
 ```
 
 Produced files:
 
 ```text
-final_500_2000/unified/
+final_500_10000/unified/
   manifest.json
   quality_report.json
   cases.jsonl                         # all clean and reviewed fault Cases
@@ -138,12 +138,12 @@ case identity and exact Orchestra-o1 Main prompt reconstruction.
 
 ```bash
 python -m environment.data_export \
-  --scenes environment/data/batches/final_500_2000/question/questions/scenes.jsonl \
-  --clean-episodes environment/data/batches/final_500_2000/trusted/main/episodes.jsonl \
-  --clean-turns environment/data/batches/final_500_2000/trusted/main/main_turns.jsonl \
-  --untrusted-dir environment/data/batches/final_500_2000/untrusted \
-  --trusted-reports environment/data/batches/final_500_2000/trusted/subagent/subtasks.jsonl \
-  --output-dir environment/data/batches/final_500_2000/unified
+  --scenes environment/data/batches/final_500_10000/question/questions/scenes.jsonl \
+  --clean-episodes environment/data/batches/final_500_10000/trusted/main/episodes.jsonl \
+  --clean-turns environment/data/batches/final_500_10000/trusted/main/main_turns.jsonl \
+  --untrusted-dir environment/data/batches/final_500_10000/untrusted \
+  --trusted-reports environment/data/batches/final_500_10000/trusted/subagent/subtasks.jsonl \
+  --output-dir environment/data/batches/final_500_10000/unified
 ```
 
 Or use the shorter `--batch-dir` command above. If rerunning an existing
@@ -253,7 +253,7 @@ Every canonical export freezes `private/trusted_evidence.jsonl` (reviewed typed 
 
 The canonical exporter deterministically replays each accepted Trusted history from its reviewed Sub-Agent reports, capturing all legal ready goals before each action, including verified Main-local completion. It also freezes Trusted visible claim snapshots for every decision after round one. Untrusted reward snapshots continue to come from the final feedback replay. Both use the same private reward state schema and scoring function. Trusted has no explicit batch cap; its current dependency-ready goals define the feasible width. Untrusted retains its configured parallel cap. Public prompts, reference actions, and existing case/decision identities are unchanged. The manifest reports `decision_reward_states_by_source` and missing-state counts across both sources. Re-export an existing matching batch into a new directory; no LLM regeneration is needed. All MAESTRO reward modes can use both sources with valid states.
 
-For the final batch, verify `accepted_fault_cases == paired_decisions == 2000` before training. Accepted fault Cases include the entire clean episode in `clean`, and the faulted prefix and reviewed next decision in `untrusted.episode`. The 2,000 pairs need not have 2,000 distinct clean episodes.
+For the final batch, verify `accepted_fault_cases == paired_decisions == 10000` before training. Accepted fault Cases include the entire clean episode in `clean`, and the faulted prefix and reviewed next decision in `untrusted.episode`. The 10,000 pairs need not have 10,000 distinct clean episodes.
 
 ## Full-decision supervision (no pairing requirement)
 
@@ -306,29 +306,15 @@ Task progress includes conservative excerpts of explicitly reported claims.
 Unparsed fields do not establish missing evidence and no claim is treated as
 verified merely because it was reported.
 
-For Stage 1 thinking-enabled SFT, construct semi-structured Thinking offline:
-
-    python -m environment.data_export.decision_thinking --input-dir PATH/unified --output-dir PATH/analysis_structured_pilot --limit-per-state 10
-
-Remove the limit for a full pass into a fresh directory. No API, Author,
-Critic, revisions, model or workers configuration is needed. Selection
-retains the previous deterministic decision-ID ordering. The manifest audit
-checks the canonical input. Join the selected action to its frozen reward
-state and claim snapshot; re-extract claims from actual public report slots
-before emitting them. Use the existing reviewed action reasoning as the
-assessment, not independently collected reasoning. Bound dispatch operation,
-fields, source/tool obligations and observable prerequisites are expressed
-as planned work, not completed results. Emit a disputed pair only when both
-claims can be located. Parser abstention is not missing evidence. No Gold,
-private graph identifiers, hidden future results or provenance labels are
-copied. Verification focus may reuse the reviewed public handoff justification.
-
-The new schema is maestro.structured_decision_analysis.v3.
-`full_response_supervision.jsonl` contains only constructed Thinking + unchanged
-Action targets. `structured_analysis.jsonl` records status and coverage without
-duplicating the target. Summary distinguishes constructed from independently
-reviewed; it is not proof of semantic correctness. No splits, sampling ratios,
-tokenization, or mutation of the input. Inspect actual outputs before training.
+Trusted and Untrusted each construct deterministic semi-structured Thinking
+after publishing reviewed Main decisions. Their stage-local thinking.jsonl
+and thinking_manifest.json retain one status row per decision. Constructed rows
+contain only Thinking, never duplicated prompts/actions or private evaluator
+state. Review-required rows remain usable for action-only supervision where
+otherwise eligible. The unified exporter verifies decision identity and
+prompt/action hashes before writing views/thinking.jsonl. No splits or sampling
+occur in Environment. The legacy offline diagnostic is only for archival
+unified datasets that predate stage-owned Thinking; it is not a production step.
 
 ### Identical observable prompts
 

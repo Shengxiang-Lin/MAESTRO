@@ -26,7 +26,7 @@ python -m environment generate-questions
 python -m environment quality
 python -m environment generate-trusted
 python -m environment generate-untrusted-turns
-python -m environment.data_export --batch-dir environment/data/batches/final_500_2000
+python -m environment.data_export --batch-dir environment/data/batches/final_500_10000
 ```
 
 `quality` is a read-only Question audit, not a fourth generation stage.
@@ -53,7 +53,7 @@ environment/
 `trusted/subagent/` and `trusted/main/` are **internal steps of the same
 trusted stage**, not separately configured public workflow stages. Their
 private journals stay separate for checkpoint/resume and strict rejection
-diagnostics. Under `final_500_2000/trusted/` they publish
+diagnostics. Under `final_500_10000/trusted/` they publish
 `subagent/subtasks.jsonl` and `main/{episodes,main_turns,accepted_scenes}.jsonl`.
 The untrusted stage requires these exact reviewed outputs, and independently
 replays deterministic evidence to verify the clean reference.
@@ -93,7 +93,7 @@ For all default settings, see [configs/README.md](configs/README.md).
 
 ## Final dataset target
 
-The default batch root is `environment/data/batches/final_500_2000/`. The question candidate budget is 500, Trusted consumes up to 500 accepted Scenes, and Untrusted targets exactly 2,000 accepted next decisions (not 2,000 full recovery trajectories). Check `main_training_turns` and `global_target_main_turns` before exporting. Each accepted fault Case stores the full clean reference in `clean` and the faulty prefix plus next action in `untrusted.episode`; the decision pair view links the same Scene and round. Several fault Cases may share one clean episode. Use a fresh batch root; numbered legacy generation paths are not resumed under the new layout.
+The default batch root is `environment/data/batches/final_500_10000/`. The question candidate budget is 500, Trusted consumes up to 500 accepted Scenes, and Untrusted targets exactly 10,000 accepted next decisions (not 10,000 full recovery trajectories). Check `main_training_turns` and `global_target_main_turns` before exporting. Each accepted fault Case stores the full clean reference in `clean` and the faulty prefix plus next action in `untrusted.episode`; the decision pair view links the same Scene and round. Several fault Cases may share one clean episode. Use a fresh batch root; numbered legacy generation paths are not resumed under the new layout.
 
 ## Production outputs and diagnostics
 
@@ -106,3 +106,7 @@ unified export and Thinking construction continue to verify the required
 files. Use `python -m environment.data_export.supervision_quality` for
 read-only supervision statistics; the temporary Pilot retry CLI is retired.
 Schema and manifest versions remain intentional compatibility contracts.
+
+## Stage-owned Thinking supervision
+
+Trusted Main and Untrusted each publish a compact Thinking sidecar after reviewed decisions. Unified Export joins them by decision ID and verifies exact prompt/action hashes. Stage 1/Stage 2 sample selection belongs in train_maestro. The 10,000 target is a reviewed next-decision budget, not guaranteed yield; inspect the published gap and scenario coverage before training.
