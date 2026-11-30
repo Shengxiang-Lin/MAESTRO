@@ -256,7 +256,7 @@ class SingleTurnBranchTests(unittest.TestCase):
             )
             self.assertEqual(summary["decision_unit"], "single_turn")
             self.assertFalse(summary["diagnostics"])
-            self.assertFalse((out / "private" / "diagnostics").exists())
+            self.assertFalse((output / "private" / "diagnostics").exists())
             self.assertEqual(summary["trusted_prefixes_compiled"], 1)
             self.assertEqual(summary["trusted_prefix_rejection_reasons"], {})
             self.assertGreaterEqual(summary["single_turn_accepted"], 1)
