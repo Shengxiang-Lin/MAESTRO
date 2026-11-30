@@ -100,7 +100,7 @@ def audit_dataset(cases: list[dict], decisions: list[dict],
         teacher_by_id[did] = item
 
     seen_ids, seen_rounds = set(), set()
-    prompts = defaultdict(lambda: {"actions": set(), "ids": []})
+    prompts = defaultdict(lambda: {"actions": set(), "action_contracts": set(), "ids": []})
     identical = Counter()
     sources, source_mode, modes, actions = Counter(), Counter(), Counter(), Counter()
     fault_decisions, scene_decisions = Counter(), Counter()
@@ -152,6 +152,12 @@ def audit_dataset(cases: list[dict], decisions: list[dict],
         h = _hash(prompt[0]["content"])
         ah = _action_hash(row["reference_action"])
         prompts[h]["actions"].add(ah)
+        # Reasoning is supervised text, not part of the executable action
+        # contract. Keep the original full-reference hash for diagnostics.
+        action = row["reference_action"]
+        prompts[h]["action_contracts"].add(_action_hash({
+            "action": action["action"], "params": action["params"],
+        }))
         prompts[h]["ids"].append(did)
         identical[(h, ah)] += 1
         sources[source] += 1
@@ -170,12 +176,20 @@ def audit_dataset(cases: list[dict], decisions: list[dict],
     per_scene = sorted(scene_decisions.values())
     conflicts = [(key, value) for key, value in prompts.items()
                  if len(value["actions"]) > 1]
+    contract_conflicts = [(key, value) for key, value in conflicts
+                          if len(value["action_contracts"]) > 1]
+    reasoning_variants = [(key, value) for key, value in conflicts
+                          if len(value["action_contracts"]) == 1]
     warnings = []
     extra = sum(n - 1 for n in identical.values())
     if extra:
         warnings.append("identical_prompt_and_reference_action_repeated")
     if conflicts:
         warnings.append("identical_prompt_has_conflicting_references")
+    if reasoning_variants:
+        warnings.append("identical_prompt_has_reasoning_variants")
+    if contract_conflicts:
+        warnings.append("identical_prompt_has_different_action_contracts")
     if sources["untrusted"] > 9 * max(1, sources["clean"]):
         warnings.append("untrusted_decisions_outnumber_clean_by_over_9_to_1")
     return {
@@ -199,11 +213,21 @@ def audit_dataset(cases: list[dict], decisions: list[dict],
             len(v["ids"]) > 1 for v in prompts.values()
         ),
         "exact_duplicate_decision_rows": extra,
+        # Preserve historical full-reference statistics for old exports.
         "conflicting_prompt_groups": len(conflicts),
+        "reasoning_only_variant_groups": len(reasoning_variants),
+        "action_contract_conflict_groups": len(contract_conflicts),
+        "action_contract_conflict_examples": [{
+            "prompt_sha256": key,
+            "decision_ids": value["ids"][:8],
+            "distinct_action_contract_count": len(value["action_contracts"]),
+        } for key, value in sorted(contract_conflicts)[:10]],
         "conflict_examples": [{
             "prompt_sha256": key,
             "decision_ids": value["ids"][:8],
             "distinct_completion_count": len(value["actions"]),
+            "distinct_action_contract_count": len(value["action_contracts"]),
+            "reasoning_only_difference": len(value["action_contracts"]) == 1,
         } for key, value in sorted(conflicts)[:10]],
         "per_scene_decisions": {
             "min": per_scene[0] if per_scene else 0,

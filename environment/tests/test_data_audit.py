@@ -87,6 +87,33 @@ class BaseAuditTests(unittest.TestCase):
         )
         report = audit_dataset(*args)
         self.assertEqual(report["conflicting_prompt_groups"], 1)
+        self.assertEqual(report["action_contract_conflict_groups"], 1)
+        self.assertEqual(report["reasoning_only_variant_groups"], 0)
+
+    def test_reasoning_variants_are_not_action_contract_conflicts(self):
+        cases, decisions, labels = example()
+        decisions[-1]["prompt"] = deepcopy(decisions[0]["prompt"])
+        for row in (decisions[0], decisions[-1]):
+            row["reference_action"] = {
+                "action": "delegate_task", "reasoning": "Recheck the count.",
+                "params": {"tasks": [{"task_instruction": "Count the records.",
+                                      "context": "Returned records.",
+                                      "model": "model_1", "tools": ["ExecuteCodeAction"]}]},
+            }
+        decisions[-1]["reference_action"]["reasoning"] = "Verify the number of returned records."
+        for row, label in zip(decisions, labels):
+            label["reference_action"] = deepcopy(row["reference_action"])
+        report = audit_dataset(cases, decisions, labels)
+        self.assertEqual(report["conflicting_prompt_groups"], 1)
+        self.assertEqual(report["reasoning_only_variant_groups"], 1)
+        self.assertEqual(report["action_contract_conflict_groups"], 0)
+        self.assertEqual(report["decision_count"], 4)
+        self.assertTrue(report["conflict_examples"][0]["reasoning_only_difference"])
+        decisions[-1]["reference_action"]["params"]["tasks"][0]["tools"] = []
+        labels[-1]["reference_action"] = deepcopy(decisions[-1]["reference_action"])
+        report = audit_dataset(cases, decisions, labels)
+        self.assertEqual(report["action_contract_conflict_groups"], 1)
+        self.assertEqual(report["reasoning_only_variant_groups"], 0)
 
     def test_split_field_is_forbidden_in_base(self):
         args = example()
