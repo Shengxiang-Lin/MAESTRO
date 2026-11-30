@@ -48,6 +48,8 @@ def parser() -> argparse.ArgumentParser:
     trusted.add_argument("--scenes", type=Path)
     trusted.add_argument("--output-dir", type=Path)
     trusted.add_argument("--max-scenes", type=int)
+    trusted.add_argument("--diagnostics", action=argparse.BooleanOptionalAction, default=None,
+                         help="Publish optional detailed review projections")
     untrusted = sub.add_parser(
         "generate-untrusted-turns",
         help="Branch trusted Main history at a returned Sub-Agent batch and simulate evidence failures",
@@ -86,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
     if cli.command == "generate-trusted":
         overrides = _cli_overrides(cli, (
             ("scenes", "scenes_path"), ("output_dir", "output_dir"),
-            ("max_scenes", "max_scenes"),
+            ("max_scenes", "max_scenes"), ("diagnostics", "diagnostics"),
         ))
         summary = generate_trusted_from_config(cli.config, **overrides)
         out = overrides.get("output_dir") or load_trusted_config(

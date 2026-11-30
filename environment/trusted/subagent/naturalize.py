@@ -76,6 +76,7 @@ class _ScenePublisher:
         self.handles = {
             key: names[key].open("w", encoding="utf-8")
             for key in ("subtasks", "scene_index", "failed", "review_audit")
+            if key in names
         }
         self.completed_scenes = 0
         self.accepted_scenes = 0
@@ -93,14 +94,15 @@ class _ScenePublisher:
                payload: dict, meta: dict, *, snapshot: bool = True) -> None:
         expected = self.ordered[index][0]
         macro_id = self.ordered[index][1]["macro_task_id"]
-        self._append("review_audit", {
-            "scene_task_id": expected,
-            "macro_task_id": macro_id,
-            "status": meta["status"],
-            "attempts": meta.get("attempts", 0),
-            "failures": meta.get("failures", []),
-            "accepted_preview": meta.get("accepted_preview"),
-        })
+        if "review_audit" in self.handles:
+            self._append("review_audit", {
+                "scene_task_id": expected,
+                "macro_task_id": macro_id,
+                "status": meta["status"],
+                "attempts": meta.get("attempts", 0),
+                "failures": meta.get("failures", []),
+                "accepted_preview": meta.get("accepted_preview"),
+            })
         for attempt in meta.get("failures", []):
             if attempt.get("stage") == "guard":
                 self.rejection_causes.update(attempt.get("errors", []))
@@ -171,7 +173,7 @@ class _ScenePublisher:
                 "failed": self.journal.rejected,
             },
             "rejection_causes_across_attempts": dict(self.rejection_causes),
-            "review_audit_is_private": True,
+            "diagnostics": "review_audit" in self.names,
             "fallback_counted_as_success": False,
             "teacher_answers_and_evidence_unchanged": True,
             "subagent_reports_are_oracle_narratives_not_real_llm_tool_runs": True,
@@ -209,7 +211,7 @@ def naturalize_subtasks(
     workers: int = 16, max_revisions: int = 2, timeout: int = 180,
     max_scenes: int | None = None, no_progress: bool = False,
     overwrite: bool = False, flush_every: int = 1,
-    clients: tuple | None = None,
+    clients: tuple | None = None, diagnostics: bool = False,
 ) -> dict:
     """Stream per-Macro reviews, publish complete scenes, and resume safely.
 
@@ -221,6 +223,8 @@ def naturalize_subtasks(
     source_subtasks = Path(source_subtasks)
     source_scene_index = Path(source_scene_index)
     output_dir = Path(output_dir)
+    if type(diagnostics) is not bool:
+        raise ValueError("trusted_subagent_invalid_diagnostics")
     if type(workers) is not int or workers < 1:
         raise ValueError("workers must be positive")
     if type(timeout) is not int or timeout < 1:
@@ -245,10 +249,11 @@ def naturalize_subtasks(
             "subtasks": "subtasks.jsonl",
             "scene_index": "scene_index.jsonl",
             "failed": "failed.jsonl",
-            "review_audit": "review_audit.jsonl",
             "summary": "summary.json",
         }.items()
     }
+    if diagnostics:
+        names["review_audit"] = output_dir / "private" / "diagnostics" / "review_audit.jsonl"
     indexes = read_jsonl(source_scene_index, limit=max_scenes)
     if not indexes:
         raise ValueError("empty_scene_index")
@@ -347,6 +352,8 @@ def naturalize_subtasks(
         "pipeline_code_hash": file_digest(Path(__file__)),
     })
     output_dir.mkdir(parents=True, exist_ok=True)
+    if diagnostics:
+        names["review_audit"].parent.mkdir(parents=True, exist_ok=True)
     if names["summary"].is_file() and not overwrite:
         previous = json.loads(names["summary"].read_text(encoding="utf-8"))
         if previous.get("status") in {"done", "partial", "failed"}:

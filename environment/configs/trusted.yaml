@@ -6,6 +6,7 @@ input:
 generation:
   output_dir: environment/data/batches/final_500_10000/trusted
   max_scenes: 500
+  diagnostics: false  # optional per-Macro review projection
   evidence_limit: 12
   max_attempts: 16
   sub_model: local-qwen3.5-9b

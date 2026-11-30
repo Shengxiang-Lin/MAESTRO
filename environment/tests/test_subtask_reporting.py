@@ -1397,7 +1397,7 @@ class ReportingBatchTests(unittest.TestCase):
                 source_subtasks=subtasks, source_scene_index=index,
                 output_dir=root / "reviewed", api_base="http://unused/v1",
                 model="mock", workers=3, max_revisions=0,
-                no_progress=True,
+                no_progress=True, diagnostics=True,
                 clients=(author, ReportCritic()),
             )
             self.assertEqual(summary["status"], "partial")
@@ -1419,7 +1419,7 @@ class ReportingBatchTests(unittest.TestCase):
                                  .read_text().splitlines()), 1)
             all_reviews = [
                 json.loads(line) for line in
-                (root / "reviewed/review_audit.jsonl").read_text().splitlines()
+                (root / "reviewed/private/diagnostics/review_audit.jsonl").read_text().splitlines()
             ]
             self.assertEqual(len(all_reviews), summary["attempted_macro_tasks"])
             self.assertTrue(any(
@@ -1446,7 +1446,7 @@ class ReportingBatchTests(unittest.TestCase):
                 def complete_json(self, system_prompt, user_prompt):
                     result = super().complete_json(system_prompt, user_prompt)
                     if len(self.calls) > 1:
-                        audit = output / "review_audit.jsonl"
+                        audit = output / "private/diagnostics/review_audit.jsonl"
                         if audit.exists():
                             self.saw_prior_audit = bool(audit.read_text().strip())
                     return result
@@ -1455,7 +1455,7 @@ class ReportingBatchTests(unittest.TestCase):
                 source_subtasks=oracle, source_scene_index=index,
                 output_dir=output, api_base="http://mock/v1",
                 model="mock", clients=(author, ReportCritic()),
-                workers=1, no_progress=True, flush_every=1,
+                workers=1, no_progress=True, flush_every=1, diagnostics=True,
             )
             self.assertEqual(completed["status"], "done")
             self.assertTrue(getattr(author, "saw_prior_audit", False))
@@ -1464,7 +1464,7 @@ class ReportingBatchTests(unittest.TestCase):
                 completed["author_critic_passed_macros"],
             )
             self.assertEqual(
-                len((output / "review_audit.jsonl").read_text().splitlines()),
+                len((output / "private/diagnostics/review_audit.jsonl").read_text().splitlines()),
                 completed["attempted_macro_tasks"],
             )
             self.assertEqual(
