@@ -444,7 +444,7 @@ def export_dataset(
     publish_unified(output_dir, (paths[2].parent, untrusted_dir), decisions, result)
     _write_json(output_dir / "manifest.json", result)
     # Verify persisted private context together with immutable base files.
-    audit_output(output_dir, verify_manifest=True, progress=False)
+    audit_output(output_dir, verify_manifest=True, require_production=True, progress=False)
     return result
 
 

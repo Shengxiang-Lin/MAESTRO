@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from environment.supervision.publication import (
-    verify_rows, publish_stage, publish_unified, FILE, MANIFEST, VIEW,
+    verify_rows, publish_stage, publish_unified, verify_unified, FILE, MANIFEST, VIEW,
     CONSTRUCTOR_FILES, constructor_source_hashes,
 )
 from environment.supervision.thinking import construct
@@ -56,11 +56,41 @@ class StageThinkingPublicationTests(unittest.TestCase):
                 _atomic_json(directory / MANIFEST, {
                     "schema": item["schema"], "source": source, "decisions": len(rows),
                     "file_sha256": digest(directory / FILE),
+                    "constructor_sha256": constructor_source_hashes()["thinking.py"],
+                    "constructor_source_sha256": constructor_source_hashes(),
+                    "constructed": len(rows), "requires_review": 0,
                 })
             manifest = {}
             publish_unified(unified, (clean, fault), [row], manifest)
             self.assertEqual(manifest["thinking_supervision"]["status_counts"], {"constructed": 1})
             self.assertTrue((unified / VIEW).is_file())
+            self.assertEqual(manifest["thinking_supervision"]["constructor_source_sha256"],
+                             constructor_source_hashes())
+            verify_unified(unified, manifest, [row], require_constructor=True)
+            # Audit recorded frozen provenance independently of current source.
+            meta = manifest["thinking_supervision"]
+            meta["constructor_source_sha256"] = {
+                name: "a" * 64 for name in CONSTRUCTOR_FILES
+            }
+            verify_unified(unified, manifest, [row], require_constructor=True)
+            meta.pop("constructor_source_sha256")
+            with self.assertRaisesRegex(ValueError, "constructor_source_manifest_invalid"):
+                verify_unified(unified, manifest, [row], require_constructor=True)
+
+            original = json.loads((fault / MANIFEST).read_text())
+            for key, value, error in (
+                ("constructor_source_sha256", {}, "constructor_source_manifest_invalid"),
+                ("constructor_source_sha256",
+                 {**constructor_source_hashes(), "thinking_context.py": "0" * 64},
+                 "constructor_source_drift"),
+                ("constructor_sha256", "0" * 64, "constructor_source_drift"),
+                ("constructed", 1, "stage_status_count_mismatch"),
+            ):
+                with self.subTest(key=key):
+                    _atomic_json(fault / MANIFEST, {**original, key: value})
+                    with self.assertRaisesRegex(ValueError, error):
+                        publish_unified(root / "rejected", (clean, fault), [row], {})
+                    self.assertFalse((root / "rejected" / VIEW).exists())
             (fault / FILE).unlink()
             (fault / MANIFEST).unlink()
             with self.assertRaisesRegex(ValueError, "incomplete_stage"):

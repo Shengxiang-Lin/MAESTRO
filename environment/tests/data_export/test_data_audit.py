@@ -155,6 +155,19 @@ class BaseAuditTests(unittest.TestCase):
             self.assertEqual(
                 audit_output(root, verify_manifest=True)["decision_count"], 4,
             )
+            with self.assertRaisesRegex(ValueError, "production_requires_manifest_verification"):
+                audit_output(root, require_production=True)
+            with self.assertRaisesRegex(ValueError, "current_dataset_schema"):
+                audit_output(root, verify_manifest=True, require_production=True)
+            from environment.data_export.cases import CASE_LAYOUT
+            from environment.data_export.pairing import PAIR_SCHEMA
+            (root / "manifest.json").write_text(json.dumps({
+                "schema": "maestro.orchestration_dataset",
+                "case_layout": CASE_LAYOUT, "pair_schema": PAIR_SCHEMA,
+                "base_file_sha256": hashes,
+            }), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "missing_manifest_section:derived_file_sha256"):
+                audit_output(root, verify_manifest=True, require_production=True)
             (root / "decisions.jsonl").write_text(
                 (root / "decisions.jsonl").read_text(encoding="utf-8") + "\n",
                 encoding="utf-8",

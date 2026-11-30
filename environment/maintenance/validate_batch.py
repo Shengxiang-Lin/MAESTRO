@@ -92,7 +92,8 @@ def run(root, *, questions, target):
     root = Path(root)
     def read(name):
         return json.loads((root / name).read_text(encoding="utf-8"))
-    quality = audit_output(root / "unified", verify_manifest=True, progress=True)
+    quality = audit_output(root / "unified", verify_manifest=True,
+                           require_production=True, progress=True)
     return evaluate(read("question/summary.json"), read("trusted/summary.json"),
                     read("untrusted/summary.json"), read("untrusted/capacity.json"),
                     read("unified/manifest.json"), quality,

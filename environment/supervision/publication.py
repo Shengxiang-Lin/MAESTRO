@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import Counter
 import json
+import re
 from pathlib import Path
 
 from tqdm.auto import tqdm
@@ -24,6 +25,17 @@ def constructor_source_hashes():
     """Identify every local constructor source, not only its entry point."""
     root = Path(__file__).parent
     return {name: digest(root / name) for name in CONSTRUCTOR_FILES}
+
+
+def _valid_digest(value):
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+
+def _validate_constructor_sources(hashes):
+    if (not isinstance(hashes, dict) or set(hashes) != set(CONSTRUCTOR_FILES)
+            or not all(_valid_digest(value) for value in hashes.values())):
+        raise ValueError("thinking_constructor_source_manifest_invalid")
+    return hashes
 
 
 def publish_stage(root, decisions, labels, snapshots, scenes, *, source, progress=True):
@@ -89,10 +101,14 @@ def verify_rows(rows, decisions):
 
 def publish_unified(root, stage_dirs, decisions, manifest):
     """Aggregate stage records; never generate Thinking in the exporter."""
-    present = [(Path(d) / FILE).exists() or (Path(d) / MANIFEST).exists() for d in stage_dirs]
-    if not all(present):
+    stage_dirs = tuple(stage_dirs)
+    if len(stage_dirs) != 2 or not all(
+        (Path(d) / FILE).is_file() and (Path(d) / MANIFEST).is_file()
+        for d in stage_dirs
+    ):
         raise ValueError("thinking_incomplete_stage_publication")
     rows, source_manifests = [], {}
+    current_sources = constructor_source_hashes()
     for source, directory in zip(("clean", "untrusted"), stage_dirs):
         directory = Path(directory)
         meta = json.loads((directory / MANIFEST).read_text(encoding="utf-8"))
@@ -101,6 +117,14 @@ def publish_unified(root, stage_dirs, decisions, manifest):
                 or meta.get("file_sha256") != digest(directory / FILE)
                 or meta.get("decisions") != len(stage_rows)):
             raise ValueError("thinking_stage_manifest_mismatch:" + source)
+        hashes = _validate_constructor_sources(meta.get("constructor_source_sha256"))
+        if (meta.get("constructor_sha256") != hashes["thinking.py"]
+                or hashes != current_sources):
+            raise ValueError("thinking_constructor_source_drift:" + source)
+        statuses = Counter(row.get("status") for row in stage_rows)
+        if any(type(meta.get(key)) is not int or meta[key] != statuses[key]
+               for key in ("constructed", "requires_review")):
+            raise ValueError("thinking_stage_status_count_mismatch:" + source)
         verify_rows(stage_rows, [d for d in decisions if d["source"] == source])
         rows.extend(stage_rows)
         source_manifests[source] = digest(directory / MANIFEST)
@@ -110,15 +134,24 @@ def publish_unified(root, stage_dirs, decisions, manifest):
     manifest["thinking_supervision"] = {
         "schema": SCHEMA, "file": VIEW, "sha256": digest(root / VIEW),
         "source_manifests": source_manifests,
+        "constructor_source_sha256": current_sources,
         "status_counts": dict(Counter(x["status"] for x in rows)),
     }
 
 
-def verify_unified(root, manifest, decisions):
+def verify_unified(root, manifest, decisions, *, require_constructor=False):
     meta = manifest["thinking_supervision"]
     path = Path(root) / VIEW
     if meta.get("schema") != SCHEMA or meta.get("file") != VIEW or meta.get("sha256") != digest(path):
         raise ValueError("thinking_unified_manifest_mismatch")
+    if require_constructor or "constructor_source_sha256" in meta:
+        # An immutable dataset can be audited with newer code. Validate its
+        # recorded constructor identity, not equality with the current checkout.
+        _validate_constructor_sources(meta.get("constructor_source_sha256"))
+        sources = meta.get("source_manifests")
+        if (not isinstance(sources, dict) or set(sources) != {"clean", "untrusted"}
+                or not all(_valid_digest(value) for value in sources.values())):
+            raise ValueError("thinking_stage_source_manifest_invalid")
     rows = read_jsonl(path)
     verify_rows(rows, decisions)
     if meta.get("status_counts") != dict(Counter(x["status"] for x in rows)):
