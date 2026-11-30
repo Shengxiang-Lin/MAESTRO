@@ -256,9 +256,25 @@ def _publish(output: Path, planned: list[dict],
                     "generation_process_leak" if leaks else None
                 ),
             })
+        if status == "not_selected_for_language_review" and data.get("evidence_journal"):
+            expected = f"evidence/journal/{plan['index']:06d}.json"
+            if data["evidence_journal"] != expected or data.get("round_sample_id") != plan["sample_id"]:
+                raise ValueError("screened_candidate_reference_mismatch")
+            if not (output / expected).is_file():
+                raise ValueError("screened_candidate_evidence_missing")
+            if not diagnostics:
+                execution_outcomes[data["execution_outcome"]] += 1
+                continue
+            upstream = json.loads((output / expected).read_text(encoding="utf-8"))
+            if (upstream.get("task_id") != plan["task_id"] or
+                    upstream.get("round_sample_id") != plan["sample_id"] or
+                    upstream.get("status") != data["execution_outcome"]):
+                raise ValueError("screened_candidate_evidence_identity_mismatch")
+            data["private_audit"] = upstream.get("private_audit")
         if data.get("private_audit") is not None:
             audit = data["private_audit"]
-            audits.append(audit)
+            if status != "not_selected_for_language_review":
+                audits.append(audit)
             # Keep every observational state in private diagnostics, but
             # release training-side state labels only after this current
             # next-decision episode passed contract and language review.

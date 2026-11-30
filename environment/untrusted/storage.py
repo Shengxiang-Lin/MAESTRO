@@ -8,7 +8,7 @@ import os
 def _atomic_json(path: Path, value) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + ".tmp")
-    temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2)
+    temporary.write_text(json.dumps(value, ensure_ascii=False, separators=(",", ":"))
                          + "\n", encoding="utf-8")
     os.replace(temporary, path)
 

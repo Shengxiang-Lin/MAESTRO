@@ -21,6 +21,24 @@ def _mentions(text: str, literal: str) -> bool:
     return False
 
 
+def mentions_field(text: str, field: str) -> bool:
+    """Typed field names may use an ordinary plural in natural task prose.
+
+    This is deliberately not a generic identifier/source alias rule.
+    """
+    if _mentions(text, field):
+        return True
+    if not re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", field):
+        return False
+    if field.endswith(("s", "x", "z", "ch", "sh")):
+        plural = field + "es"
+    elif field.endswith("y") and len(field) > 1 and field[-2] not in "aeiou":
+        plural = field[:-1] + "ies"
+    else:
+        plural = field + "s"
+    return _mentions(text, plural)
+
+
 # Lightweight, auditable operation-intent evidence, not LLM semantics.
 # Missing an explicit verb reduces Priority credit but does not invalidate
 # a scoped, otherwise legal request. More synonyms can be added with tests.
@@ -75,7 +93,7 @@ def bind_tasks(tasks: list[dict], state: dict) -> dict:
             if not all(_mentions(instruction, sid)
                        for sid in option["source_ids"]):
                 continue
-            if not all(_mentions(instruction, field)
+            if not all(mentions_field(instruction, field)
                        for field in option["target_fields"]):
                 continue
             # Source-free derivations must not claim an unrelated authorized
@@ -106,7 +124,7 @@ def bind_tasks(tasks: list[dict], state: dict) -> dict:
             chosen = matched[0]
         # Penalize requesting unrelated additional typed fields, not merely
         # additional explanation/provenance in free text.
-        mentioned = {field for field in fields if _mentions(instruction, field)}
+        mentioned = {field for field in fields if mentions_field(instruction, field)}
         needed = set(chosen["target_fields"])
         precision = len(needed) / max(len(needed), len(mentioned))
         focus.append(min(1.0, precision))

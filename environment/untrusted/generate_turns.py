@@ -1017,8 +1017,12 @@ def generate_turns(
             continue
         source = saved(stage_a, plan)
         placeholder = {
-            **source, "status": "not_selected_for_language_review",
+            "task_id": plan["task_id"], "round_sample_id": plan["sample_id"],
+            "fork_round": plan["branch_round"],
+            "status": "not_selected_for_language_review",
             "error": "4a_candidate_screened_out",
+            "evidence_journal": f"evidence/journal/{plan['index']:06d}.json",
+            "execution_outcome": source["status"],
             "episode": None, "turns": [],
         }
         write(stage_b, plan, placeholder)

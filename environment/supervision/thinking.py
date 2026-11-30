@@ -13,7 +13,7 @@ import json
 import re
 
 from environment.untrusted.inspection.visible_claim_extraction import extract_visible_claims
-from environment.untrusted.orchestration.action_binding import bind_tasks, _mentions
+from environment.untrusted.orchestration.action_binding import bind_tasks, _mentions, mentions_field
 from environment.trusted.main.task_contract import public_identifier_join
 from environment.untrusted.runtime.evidence_operators import align_claims
 from environment.identifiers import PUBLIC_IDENTIFIER, unknown_public_identifiers
@@ -316,7 +316,7 @@ def joint_witnesses(selected, tasks, scene, reports, anchored, public):
         if not target:
             continue
         instruction = assignment["task_instruction"]
-        if not (_mentions(instruction, "case_id")
+        if not (mentions_field(instruction, "case_id")
                 and re.search(r"\b(?:match|join|intersect|overlap|intersection|common)\b", instruction, re.I)):
             continue
         parents = target.get("depends_on", [])
@@ -410,7 +410,7 @@ def literal_identifier_list(result):
 def _case_list(report):
     ids = literal_identifier_list(report["result"])
     if (report["status"] != "done" or not ids
-            or not _mentions(report["task"], "case_id")
+            or not mentions_field(report["task"], "case_id")
             or not all(re.fullmatch(r"(?:Dossier|Case|Entry)-[A-Za-z0-9-]+", v, re.I) for v in ids)):
         return None
     return ids
@@ -458,7 +458,7 @@ def historical_witnesses(reports, public):
                 if _safe(line, public) and line not in seen:
                     edges.append((child["round"], line))
                     seen.add(line)
-        if not _mentions(child["task"], "case_id"):
+        if not mentions_field(child["task"], "case_id"):
             continue
         for rnd in sorted(by_round, reverse=True):
             batch = by_round[rnd]
@@ -742,7 +742,8 @@ def construct(row, label, snapshot, *, scene=None):
             operation = opt["operation"]
             focus = list(opt["target_fields"])
             source = list(opt["source_ids"])
-            if not all(_mentions(task["task_instruction"], field) for field in focus + source):
+            if (not all(mentions_field(task["task_instruction"], field) for field in focus)
+                    or not all(_mentions(task["task_instruction"], sid) for sid in source)):
                 return rejected("dispatch_scope_not_bound")
             # No repeated tool list or full task instruction.
             required = sorted({f for fs in opt.get("required_parent_fields", {}).values() for f in fs

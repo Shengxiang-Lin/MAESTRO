@@ -160,3 +160,11 @@ The one-step supervision and fault taxonomy remain unchanged.
 ## Stage-owned Thinking supervision
 
 Untrusted constructs Thinking from reviewed decisions, final visible claim snapshots and reward state. thinking.jsonl and thinking_manifest.json are stage-owned, with review-required rows separated by status; they do not change the original accepted action.
+
+Screened-out candidates retain their complete simulation in `evidence/journal`.
+Their downstream feedback and final journal entries contain only identity,
+status and an evidence-journal reference. `private/fault_alignment.jsonl`
+contains attempted-review audits, not duplicate simulation previews. With
+`--diagnostics`, detailed screening diagnostics resolve the original evidence
+journal. JSON journal files use compact serialization. Existing frozen batches
+are not migrated in place; use a fresh root after code/signature changes.

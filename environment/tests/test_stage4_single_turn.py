@@ -294,6 +294,14 @@ class SingleTurnBranchTests(unittest.TestCase):
                 step for step in ep["trajectory"]
                 if step["attempt"] >= ep["branch_round"]
             ]) == 1 for ep in episodes))
+            for file in (output / "journal").glob("*.json"):
+                entry = json.loads(file.read_text())
+                if entry["status"] == "not_selected_for_language_review":
+                    self.assertNotIn("private_audit", entry)
+                    self.assertIsNone(entry["episode"])
+                    self.assertTrue((output / entry["evidence_journal"]).is_file())
+                    feedback = json.loads((output / "feedback" / "journal" / file.name).read_text())
+                    self.assertEqual(feedback, entry)
             original_waves = self.scene["macro_graph"]["reference_waves"]
             # No fabricated source recheck, new historical Main dispatch or
             # extra Sub-Agent report in either clean or latest batch.

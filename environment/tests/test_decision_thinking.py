@@ -212,6 +212,20 @@ class StructuredThinkingTests(unittest.TestCase):
         self.assertIsNone(literal_identifier_list("Possibly Dossier-A or Dossier-B."))
         self.assertEqual(literal_identifier_list("Two dossiers: Dossier-A, Dossier-B."), ["Dossier-A", "Dossier-B"])
 
+    def test_typed_plural_fields_do_not_relax_source_identity(self):
+        from environment.untrusted.orchestration.action_binding import bind_tasks, mentions_field, _mentions
+        row, label, snap = example()
+        task = row["reference_action"]["params"]["tasks"][0]
+        task["task_instruction"] = task["task_instruction"].replace("date_a", "date_as")
+        label["reference_action"] = deepcopy(row["reference_action"])
+        self.assertTrue(bind_tasks([task], label["reward_state"])["valid"])
+        self.assertEqual(construct(row, label, snap)["status"], "constructed")
+        self.assertTrue(mentions_field("Return unique case IDs.", "case_id"))
+        self.assertFalse(mentions_field("Return other_case_ids.", "case_id"))
+        self.assertFalse(_mentions("source_as", "source_a"))
+        task["task_instruction"] = task["task_instruction"].replace("source_a", "source_as")
+        self.assertFalse(bind_tasks([task], label["reward_state"])["valid"])
+
     def test_ineligible_or_unsafe_reasoning_never_publishes(self):
         row, label, snap = example()
         row["eligible_by_deterministic_checks"] = False
