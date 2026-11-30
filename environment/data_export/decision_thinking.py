@@ -24,7 +24,7 @@ from environment.untrusted.orchestration.action_binding import bind_tasks, _ment
 from environment.trusted.main.task_contract import public_identifier_join
 from environment.untrusted.runtime.evidence_operators import align_claims
 
-SCHEMA = "maestro.structured_decision_analysis.v2"
+SCHEMA = "maestro.structured_decision_analysis.v3"
 OPERATION = {
     "verify_conflicting_evidence": "Verify disputed evidence",
     "retry_missing_evidence": "Retry missing evidence",
@@ -228,8 +228,6 @@ def evidence_relations(snapshot, anchored, relevant_ids, selected, public):
         left, right = anchored.get(edge["from"]), anchored.get(edge["to"])
         if left is None or right is None:
             continue
-        if selected and not ({left["task_id"], right["task_id"]} & relevant_ids):
-            continue
         a, b = left["claim"], right["claim"]
         if not align_claims(a, b)["comparable"]:
             continue
@@ -273,8 +271,6 @@ def evidence_relations(snapshot, anchored, relevant_ids, selected, public):
         right = anchored.get(edge["child_claim_id"])
         if left is None or right is None:
             continue
-        if selected and not ({left["task_id"], right["task_id"]} & relevant_ids):
-            continue
         a, b = left["claim"], right["claim"]
         if (a["subject"] != b["subject"] or _report_key(left["report"]) >= _report_key(right["report"])
                 or left["report"]["round"] >= right["report"]["round"]):
@@ -289,7 +285,11 @@ def evidence_relations(snapshot, anchored, relevant_ids, selected, public):
             groups["dependency"].append((line, (edge["parent_claim_id"], edge["child_claim_id"])))
             seen.add(line)
     limits = {"conflict": 4, "agreement": 3, "shared_source": 2, "dependency": 3}
-    return {k: sorted(groups[k])[:cap] for k, cap in limits.items()}
+    def priority(item):
+        _, pair = item
+        return (-sum(anchored[cid]["task_id"] in relevant_ids for cid in pair),
+                -max(anchored[cid]["report"]["round"] for cid in pair), item[0])
+    return {k: sorted(groups[k], key=priority)[:cap] for k, cap in limits.items()}
 
 
 def _has_complete_result(context, result):
@@ -368,6 +368,191 @@ def joint_witnesses(selected, tasks, scene, reports, anchored, public):
         if len(line) <= 650 and _safe(line, public):
             witnesses.append(line)
     return witnesses[:3]
+
+
+
+def literal_identifier_list(result):
+    """Recognize complete, explicitly returned identifier-only lists.
+
+    An identifier mention in prose is not a complete set. Counted prose
+    must match its count; structured rows must contain only case_id values.
+    """
+    token = r"(?:Dossier|Case|Entry|PRJ|ENT|EVT|OBS|MK|RK|KEY[12])-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*"
+    listing = token + r"(?:\s*(?:,\s*(?:and\s+)?|and\s+)" + token + r")*"
+    text = result.strip()
+    if re.fullmatch(listing + r"[.]?", text, re.I):
+        ids = _ID.findall(text)
+    else:
+        match = re.fullmatch(
+            r"(?:The current task returned\s+)?"
+            r"(\d+|one|two|three|four|five|six|seven|eight|nine|ten)"
+            r"\s+(?:(?:survey|research|biographical)\s+)?(?:case identifiers?|dossiers?|cases?)"
+            r"(?:\s+match (?:both|the two|all three) (?:[A-Za-z]+\s+)?clues)?"
+            r":\s*(" + listing + r")[.]?", text, re.I)
+        if match:
+            ids = _ID.findall(match[2])
+            words = "one two three four five six seven eight nine ten".split()
+            count = int(match[1]) if match[1].isdigit() else words.index(match[1].lower()) + 1
+            if count != len(ids):
+                return None
+        else:
+            try:
+                rows = json.loads(text)
+            except (ValueError, TypeError):
+                return None
+            if not isinstance(rows, list) or not rows:
+                return None
+            ids = []
+            for row in rows:
+                values = row.get("values") if isinstance(row, dict) else None
+                if (not isinstance(values, dict) or set(values) != {"case_id"}
+                        or not isinstance(values["case_id"], str)
+                        or not re.fullmatch(token, values["case_id"], re.I)):
+                    return None
+                ids.append(values["case_id"])
+    if not ids or len(set(ids)) != len(ids):
+        return None
+    return ids
+
+
+def _case_list(report):
+    ids = literal_identifier_list(report["result"])
+    if (report["status"] != "done" or not ids
+            or not _mentions(report["task"], "case_id")
+            or not all(re.fullmatch(r"(?:Dossier|Case|Entry)-[A-Za-z0-9-]+", v, re.I) for v in ids)):
+        return None
+    return ids
+
+
+def _single_result(report):
+    ids = literal_identifier_list(report["result"])
+    return ids[0] if report["status"] == "done" and ids and len(ids) == 1 else None
+
+
+def _lookup_uses(instruction, key):
+    return (_mentions(instruction, key) and
+            bool(re.search(r"\b(?:query|lookup|look up|crosswalk|using|use|match|filter)\b", instruction, re.I)))
+
+
+def historical_witnesses(reports, public):
+    """Replay only explicit public lookup chains and complete list overlaps.
+
+    A historical returned value remains a reported assertion. Overlap
+    is recomputed on complete lists from one earlier round and linked
+    to a later explicit case_id lookup for that same unique identifier.
+    Never assert that the later report's execution was correct.
+    """
+    edges, overlaps, seen = [], [], set()
+    by_round = defaultdict(list)
+    for report in reports:
+        ids = _case_list(report)
+        if ids:
+            by_round[report["round"]].append((report, ids))
+    for child in reports:
+        output = _single_result(child)
+        if not output:
+            continue
+        earlier = [r for r in reports if r["round"] < child["round"]]
+        parents = [r for r in earlier if _single_result(r) and
+                   _single_result(r) != output and _lookup_uses(child["task"], _single_result(r))]
+        if parents:
+            latest = max(r["round"] for r in parents)
+            parents = [r for r in parents if r["round"] == latest]
+            if len(parents) == 1:
+                parent = parents[0]
+                key = _single_result(parent)
+                line = (f"- {_report_name(parent)} returned {key}; "
+                        f"{_report_name(child)} requested a lookup using that key and returned {output}.")
+                if _safe(line, public) and line not in seen:
+                    edges.append((child["round"], line))
+                    seen.add(line)
+        if not _mentions(child["task"], "case_id"):
+            continue
+        for rnd in sorted(by_round, reverse=True):
+            batch = by_round[rnd]
+            if rnd >= child["round"] or not 2 <= len(batch) <= 5:
+                continue
+            common = sorted(set.intersection(*(set(ids) for _, ids in batch)))
+            if len(common) != 1 or not _lookup_uses(child["task"], common[0]):
+                continue
+            locs = ", ".join(f"R{r['round']}/report {r['slot']} ({len(ids)} IDs)"
+                             for r, ids in batch)
+            line = (f"- Returned case_id lists ({locs}) intersect at {common[0]}; "
+                    f"{_report_name(child)} requested that key and returned {output}.")
+            if _safe(line, public) and line not in seen:
+                overlaps.append((child["round"], line))
+                seen.add(line)
+            break
+    return ([line for _, line in sorted(sorted(edges, reverse=True)[:4])],
+            [line for _, line in sorted(sorted(overlaps, reverse=True)[:2])])
+
+
+def direct_result_evidence(reports, public, decision_text, covered_slots, current_contexts):
+    """Public Result fallback even if the frozen claim parser abstained.
+
+    Keep complete literal lists/singletons; a long prose result may contribute
+    an exact, explicitly marked excerpt, not a guessed normalized fact.
+    """
+    options = []
+    for report in reports:
+        result = report["result"].strip()
+        if (report["status"] not in {"done", "partial"} or result in {"", "-", "(no result)"}
+                or _report_key(report) in covered_slots):
+            continue
+        ids = literal_identifier_list(result)
+        direct = any(_has_complete_result(c, result) for c in current_contexts)
+        key_mentions = sum(_mentions(decision_text, k) for k in (ids or []))
+        if ids and len(ids) <= 12:
+            content = _literal(ids) if len(ids) > 1 else ids[0]
+            line = f"- {_report_name(report)} Result: {content}."
+            kind = "literal_result"
+        elif len(result) <= 280:
+            line = f"- {_report_name(report)} Result: " + _literal(result) + "."
+            kind = "result_excerpt"
+        else:
+            cut = result[:240].rsplit(" ", 1)[0]
+            if len(cut) < 40:
+                continue
+            line = f"- {_report_name(report)} Result excerpt: " + _literal(cut) + " [excerpt]."
+            kind = "result_excerpt"
+        if report["status"] == "partial":
+            line += " (partial delivery)"
+        if _safe(line, public):
+            options.append(((not direct, -key_mentions, -report["round"], report["slot"]), line, kind))
+    return [(line, kind) for _, line, kind in sorted(options)[:4]]
+
+
+def output_goal_lines(question, scene, selected, completing, public):
+    """Expose only output requirements literally supported by the question."""
+    goal = question.split("==== INITIAL TASK INPUTS", 1)[0].split(
+        "==== AVAILABLE EVIDENCE SOURCES", 1)[0].strip()
+    names = []
+    if scene:
+        bindings = (scene.get("problem_spec", {}).get("macro_plan", {})
+                    .get("goal_spec", {}).get("output_spec", {}).get("bindings", {}))
+        if isinstance(bindings, dict):
+            names = [field for field in bindings.values()
+                     if isinstance(field, str) and field != "answer" and _mentions(goal, field)]
+    names = list(dict.fromkeys(names + re.findall(r"\b[a-z][a-z0-9]+(?:_[a-z0-9]+)+\b", goal)))
+    for pattern in (r"\bmidpoint date\b", r"\belapsed days\b",
+                    r"\bcount of distinct logged observations\b",
+                    r"\bwhich (?:observed )?count is higher\b",
+                    r"\bgreat-circle distance\b"):
+        match = re.search(pattern, goal, re.I)
+        if match and not _mentions(" ".join(names), match[0].replace(" ", "_")):
+            names.append(match[0])
+    constraints = []
+    for pattern in (r"\b(?:only )?completed (?:research experiment review|review events?|reviews?)\b",
+                    r"\bdated in or after \d{4}\b", r"\bYYYY-MM-DD\b"):
+        match = re.search(pattern, goal, re.I)
+        if match:
+            constraints.append(match[0])
+    lines = []
+    if names:
+        lines.append("- Final requested outputs: " + ", ".join(names[:8]) + ".")
+    if constraints:
+        lines.append("- Explicit constraints: " + "; ".join(constraints) + ".")
+    return [line for line in lines if _safe(line, public)]
 
 
 def progress_lines(question, reports, anchored, selected, tasks, relations, public):
@@ -497,81 +682,96 @@ def construct(row, label, snapshot, *, scene=None):
     groups = evidence_relations(snapshot, anchored, relevant_ids, selected, public)
     relations = [item for group in groups.values() for item in group]
     joints = joint_witnesses(selected, tasks, scene, reports, anchored, public)
-    requirements, progress = progress_lines(question, reports, anchored, selected, tasks, groups, public)
+    _, progress = progress_lines(question, reports, anchored, selected, tasks, groups, public)
     used = {cid for _, pair in groups["conflict"] + groups["agreement"] for cid in pair}
-    candidates = [(cid, item) for cid, item in anchored.items()
-                  if cid not in used and (not selected or item["task_id"] in relevant_ids)]
+    candidates = [(cid, item) for cid, item in anchored.items() if cid not in used]
     # Avoid unrelated long candidate lists. Prefer fields that the selected
     # task needs, or claims explicitly mentioned by the reviewed assessment.
     fields = {field for opt in selected for field in opt["target_fields"]}
     fields.update(field for opt in selected for fs in opt.get("required_parent_fields", {}).values() for field in fs)
     candidates.sort(key=lambda pair: (
+        0 if pair[1]["task_id"] in relevant_ids else 1,
         0 if pair[1]["claim"]["attribute"] in fields else 1,
         0 if _mentions(action["reasoning"], pair[1]["claim"]["subject"]) else 1,
         _order(pair[1]), pair[0]))
-    claims = []
+    claims, emitted_ids = [], set()
     for cid, item in candidates:
         line = _claim_line(item)
         if len(line) <= 300 and _safe(line, public) and line not in claims:
             claims.append(line)
+            emitted_ids.add(cid)
         if len(claims) >= 6:
             break
 
-    lines = []
-    if requirements:
-        lines.extend(["Task requirements:", *requirements])
+    covered = {_report_key(anchored[cid]["report"]) for cid in used | emitted_ids}
+    historical_links, historical_joints = historical_witnesses(reports, public)
+    direct = direct_result_evidence(
+        reports, public, action["reasoning"] + "\n" + "\n".join(
+            task["task_instruction"] for task in tasks), covered,
+        [task["context"] for task in tasks])
+    goals = output_goal_lines(question, scene, selected, not selected, public)
+
+    # Three compact sections. Preserve reviewed rationale exactly once
+    # within Thinking for complex semantics we cannot deterministically replay.
+    # The native Action remains unchanged, including its own rationale.
+    lines = ["Evidence reasoning:"]
     if rnd == 1:
-        lines.extend(["Planning:", "- Use the supplied question and initial observations; no Sub-Agent reports yet."])
+        lines.append("- No Sub-Agent reports yet.")
     else:
-        if claims:
-            lines.extend(["Reported evidence:", *claims])
-        if relations or joints:
-            lines.extend(["Evidence relations:", *[line for line, _ in relations], *joints])
-    if progress:
-        lines.extend(["Task progress:", *progress])
-    # Already reviewed, public-grounded decision rationale supplies semantic
-    # reasoning that the conservative claim parser cannot reconstruct (e.g.
-    # arithmetic, set intersections, scope constraints, missing records).
-    # This is deliberate reuse, not a second independent reasoning judgment.
-    lines.extend(["Assessment:", "- " + action["reasoning"].strip()])
+        lines.extend(claims)
+        lines.extend(line for line, _ in direct)
+        lines.extend(line for line, _ in relations)
+        lines.extend(joints)
+        lines.extend(historical_joints)
+        lines.extend(historical_links)
+    if len(lines) == 1:
+        lines.append("- Assess the previously returned evidence using the rationale below.")
+    lines.extend(["Task progress:", *goals])
+    # Keep only specific input dependencies/status problems from the old
+    # report status projection. Do not repeat generic ready/remaining prose.
+    concrete_progress = [line for line in progress if
+                         " requires " in line or "partial delivery" in line
+                         or "reported status" in line or "conflicting reported values" in line]
+    lines.extend(concrete_progress[:5])
+    if selected:
+        ready = [", ".join(o["target_fields"]) for o in selected if o["operation"] not in REPAIR]
+        repair = [", ".join(o["target_fields"]) for o in selected if o["operation"] in REPAIR]
+        if ready:
+            lines.append("- Ready: " + "; ".join(ready) + ".")
+        if repair:
+            lines.append("- Needs verification or repair: " + "; ".join(repair) + ".")
+    else:
+        lines.append("- Final synthesis supported by the current decision; no further dispatch.")
+    lines.extend(["Orchestration plan:", "- " + action["reasoning"].strip()])
     repair_needs = []
     if selected:
-        lines.append("Dispatch:")
         for i, (opt, task) in enumerate(zip(selected, tasks), 1):
             operation = opt["operation"]
             focus = list(opt["target_fields"])
             source = list(opt["source_ids"])
-            # A field or source is only a planned obligation, not a returned
-            # finding. Binding already requires these names in the instruction.
             if not all(_mentions(task["task_instruction"], field) for field in focus + source):
                 return rejected("dispatch_scope_not_bound")
-            line = f"- {i}. {OPERATION[operation]}: " + ", ".join(focus)
-            if source:
-                line += "; sources: " + ", ".join(source)
-            elif operation in {"verify_conflicting_evidence", "derive_from_returned_evidence"}:
-                line += "; use the returned evidence"
-            if task["tools"]:
-                line += "; tools: " + ", ".join(task["tools"])
-            lines.append(line + ".")
+            # No repeated tool list or full task instruction.
             required = sorted({f for fs in opt.get("required_parent_fields", {}).values() for f in fs
                                if _mentions(task["context"], f) or _mentions(task["task_instruction"], f)})
             if required:
-                lines.append("  Input dependencies: " + ", ".join(required) + ".")
+                lines.append(f"- Dispatch {i} input dependencies: " + ", ".join(required) + ".")
             if operation in REPAIR:
                 marker = " Current evidence need: "
                 need = task["context"].rsplit(marker, 1)[1].strip() if marker in task["context"] else ""
                 if need and len(need) <= 650 and _safe(need, public) and need not in repair_needs:
                     repair_needs.append(need)
         if repair_needs:
-            lines.extend(["Verification focus:", *["- " + n for n in repair_needs]])
-        if repairing:
-            lines.append("- Keep any work requiring unresolved evidence pending until that evidence is usable.")
+            # Retain explicit verification scope, but don't repeat an
+            # identical justification already in the reviewed rationale.
+            lines.extend("- Verification focus: " + n for n in repair_needs
+                         if n.casefold() not in action["reasoning"].casefold())
         if len(selected) > 1:
-            lines.append("- These selected tasks have no same-batch dependency; dispatch them together.")
-        if repairing and any(opt["operation"] not in REPAIR for opt in selected):
-            lines.append("- Advance the selected independent work while repairing the unresolved evidence.")
+            lines.append("- Dispatch the selected independent tasks in parallel.")
+        if repairing:
+            lines.append("- Defer work that requires the unresolved findings until usable evidence returns.")
     else:
-        lines.extend(["Completion:", "- Synthesize the requested outputs using the returned evidence and the derivation above."])
+        lines.append("- Complete with the requested output format.")
     thinking = "\n".join(lines)
     if not _safe(thinking, public):
         return rejected("unsafe_structured_analysis")
@@ -583,7 +783,13 @@ def construct(row, label, snapshot, *, scene=None):
                 "emitted_shared_source_pairs": len(groups["shared_source"]),
                 "emitted_dependency_links": len(groups["dependency"]),
                 "emitted_joint_witnesses": len(joints),
-                "task_requirements": bool(requirements), "progress_statements": len(progress),
+                "task_requirements": bool(goals), "progress_statements": len(concrete_progress) + bool(selected),
+                "emitted_direct_results": len(direct),
+                "emitted_literal_results": sum(kind == "literal_result" for _, kind in direct),
+                "emitted_historical_links": len(historical_links),
+                "emitted_historical_joints": len(historical_joints),
+                "global_claim_candidates": len(candidates),
+                "global_claims_emitted": sum(anchored[cid]["task_id"] not in relevant_ids for cid in emitted_ids),
                 "repair_focus_statements": len(repair_needs),
                 "dispatch_width": len(selected), "mixed_repair_progress": bool(
                     repairing and any(opt["operation"] not in REPAIR for opt in selected)),
@@ -644,6 +850,10 @@ def run(root, output, *, limit_per_state=None):
                     coverage[kind]["rows_with_conflict_pairs"] += bool(diag["emitted_conflict_pairs"])
                     for metric in ("agreement_pairs", "shared_source_pairs", "dependency_links", "joint_witnesses"):
                         coverage[kind]["rows_with_" + metric] += bool(diag["emitted_" + metric])
+                    for metric in ("direct_results", "literal_results", "historical_links", "historical_joints"):
+                        coverage[kind]["rows_with_" + metric] += bool(diag["emitted_" + metric])
+                    coverage[kind]["rows_with_any_explicit_evidence"] += bool(diag["emitted_claims"] or diag["emitted_direct_results"] or diag["emitted_agreement_pairs"] or diag["emitted_conflict_pairs"] or diag["emitted_historical_links"] or diag["emitted_historical_joints"] or diag["emitted_joint_witnesses"] or diag["emitted_dependency_links"] or diag["emitted_shared_source_pairs"])
+                    coverage[kind]["rows_with_global_claims"] += bool(diag["global_claims_emitted"])
                     coverage[kind]["rows_with_task_requirements"] += diag["task_requirements"]
                     coverage[kind]["rows_with_task_progress"] += bool(diag["progress_statements"])
                     coverage[kind]["rows_with_repair_focus"] += bool(diag["repair_focus_statements"])

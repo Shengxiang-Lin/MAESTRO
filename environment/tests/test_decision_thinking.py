@@ -3,7 +3,10 @@ from copy import deepcopy
 import json
 import unittest
 
-from environment.data_export.decision_thinking import construct, public_reports, evidence_relations, joint_witnesses
+from environment.data_export.decision_thinking import (
+    construct, public_reports, evidence_relations, joint_witnesses,
+    literal_identifier_list, historical_witnesses, direct_result_evidence,
+)
 
 
 def example(round_number=2):
@@ -51,7 +54,7 @@ class StructuredThinkingTests(unittest.TestCase):
         self.assertEqual(result["status"], "constructed")
         self.assertIn("Round 1, report 1 result reports", result["thinking"])
         self.assertIn("2025-03-01", result["thinking"])
-        self.assertIn("Input dependencies: date_a", result["thinking"])
+        self.assertIn("input dependencies: date_a", result["thinking"])
         self.assertEqual(result["diagnostics"]["emitted_claims"], 1)
         for value in ("work_M1", "work_M2", "work_M99", "hidden_id", "HIDDEN_GOLD"):
             self.assertNotIn(value, result["thinking"])
@@ -70,7 +73,7 @@ class StructuredThinkingTests(unittest.TestCase):
     def test_initial_and_completion(self):
         row, label, snap = example(1)
         result = construct(row, label, snap)
-        self.assertIn("no Sub-Agent reports yet", result["thinking"])
+        self.assertIn("No Sub-Agent reports yet", result["thinking"])
         self.assertEqual(result["diagnostics"]["anchored_claims"], 0)
         row, label, snap = example()
         row["state_type"] = "completion"
@@ -81,7 +84,7 @@ class StructuredThinkingTests(unittest.TestCase):
         label["reward_state"].update(can_complete=True, expected_completion_answer="2025-03-01")
         result = construct(row, label, snap)
         self.assertEqual(result["status"], "constructed")
-        self.assertIn("Completion:", result["thinking"])
+        self.assertIn("Complete with the requested output format", result["thinking"])
         label["reward_state"]["expected_completion_answer"] = "HIDDEN_GOLD"
         self.assertEqual(construct(row, label, snap)["status"], "requires_review")
 
@@ -115,10 +118,10 @@ class StructuredThinkingTests(unittest.TestCase):
     def test_normal_agreement_and_dependency_without_independence_claim(self):
         row, label, snap = example()
         result = construct(row, label, snap)
-        self.assertIn("Task requirements:", result["thinking"])
+        self.assertIn("Evidence reasoning:", result["thinking"])
         self.assertIn("Task progress:", result["thinking"])
-        self.assertIn("Ready for current dispatch", result["thinking"])
-        self.assertIn("Remaining goal:", result["thinking"])
+        self.assertIn("Ready: date_a", result["thinking"])
+        self.assertIn("Orchestration plan:", result["thinking"])
         report = {"round": 1, "slot": 1, "task": "Read source_a date_a",
                   "result": "REF-1", "status": "done"}
         claim = {"subject": "Dossier-ABC", "attribute": "date_a",
@@ -164,6 +167,49 @@ class StructuredThinkingTests(unittest.TestCase):
         assignment["context"] = assignment["context"].replace("Dossier-B, Dossier-C", "Dossier-B")
         self.assertFalse(joint_witnesses(selected, [assignment], scene, reports, {}, public))
 
+
+
+    def test_global_evidence_survives_unrelated_dispatch(self):
+        row, label, snap = example()
+        snap["claim_nodes"][0]["report_task_id"] = "work_M88"
+        out = construct(row, label, snap)
+        self.assertEqual(out["status"], "constructed")
+        self.assertIn("2025-03-01", out["thinking"])
+        self.assertEqual(out["diagnostics"]["global_claims_emitted"], 1)
+        self.assertNotIn("work_M88", out["thinking"])
+
+    def test_direct_result_without_claims_and_historical_replay(self):
+        row, label, snap = example()
+        snap["claim_nodes"] = []
+        text = row["prompt"][0]["content"]
+        start = text.index('  ├─ Result: ')
+        end = text.index('\n', start)
+        row["prompt"][0]["content"] = text[:start] + '  ├─ Result: "PRJ-ABC123"' + text[end:]
+        out = construct(row, label, snap)
+        self.assertEqual(out["status"], "constructed")
+        self.assertIn("PRJ-ABC123", out["thinking"])
+        self.assertEqual(out["diagnostics"]["emitted_literal_results"], 1)
+        reports = [
+            {"round": 1, "slot": 1, "status": "done", "task": "Return case_id.",
+             "result": "Dossier-A, Dossier-B"},
+            {"round": 1, "slot": 2, "status": "done", "task": "Return case_id.",
+             "result": "Dossier-B, Dossier-C"},
+            {"round": 2, "slot": 1, "status": "done", "task": "Use case_id Dossier-B to query project_id.",
+             "result": "PRJ-ABC"},
+            {"round": 3, "slot": 1, "status": "done", "task": "Query using PRJ-ABC.",
+             "result": "EVT-XYZ"},
+        ]
+        public = "Dossier-A Dossier-B Dossier-C PRJ-ABC EVT-XYZ"
+        links, joints = historical_witnesses(reports, public)
+        self.assertEqual(len(links), 1)
+        self.assertEqual(len(joints), 1)
+        self.assertIn("intersect at Dossier-B", joints[0])
+        self.assertIn("EVT-XYZ", links[0])
+        reports[1]["status"] = "partial"
+        self.assertFalse(historical_witnesses(reports, public)[1])
+        self.assertIsNone(literal_identifier_list("Three dossiers: Dossier-A, Dossier-B."))
+        self.assertIsNone(literal_identifier_list("Possibly Dossier-A or Dossier-B."))
+        self.assertEqual(literal_identifier_list("Two dossiers: Dossier-A, Dossier-B."), ["Dossier-A", "Dossier-B"])
 
     def test_ineligible_or_unsafe_reasoning_never_publishes(self):
         row, label, snap = example()

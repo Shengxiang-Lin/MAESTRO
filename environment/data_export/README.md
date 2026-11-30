@@ -323,7 +323,7 @@ claims can be located. Parser abstention is not missing evidence. No Gold,
 private graph identifiers, hidden future results or provenance labels are
 copied. Verification focus may reuse the reviewed public handoff justification.
 
-The new schema is maestro.structured_decision_analysis.v2.
+The new schema is maestro.structured_decision_analysis.v3.
 `full_response_supervision.jsonl` contains only constructed Thinking + unchanged
 Action targets. `structured_analysis.jsonl` records status and coverage without
 duplicating the target. Summary distinguishes constructed from independently
@@ -351,3 +351,5 @@ reuses the existing case_id witness only for a selected join with complete
 public Results present in its assignment context. Missing anchors abstain.
 Unexecuted hidden DAG goals are not serialized; remaining work is conditional
 on the public question and the already reviewed rationale. No LLM calls.
+
+Structured v3 ranks all anchored public claims and relations instead of excluding non-parent tasks. A bounded direct Result fallback retains literal singleton IDs, complete ID lists, or marked verbatim excerpts; it does not convert parser abstention into missing evidence. Historical witnesses are limited to explicit lookup-key use and recomputable same-round list overlap tied to a later explicit lookup. Thinking uses three sections (Evidence reasoning, Task progress, Orchestration plan); no full question copy, repeated tools, or generic remaining-goal template. The original reviewed rationale is still retained once in Thinking, and the native Action is unchanged. Diagnostics separately count global claims, direct results, historical links and historical joint witnesses. No LLM calls.
