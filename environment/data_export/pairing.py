@@ -1,4 +1,4 @@
-"""Method-agnostic Stage-3/Stage-4 decision alignment.
+"""Method-agnostic Trusted/Untrusted decision alignment.
 
 Pairs are *counterfactual decision contexts*, not preference comparisons:
 a clean decision and a fault-conditioned decision share an original Scene,
@@ -33,7 +33,7 @@ def _identity(scene_id: str, round_number: int) -> str:
 
 
 def annotate_and_pair(cases: list[dict], decisions: list[dict]) -> list[dict]:
-    """Attach non-prompt trust metadata and build exact Stage4->Stage3 pairs.
+    """Attach non-prompt trust metadata and build exact Untrusted-to-Trusted pairs.
 
     Mutates decision rows only to add metadata. Existing prompt, visible
     history and reference action are never modified. A missing same-round
@@ -45,10 +45,12 @@ def annotate_and_pair(cases: list[dict], decisions: list[dict]) -> list[dict]:
     for row in decisions:
         source = row.get("source")
         _require(source in {"clean", "untrusted"}, "unexpected_source")
-        stage, trust = (
-            ("stage3", "trusted") if source == "clean" else
-            ("stage4", "untrusted")
-        )
+        trust = "trusted" if source == "clean" else "untrusted"
+        # New exports use role names. Historical v1 banks preserve their
+        # serialized stage value so re-auditing does not mutate identity.
+        legacy_stage = "stage3" if source == "clean" else "stage4"
+        stage = row.get("stage", trust)
+        _require(stage in {trust, legacy_stage}, "conflicting_stage")
         for field, expected in (
             ("stage", stage), ("trust_label", trust),
             ("pair_group_id", _identity(row["scene_id"], row["decision_round"])),

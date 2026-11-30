@@ -168,3 +168,7 @@ shortfalls even when the generator exits normally, missing scenario coverage,
 nonreviewed actions, reward/snapshot gaps and publication leaks. Thinking
 requires_review rows are reported separately and must not become positive
 Thinking targets. Passing the gate does not certify semantic reasoning quality.
+
+New Unified decisions expose `stage: trusted` or `stage: untrusted`. Old
+banks with `stage3`/`stage4` stage values remain readable. The frozen v1
+Decision ID prefixes and pair keys remain stable for existing CER consumers.

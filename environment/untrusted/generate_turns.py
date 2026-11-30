@@ -344,7 +344,7 @@ def generate_turns(
         "report_critic_model": report_critic_model,
         "main_mode": main_mode,
         "report_mode": report_mode,
-        "clean_reference_mode": "reviewed_stage3",
+        "clean_reference_mode": "reviewed_trusted",
     }
     signature = _signature(paths, settings)
     scenes = _jsonl(paths[0])[:max_scenes]

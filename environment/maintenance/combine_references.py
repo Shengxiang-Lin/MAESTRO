@@ -86,7 +86,7 @@ def load_bank(directory, scene_path, reports_path):
             or manifest.get("mode") != "llm_reviewed"
             or manifest.get("freeze_dispatch") is not True):
         raise ValueError("reference_manifest_mismatch")
-    settings = settings_for(directory / "main_turns.jsonl", scene_path, "stage3")
+    settings = settings_for(directory / "main_turns.jsonl", scene_path, "trusted")
     scenes = index(read_jsonl(directory / "accepted_scenes.jsonl"), "task_id")
     episodes = index(read_jsonl(directory / "episodes.jsonl"), "task_id")
     turns = grouped(read_jsonl(directory / "main_turns.jsonl"))

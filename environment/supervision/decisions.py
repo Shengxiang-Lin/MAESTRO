@@ -20,8 +20,9 @@ def _build_decisions(
     identities = set()
     case_rounds = set()
     for stage, turns, settings in sources:
+        stage = {"stage3": "trusted", "stage4": "untrusted"}.get(stage, stage)
         actions = Counter()
-        bar = tqdm(turns, total=len(turns), desc=f"{'Trusted' if stage == 'stage3' else 'Untrusted'} Main Decisions",
+        bar = tqdm(turns, total=len(turns), desc=f"{'Trusted' if stage == 'trusted' else 'Untrusted'} Main Decisions",
                    unit="decision", disable=not progress)
         for index, turn in enumerate(bar):
             scene_id = turn.get("task_id")
@@ -30,17 +31,18 @@ def _build_decisions(
             number = turn.get("round")
             if type(number) is not int or not 1 <= number <= settings["max_attempts"]:
                 raise ValueError("decision_invalid_round")
-            if stage == "stage3":
+            if stage == "trusted":
                 sample_id = turn.get("sample_id")
                 if sample_id != f"{scene_id}-round-{number:02d}":
-                    raise ValueError("stage3_sample_id_round_mismatch")
+                    raise ValueError("trusted_sample_id_round_mismatch")
                 case_id = "clean:" + scene_id
+                # Immutable v1 identity prefix, not the Environment stage number.
                 decision_id = "stage3:" + sample_id
                 source = "clean"
-            elif stage == "stage4":
+            elif stage == "untrusted":
                 case_id = turn.get("round_sample_id")
                 if not isinstance(case_id, str) or case_id not in published_cases:
-                    raise ValueError("stage4_turn_without_published_case")
+                    raise ValueError("untrusted_turn_without_published_case")
                 decision_id = f"stage4:{case_id}:round:{number:02d}"
                 source = "untrusted"
             else:

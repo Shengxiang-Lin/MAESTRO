@@ -346,3 +346,7 @@ New exports declare `case_layout: clean_reference_links_v1` and validate all
 fault-to-clean links, including diagnostic cases. Use `index_clean_cases` and
 `with_clean_episode` from `environment.data_export.cases` to reconstruct the
 legacy-shaped record in memory. Historical inline cases remain readable.
+
+New decision metadata uses role-based `stage` values (`trusted`, `untrusted`).
+Historical v1 banks retain old stage values and immutable ID prefixes / pair
+keys for compatibility; these are not the current Environment stage numbers.

@@ -139,7 +139,7 @@ def run_pilot(output_dir: Path, *, count: int = 4,
     )
     if len(prefix_checks) != count or any(
         row.get("status") != "accepted"
-        or row.get("source") != "validated_stage3_clean_reference"
+        or row.get("source") != "validated_trusted_clean_reference"
         for row in prefix_checks
     ):
         raise RuntimeError("stage234_pilot_stage3_reference_not_reused")
@@ -164,7 +164,7 @@ def run_pilot(output_dir: Path, *, count: int = 4,
             or len(public) != stage4["single_turn_accepted"]
             or any(e.get("format") != "maestro_untrusted_single_turn.v1"
                    for e in public)
-            or stage4["published_single_turn_stage3_prior_history"].get(
+            or stage4["published_single_turn_trusted_prior_history"].get(
                 "preserved", 0
             ) != len(public)):
         raise RuntimeError("stage234_pilot_single_turn_contract_failed")

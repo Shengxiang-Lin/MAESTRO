@@ -73,10 +73,10 @@ def _check_clean(clean: dict, scene_id: str, scene: dict):
             or clean.get("trusted_subagent_feedback") is not True
             or not isinstance(clean.get("trajectory"), list)
             or not clean["trajectory"]):
-        raise ValueError("invalid_stage3_clean_episode:" + scene_id)
+        raise ValueError("invalid_trusted_clean_episode:" + scene_id)
     ref = clean.get("clean_reference_id")
     if not isinstance(ref, str) or not ref:
-        raise ValueError("missing_stage3_clean_reference_id")
+        raise ValueError("missing_trusted_clean_reference_id")
     return ref
 
 
@@ -89,11 +89,11 @@ def _accepted_scene_input_path(
     if not accepted_path.is_file():
         raise FileNotFoundError("trusted_accepted_scenes_missing:" + str(accepted_path))
     accepted = _index(read_jsonl(accepted_path), "task_id",
-                      "stage3_accepted_scene")
+                      "trusted_accepted_scene")
     if (set(accepted) != set(clean)
             or any(sid not in scenes or accepted[sid] != scenes[sid]
                    for sid in accepted)):
-        raise ValueError("stage3_accepted_scenes_differ_from_clean_bank")
+        raise ValueError("trusted_accepted_scenes_differ_from_clean_bank")
     return accepted_path
 
 
@@ -132,18 +132,18 @@ def _case_for_branch(
             or journal.get("round_sample_id") != scenario_id
             or ep.get("task_id") != scene["task_id"]
             or ep.get("branch_round") != entry["main_decision_round"]):
-        raise ValueError("stage4_journal_identity_mismatch:" + scenario_id)
+        raise ValueError("untrusted_journal_identity_mismatch:" + scenario_id)
     if ep.get("clean_reference_id") != clean["clean_reference_id"]:
-        raise ValueError("stage4_clean_reference_mismatch:" + scenario_id)
+        raise ValueError("untrusted_clean_reference_mismatch:" + scenario_id)
     recorded = (audit.get("clean_reference_identity") or {}).get(
         "clean_reference_id"
     )
     if recorded is not None and recorded != clean["clean_reference_id"]:
-        raise ValueError("stage4_private_clean_identity_mismatch")
+        raise ValueError("untrusted_private_clean_identity_mismatch")
     if published and journal.get("status") != "single_turn_accepted":
-        raise ValueError("stage4_published_case_not_accepted")
+        raise ValueError("untrusted_published_case_not_accepted")
     if published and audit.get("parallel_batches_verified") is not True:
-        raise ValueError("stage4_published_case_not_dependency_safe")
+        raise ValueError("untrusted_published_case_not_dependency_safe")
     from environment.untrusted.scenario.single_turn_selection import current_public_witness
     from environment.untrusted.scenario.observable_scenarios import classify_observable_scenario
     issues, conflicts = current_public_witness(audit, entry["main_decision_round"])
@@ -197,15 +197,15 @@ def _case_for_branch(
     }
 
 
-def _stage4_cases(untrusted_dir: Path, scenes: dict, clean: dict,
+def _untrusted_cases(untrusted_dir: Path, scenes: dict, clean: dict,
                   *, progress: bool = False):
     index_path = untrusted_dir / "round_index.jsonl"
     if not index_path.is_file():
-        raise FileNotFoundError("stage4_round_index_missing:" + str(index_path))
+        raise FileNotFoundError("untrusted_round_index_missing:" + str(index_path))
     published = _index(
         read_jsonl(untrusted_dir / "episodes.jsonl", progress=progress,
                    desc="Read Untrusted episodes"),
-        "round_sample_id", "stage4_published_episode",
+        "round_sample_id", "untrusted_published_episode",
     )
     cases, seen = [], set()
     status_counts = Counter()
@@ -226,7 +226,7 @@ def _stage4_cases(untrusted_dir: Path, scenes: dict, clean: dict,
     for number, item in bar:
         case_id = item["round_sample_id"]
         if case_id in seen:
-            raise ValueError("duplicate_stage4_round_index_case")
+            raise ValueError("duplicate_untrusted_round_index_case")
         seen.add(case_id)
         journal_path = untrusted_dir / "journal" / f"{number:06d}.json"
         if not journal_path.is_file():
@@ -242,7 +242,7 @@ def _stage4_cases(untrusted_dir: Path, scenes: dict, clean: dict,
             continue
         scene_id = item["question_id"]
         if scene_id not in scenes or scene_id not in clean:
-            raise ValueError("stage4_scene_without_clean_pair:" + scene_id)
+            raise ValueError("untrusted_scene_without_clean_pair:" + scene_id)
         case = _case_for_branch(
             scenes[scene_id], clean[scene_id], item, data,
             published=case_id in published,
@@ -257,7 +257,7 @@ def _stage4_cases(untrusted_dir: Path, scenes: dict, clean: dict,
     if not set(published) <= {
         c["case_id"] for c in cases if c["recovery"]["decision_accepted"]
     }:
-        raise ValueError("unmatched_stage4_published_episodes")
+        raise ValueError("unmatched_untrusted_published_episodes")
     return cases, status_counts
 
 
@@ -277,28 +277,28 @@ def export_dataset(
     if not trusted_reports_path.is_file():
         raise FileNotFoundError("trusted_reports_missing:" + str(trusted_reports_path))
     if any(not p.is_file() for p in paths):
-        raise FileNotFoundError("missing_stage1_or_stage3_export_input")
+        raise FileNotFoundError("missing_question_or_trusted_export_input")
     if not (untrusted_dir / "manifest.json").is_file():
-        raise FileNotFoundError("missing_stage4_generation_manifest")
+        raise FileNotFoundError("missing_untrusted_generation_manifest")
     source_settings = {
-        "stage3": settings_for(paths[2], paths[0], "stage3"),
+        "trusted": settings_for(paths[2], paths[0], "trusted"),
     }
     scenes = _index(read_jsonl(paths[0], progress=progress,
                                desc="Read Scenes"), "task_id", "scene")
     clean = _index(read_jsonl(paths[1], progress=progress,
                               desc="Read Trusted episodes"), "task_id",
-                   "stage3_clean_episode")
+                   "trusted_clean_episode")
     for scene_id, episode in clean.items():
         if scene_id not in scenes:
-            raise ValueError("stage3_unknown_scene")
+            raise ValueError("trusted_unknown_scene")
         _check_clean(episode, scene_id, scenes[scene_id])
     if not clean:
         raise ValueError("empty_clean_episode_collection")
-    stage4_scenes_path = _accepted_scene_input_path(
+    untrusted_scenes_path = _accepted_scene_input_path(
         paths[2], scenes, clean,
     )
-    source_settings["stage4"] = settings_for(
-        untrusted_dir / "main_turns.jsonl", stage4_scenes_path, "stage4",
+    source_settings["untrusted"] = settings_for(
+        untrusted_dir / "main_turns.jsonl", untrusted_scenes_path, "untrusted",
     )
     cases = [
         _case_for_clean(scenes[scene_id], episode)
@@ -306,7 +306,7 @@ def export_dataset(
                                       unit="case", disable=not progress,
                                       leave=False)
     ]
-    branches, status_counts = _stage4_cases(
+    branches, status_counts = _untrusted_cases(
         untrusted_dir, scenes, clean, progress=progress,
     )
     cases.extend(branches)
@@ -321,28 +321,28 @@ def export_dataset(
                                 desc="Read reward snapshots"):
             key = (state["round_sample_id"], state["decision_round"])
             if key in states:
-                raise ValueError("duplicate_stage4_reward_snapshot")
+                raise ValueError("duplicate_untrusted_reward_snapshot")
             states[key] = state["state"]
     clean_turns = read_jsonl(paths[2], progress=progress,
                             desc="Read Trusted decisions")
     if any(item.get("task_id") not in clean for item in clean_turns):
-        raise ValueError("stage3_turn_without_accepted_clean_case")
+        raise ValueError("trusted_turn_without_accepted_clean_case")
     untrusted_manifest = json.loads((untrusted_dir / "manifest.json").read_text(encoding="utf-8"))
     parallel_cap = untrusted_manifest["settings"]["max_parallel_tasks"]
     if type(parallel_cap) is not int or parallel_cap < 1:
         raise ValueError("invalid_shared_reward_parallel_cap")
     trusted_states, trusted_claims = collect_trusted_rewards(
         scenes, clean, clean_turns, trusted_reports_path,
-        model_alias=source_settings["stage3"]["model_alias"],
+        model_alias=source_settings["trusted"]["model_alias"],
     )
     if set(states) & set(trusted_states):
         raise ValueError("duplicate_clean_fault_reward_identity")
     states.update(trusted_states)
     decisions, labels = _build_decisions([
-        ("stage3", clean_turns, source_settings["stage3"]),
-        ("stage4", read_jsonl(untrusted_dir / "main_turns.jsonl",
+        ("trusted", clean_turns, source_settings["trusted"]),
+        ("untrusted", read_jsonl(untrusted_dir / "main_turns.jsonl",
                               progress=progress, desc="Read Untrusted decisions"),
-         source_settings["stage4"]),
+         source_settings["untrusted"]),
     ], scenes, accepted, states, progress=progress)
     if not decisions:
         raise ValueError("no_main_decisions")
@@ -385,7 +385,7 @@ def export_dataset(
         "case_layout": CASE_LAYOUT,
         "source_sha256": {
             "scenes": digest(paths[0]),
-            "untrusted_scenes": digest(stage4_scenes_path),
+            "untrusted_scenes": digest(untrusted_scenes_path),
             "clean_episodes": digest(paths[1]),
             "clean_turns": digest(paths[2]),
             "trusted_reports": digest(trusted_reports_path),

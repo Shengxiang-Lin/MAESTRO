@@ -59,15 +59,17 @@ def verify_renderer_hash(expected_sha256: str | None,
 
 
 def settings_for(turns_path: Path, scenes_path: Path, stage: str) -> dict:
+    # Historical callers may still use the v1 four-stage source tokens.
+    stage = {"stage3": "trusted", "stage4": "untrusted"}.get(stage, stage)
     path = Path(turns_path).parent / "manifest.json"
     if not path.is_file():
         raise FileNotFoundError(path)
     manifest = json.loads(path.read_text(encoding="utf-8"))
-    if stage == "stage3":
+    if stage == "trusted":
         expected = manifest.get("scenes_sha256")
         cfg = manifest
         code_hash = (manifest.get("code_sha256") or {}).get("o1_compat.py")
-    elif stage == "stage4":
+    elif stage == "untrusted":
         recorded = manifest.get("input_sha256") or []
         expected = recorded[0] if recorded else None
         cfg = manifest.get("settings") or {}

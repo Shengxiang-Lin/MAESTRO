@@ -306,7 +306,7 @@ class LanguageExceptionTests(unittest.TestCase):
             with patch.object(
                 runner, "author_branch_main",
                 side_effect=ValueError(
-                    "stage4c_dispatch_o1_contract_invalid:internal_teacher_language"
+                    "untrusted_main_dispatch_o1_contract_invalid:internal_teacher_language"
                 ),
             ):
                 summary = runner.generate_turns(

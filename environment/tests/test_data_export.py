@@ -149,8 +149,8 @@ class PairingTests(unittest.TestCase):
         self.assertTrue(pair["prompt_changed"])
         self.assertTrue(pair["reference_action_changed"])
         self.assertIsNone(pair["preference_label"])
-        self.assertEqual(rows[0]["stage"], "stage3")
-        self.assertEqual(rows[1]["stage"], "stage4")
+        self.assertEqual(rows[0]["stage"], "trusted")
+        self.assertEqual(rows[1]["stage"], "untrusted")
         self.assertEqual(rows[0]["trust_label"], "trusted")
         self.assertEqual(rows[1]["trust_label"], "untrusted")
         self.assertEqual(rows[1]["paired_clean_decision_id"],
@@ -259,7 +259,7 @@ class PairingTests(unittest.TestCase):
             )
             _write(accepted, [scene2])
             with self.assertRaisesRegex(
-                ValueError, "stage3_accepted_scenes_differ_from_clean_bank",
+                ValueError, "trusted_accepted_scenes_differ_from_clean_bank",
             ):
                 _accepted_scene_input_path(turns, scenes, clean)
             accepted.unlink()
