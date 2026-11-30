@@ -151,7 +151,7 @@ class StructuredThinkingTests(unittest.TestCase):
                                     "left_on": "case_id", "right_on": "case_id"}]}
         scene = {"macro_graph": {"tasks": [task]}}
         assignment = {"task_instruction": "Match the groups on case_id.",
-                      "context": "Earlier returned group 1. Previously returned result: Dossier-A, Dossier-B; "
+                      "context": "Earlier returned group 1. Previously returned result: Dossier-A, Dossier-B; Sub-Agent summary: First list. "
                                  "Earlier returned group 2. Previously returned result: Dossier-B, Dossier-C"}
         selected = [{"task_id": "join"}]
         public = "Dossier-A Dossier-B Dossier-C"

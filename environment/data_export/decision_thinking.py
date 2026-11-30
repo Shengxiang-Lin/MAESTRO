@@ -292,6 +292,21 @@ def evidence_relations(snapshot, anchored, relevant_ids, selected, public):
     return {k: sorted(groups[k])[:cap] for k, cap in limits.items()}
 
 
+def _has_complete_result(context, result):
+    """A literal result must end at a public context delimiter, not a prefix."""
+    if not result:
+        return False
+    needle = "Previously returned result: " + result
+    for match in re.finditer(re.escape(needle), context):
+        tail = context[match.end():].lstrip()
+        if not tail or tail.startswith(("; Sub-Agent summary:", "Earlier returned group ",
+                                        "Current evidence need:", "Previously reported identifiers:",
+                                        "Specific public claim to recheck:",
+                                        "Identifiers visible in the earlier returned handoff:")):
+            return True
+    return False
+
+
 def joint_witnesses(selected, tasks, scene, reports, anchored, public):
     """Reuse the existing literal case_id overlap witness.
 
@@ -328,12 +343,12 @@ def joint_witnesses(selected, tasks, scene, reports, anchored, public):
                     break
                 group = context.split(marker, 1)[1].split("Earlier returned group ", 1)[0]
                 candidates = [r for r in reports if r["result"] and
-                              ("Previously returned result: " + r["result"]) in group]
+                              _has_complete_result(group, r["result"])]
                 if len(candidates) != 1:
                     break
                 report = candidates[0]
             if (report["status"] != "done" or not report["result"]
-                    or ("Previously returned result: " + report["result"]) not in context
+                    or not _has_complete_result(context, report["result"])
                     or _report_key(report) in locations):
                 break
             delivered[parent] = {"finish_result": {"result": report["result"]}}
@@ -355,13 +370,19 @@ def joint_witnesses(selected, tasks, scene, reports, anchored, public):
     return witnesses[:3]
 
 
-def progress_lines(question, reports, anchored, selected, tasks, state, relations, public):
+def progress_lines(question, reports, anchored, selected, tasks, relations, public):
     """Summarize delivery, readiness, unresolved work and conditional progress.
 
     Do not equate 'done' with truth or serialize a hidden future DAG. Name
     only current bound obligations or actual returned report locations.
     """
-    result = []
+    result, next_steps = [], []
+    report_lookup = _by_task(anchored)
+    disputed = {cid for _, pair in relations["conflict"] for cid in pair}
+    disputed_slots = {_report_key(anchored[cid]["report"]) for cid in disputed}
+    fields_by_slot = defaultdict(set)
+    for item in anchored.values():
+        fields_by_slot[_report_key(item["report"])].add(item["claim"]["attribute"])
     # The exact user goal precedes the initial observation/source catalog.
     goal = question.split("==== INITIAL TASK INPUTS", 1)[0].split(
         "==== AVAILABLE EVIDENCE SOURCES", 1)[0].strip()
@@ -369,11 +390,8 @@ def progress_lines(question, reports, anchored, selected, tasks, state, relation
     if not reports:
         result.append("- Initial planning: no returned subtasks; start with the current independent evidence goals.")
     else:
-        report_lookup = _by_task(anchored)
         relevant = {p for o in selected for p in o.get("required_parent_fields", {})}
         relevant |= {o["task_id"] for o in selected}
-        disputed = {cid for _, pair in relations["conflict"] for cid in pair}
-        disputed_slots = {_report_key(anchored[cid]["report"]) for cid in disputed}
         # Include current parents first, then recent returns; no implication
         # that unmentioned or unparsed reports are missing.
         prioritized = sorted(reports, key=lambda r: (
@@ -385,34 +403,41 @@ def progress_lines(question, reports, anchored, selected, tasks, state, relation
             if _report_key(report) in disputed_slots:
                 result.append(f"- {loc}: conflicting reported values; reconcile before relying on them.")
             elif report["status"] == "done" and report["result"] not in {"", "-", "(no result)"}:
-                result.append(f"- {loc}: returned evidence available for assessment; delivery is not proof of correctness.")
+                names = sorted(fields_by_slot[_report_key(report)])[:6]
+                fields = "; reported fields: " + ", ".join(names) if names else ""
+                line = f"- {loc}: returned evidence available for assessment{fields}."
+                if _safe(line, public):
+                    result.append(line)
             elif report["status"] == "partial":
                 result.append(f"- {loc}: reported partial delivery; assess the remaining required evidence.")
             else:
                 result.append(f"- {loc}: reported status {report['status']}; do not presume a complete handoff.")
     for i, (option, assignment) in enumerate(zip(selected, tasks), 1):
         for parent, fields in sorted(option.get("required_parent_fields", {}).items()):
-            report = _by_task(anchored).get(parent)
+            report = report_lookup.get(parent)
             explicit = [field for field in fields if (
                 _mentions(assignment["task_instruction"], field)
                 or _mentions(assignment["context"], field))]
             if report and explicit and _report_key(report) not in disputed_slots:
-                line = (f"- Dispatch {i} uses earlier {_report_name(report)} as input "
-                        "for " + ", ".join(explicit) + "; assess the returned values in scope.")
+                line = (f"- Dispatch {i} requires " + ", ".join(explicit)
+                        + f" from earlier {_report_name(report)}; assess the returned values in scope.")
                 if _safe(line, public):
                     result.append(line)
     if selected:
-        repairs = [i for i, opt in enumerate(selected, 1) if opt["operation"] in REPAIR]
-        advance = [i for i, opt in enumerate(selected, 1) if opt["operation"] not in REPAIR]
+        def goals(repair):
+            return [f"dispatch {i} (" + ", ".join(opt["target_fields"]) + ")"
+                    for i, opt in enumerate(selected, 1)
+                    if (opt["operation"] in REPAIR) == repair]
+        repairs, advance = goals(True), goals(False)
         if advance:
-            result.append("- Ready for current dispatch: " + ", ".join(map(str, advance)) + ".")
+            next_steps.append("- Ready for current dispatch: " + "; ".join(advance) + ".")
         if repairs:
-            result.append("- Ready for verification or repair: " + ", ".join(map(str, repairs)) + ".")
-            result.append("- Defer dependent work that needs the unresolved findings until usable evidence returns.")
-        result.append("- Remaining goal: after this batch, check the original requested outputs and constraints; continue only with still-needed retrieval, matching or derivation.")
+            next_steps.append("- Ready for verification or repair: " + "; ".join(repairs) + ".")
+            next_steps.append("- Defer dependent work that needs the unresolved findings until usable evidence returns.")
+        next_steps.append("- Remaining goal: after this batch, check the original requested outputs and constraints; continue only with still-needed retrieval, matching or derivation.")
     else:
-        result.append("- Completion: assess the original requested outputs together with the returned evidence; no further dispatch is selected.")
-    return requirements, result[:14]
+        next_steps.append("- Completion: assess the original requested outputs together with the returned evidence; no further dispatch is selected.")
+    return requirements, result[:10] + next_steps
 
 
 def construct(row, label, snapshot, *, scene=None):
@@ -472,7 +497,7 @@ def construct(row, label, snapshot, *, scene=None):
     groups = evidence_relations(snapshot, anchored, relevant_ids, selected, public)
     relations = [item for group in groups.values() for item in group]
     joints = joint_witnesses(selected, tasks, scene, reports, anchored, public)
-    requirements, progress = progress_lines(question, reports, anchored, selected, tasks, state, groups, public)
+    requirements, progress = progress_lines(question, reports, anchored, selected, tasks, groups, public)
     used = {cid for _, pair in groups["conflict"] + groups["agreement"] for cid in pair}
     candidates = [(cid, item) for cid, item in anchored.items()
                   if cid not in used and (not selected or item["task_id"] in relevant_ids)]
