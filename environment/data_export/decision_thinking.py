@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from tqdm.auto import tqdm
 from .audit import audit_output
-from .decision_supervision import VIEW
+from .decision_supervision import VIEW, build, _inputs
 from .private_context import CLAIM_FILE, SCENE_FILE, verify_private_context
 from .source_io import digest, read_jsonl
 from environment.supervision.thinking import SCHEMA, _hash_json, _index, construct
@@ -20,7 +20,9 @@ def run(root, output, *, limit_per_state=None, progress=True):
         raise ValueError("analysis_output_must_be_fresh_and_separate")
     audit_output(root, verify_manifest=True, progress=progress)
     verify_private_context(root, require_complete=True)
-    rows = read_jsonl(root / VIEW)
+    # Reconstruct full rows from canonical sources after the manifest audit.
+    # Both historical full and current compact views are supported.
+    rows, _ = build(*_inputs(root))
     scenes = _index(read_jsonl(root / SCENE_FILE), lambda x: x["task_id"])
     labels = _index(read_jsonl(root / "private/decision_labels.jsonl"), lambda x: x["decision_id"])
     snapshots = _index(read_jsonl(root / CLAIM_FILE),

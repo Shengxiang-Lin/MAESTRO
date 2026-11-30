@@ -203,6 +203,15 @@ def run_pilot(output_dir: Path, *, count: int = 4,
             or unified["decision_sources"].get("untrusted") != len(public)):
         raise RuntimeError("stage234_pilot_single_turn_export_mismatch")
 
+    from environment.data_export.pairing import LEGACY_VIEW_FILES, PAIR_VIEW
+    from environment.data_export.decision_supervision import VIEW, COMPACT_LAYOUT
+    if set(unified["derived_file_sha256"]) != {PAIR_VIEW} or any(
+            (output_dir / "unified" / name).exists() for name in LEGACY_VIEW_FILES[:2]):
+        raise RuntimeError("paired_pilot_duplicate_source_views")
+    if unified["decision_supervision"].get("layout") != COMPACT_LAYOUT or any(
+            "prompt" in row or "reference_action" in row
+            for row in _read_jsonl(output_dir / "unified" / VIEW)):
+        raise RuntimeError("paired_pilot_noncompact_supervision")
     if sum(unified["thinking_supervision"]["status_counts"].values()) != unified["decision_count"]:
         raise RuntimeError("stage234_pilot_thinking_export_mismatch")
 

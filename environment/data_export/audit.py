@@ -15,7 +15,7 @@ from statistics import median
 from tqdm.auto import tqdm
 
 from .source_io import digest, read_jsonl
-from .pairing import VIEW_FILES, verify_paired_views
+from .pairing import LEGACY_VIEW_FILES, verify_paired_views
 
 SCHEMA = "maestro.base_quality.v1"
 
@@ -278,9 +278,8 @@ def audit_output(output_dir: Path, *, verify_manifest: bool = False,
     if manifest and "thinking_supervision" in manifest:
         from environment.supervision.publication import verify_unified
         verify_unified(root, manifest, decisions)
-    present = [(root / name).is_file() for name in VIEW_FILES]
+    present = [(root / name).is_file() for name in LEGACY_VIEW_FILES]
     if any(present) or (manifest and "derived_file_sha256" in manifest):
-        _check(all(present), "incomplete_paired_views")
         verify_paired_views(root, cases, decisions, manifest=manifest,
                             verify_hashes=verify_manifest)
     return quality

@@ -13,7 +13,7 @@ from environment.data_export.export import (
     _accepted_scene_input_path, main,
 )
 from environment.data_export.pairing import (
-    PAIR_SCHEMA, VIEW_FILES, annotate_and_pair, verify_paired_views,
+    PAIR_SCHEMA, LEGACY_VIEW_FILES, PAIR_VIEW, VIEW_FILES, annotate_and_pair, verify_paired_views,
 )
 from environment.data_export.splits import (
     load_splits, make_splits, verify_splits,
@@ -194,15 +194,15 @@ class PairingTests(unittest.TestCase):
         with TemporaryDirectory() as folder:
             root = Path(folder)
             views = {
-                VIEW_FILES[0]: [rows[0]],
-                VIEW_FILES[1]: [rows[1]],
-                VIEW_FILES[2]: pairs,
+                LEGACY_VIEW_FILES[0]: [rows[0]],
+                LEGACY_VIEW_FILES[1]: [rows[1]],
+                LEGACY_VIEW_FILES[2]: pairs,
             }
             for filename, items in views.items():
                 _write(root / filename, items)
             manifest = {
                 "derived_file_sha256": {
-                    filename: digest(root / filename) for filename in VIEW_FILES
+                    filename: digest(root / filename) for filename in LEGACY_VIEW_FILES
                 },
                 "paired_decisions": 1,
             }
@@ -211,15 +211,33 @@ class PairingTests(unittest.TestCase):
             )
             modified = deepcopy(rows[1])
             modified["paired_clean_decision_id"] = "fake"
-            _write(root / VIEW_FILES[1], [modified])
+            _write(root / LEGACY_VIEW_FILES[1], [modified])
             with self.assertRaisesRegex(ValueError, "view_mismatch"):
                 verify_paired_views(root, cases, rows, manifest=manifest)
-            _write(root / VIEW_FILES[1], [rows[1]])
-            manifest["derived_file_sha256"][VIEW_FILES[2]] = "bad-hash"
+            _write(root / LEGACY_VIEW_FILES[1], [rows[1]])
+            manifest["derived_file_sha256"][LEGACY_VIEW_FILES[2]] = "bad-hash"
             with self.assertRaisesRegex(ValueError, "view_hash_changed"):
                 verify_paired_views(
                     root, cases, rows, manifest=manifest, verify_hashes=True,
                 )
+
+    def test_compact_pair_view_and_legacy_partial_rejected(self):
+        cases, rows = _fixtures()
+        pairs = annotate_and_pair(cases, rows)
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            _write(root / PAIR_VIEW, pairs)
+            manifest = {"derived_file_sha256": {PAIR_VIEW: digest(root / PAIR_VIEW)},
+                        "paired_decisions": len(pairs)}
+            self.assertEqual(VIEW_FILES, (PAIR_VIEW,))
+            verify_paired_views(root, cases, rows, manifest=manifest, verify_hashes=True)
+            _write(root / LEGACY_VIEW_FILES[0], [rows[0]])
+            with self.assertRaisesRegex(ValueError, "incomplete_paired_views"):
+                verify_paired_views(root, cases, rows, manifest=manifest)
+            (root / LEGACY_VIEW_FILES[0]).unlink()
+            _write(root / PAIR_VIEW, [])
+            with self.assertRaisesRegex(ValueError, "view_mismatch"):
+                verify_paired_views(root, cases, rows, manifest=manifest)
 
     def test_stage4_manifest_uses_published_stage3_scene_subset(self):
         with TemporaryDirectory() as folder:
