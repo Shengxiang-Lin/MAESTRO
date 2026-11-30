@@ -294,7 +294,7 @@ truncating them; the author guard rejects instructions above the bounded
 and candidate acquisition tools. These private routing hints are not extra
 policy input fields.
 
-## Pilot quality and independently reviewed analysis
+## Pilot quality and structured decision analysis
 
 Read-only graph, scheduling and supervision coverage audit:
 
@@ -306,21 +306,29 @@ Task progress includes conservative excerpts of explicitly reported claims.
 Unparsed fields do not establish missing evidence and no claim is treated as
 verified merely because it was reported.
 
-For Stage 1 thinking-enabled SFT, first run a small separate teacher-analysis
-pass over the full canonical decision pool:
+For Stage 1 thinking-enabled SFT, construct semi-structured Thinking offline:
 
-    python -m environment.data_export.decision_thinking --input-dir PATH/unified --output-dir PATH/analysis_pilot --limit-per-state 10 --workers 10
+    python -m environment.data_export.decision_thinking --input-dir PATH/unified --output-dir PATH/analysis_structured_pilot --limit-per-state 10
 
-Remove the limit and use a new output directory for the full pass. Only the
-original public O1 prompt and frozen reviewed action are supplied to the
-Author and Critic. The analysis is a synthetic decision explanation, not an
-observed hidden model trace. A separate reviewed-analysis journal records
-all selected decisions (including rejected or ineligible references);
-`full_response_supervision.jsonl` includes only accepted Thinking + unchanged
-Action targets. Resume checks the input manifest, selection and prompt
-contract. No training splits, ratio sampling or tokenization occur here.
-The original unified dataset stays immutable. Model judgments still require
-manual quality checks before full generation.
+Remove the limit for a full pass into a fresh directory. No API, Author,
+Critic, revisions, model or workers configuration is needed. Selection
+retains the previous deterministic decision-ID ordering. The manifest audit
+checks the canonical input. Join the selected action to its frozen reward
+state and claim snapshot; re-extract claims from actual public report slots
+before emitting them. Use the existing reviewed action reasoning as the
+assessment, not independently collected reasoning. Bound dispatch operation,
+fields, source/tool obligations and observable prerequisites are expressed
+as planned work, not completed results. Emit a disputed pair only when both
+claims can be located. Parser abstention is not missing evidence. No Gold,
+private graph identifiers, hidden future results or provenance labels are
+copied. Verification focus may reuse the reviewed public handoff justification.
+
+The new schema is maestro.structured_decision_analysis.v1.
+`full_response_supervision.jsonl` contains only constructed Thinking + unchanged
+Action targets. `structured_analysis.jsonl` records status and coverage without
+duplicating the target. Summary distinguishes constructed from independently
+reviewed; it is not proof of semantic correctness. No splits, sampling ratios,
+tokenization, or mutation of the input. Inspect actual outputs before training.
 
 ### Identical observable prompts
 
@@ -334,16 +342,3 @@ is the stricter export gate. No rows are removed, no semantic equivalence of
 paraphrased task instructions is assumed, and this distinction is not a new
 reasoning-quality judgment. Training-specific deduplication remains separate.
 
-### State-aware Thinking review
-
-Use a fresh analysis output directory to repeat a Pilot after prompt changes.
-The stable decision-ID ordering and `--limit-per-state` reproduce selection.
-Author and Critic receive state-specific instructions and a bounded claim index
-extracted only from the exact public O1 prompt. Index coverage is not evidence
-of absence; reports are assertions, not truth. No hidden labels are supplied.
-Rejections must cite literal draft and question/history excerpts; an invalid
-review permits one independent rereview, never automatic acceptance. Revisions
-receive fixed editorial instructions by issue type, not Critic narratives.
-Attempt logs retain drafts, structured reviews and safe backend diagnostics.
-Default budgets are `--author-max-tokens 2800 --critic-max-tokens 1200`.
-No frozen Action is modified. No rejected analysis is published as supervision.
