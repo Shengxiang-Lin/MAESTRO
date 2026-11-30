@@ -20,6 +20,8 @@ from pathlib import Path
 
 from tqdm.auto import tqdm
 
+from environment.persistence import file_digest
+
 SCHEMA = "maestro.environment.ordered_stream.v1"
 
 
@@ -32,14 +34,6 @@ def stable_signature(payload: dict) -> str:
         json.dumps(payload, sort_keys=True, ensure_ascii=False,
                    separators=(",", ":"), default=str).encode("utf-8")
     ).hexdigest()
-
-
-def file_digest(path: Path) -> str:
-    digest = hashlib.sha256()
-    with Path(path).open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _durable_json(path: Path, payload: dict) -> None:

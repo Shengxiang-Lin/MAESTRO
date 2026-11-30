@@ -16,6 +16,8 @@ import shutil
 
 from tqdm.auto import tqdm
 
+from environment.persistence import write_json_atomic, write_jsonl_atomic
+
 from environment.supervision.decisions import _build_decisions, DECISION_SCHEMA, LABEL_SCHEMA
 from environment.trusted.main.trajectory_builder import _answer_text
 from .source_io import digest, read_jsonl, settings_for
@@ -48,23 +50,13 @@ def _index(items, field, description):
 
 
 def _write_jsonl(path: Path, rows, *, progress: bool = False) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    with tmp.open("w", encoding="utf-8") as handle:
-        for item in tqdm(rows, total=len(rows), desc=f"Write {path.name}",
-                         unit="row", disable=not progress, leave=False):
-            handle.write(json.dumps(item, ensure_ascii=False) + "\n")
-    tmp.replace(path)
+    with tqdm(rows, total=len(rows), desc=f"Write {path.name}",
+              unit="row", disable=not progress, leave=False) as bar:
+        write_jsonl_atomic(path, bar)
 
 
 def _write_json(path: Path, data) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    tmp.replace(path)
+    write_json_atomic(path, data, trailing_newline=True)
 
 
 def _check_clean(clean: dict, scene_id: str, scene: dict):

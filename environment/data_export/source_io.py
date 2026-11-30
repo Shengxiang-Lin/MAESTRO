@@ -4,11 +4,12 @@ No DA-SFT/DA-GRPO data preparation code is imported here.
 """
 from __future__ import annotations
 
-from hashlib import sha256
 import json
 from pathlib import Path
 
 from tqdm.auto import tqdm
+
+from environment.persistence import file_digest as digest
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -39,14 +40,6 @@ def read_jsonl(
                 raise ValueError(f"{path}:{number}: expected_json_object")
             result.append(item)
     return result
-
-
-def digest(path: Path) -> str:
-    h = sha256()
-    with Path(path).open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def verify_renderer_hash(expected_sha256: str | None,

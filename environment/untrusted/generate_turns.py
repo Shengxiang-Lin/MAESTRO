@@ -11,7 +11,6 @@ from concurrent.futures import (
     FIRST_COMPLETED, ProcessPoolExecutor, ThreadPoolExecutor, wait,
 )
 from copy import deepcopy
-from hashlib import sha256
 from pathlib import Path
 import json
 import os
@@ -35,6 +34,7 @@ from .output_layout import production_summary
 from .inspection.publication_guard import review_turn_surface
 from .storage import _atomic_json, _atomic_jsonl
 from environment.input_validation import require_input_files
+from environment.persistence import file_digest as _hash_file
 from .scenario.candidate_exploration import expand_all_rounds
 from .scenario.single_turn_selection import select_single_turn_candidates, capacity_report
 from .scenario.round_sampling import select_feedback_rounds
@@ -133,14 +133,6 @@ def _run_bounded(pool, worker, items, *, max_pending, on_complete=None):
             future.cancel()
 
 
-def _hash_file(path: Path) -> str:
-    hasher = sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1 << 20), b""):
-            hasher.update(chunk)
-    return hasher.hexdigest()
-
-
 def _signature(inputs: tuple[Path, Path], settings: dict) -> dict:
     directory = Path(__file__).resolve().parent
     code_files = (
@@ -183,7 +175,8 @@ def _signature(inputs: tuple[Path, Path], settings: dict) -> dict:
         "../trusted/main/action_review.py",
         "../trusted/main/action_validation.py",
         "../trusted/main/task_contract.py",
-        "../decision_supervision.py", "../input_validation.py",
+        "../decision_supervision.py", "../input_validation.py", "../persistence.py",
+        "../authoring/clients.py", "../generate_question/authoring/backend.py",
         "../generate_question/execution/field_scope.py",
         "../trusted/main/generation_meta.py",
         "../trusted/subagent/reporting.py",

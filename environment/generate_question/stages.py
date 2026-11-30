@@ -13,6 +13,7 @@ from pathlib import Path
 from tqdm.auto import tqdm
 
 from environment.schema import normalize_label
+from environment.persistence import write_json_atomic as _json, write_jsonl_atomic as _jsonl
 from environment.generate_question.authoring.question import naturalize_one, reference_question
 from environment.generate_question.auditing.quality import compile_and_validate, validate_replay
 from environment.streaming import (
@@ -78,6 +79,7 @@ def _construction_identity(args) -> str:
                 "knowledge_min_hops", "knowledge_max_hops",
             )
         ],
+        "persistence_code": file_digest(Path(__file__).parents[1] / "persistence.py"),
         "grounding_semantics_code": file_digest(
             Path(__file__).with_name("grounding") / "scene_semantics.py"
         ),
@@ -138,6 +140,8 @@ def _question_signature(args, rows: list[dict]) -> str:
         "prompt_templates_code": file_digest(
             Path(__file__).with_name("authoring") / "prompt_templates.py"),
         "stage_code": file_digest(Path(__file__)),
+        "persistence_code": file_digest(Path(__file__).parents[1] / "persistence.py"),
+        "review_clients_code": file_digest(Path(__file__).parents[1] / "authoring/clients.py"),
         "backend_code": file_digest(Path(__file__).parent / "authoring/backend.py"),
     })
 
@@ -155,21 +159,6 @@ def _parallel_ordered(items, job, *, workers: int, desc: str,
                 results[futures[future]] = future.result()
                 bar.update(1)
     return results
-
-
-def _json(path: Path, value) -> None:
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text(json.dumps(value, ensure_ascii=False, indent=2),
-                    encoding="utf-8")
-    temp.replace(path)
-
-
-def _jsonl(path: Path, rows) -> None:
-    temp = path.with_suffix(path.suffix + ".tmp")
-    with temp.open("w", encoding="utf-8") as writer:
-        for value in rows:
-            writer.write(json.dumps(value, ensure_ascii=False) + "\n")
-    temp.replace(path)
 
 
 def read_jsonl(path: Path, *, limit: int | None = None) -> list[dict]:
@@ -320,6 +309,8 @@ def construct_scenes(args) -> dict:
             "prompt_templates_code": file_digest(
                 Path(__file__).with_name("authoring") / "prompt_templates.py"),
             "stage_code": file_digest(Path(__file__)),
+            "persistence_code": file_digest(Path(__file__).parents[1] / "persistence.py"),
+            "review_clients_code": file_digest(Path(__file__).parents[1] / "authoring/clients.py"),
             "backend_code": file_digest(Path(__file__).parent / "authoring/backend.py"),
         })
         task_ids = [spec["task_id"] for spec in chosen]
