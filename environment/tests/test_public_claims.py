@@ -42,6 +42,22 @@ def disagreement():
 
 
 class ResultInternalConflictTests(unittest.TestCase):
+    def test_execution_state_uses_shared_inspection_methods(self):
+        from environment.untrusted.state_machine import ExecutionState
+        from environment.untrusted.inspection.state_evidence import PublicEvidenceInspection
+        from environment.untrusted.inspection.state_conflicts import PublicConflictInspection
+
+        self.assertIs(ExecutionState.visible_discrepancy,
+                      PublicEvidenceInspection.visible_discrepancy)
+        self.assertIs(ExecutionState.active_public_conflicts,
+                      PublicConflictInspection.active_public_conflicts)
+        self.assertIs(ExecutionState.public_verification_focus,
+                      PublicConflictInspection.public_verification_focus)
+        report = {"finish_result": {"status": "done", "result": "KEY1-123",
+                                     "summary": "Returned a key."}}
+        self.assertEqual(ExecutionState._public_field_values(report, "record_key_1"),
+                         {"KEY1-123"})
+
     def test_shared_explicit_record_source_detects_conflicting_values(self):
         report = disagreement()
         found = result_internal_claim_conflicts(report)
