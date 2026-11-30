@@ -98,3 +98,45 @@ limit. `structural_target_gap` is the deficit even if every review succeeds.
 `remaining_capped_reserve` assumes all unused eligible reviews succeed. These
 are upper bounds on this frozen candidate bank, not guaranteed positives.
 `eligible_by_scenario` is before the shared round cap, not six independent quotas.
+
+
+## Real-model 50 / 250 pilot
+
+Run from the repository root with the configured local model service reachable.
+Use a fresh root for the initial pilot, and the same exact root, code revision,
+input files and options to resume interrupted substeps. Do not change caps
+or edit manifests in place. Completed Question and Unified Export steps should
+be skipped on a resume (their completion summaries/manifests are immutable).
+
+```bash
+set -euo pipefail
+ROOT=environment/data/pilots/production_50_250
+python -m environment generate-questions --target 50 --output-dir "$ROOT/question"
+python -m environment generate-trusted \
+  --scenes "$ROOT/question/questions/scenes.jsonl" \
+  --max-scenes 50 --output-dir "$ROOT/trusted"
+python -m environment generate-untrusted-turns \
+  --scenes "$ROOT/trusted/main/accepted_scenes.jsonl" \
+  --reports "$ROOT/trusted/subagent/subtasks.jsonl" \
+  --clean-episodes "$ROOT/trusted/main/episodes.jsonl" \
+  --max-scenes 50 --target-main-turns 250 --output-dir "$ROOT/untrusted"
+python -m environment.data_export --batch-dir "$ROOT"
+python -m environment.data_export.audit --output-dir "$ROOT/unified" --verify-manifest
+jq '{status,generated,rejected}' "$ROOT/question/summary.json"
+jq '{status,subagent_accepted_scenes,main_accepted_scenes,thinking}' "$ROOT/trusted/summary.json"
+jq '{phase,capped_capacity,structural_target_gap,review_attempts,accepted,review_acceptance_rate,remaining_capped_reserve,unavoidable_review_gap,target_gap}' "$ROOT/untrusted/capacity.json"
+jq '{published_scenario_types,decision_reward_missing,decision_reward_unscorable,publication_generation_process_leaks,thinking}' "$ROOT/untrusted/summary.json"
+jq '{scene_count,accepted_fault_cases,paired_decisions,decision_sources,missing_decision_reward_states,thinking_supervision}' "$ROOT/unified/manifest.json"
+```
+
+Do not treat a zero exit status alone as target attainment: generation can
+complete with legitimate filtered candidates. Before scaling, verify the
+question replay status, reviewed Trusted Scene counts, exactly 250 accepted
+untrusted next decisions and paired decisions (or document the shortfall),
+reward/snapshot coverage, zero publication leaks, and both Thinking status
+distributions. Inspect all six observable scenarios, especially rare ones;
+do not manufacture a class quota. Review representative Thinking and actions
+manually. Estimate the 500-candidate capped capacity conservatively from the
+pilot's accepted Trusted fraction and capacity per original candidate, then
+allow for review rejections. The pilot is not proof of production capacity.
+For a new run, use a fresh directory and the production YAML defaults.
