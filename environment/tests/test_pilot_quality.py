@@ -12,7 +12,7 @@ class Fake:
     def __init__(self, reply):
         self.reply = reply
         self.requests = []
-    def complete_json(self, system, payload):
+    def complete_json(self, system, payload, *, response_schema=None):
         self.requests.append(json.loads(payload))
         return deepcopy(self.reply)
 
@@ -40,7 +40,7 @@ class PilotQualityTests(unittest.TestCase):
         thinking = "The question asks for a midpoint, so first obtain the necessary dates."
         author = Fake({"thinking": thinking})
         critic = Fake({"verdict": "pass", "grounded": True,
-                       "action_aligned": True, "reason": "Supported."})
+                       "action_aligned": True, "issues": []})
         before = deepcopy(row)
         out = author_one(row, author, critic)
         self.assertEqual(out["status"], "accepted")
@@ -48,7 +48,7 @@ class PilotQualityTests(unittest.TestCase):
         self.assertNotIn("PRIVATE_ONLY", json.dumps(author.requests + critic.requests))
         self.assertEqual(out["thinking"], thinking)
         reject = Fake({"verdict": "pass", "grounded": True,
-                       "action_aligned": False, "reason": "Wrong action."})
+                       "action_aligned": False, "issues": []})
         self.assertEqual(author_one(row, author, reject, max_revisions=0)["status"], "rejected")
         self.assertTrue(thinking_issues(row["reference_action"]["reasoning"], row["reference_action"]))
         row["eligible_by_deterministic_checks"] = False

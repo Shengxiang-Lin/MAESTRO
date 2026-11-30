@@ -333,3 +333,17 @@ reports all full-reference differences; `action_contract_conflict_groups`
 is the stricter export gate. No rows are removed, no semantic equivalence of
 paraphrased task instructions is assumed, and this distinction is not a new
 reasoning-quality judgment. Training-specific deduplication remains separate.
+
+### State-aware Thinking review
+
+Use a fresh analysis output directory to repeat a Pilot after prompt changes.
+The stable decision-ID ordering and `--limit-per-state` reproduce selection.
+Author and Critic receive state-specific instructions and a bounded claim index
+extracted only from the exact public O1 prompt. Index coverage is not evidence
+of absence; reports are assertions, not truth. No hidden labels are supplied.
+Rejections must cite literal draft and question/history excerpts; an invalid
+review permits one independent rereview, never automatic acceptance. Revisions
+receive fixed editorial instructions by issue type, not Critic narratives.
+Attempt logs retain drafts, structured reviews and safe backend diagnostics.
+Default budgets are `--author-max-tokens 2800 --critic-max-tokens 1200`.
+No frozen Action is modified. No rejected analysis is published as supervision.
