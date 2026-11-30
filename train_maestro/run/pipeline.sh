@@ -139,7 +139,7 @@ STAGE2_TRAINER=da
 [[ "${DA_REWARD_MODE:-global}" == "global" ]] || { echo "Legacy reward modes retired; use the global v8 Judge" >&2; exit 1; }
 DA_REWARD_MODE=global
 DA_GRPO_CONFIG="${DA_GRPO_CONFIG:-$ROOT/train_maestro/policy/grpo_config.yaml}"
-DA_UNIFIED_DIR="${DA_UNIFIED_DIR:-$ROOT/environment/data/unified}"
+DA_UNIFIED_DIR="${DA_UNIFIED_DIR:-$ROOT/environment/data/batches/final_500_10000/unified}"
 DA_INCLUDE_FALLBACK="${DA_INCLUDE_FALLBACK:-0}"
 DA_SPLIT_SEED="${DA_SPLIT_SEED:-17}"
 DA_SPLIT_MAP="${DA_SPLIT_MAP:-}"

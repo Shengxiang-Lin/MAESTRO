@@ -25,7 +25,7 @@ from environment.data_export.private_context import (
 )
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_SOURCE = ROOT / "environment/data/unified"
+DEFAULT_SOURCE = ROOT / "environment/data/batches/final_500_10000/unified"
 DEFAULT_OUTPUT = ROOT / "workspace/maestro/stage2_da"
 SPLITS = ("train", "val", "test")
 
@@ -45,12 +45,12 @@ def load_unified(source_dir: Path, *, progress: bool = False):
     if not location.is_file():
         raise FileNotFoundError(
             f"Canonical dataset missing: {location}; first run "
-            "python -m environment.data_export with the Stage1/3/4 inputs"
+            "python -m environment.data_export --batch-dir with the matching generation inputs"
         )
     manifest = json.loads(location.read_text(encoding="utf-8"))
     if manifest.get("schema") != "maestro.orchestration_dataset":
         raise ValueError("Invalid canonical Environment dataset schema")
-    audit_output(root, verify_manifest=True, progress=progress)
+    audit_output(root, verify_manifest=True, require_production=True, progress=progress)
     decisions = read_jsonl(root / "decisions.jsonl", progress=progress)
     labels = read_jsonl(root / "private/decision_labels.jsonl", progress=progress)
     cases = read_jsonl(root / "cases.jsonl", progress=progress)

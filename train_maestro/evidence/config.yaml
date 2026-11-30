@@ -3,9 +3,9 @@
 default_profile: qwen3-8b
 
 paths:
-  unified_dir: environment/data/batches/final_500_2000/unified
-  split_map: workspace/maestro_8b/final_cer_2000_paired/stage1_cer/splits.json
-  experiment_root: workspace/maestro/final_cer_2000_v8
+  unified_dir: environment/data/batches/final_500_10000/unified
+  split_map: ""  # deterministic fresh Scene split for the current dataset
+  experiment_root: workspace/maestro/final_500_10000
   data_name: stage1_cer
   checkpoint_name: cer-epoch1
 

@@ -17,6 +17,16 @@ I1/I2/I3/II1/II2/II3 issue, and publishes one independently reviewed next decisi
 
 ## Run a canonical 500-candidate batch
 
+First run the real-model pilot on a fresh root:
+
+```bash
+bash environment/run_batch.sh environment/data/pilots/production_50_250 50 250
+```
+
+The runner ends with the strict production acceptance gate. Review the output
+and capacity before launching a separate 500 / 10,000 batch. See
+[configs/README.md](configs/README.md) for resume instructions and validation.
+
 From the repository root, with the YAGO corpus and the local
 `local-qwen3.5-9b` OpenAI-compatible endpoint at
 `http://127.0.0.1:8807/v1` available:
@@ -121,7 +131,10 @@ Production integrity checks require the current Case/Pair layout and all
 private and supervision sidecars. To audit a frozen production dataset without
 regeneration, use `python -m environment.data_export.audit --output-dir PATH --require-production`.
 Minimal generic record fixtures remain supported by the base audit; they are
-not accepted by the production gate. Archived constructor hashes are verified
+not accepted by the production gate or production training-data loaders.
+DA-SFT, DA-GRPO and MAESTRO preparation all require the current production
+contract. The default source is the canonical 500 / 10,000 batch; pass an
+explicit source for Pilot preparation. Archived constructor hashes are verified
 structurally without requiring equality to the current checkout.
 
 Run the regression suite from the repository root:
