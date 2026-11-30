@@ -1,6 +1,6 @@
 """Independent final publication checks for Main review contamination.
 
-Unlike an LLM critic, this runs after all Stage 4A/B/C processing.
+Unlike an LLM critic, this runs after all UntrustedA/B/C processing.
 Only the final public turn surface is checked. Hidden review dialogue must
 never be presented as a Main-observed event; a failed branch is excluded
 from positive turns but retained with private diagnostic provenance.
@@ -25,7 +25,7 @@ def review_turn_surface(turn: dict) -> list[str]:
     candidates = [("reasoning", output.get("reasoning"))]
     # The input history is as important as Main's action text: a
     # seemingly clean SFT output can still expose internal work_M* IDs
-    # through earlier trusted Stage-2 reports.
+    # through earlier trusted Trusted Sub-Agent reports.
     inputs = turn.get("input") or {}
     if isinstance(inputs, dict):
         candidates.append(("subtask_history", inputs.get("subtask_history")))

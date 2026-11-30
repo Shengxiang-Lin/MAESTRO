@@ -233,7 +233,7 @@ def naturalize_report(task: dict, attempt: Attempt, *,
                       "attempts": 0}
     # In LLM mode even a repaired retry whose WorkProduct equals the clean
     # Oracle is freshly authored: its *current* delegated instruction and
-    # completed verification differ from the old Stage 2 trace.
+    # completed verification differ from the old Trusted Sub-Agent trace.
     if critic is None:
         raise ValueError("subagent_naturalization_requires_critic")
     contract = build_report_contract(
@@ -264,7 +264,7 @@ def naturalize_report(task: dict, attempt: Attempt, *,
         except Exception as exc:
             failures.append({"stage": "author_backend", "reason": str(exc)[:200]})
             continue
-        # Stage 2's surface-only normalization removes internal schema
+        # Trusted Sub-Agent's surface-only normalization removes internal schema
         # jargon without changing any structured result or evidence claim.
         if isinstance(candidate, dict):
             author_result_omitted = "result" not in candidate

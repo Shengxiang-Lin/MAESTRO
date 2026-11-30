@@ -241,7 +241,7 @@ class ScenarioSelectionTests(unittest.TestCase):
             self.assertEqual(sum(summary["published_scenario_families"].values()),
                              summary["single_turn_accepted"])
             self.assertEqual(
-                summary["published_single_turn_stage3_prior_history"],
+                summary["published_single_turn_trusted_prior_history"],
                 {"preserved": summary["single_turn_accepted"]},
             )
             public = (out / "main_turns.jsonl").read_text()
@@ -249,7 +249,7 @@ class ScenarioSelectionTests(unittest.TestCase):
             self.assertNotIn('"target_scenario"', public)
 
 
-# Stage-3 Clean References are mandatory for every Stage-4 scenario.
+# Trusted Main Clean References are mandatory for every Untrusted scenario.
 class Stage3MandatoryTests(unittest.TestCase):
     def test_yaml_omits_or_nulls_clean_reference(self):
         source = yaml.safe_load(DEFAULT_CONFIG.read_text(encoding="utf-8"))
@@ -309,7 +309,7 @@ class Stage3MandatoryTests(unittest.TestCase):
         )
         self.assertFalse(accepted)
         self.assertEqual(checks[0]["cause"],
-                         "stage4_external_clean_reference_missing")
+                         "untrusted_external_clean_reference_missing")
         accepted, checks = compile_trusted_prefixes(
             [scene], reports, max_rounds=16,
             sub_model="qwen3-8b", model_alias="model_1",

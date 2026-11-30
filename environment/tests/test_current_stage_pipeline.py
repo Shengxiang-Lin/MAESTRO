@@ -1,4 +1,4 @@
-"""Regression: current Stage-1 Task Plan must feed Stage 2, 3 and 4.
+"""Regression: current Stage-1 Task Plan must feed Trusted Sub-Agent, 3 and 4.
 
 All evidence is synthetic and locally replayed; no remote LLM or YAGO dump.
 """
@@ -106,7 +106,7 @@ class CurrentStagePipelineTests(unittest.TestCase):
         self.assertTrue(all(row["trace_summary"]["steps"] for row in teacher["macro_tasks"]))
         self.assertTrue(all(row["answer_with_provenance"] for row in teacher["macro_tasks"]))
 
-    def test_stage4_requires_validated_stage3_clean_reference(self):
+    def test_untrusted_requires_validated_trusted_clean_reference(self):
         from environment.untrusted.trusted_prefix import (
             compile_trusted_prefixes,
         )
@@ -124,7 +124,7 @@ class CurrentStagePipelineTests(unittest.TestCase):
         )
         self.assertEqual(reviews[0]["status"], "accepted", reviews)
         self.assertEqual(reviews[0]["mode"],
-                         "reviewed_stage3_clean_reference")
+                         "reviewed_trusted_clean_reference")
         self.assertEqual(clean[scene["task_id"]]["trajectory"][-1]["action"],
                          "complete")
         missing, rejected = compile_trusted_prefixes(
@@ -135,7 +135,7 @@ class CurrentStagePipelineTests(unittest.TestCase):
         self.assertFalse(missing)
         self.assertEqual(rejected[0]["status"], "rejected")
 
-    def test_stage3_and_stage4_consume_frozen_current_scene(self):
+    def test_stage3_and_untrusted_consume_frozen_current_scene(self):
         scene = current_scene(3)
         reports = accepted_reports(scene)
         episode, turns, private, status = build_episode(
@@ -179,7 +179,7 @@ class CurrentStagePipelineTests(unittest.TestCase):
         })
         self.assertGreater(len(first), 10000)
         self.assertEqual(json.loads(first), rows)
-        # Stage-4 must not regress the Stage-2 typed evidence contract.
+        # Untrusted must not regress the Trusted Sub-Agent typed evidence contract.
         self.assertEqual(second, first)
         self.assertEqual(json.loads(second), rows)
         from environment.trusted.subagent.reporting import _guard
@@ -263,7 +263,7 @@ class CurrentStagePipelineTests(unittest.TestCase):
             expected["clean_reference_id"],
         )
 
-    def test_stage4_retry_contract_keeps_stage2_citations(self):
+    def test_untrusted_retry_contract_keeps_stage2_citations(self):
         from environment.untrusted.state_machine import (
             ExecutionState,
         )

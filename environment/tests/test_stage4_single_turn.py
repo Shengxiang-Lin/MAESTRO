@@ -121,7 +121,7 @@ class SingleTurnBranchTests(unittest.TestCase):
             self.scene, self.reports, self.clean, branch_round=3,
             faults=[Fault(target, "missing")],
         )
-        self.assertTrue(audit["stage3_prior_history_preserved"])
+        self.assertTrue(audit["trusted_prior_history_preserved"])
         assert episode["trajectory"]
         original = self.clean["trajectory"][0]
         previous = episode["trajectory"][0]
@@ -212,7 +212,7 @@ class SingleTurnBranchTests(unittest.TestCase):
         for original, observed in zip(clean["trajectory"][:wave],final["trajectory"][:wave]):
             self.assertEqual(original,observed)
 
-    def test_stage4b_c_publish_one_turn_without_terminal_gold_recovery(self):
+    def test_untrusted_feedback_c_publish_one_turn_without_terminal_gold_recovery(self):
         task = self.scene["macro_graph"]["reference_waves"][0][0]
         episode, _, audit = build_faulted_decision(
             self.scene, self.reports, self.clean, branch_round=2,
@@ -271,7 +271,7 @@ class SingleTurnBranchTests(unittest.TestCase):
             self.assertEqual(summary["published_episodes"],
                              summary["single_turn_accepted"])
             self.assertEqual(summary[
-                "published_single_turn_stage3_prior_history"
+                "published_single_turn_trusted_prior_history"
             ], {"preserved": summary["single_turn_accepted"]})
             self.assertEqual(
                 sum(summary["published_single_turn_evidence_relations_4a"].values()),

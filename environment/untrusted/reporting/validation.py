@@ -1,4 +1,4 @@
-"""Pure deterministic Stage-4 report fidelity guard.
+"""Pure deterministic Untrusted report fidelity guard.
 
 Checks *delivered WorkProduct* separately from observed intermediate steps.
 Never compares a potentially untrusted return with hidden clean Oracle data.
@@ -143,7 +143,7 @@ def validate_report_draft(draft: dict, contract: dict, attempt: Attempt) -> list
         return ["invalid_report_json"]
     issues = []
     required = {"result", "summary", "trace_summary"}
-    # Old Stage-4 Authors may still supply status. It is ignored rather than
+    # Old Untrusted Authors may still supply status. It is ignored rather than
     # compared with the executor, and never appears in the final report.
     if not required <= set(draft) or set(draft) - (required | {"status"}):
         issues.append("invalid_report_fields")
@@ -187,7 +187,7 @@ def validate_report_draft(draft: dict, contract: dict, attempt: Attempt) -> list
     if _UNPERFORMED.search(prose):
         issues.append("claims_unperformed_media_or_web_action")
 
-    # Reuse Stage 2's narrow stage-local factual scope guard. The reference
+    # Reuse Trusted Sub-Agent's narrow stage-local factual scope guard. The reference
     # is this ATTEMPT's delivered relation, never the frozen Gold.
     stage_local = {
         "exact_oracle_answer": exact_rows,
@@ -210,7 +210,7 @@ def validate_report_draft(draft: dict, contract: dict, attempt: Attempt) -> list
             )
 
     # Keep exact structured result comparison above and protect against
-    # hallucinated IDs/measurements in prose. Unlike the old Stage 4 check,
+    # hallucinated IDs/measurements in prose. Unlike the old Untrusted check,
     # actual observed intermediate steps, lookup keys and output counts
     # also authorize a statement; none are drawn from the clean Oracle.
     observed = contract["observed_operator_steps"]
@@ -222,7 +222,7 @@ def validate_report_draft(draft: dict, contract: dict, attempt: Attempt) -> list
         contract["actual_delivered_rows"], ensure_ascii=False,
     ))
     result_tokens.add(str(contract["total_delivered_rows"]))
-    # Stage 2 normalizes schema names like record_key_1 to "record key 1".
+    # Trusted Sub-Agent normalizes schema names like record_key_1 to "record key 1".
     # The digit 1 is a FIELD LABEL, not a fabricated numeric observation.
     # Authorize only actual output/observed schema labels, not arbitrary
     # numbers from the question or hidden clean WorkProduct.

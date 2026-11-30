@@ -1,4 +1,4 @@
-"""Stage 4 private audit publication and canonical summary aggregation.
+"""Untrusted private audit publication and canonical summary aggregation.
 
 Read completed journal entries once, validate each public surface and emit
 positive Episodes/decisions separately from private diagnostic data.
@@ -20,9 +20,9 @@ from .storage import _atomic_jsonl
 def _published_result_formats(episodes: list[dict]) -> dict:
     """Audit O1 Result surface by phase, without rewriting clean evidence.
 
-    Stage 2 clean Answer prose and Stage 4 provenance-bearing typed Results
+    Trusted Sub-Agent clean Answer prose and Untrusted provenance-bearing typed Results
     currently differ. Expose the shift before using these rows for training;
-    changing trusted Stage-3 prefix presentation would break exact pairing.
+    changing trusted Trusted Main prefix presentation would break exact pairing.
     """
     counts: dict[str, Counter] = defaultdict(Counter)
     for episode in episodes:
@@ -146,7 +146,7 @@ def _publish(output: Path, planned: list[dict],
             "clean_reference_id"
         )
         if base and recorded is not None and recorded != reference:
-            raise RuntimeError("stage4_paired_clean_reference_drift")
+            raise RuntimeError("untrusted_paired_clean_reference_drift")
         paired_trajectories.append({
             "scene_task_id": plan["task_id"],
             "round_sample_id": plan["sample_id"],
@@ -189,7 +189,7 @@ def _publish(output: Path, planned: list[dict],
             expected = (private.get("selected_realization") or {}).get("scenario_id")
             if not admissible_realization(realized) or expected != realized["scenario_id"]:
                 raise RuntimeError(
-                    "stage4_published_target_scenario_lacks_public_witness"
+                    "untrusted_published_target_scenario_lacks_public_witness"
                 )
             published_scenario_families[realized["scenario_family"]] += 1
             published_scenario_types[realized["scenario_id"]] += 1
@@ -203,7 +203,7 @@ def _publish(output: Path, planned: list[dict],
             ] += 1
             published_single_turn_prefix_preserved[
                 "preserved" if private.get(
-                    "stage3_prior_history_preserved") is True else
+                    "trusted_prior_history_preserved") is True else
                 "not_preserved"
             ] += 1
             published_single_turn_conflict_kinds.update(
@@ -216,7 +216,7 @@ def _publish(output: Path, planned: list[dict],
             public_episode = deepcopy(data["episode"])
             # Truth labels belong in private audit, never public reviewed-turn.
             public_episode.pop("outcome", None)
-            # Stable *candidate identity*, not a fault label. Stage 4 may
+            # Stable *candidate identity*, not a fault label. Untrusted may
             # publish multiple distinct fault candidates for one fork round.
             # It is dataset metadata only, never included in the Main prompt.
             public_episode["round_sample_id"] = plan["sample_id"]
@@ -547,7 +547,7 @@ def _publish(output: Path, planned: list[dict],
         "published_single_turn_detected_conflicts_4a": dict(
             published_single_turn_conflict_kinds
         ),
-        "published_single_turn_stage3_prior_history": dict(
+        "published_single_turn_trusted_prior_history": dict(
             published_single_turn_prefix_preserved
         ),
         "published_result_format_by_phase": _published_result_formats(episodes),

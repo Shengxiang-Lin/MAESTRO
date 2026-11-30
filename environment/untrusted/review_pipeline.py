@@ -1,4 +1,4 @@
-"""Offline Stage-4B/4C: review execution reports first, then Main actions.
+"""Offline Untrusted feedback/Main review: review execution reports first, then Main actions.
 
 4A freezes evidence requests, immutable actual Attempt traces, batch ordering,
 and a public-history-grounded deterministic reference schedule. 4B may change
@@ -102,7 +102,7 @@ def _refresh_visible_claim_supervision(
     )
 
 
-def author_branch_reports(scene: dict, stage2_rows: list[dict],
+def author_branch_reports(scene: dict, trusted_reports: list[dict],
                           episode: dict, audit: dict, *,
                           author=None, critic=None, max_revisions: int = 2,
                           on_report=None, resume_reports=None,
@@ -113,9 +113,9 @@ def author_branch_reports(scene: dict, stage2_rows: list[dict],
     schedule tasks, invoke Main, or redo the underlying poisoned program.
     """
     episode, audit = deepcopy(episode), deepcopy(audit)
-    # Stage 4 changes the latest delivered report and may expose an
+    # Untrusted changes the latest delivered report and may expose an
     # already-executed older record; it never adds a hidden verifier task.
-    reviewed = _strict_reports(scene, stage2_rows)
+    reviewed = _strict_reports(scene, trusted_reports)
     tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
     versions = audit["runtime"]["attempt_versions"]
     decision_ids = {
@@ -127,7 +127,7 @@ def author_branch_reports(scene: dict, stage2_rows: list[dict],
     review_rows = []
     saved_reports = list(resume_reports or [])
     if len(saved_reports) > len(audit["subagent_report_reviews"]):
-        raise ValueError("stage4b_checkpoint_exceeds_report_count")
+        raise ValueError("untrusted_feedback_checkpoint_exceeds_report_count")
     for index, scheduled in enumerate(audit["subagent_report_reviews"]):
         tid, version, round_number = (
             scheduled["task_id"], scheduled["attempt_version"],
@@ -153,7 +153,7 @@ def author_branch_reports(scene: dict, stage2_rows: list[dict],
                     or cached.get("round") != round_number
                     or cached.get("task_instruction") != old["task_instruction"]
                     or cached.get("model") != old["model"]):
-                raise ValueError("stage4b_checkpoint_report_alignment_changed")
+                raise ValueError("untrusted_feedback_checkpoint_report_alignment_changed")
             report = deepcopy(cached["report"])
             status = deepcopy(cached["authoring"])
         else:
@@ -298,7 +298,7 @@ def _completion_from_visible(step: dict, latest: dict,
         if value:
             quotes.append(value[:360].rstrip())
     if not quotes:
-        raise ValueError("stage4c_completion_has_no_visible_result")
+        raise ValueError("untrusted_main_completion_has_no_visible_result")
     reason = " ".join(
         'The returned finding states: "' + quote + '".'
         for quote in quotes
@@ -326,19 +326,19 @@ def _validate_evidence_dispatch(plan: dict, assignments: list[dict],
     if (not dispatches or len(dispatches) != len(assignments)
             or len({x["execution_binding"]["macro_task_id"]
                     for x in dispatches}) != len(dispatches)):
-        raise ValueError("stage4c_dispatch_cardinality_or_binding_invalid")
+        raise ValueError("untrusted_main_dispatch_cardinality_or_binding_invalid")
     covered = []
     for i, (dispatch, assignment) in enumerate(zip(dispatches, assignments)):
         contracted = dispatch["assignment_contract"]
         req_ids = dispatch["evidence_request_ids"]
         if not req_ids or any(x not in requests for x in req_ids):
-            raise ValueError("stage4c_dispatch_unresolved_request")
+            raise ValueError("untrusted_main_dispatch_unresolved_request")
         covered.extend(req_ids)
         if any(assignment[k] != contracted[k] for k in (
             "model", "tools", "source_ids", "output_fields",
             "focus_fields", "needs_upstream"
         )):
-            raise ValueError("stage4c_dispatch_source_or_schema_changed")
+            raise ValueError("untrusted_main_dispatch_source_or_schema_changed")
         instruction = assignment["target_instruction"].casefold()
         for rid in req_ids:
             for field in requests[rid]["target_fields"]:
@@ -346,21 +346,21 @@ def _validate_evidence_dispatch(plan: dict, assignments: list[dict],
                         and field.replace("_", " ").casefold()
                             not in instruction):
                     raise ValueError(
-                        f"stage4c_dispatch_missing_requested_field:{i}:{field}"
+                        f"untrusted_main_dispatch_missing_requested_field:{i}:{field}"
                     )
         if not all(
             sid in assignment["target_instruction"] + assignment["context"]
             for sid in contracted["source_ids"]
         ):
-            raise ValueError("stage4c_dispatch_source_not_named")
+            raise ValueError("untrusted_main_dispatch_source_not_named")
     if len(covered) != len(set(covered)) or set(covered) != set(requests):
-        raise ValueError("stage4c_dispatch_not_exact_cover")
+        raise ValueError("untrusted_main_dispatch_not_exact_cover")
     issues = action_issues(
         proposed_template_action(assignments), assignments, prompt=prompt,
     )
     if issues:
         raise ValueError(
-            "stage4c_dispatch_o1_contract_invalid:" + ",".join(issues)
+            "untrusted_main_dispatch_o1_contract_invalid:" + ",".join(issues)
         )
 
 
@@ -433,7 +433,7 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                        on_main_checkpoint=None) -> tuple[dict, list[dict], dict]:
     """4C writes all Main turns after 4B has completed, from public history."""
     episode, audit = deepcopy(episode), deepcopy(audit)
-    # Trusted Stage-3 prefix reports may still contain synthetic Macro /
+    # Trusted Trusted Main prefix reports may still contain synthetic Macro /
     # primitive IDs. Normalize their public PROSE before building either
     # Main's O1 prompt or the emitted SFT subtask_history. Never alter the
     # underlying WorkProduct / source provenance in the private ledger.
@@ -467,7 +467,7 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
         } for step in episode["trajectory"]
     )
     if len(saved_actions) > expected_actions:
-        raise ValueError("stage4c_checkpoint_exceeds_decision_count")
+        raise ValueError("untrusted_main_checkpoint_exceeds_decision_count")
     failure = None
     for step in episode["trajectory"]:
         round_number = step["attempt"]
@@ -488,7 +488,7 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                             model_alias=model_alias,
                         )
                     except (ValueError, KeyError, TypeError) as exc:
-                        failure = "stage4c_evidence_not_main_visible:final_replay"
+                        failure = "untrusted_main_evidence_not_main_visible:final_replay"
                         audit["decision_reward_replay_error"] = str(exc)[:300]
                         break
                 else:
@@ -497,14 +497,14 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                 history = json.dumps(entries, ensure_ascii=False)
                 issues = _visibility_issues(plan["evidence_requests"], entries, history)
                 if issues:
-                    failure = "stage4c_evidence_not_main_visible:" + ",".join(issues)
+                    failure = "untrusted_main_evidence_not_main_visible:" + ",".join(issues)
                     break
                 assignments = []
                 for dispatch in plan["dispatch"]:
                     tid = dispatch["execution_binding"]["macro_task_id"]
                     planned = dispatch["assignment_contract"]
                     # The fixed semantics and tool scope come from 4A.
-                    # Stage-4B's actual report language supplies up-to-date
+                    # Untrusted feedback review's actual report language supplies up-to-date
                     # parent context; never copy future or private records.
                     modern = uses_task_aware_supervision(scene)
                     current = _assignment(
@@ -545,7 +545,7 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                     # failure, not a new execution failure or a reason to
                     # erase the successfully replayed 4A evidence.
                     failure = (
-                        "stage4c_dispatch_validation_rejected:" + str(exc)
+                        "untrusted_main_dispatch_validation_rejected:" + str(exc)
                     )
                     break
                 # Both Author and Critic see the *observable* reason
@@ -661,7 +661,7 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                             or cached.get("prompt_sha256") != sha256(
                                 prompt.encode("utf-8")
                             ).hexdigest()):
-                        raise ValueError("stage4c_checkpoint_dispatch_drift")
+                        raise ValueError("untrusted_main_checkpoint_dispatch_drift")
                     action = deepcopy(cached["action"])
                     status = deepcopy(cached["authoring"])
                 else:
@@ -692,7 +692,7 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                     proposed_template_action(assignments)["params"]
                 ):
                     raise ValueError(
-                        "stage4c_evidence_assignment_semantic_drift"
+                        "untrusted_main_evidence_assignment_semantic_drift"
                     )
             else:
                 expected = _completion_from_visible(step, latest, scene)
@@ -705,7 +705,7 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                             or cached.get("prompt_sha256") != sha256(
                                 prompt.encode("utf-8")
                             ).hexdigest()):
-                        raise ValueError("stage4c_checkpoint_completion_drift")
+                        raise ValueError("untrusted_main_checkpoint_completion_drift")
                     action = deepcopy(cached["action"])
                     status = deepcopy(cached["authoring"])
                 else:
@@ -807,8 +807,8 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
     if failure is not None:
         outcome = ("language_review_unaccepted"
                    if failure.startswith((
-                       "stage4c_evidence_not_main_visible",
-                       "stage4c_dispatch_validation_rejected",
+                       "untrusted_main_evidence_not_main_visible",
+                       "untrusted_main_dispatch_validation_rejected",
                    ))
                    else failure)
     elif execution_outcome == "single_turn_planned" and (

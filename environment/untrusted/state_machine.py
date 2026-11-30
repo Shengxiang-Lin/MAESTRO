@@ -892,7 +892,7 @@ class ExecutionState:
         """
         from .inspection.history_reports import latest_history_disagreements
 
-        # The existing frozen Stage-3 history is the only admissible
+        # The existing frozen Trusted Main history is the only admissible
         # cross-round witness. Never patch an older report or append a
         # synthetic verification task to create a conflict.
         history_messages = {}
@@ -1215,7 +1215,7 @@ class ExecutionState:
             return None
 
         # Use the SAME typed public comparator as the runtime detector and
-        # Stage-4C critic. An ambiguous multi-row summary gives no focus.
+        # Untrusted Main review critic. An ambiguous multi-row summary gives no focus.
         from .inspection.claim_comparison import public_report_conflicts
         conflicts = public_report_conflicts(self.public_reports.get(task_id) or {})
         if conflicts and issue == self._visible_report_internal_conflict(task_id):
@@ -1433,7 +1433,7 @@ def deterministic_report(
     original_rows = (reviewed or {}).get("answer_with_provenance")
     if (reviewed is not None and attempt.status == "done"
             and actual_rows == original_rows):
-        # Shared Stage-3/4 clean presentation; never sanitize a
+        # Shared Trusted/Untrusted clean presentation; never sanitize a
         # faulted or adversarially altered report here.
         view = reviewed_public_view(reviewed)
         finish = deepcopy(view["finish_result"])

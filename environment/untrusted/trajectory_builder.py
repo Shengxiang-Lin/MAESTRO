@@ -1,9 +1,9 @@
-"""Construct one Main decision from a frozen Stage-3 feedback fork.
+"""Construct one Main decision from a frozen Trusted Main feedback fork.
 
-Stage 4A replays only the already-executed Stage-3 prefix, changing exactly
+UntrustedA replays only the already-executed Trusted Main prefix, changing exactly
 one of the latest returned Sub-Agent reports. It never replays future agents,
 inserts historical witnesses, rewrites past Main dispatches, or tests eventual
-recovery against Gold. Stage 4B/4C review only the resulting public reports
+recovery against Gold. UntrustedB/4C review only the resulting public reports
 and one pending Main delegation.
 """
 from __future__ import annotations
@@ -279,7 +279,7 @@ def _replay_latest_feedback(
 
 
 def build_faulted_decision(
-    scene: dict, stage2_rows: list[dict], base_episode: dict, *,
+    scene: dict, trusted_reports: list[dict], base_episode: dict, *,
     branch_round: int, faults: list[Fault],
     scenario_plan: dict | None = None,
     author=None, critic=None, report_author=None, report_critic=None,
@@ -307,13 +307,13 @@ def build_faulted_decision(
                           else main_max_revisions)
 
     if validated_reference is None:
-        reviewed = _strict_reports(scene, stage2_rows)
+        reviewed = _strict_reports(scene, trusted_reports)
         clean_identity = clean_reference_identity(scene, reviewed)
     else:
         reviewed, clean_identity = validated_reference
     declared = base_episode.get("clean_reference_id")
     if declared is not None and declared != clean_identity["clean_reference_id"]:
-        raise ValueError("stage4_clean_reference_fingerprint_mismatch")
+        raise ValueError("untrusted_clean_reference_fingerprint_mismatch")
 
     scenario_plan = deepcopy(scenario_plan or {})
     if (scenario_plan.get("history_first_plan")
@@ -534,7 +534,7 @@ def build_faulted_decision(
         ),
         "outcome": stopped,
         "decision_unit": "single_turn",
-        "stage3_prior_history_preserved": True,
+        "trusted_prior_history_preserved": True,
         "accepted_turns": len(turns) if accepted else 0,
         "private_only": True,
     }

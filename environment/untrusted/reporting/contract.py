@@ -1,4 +1,4 @@
-"""Stage-4 Sub-Agent factual contract compiled from one *executed* attempt.
+"""Untrusted Sub-Agent factual contract compiled from one *executed* attempt.
 
 This module never reads the clean Oracle, injected-fault label, or future
 evidence. All delivered fields are executor-owned; complete snapshots can
@@ -179,7 +179,7 @@ def render_delivered_result(contract: dict) -> str:
         from .surface import render_records
         return render_records(contract["actual_delivered_rows"])
     if contract.get("result_encoding") == "typed_evidence_json_v1":
-        # Preserve Stage-2's exact, fully cited Main-visible Result encoding.
+        # Preserve Trusted Sub-Agent's exact, fully cited Main-visible Result encoding.
         # These rows belong to THIS executed delivery, not the clean Oracle.
         # Missing/partial fields remain null or absent; explain a partial
         # handoff in Summary rather than appending non-JSON text to Result.
@@ -239,14 +239,14 @@ def build_report_contract(
     task: dict, attempt: Attempt, instruction: str, *,
     result_encoding: str | None = None,
 ) -> dict:
-    """Build the Stage-2-shaped contract from THIS execution, never Oracle.
+    """Build the Trusted Sub-Agent-shaped contract from THIS execution, never Oracle.
 
     In the real runner observed_operator_steps comes from run_attempt's
     per-primitive post-injection trace. Legacy hand-made test Attempts may
     lack steps; planned_operator_steps are then clearly marked as plans.
     """
     delivered = relation_rows(attempt.product)
-    # Present the actual trace with Stage-2-style evidence examples, while
+    # Present the actual trace with Trusted Sub-Agent-style evidence examples, while
     # removing preview-truncation counters that can be mistaken for real
     # missing rows. Full runtime evidence remains unchanged in private audit.
     observed = []
@@ -283,7 +283,7 @@ def build_report_contract(
         "planned_operator_steps": planned,
         "trace_from_actual_execution": bool(observed),
         "executed_operations_in_order": executed,
-        # As in Stage 2, the actual complete delivered relation is the
+        # As in Trusted Sub-Agent, the actual complete delivered relation is the
         # authoritative answer. Truncation applies to evidence PREVIEWS,
         # not to execution. Do not hide the rest of the delivered relation.
         "actual_delivered_rows": delivered,
