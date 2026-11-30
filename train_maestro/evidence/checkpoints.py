@@ -9,8 +9,8 @@ from tempfile import NamedTemporaryFile
 
 from .token_cache import file_identity, tokenizer_identity
 
-# Keep the existing adapter schema: the training objective is unchanged.
-RESUME_SCHEMA = "maestro.stage1_trainer_resume.v1"
+# The joint SFT objective has a new resume contract.
+RESUME_SCHEMA = "maestro.stage1_sft_trainer_resume.v1"
 REQUIRED_FILES = ("adapter_config.json", "adapter_model.safetensors",
                   "optimizer.pt", "scheduler.pt", "rng_state.pth", "trainer_state.json")
 

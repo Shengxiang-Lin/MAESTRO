@@ -1,4 +1,4 @@
-"""Content-addressed, atomic local cache of fully boundary-checked token pairs."""
+"""Content-addressed, atomic local cache of fully boundary-checked responses."""
 from __future__ import annotations
 
 import gzip
@@ -12,7 +12,7 @@ from tempfile import NamedTemporaryFile
 from tqdm.auto import tqdm
 
 # Bump when token construction, validation or the serialized record changes.
-CACHE_VERSION = "maestro.cer_tokens.v1"
+CACHE_VERSION = "maestro.orchestration_sft_tokens.v1"
 
 
 def file_identity(path):
@@ -74,25 +74,7 @@ def cache_path(directory, path, *, source_hash, tokenizer, schema, split, mappin
     return Path(directory) / f"{Path(path).stem}-{key}.jsonl.gz"
 
 
-def _decode_pair(pair):
-    """JSON has no tuples; restore the in-memory sequence interface exactly."""
-    if set(pair) != {"clean", "untrusted"}:
-        raise ValueError("invalid cached pair")
-    for side, item in pair.items():
-        if item["side"] != side or type(item["rank"]) is not bool:
-            raise ValueError("invalid cached direction")
-        expected = {"supported", "counterfactual"} if item["rank"] else {"supported"}
-        if set(item["candidates"]) != expected:
-            raise ValueError("invalid cached candidates")
-        for key, sequence in item["candidates"].items():
-            ids, prefix = sequence
-            if (not isinstance(ids, list) or type(prefix) is not int
-                    or not 0 < prefix < len(ids)):
-                raise ValueError("invalid cached token boundary")
-            item["candidates"][key] = (ids, prefix)
-        from .continuation import validate_cached_continuation
-        validate_cached_continuation(item)
-    return pair
+from .continuation import validate_cached_response
 
 
 def read_cache(path, count, label):
@@ -100,15 +82,15 @@ def read_cache(path, count, label):
         header = json.loads(f.readline())
         if header != {"version": CACHE_VERSION, "count": count, "key": path.name}:
             raise ValueError("invalid cache header")
-        pairs = [_decode_pair(json.loads(line)) for line in tqdm(
-            f, total=count, desc=f"Load cached CER {label}", unit="pair", dynamic_ncols=True)]
-    if len(pairs) != count:
+        responses = [validate_cached_response(json.loads(line)) for line in tqdm(
+            f, total=count, desc=f"Load cached SFT {label}", unit="response", dynamic_ncols=True)]
+    if len(responses) != count:
         raise ValueError("incomplete token cache")
-    return pairs
+    return responses
 
 
 def load_or_build(path, *, tokenizer, schema, split, mapping, directory, build):
-    """Cache all verified directions, independent of max_length and CF weight.
+    """Cache all verified responses, independent of max_length and loss weights.
 
     Cache files contain only local token data, never executable pickle objects.
     A corrupt cache is rebuilt; failed builds cannot publish a partial file.
@@ -120,34 +102,34 @@ def load_or_build(path, *, tokenizer, schema, split, mapping, directory, build):
                              tokenizer=tokenizer, schema=schema, split=split, mapping=mapping)
     if destination is not None and destination.is_file():
         try:
-            pairs = read_cache(destination, count, label)
+            responses = read_cache(destination, count, label)
         except (OSError, EOFError, ValueError, TypeError, KeyError) as exc:
             print(f"[MAESTRO/Stage1] Invalid token cache {label}: {exc}; rebuilding", flush=True)
         else:
             print(f"[MAESTRO/Stage1] Token cache HIT {label}: {destination}", flush=True)
-            return pairs, True
+            return responses, True
     if destination is not None:
         print(f"[MAESTRO/Stage1] Token cache MISS {label}: {destination}", flush=True)
     else:
         print(f"[MAESTRO/Stage1] Tokenizing {label} (disk cache disabled)", flush=True)
     with path.open(encoding="utf-8") as f:
-        pairs = list(build(tqdm(f, total=count, desc=f"Tokenize CER {label}",
-                                unit="pair", dynamic_ncols=True)))
-    if len(pairs) != count or file_identity(path) != (source_hash, count):
-        raise ValueError("CER source changed during tokenization")
+        responses = list(build(tqdm(f, total=count, desc=f"Tokenize SFT {label}",
+                                unit="response", dynamic_ncols=True)))
+    if len(responses) != count or file_identity(path) != (source_hash, count):
+        raise ValueError("SFT source changed during tokenization")
     if destination is not None:
         destination.parent.mkdir(parents=True, exist_ok=True)
-        with NamedTemporaryFile(dir=destination.parent, prefix=".cer-", suffix=".tmp",
+        with NamedTemporaryFile(dir=destination.parent, prefix=".sft-", suffix=".tmp",
                                 delete=False) as f:
             temporary = Path(f.name)
         try:
             with gzip.open(temporary, "wt", encoding="utf-8", compresslevel=1) as f:
                 f.write(json.dumps({"version": CACHE_VERSION, "count": count,
                                     "key": destination.name}) + "\n")
-                for pair in tqdm(pairs, desc=f"Save token cache {label}",
-                                 unit="pair", dynamic_ncols=True):
-                    f.write(json.dumps(pair, separators=(",", ":")) + "\n")
+                for response in tqdm(responses, desc=f"Save token cache {label}",
+                                 unit="response", dynamic_ncols=True):
+                    f.write(json.dumps(response, separators=(",", ":")) + "\n")
             os.replace(temporary, destination)
         finally:
             temporary.unlink(missing_ok=True)
-    return pairs, False
+    return responses, False
