@@ -1,0 +1,16 @@
+# Reuse the shared deployment registry; local service auto-start/reuse is unchanged.
+model: local-qwen3.5-9b
+model_overrides:
+  extra_body:
+    chat_template_kwargs:
+      enable_thinking: false
+workers: 4
+temperature: 0.0
+seed: 42
+max_completion_tokens: 4096
+format_attempts: 3
+datasets:
+  omnigaia: data/OmniGAIA/test_metadata.jsonl
+  mm_browsecomp: data/MM-BrowseComp/data/MMBrowseComp_400_decrypted.jsonl
+# Freeze and reuse this directory across methods and judge comparisons.
+reference_cache: workspace/process_eval/references
