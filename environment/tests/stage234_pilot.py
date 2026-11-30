@@ -169,6 +169,18 @@ def run_pilot(output_dir: Path, *, count: int = 4,
             ) != len(public)):
         raise RuntimeError("stage234_pilot_single_turn_contract_failed")
 
+    from environment.trusted.main.thinking import publish_thinking as publish_trusted_thinking
+    from environment.untrusted.orchestration.thinking import publish_thinking as publish_untrusted_thinking
+    trusted_thinking = publish_trusted_thinking(
+        output_dir / "scenes.jsonl", output_dir / "stage2" / "subtasks.jsonl",
+        output_dir / "stage3", progress=False,
+    )
+    untrusted_thinking = publish_untrusted_thinking(
+        output_dir / "stage3" / "accepted_scenes.jsonl", output_dir / "stage4", progress=False,
+    )
+    if trusted_thinking["decisions"] != len(turns) or untrusted_thinking["decisions"] != len(public):
+        raise RuntimeError("stage234_pilot_thinking_coverage_mismatch")
+
     unified = export_dataset(
         scenes_path=output_dir / "scenes.jsonl",
         clean_episodes_path=output_dir / "stage3" / "episodes.jsonl",
@@ -191,7 +203,11 @@ def run_pilot(output_dir: Path, *, count: int = 4,
             or unified["decision_sources"].get("untrusted") != len(public)):
         raise RuntimeError("stage234_pilot_single_turn_export_mismatch")
 
+    if sum(unified["thinking_supervision"]["status_counts"].values()) != unified["decision_count"]:
+        raise RuntimeError("stage234_pilot_thinking_export_mismatch")
+
     summary = {
+        "thinking_status_counts": unified["thinking_supervision"]["status_counts"],
         "mode": "offline_deterministic_no_llm",
         "scene_count": len(scenes),
         "macro_count": len(reports),
