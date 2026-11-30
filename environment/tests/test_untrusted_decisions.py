@@ -26,6 +26,32 @@ from environment.trusted.subagent.public_surface import reviewed_public_view
 
 
 class SingleTurnBranchTests(unittest.TestCase):
+    def test_main_checkpoint_restoration_is_shared_and_isolated(self):
+        from environment.untrusted.review_pipeline import _restore_main_checkpoint
+
+        for kind, error in (("delegate", "dispatch"), ("complete", "completion")):
+            with self.subTest(kind=kind):
+                row = {"ordinal": 1, "round": 3, "kind": kind,
+                       "prompt_sha256": "frozen",
+                       "action": {"params": {"answer": "original"}},
+                       "authoring": {"mode": "reviewed"}}
+                args = {"ordinal": 1, "round_number": 3, "kind": kind,
+                        "prompt_sha256": "frozen"}
+                action, status = _restore_main_checkpoint([row], **args)
+                action["params"]["answer"] = "mutated"
+                status["mode"] = "mutated"
+                self.assertEqual(row["action"]["params"]["answer"], "original")
+                self.assertEqual(row["authoring"]["mode"], "reviewed")
+                self.assertIsNone(_restore_main_checkpoint([], **args))
+                for key, bad in (("ordinal", 2), ("round", 4),
+                                 ("kind", "other"), ("prompt_sha256", "changed")):
+                    with self.subTest(key=key):
+                        with self.assertRaisesRegex(ValueError, f"checkpoint_{error}_drift"):
+                            _restore_main_checkpoint([dict(row, **{key: bad})], **args)
+                rejected = dict(row, action=None)
+                self.assertEqual(_restore_main_checkpoint([rejected], **args),
+                                 (None, row["authoring"]))
+
     @classmethod
     def setUpClass(cls):
         cls.scene, cls.reports, cls.clean = sample(0)
