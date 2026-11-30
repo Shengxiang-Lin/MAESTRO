@@ -2,7 +2,7 @@ import unittest
 
 from environment.data_export.supervision_quality import maximum_legal_width, summarize
 from environment.decision_supervision import task_progress
-from environment.tests.test_decision_supervision import fixture
+from environment.tests.supervision.test_decision_supervision import fixture
 
 
 class SupervisionQualityTests(unittest.TestCase):

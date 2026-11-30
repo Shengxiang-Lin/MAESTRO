@@ -35,7 +35,7 @@ class CurrentStagePipelineTests(unittest.TestCase):
         """All active Stage 1–4 API roles share the configured local backend."""
         from pathlib import Path
         import yaml
-        root = Path(__file__).resolve().parents[2]
+        root = Path(__file__).resolve().parents[3]
         configs = root / "environment/configs"
         endpoint = "http://127.0.0.1:8807/v1"
         model = "local-qwen3.5-9b"
@@ -67,7 +67,7 @@ class CurrentStagePipelineTests(unittest.TestCase):
         """Deleting old modules must not strand less frequently used consumers."""
         import ast
         from pathlib import Path
-        env = Path(__file__).resolve().parents[1]
+        env = Path(__file__).resolve().parents[2]
         prefix = "environment.generate_question."
         failures = []
         for file in env.rglob("*.py"):

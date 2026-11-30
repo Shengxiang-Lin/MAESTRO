@@ -101,7 +101,7 @@ class TaskContractTests(unittest.TestCase):
 
     def test_no_fallback_rejects_scene_and_publishes_no_partial_turns(self):
         from environment.tests.question_fixtures import current_scene
-        from environment.tests.test_main_turn_dataset import reviewed_rows
+        from environment.tests.trusted.main.test_main_turn_dataset import reviewed_rows
         from environment.trusted.main.trajectory_builder import build_episode
 
         class InvalidAuthor:
@@ -125,8 +125,8 @@ class TaskContractTests(unittest.TestCase):
 
     def test_completion_fallback_counts_as_failed_scene_in_strict_mode(self):
         from environment.tests.question_fixtures import current_scene
-        from environment.tests.test_main_turn_dataset import reviewed_rows
-        from environment.tests.test_main_task_authoring import (
+        from environment.tests.trusted.main.test_main_turn_dataset import reviewed_rows
+        from environment.tests.trusted.main.test_main_task_authoring import (
             TaskProseAuthor, PassingCritic,
         )
         from environment.trusted.main.trajectory_builder import build_episode

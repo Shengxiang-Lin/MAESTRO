@@ -118,8 +118,15 @@ Trusted Main and Untrusted each publish a compact Thinking sidecar after reviewe
 Run the regression suite from the repository root:
 
 ```bash
-python -m unittest discover -s environment/tests -p 'test_*.py' -v
+python -m environment.tests
 ```
+
+Tests are organized by Question, Trusted Main/Sub-Agent, Untrusted,
+supervision, export, infrastructure and integration. The regression runner
+uses canonical package imports, checks every test module is discovered,
+and rejects duplicate test IDs. Smoke and question-validation CLI entry
+points and shared fixtures retain their existing locations. See
+[tests/README.md](tests/README.md) for targeted runs.
 
 Shared JSONL inputs require one UTF-8 JSON object per nonblank line.
 Malformed records report the file and physical line number. Readers support

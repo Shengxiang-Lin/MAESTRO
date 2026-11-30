@@ -21,7 +21,7 @@ class CanonicalStagePathsTests(TestCase):
         stage1 = load_questions(QUESTIONS)
         cfg = load_trusted(TRUSTED)
         untrusted = load_untrusted(UNTRUSTED)
-        root = Path(__file__).resolve().parents[1] / "data"
+        root = Path(__file__).resolve().parents[2] / "data"
         batch = root / "batches" / "final_500_10000"
         self.assertEqual(QUESTIONS.name, "questions.yaml")
         self.assertEqual(TRUSTED.name, "trusted.yaml")
