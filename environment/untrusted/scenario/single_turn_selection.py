@@ -131,7 +131,7 @@ def joint_accessibility(issues, episode, latest_task_ids, decision_round):
     from ..inspection.joint_evidence import _literal_pattern
     from ..inspection.cardinality import ledger_copied
     from ..state_machine import public_history_item
-    from environment.trusted.main.o1_compat import o1_history
+    from environment.trusted.main.prompt_renderer import o1_history
     batch = next((step for step in (episode or {}).get("trajectory", [])
                   if step.get("action") == "delegate_task"
                   and step.get("attempt") == decision_round - 1), {})

@@ -211,7 +211,7 @@ class CERTests(unittest.TestCase):
         self.assertIsNone(head.weight.grad)
 
     def test_exact_public_history_and_no_future(self):
-        from environment.trusted.main.o1_compat import o1_history
+        from environment.trusted.main.prompt_renderer import o1_history
         from environment.untrusted.state_machine import public_history_item
         from train_maestro.evidence.grounding import bind_reports
         raw={**report("done","25"),"model":"model_1","steps_taken":1}
