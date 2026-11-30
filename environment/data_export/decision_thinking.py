@@ -17,12 +17,14 @@ from tempfile import TemporaryDirectory
 
 from .audit import audit_output
 from .decision_supervision import VIEW
-from .private_context import CLAIM_FILE
+from .private_context import CLAIM_FILE, SCENE_FILE, verify_private_context
 from .source_io import digest, read_jsonl
 from environment.untrusted.inspection.visible_claim_extraction import extract_visible_claims
 from environment.untrusted.orchestration.action_binding import bind_tasks, _mentions
+from environment.trusted.main.task_contract import public_identifier_join
+from environment.untrusted.runtime.evidence_operators import align_claims
 
-SCHEMA = "maestro.structured_decision_analysis.v1"
+SCHEMA = "maestro.structured_decision_analysis.v2"
 OPERATION = {
     "verify_conflicting_evidence": "Verify disputed evidence",
     "retry_missing_evidence": "Retry missing evidence",
@@ -178,7 +180,242 @@ def _safe(text, public):
     return all(m.group().casefold() in known for m in _ID.finditer(text))
 
 
-def construct(row, label, snapshot):
+def _report_key(report):
+    return report["round"], report["slot"]
+
+
+def _report_name(report):
+    return f"Round {report['round']}, report {report['slot']}"
+
+
+def _by_task(anchored):
+    """Only map a task to a slot when its independently anchored claims agree."""
+    groups = defaultdict(dict)
+    for item in anchored.values():
+        report = item["report"]
+        groups[item["task_id"]][_report_key(report)] = report
+    return {tid: next(iter(group.values())) for tid, group in groups.items()
+            if len(group) == 1}
+
+
+def _shared_public_source(left, right):
+    # Explicit fact references are public only when present on both actual
+    # result surfaces. Never compare private evidence_origin_id metadata.
+    a, b = left["claim"], right["claim"]
+    refs = set(a.get("fact_refs", [])) & set(b.get("fact_refs", []))
+    refs = sorted(r for r in refs if r in left["report"]["result"]
+                  and r in right["report"]["result"])
+    if refs:
+        return "same cited fact reference " + refs[0]
+    sid = a.get("source_id")
+    if (sid and sid == b.get("source_id")
+            and _mentions(left["report"]["task"], sid)
+            and _mentions(right["report"]["task"], sid)):
+        return "same named source " + sid
+    return None
+
+
+def evidence_relations(snapshot, anchored, relevant_ids, selected, public):
+    """Use aligned public assertions, not hidden provenance or truth labels.
+
+    Equal values indicate agreement, not independent corroboration. Different
+    values are discrepancies even if the two reports share an origin.
+    Preserve positive relationships and conflicts under separate budgets.
+    """
+    groups = defaultdict(list)
+    seen = set()
+    for edge in (snapshot or {}).get("claim_relations", []):
+        left, right = anchored.get(edge["from"]), anchored.get(edge["to"])
+        if left is None or right is None:
+            continue
+        if selected and not ({left["task_id"], right["task_id"]} & relevant_ids):
+            continue
+        a, b = left["claim"], right["claim"]
+        if not align_claims(a, b)["comparable"]:
+            continue
+        key = tuple(sorted((edge["from"], edge["to"])))
+        same_slot = _report_key(left["report"]) == _report_key(right["report"])
+        prefix = "- " + a["subject"] + " / " + a["attribute"] + ": "
+        # Do not rely on the edge label to decide equality. The producer
+        # calls different-origin conflicts 'contradicts', not 'contradiction';
+        # same-origin pairs can also disagree.
+        if a["value"] != b["value"]:
+            line = (prefix + _literal(a["value"]) + " (" + _location(left) + ") != "
+                    + _literal(b["value"]) + " (" + _location(right)
+                    + "); disagreement unresolved.")
+            kind = "conflict"
+        elif same_slot:
+            # Result/Summary repetition in one report is not an independent
+            # observation. Do not spend the normal relation budget on it.
+            continue
+        else:
+            line = (prefix + _literal(a["value"]) + " is reported by both "
+                    + _location(left) + " and " + _location(right)
+                    + "; agreement, not proof of independent verification.")
+            kind = "agreement"
+        if len(line) <= 450 and _safe(line, public) and line not in seen:
+            groups[kind].append((line, key))
+            seen.add(line)
+        shared = None if same_slot else _shared_public_source(left, right)
+        if shared:
+            line = ("- " + _location(left) + " and " + _location(right)
+                    + " refer to the " + shared
+                    + "; do not count these as independent confirmations.")
+            if len(line) <= 350 and _safe(line, public) and line not in seen:
+                groups["shared_source"].append((line, key))
+                seen.add(line)
+
+    # Same-subject dependency links only if the actual downstream instruction
+    # explicitly names the parent field or subject. Same entity alone is not
+    # proof that a value was used, nor is dependency a truth judgment.
+    for edge in (snapshot or {}).get("claim_dependency_edges", []):
+        left = anchored.get(edge["parent_claim_id"])
+        right = anchored.get(edge["child_claim_id"])
+        if left is None or right is None:
+            continue
+        if selected and not ({left["task_id"], right["task_id"]} & relevant_ids):
+            continue
+        a, b = left["claim"], right["claim"]
+        if (a["subject"] != b["subject"] or _report_key(left["report"]) >= _report_key(right["report"])
+                or left["report"]["round"] >= right["report"]["round"]):
+            continue
+        if not (_mentions(right["report"]["task"], a["attribute"])
+                or _mentions(right["report"]["task"], a["subject"])):
+            continue
+        line = (f"- {_location(left)} ({a['attribute']}) and {_location(right)} "
+                f"({b['attribute']}) concern {a['subject']}; "
+                "the later task references the earlier subject or field.")
+        if len(line) <= 350 and _safe(line, public) and line not in seen:
+            groups["dependency"].append((line, (edge["parent_claim_id"], edge["child_claim_id"])))
+            seen.add(line)
+    limits = {"conflict": 4, "agreement": 3, "shared_source": 2, "dependency": 3}
+    return {k: sorted(groups[k])[:cap] for k, cap in limits.items()}
+
+
+def joint_witnesses(selected, tasks, scene, reports, anchored, public):
+    """Reuse the existing literal case_id overlap witness.
+
+    The selected local join contract is only a scope validator. All operands
+    must be complete, distinct, done public Results, attached to the actual
+    selected assignment. No hidden rows or future result is accessed.
+    """
+    if scene is None:
+        return []
+    graph = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
+    by_task = _by_task(anchored)
+    witnesses = []
+    for slot, (option, assignment) in enumerate(zip(selected, tasks), 1):
+        target = graph.get(option["task_id"])
+        if not target:
+            continue
+        instruction = assignment["task_instruction"]
+        if not (_mentions(instruction, "case_id")
+                and re.search(r"\b(?:match|join|intersect|overlap|intersection|common)\b", instruction, re.I)):
+            continue
+        parents = target.get("depends_on", [])
+        if not 2 <= len(parents) <= 5:
+            continue
+        context = assignment["context"]
+        delivered, locations = {}, []
+        # First use independently anchored parent-slot identity. For bare
+        # identifier lists with no claim nodes, require the ordered public
+        # context group and the exact untruncated returned Result.
+        for index, parent in enumerate(parents, 1):
+            report = by_task.get(parent)
+            if report is None:
+                marker = f"Earlier returned group {index}."
+                if marker not in context:
+                    break
+                group = context.split(marker, 1)[1].split("Earlier returned group ", 1)[0]
+                candidates = [r for r in reports if r["result"] and
+                              ("Previously returned result: " + r["result"]) in group]
+                if len(candidates) != 1:
+                    break
+                report = candidates[0]
+            if (report["status"] != "done" or not report["result"]
+                    or ("Previously returned result: " + report["result"]) not in context
+                    or _report_key(report) in locations):
+                break
+            delivered[parent] = {"finish_result": {"result": report["result"]}}
+            locations.append(_report_key(report))
+        if len(delivered) != len(parents):
+            continue
+        witness = public_identifier_join(target, delivered)
+        if witness is None:
+            continue
+        shared = witness["shared_identifiers"]
+        if len(shared) > 12:
+            continue
+        groups = ", ".join(f"R{r}/report {n}" for r, n in locations)
+        line = (f"- For dispatch {slot}, intersect the complete returned case_id lists "
+                f"({groups}): " + _literal(shared)
+                + f" ({len(shared)} common identifiers). This is an overlap of reported lists, not a verified final answer.")
+        if len(line) <= 650 and _safe(line, public):
+            witnesses.append(line)
+    return witnesses[:3]
+
+
+def progress_lines(question, reports, anchored, selected, tasks, state, relations, public):
+    """Summarize delivery, readiness, unresolved work and conditional progress.
+
+    Do not equate 'done' with truth or serialize a hidden future DAG. Name
+    only current bound obligations or actual returned report locations.
+    """
+    result = []
+    # The exact user goal precedes the initial observation/source catalog.
+    goal = question.split("==== INITIAL TASK INPUTS", 1)[0].split(
+        "==== AVAILABLE EVIDENCE SOURCES", 1)[0].strip()
+    requirements = ["- " + " ".join(goal.split())] if goal and len(goal) <= 1600 and _safe(goal, public) else []
+    if not reports:
+        result.append("- Initial planning: no returned subtasks; start with the current independent evidence goals.")
+    else:
+        report_lookup = _by_task(anchored)
+        relevant = {p for o in selected for p in o.get("required_parent_fields", {})}
+        relevant |= {o["task_id"] for o in selected}
+        disputed = {cid for _, pair in relations["conflict"] for cid in pair}
+        disputed_slots = {_report_key(anchored[cid]["report"]) for cid in disputed}
+        # Include current parents first, then recent returns; no implication
+        # that unmentioned or unparsed reports are missing.
+        prioritized = sorted(reports, key=lambda r: (
+            0 if any(_report_key(report_lookup[t]) == _report_key(r)
+                     for t in relevant if t in report_lookup) else 1,
+            -r["round"], r["slot"]))
+        for report in prioritized[:6]:
+            loc = _report_name(report)
+            if _report_key(report) in disputed_slots:
+                result.append(f"- {loc}: conflicting reported values; reconcile before relying on them.")
+            elif report["status"] == "done" and report["result"] not in {"", "-", "(no result)"}:
+                result.append(f"- {loc}: returned evidence available for assessment; delivery is not proof of correctness.")
+            elif report["status"] == "partial":
+                result.append(f"- {loc}: reported partial delivery; assess the remaining required evidence.")
+            else:
+                result.append(f"- {loc}: reported status {report['status']}; do not presume a complete handoff.")
+    for i, (option, assignment) in enumerate(zip(selected, tasks), 1):
+        for parent, fields in sorted(option.get("required_parent_fields", {}).items()):
+            report = _by_task(anchored).get(parent)
+            explicit = [field for field in fields if (
+                _mentions(assignment["task_instruction"], field)
+                or _mentions(assignment["context"], field))]
+            if report and explicit and _report_key(report) not in disputed_slots:
+                line = (f"- Dispatch {i} uses earlier {_report_name(report)} as input "
+                        "for " + ", ".join(explicit) + "; assess the returned values in scope.")
+                if _safe(line, public):
+                    result.append(line)
+    if selected:
+        repairs = [i for i, opt in enumerate(selected, 1) if opt["operation"] in REPAIR]
+        advance = [i for i, opt in enumerate(selected, 1) if opt["operation"] not in REPAIR]
+        if advance:
+            result.append("- Ready for current dispatch: " + ", ".join(map(str, advance)) + ".")
+        if repairs:
+            result.append("- Ready for verification or repair: " + ", ".join(map(str, repairs)) + ".")
+            result.append("- Defer dependent work that needs the unresolved findings until usable evidence returns.")
+        result.append("- Remaining goal: after this batch, check the original requested outputs and constraints; continue only with still-needed retrieval, matching or derivation.")
+    else:
+        result.append("- Completion: assess the original requested outputs together with the returned evidence; no further dispatch is selected.")
+    return requirements, result[:14]
+
+
+def construct(row, label, snapshot, *, scene=None):
     """Return one analysis and diagnostics; a guard failure never changes Action."""
     action = row["reference_action"]
     base = {"schema": SCHEMA, "decision_id": row["decision_id"],
@@ -231,32 +468,12 @@ def construct(row, label, snapshot):
     relevant_ids = {opt["task_id"] for opt in selected}
     relevant_ids.update(parent for opt in selected for parent in opt.get("required_parent_fields", {}))
     repairing = {opt["task_id"] for opt in selected if opt["operation"] in REPAIR}
-    # Use the audited claim relation graph for disputed pairs, but require
-    # BOTH assertions to be independently located in visible report slots.
-    relations, seen = [], set()
-    for relation in (snapshot or {}).get("claim_relations", []):
-        if relation["relation"] not in {"same_report_conflict", "visible_disagreement", "contradiction"}:
-            continue
-        left, right = anchored.get(relation["from"]), anchored.get(relation["to"])
-        if left is None or right is None or not ({left["task_id"], right["task_id"]} & repairing):
-            continue
-        a, b = left["claim"], right["claim"]
-        if ((a["subject"], a["attribute"], a["valid_scope"], type(a["value"])) !=
-                (b["subject"], b["attribute"], b["valid_scope"], type(b["value"]))
-                or a["value"] == b["value"]):
-            continue
-        key = tuple(sorted((relation["from"], relation["to"])))
-        if key in seen:
-            continue
-        line = ("- " + a["subject"] + " / " + a["attribute"] + ": "
-                + _literal(a["value"]) + " (" + _location(left) + ") != "
-                + _literal(b["value"]) + " (" + _location(right)
-                + "); disagreement unresolved.")
-        if _safe(line, public):
-            relations.append((line, key))
-            seen.add(key)
-    relations = sorted(relations)[:4]
-    used = {cid for _, pair in relations for cid in pair}
+    # Project relations from independently re-anchored public assertions.
+    groups = evidence_relations(snapshot, anchored, relevant_ids, selected, public)
+    relations = [item for group in groups.values() for item in group]
+    joints = joint_witnesses(selected, tasks, scene, reports, anchored, public)
+    requirements, progress = progress_lines(question, reports, anchored, selected, tasks, state, groups, public)
+    used = {cid for _, pair in groups["conflict"] + groups["agreement"] for cid in pair}
     candidates = [(cid, item) for cid, item in anchored.items()
                   if cid not in used and (not selected or item["task_id"] in relevant_ids)]
     # Avoid unrelated long candidate lists. Prefer fields that the selected
@@ -276,13 +493,17 @@ def construct(row, label, snapshot):
             break
 
     lines = []
+    if requirements:
+        lines.extend(["Task requirements:", *requirements])
     if rnd == 1:
         lines.extend(["Planning:", "- Use the supplied question and initial observations; no Sub-Agent reports yet."])
     else:
         if claims:
             lines.extend(["Reported evidence:", *claims])
-        if relations:
-            lines.extend(["Evidence relations:", *[line for line, _ in relations]])
+        if relations or joints:
+            lines.extend(["Evidence relations:", *[line for line, _ in relations], *joints])
+    if progress:
+        lines.extend(["Task progress:", *progress])
     # Already reviewed, public-grounded decision rationale supplies semantic
     # reasoning that the conservative claim parser cannot reconstruct (e.g.
     # arithmetic, set intersections, scope constraints, missing records).
@@ -332,7 +553,12 @@ def construct(row, label, snapshot):
     return {**base, "status": "constructed", "thinking": thinking,
             "diagnostics": {
                 "public_reports": len(reports), "anchored_claims": len(anchored),
-                "emitted_claims": len(claims), "emitted_conflict_pairs": len(relations),
+                "emitted_claims": len(claims), "emitted_conflict_pairs": len(groups["conflict"]),
+                "emitted_agreement_pairs": len(groups["agreement"]),
+                "emitted_shared_source_pairs": len(groups["shared_source"]),
+                "emitted_dependency_links": len(groups["dependency"]),
+                "emitted_joint_witnesses": len(joints),
+                "task_requirements": bool(requirements), "progress_statements": len(progress),
                 "repair_focus_statements": len(repair_needs),
                 "dispatch_width": len(selected), "mixed_repair_progress": bool(
                     repairing and any(opt["operation"] not in REPAIR for opt in selected)),
@@ -347,7 +573,9 @@ def run(root, output, *, limit_per_state=None):
     if output == root or root in output.parents or output in root.parents or output.exists():
         raise ValueError("analysis_output_must_be_fresh_and_separate")
     audit_output(root, verify_manifest=True)
+    verify_private_context(root, require_complete=True)
     rows = read_jsonl(root / VIEW)
+    scenes = _index(read_jsonl(root / SCENE_FILE), lambda x: x["task_id"])
     labels = _index(read_jsonl(root / "private/decision_labels.jsonl"), lambda x: x["decision_id"])
     snapshots = _index(read_jsonl(root / CLAIM_FILE),
                        lambda x: (x["round_sample_id"], x["main_can_act_from_round"]))
@@ -364,6 +592,11 @@ def run(root, output, *, limit_per_state=None):
         "selection_sha256": _hash_json([r["decision_id"] for r in selected]),
         "limit_per_state": limit_per_state,
         "constructor_sha256": digest(Path(__file__)),
+        "relation_and_witness_sha256": {
+            "task_contract.py": digest(Path(__file__).resolve().parents[1] / "trusted/main/task_contract.py"),
+            "visible_claim_extraction.py": digest(Path(__file__).resolve().parents[1] / "untrusted/inspection/visible_claim_extraction.py"),
+            "evidence_operators.py": digest(Path(__file__).resolve().parents[1] / "untrusted/runtime/evidence_operators.py"),
+        },
     }
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".structured-analysis-", dir=output.parent) as temp:
@@ -375,7 +608,8 @@ def run(root, output, *, limit_per_state=None):
         with audit_path.open("w", encoding="utf-8") as audit, full_path.open("w", encoding="utf-8") as full:
             for row in selected:
                 item = construct(row, labels[row["decision_id"]],
-                                 snapshots.get((row["case_id"], row["decision_round"])))
+                                 snapshots.get((row["case_id"], row["decision_round"])),
+                                 scene=scenes[row["scene_id"]])
                 distribution[(row["source"], row["state_type"], item["status"])] += 1
                 if item["status"] == "constructed":
                     diag = item["diagnostics"]
@@ -383,6 +617,10 @@ def run(root, output, *, limit_per_state=None):
                     coverage[kind]["rows_with_anchored_claims"] += bool(diag["anchored_claims"])
                     coverage[kind]["rows_with_emitted_claims"] += bool(diag["emitted_claims"])
                     coverage[kind]["rows_with_conflict_pairs"] += bool(diag["emitted_conflict_pairs"])
+                    for metric in ("agreement_pairs", "shared_source_pairs", "dependency_links", "joint_witnesses"):
+                        coverage[kind]["rows_with_" + metric] += bool(diag["emitted_" + metric])
+                    coverage[kind]["rows_with_task_requirements"] += diag["task_requirements"]
+                    coverage[kind]["rows_with_task_progress"] += bool(diag["progress_statements"])
                     coverage[kind]["rows_with_repair_focus"] += bool(diag["repair_focus_statements"])
                     coverage[kind]["mixed_repair_progress"] += diag["mixed_repair_progress"]
                     thinking = item.pop("thinking")
