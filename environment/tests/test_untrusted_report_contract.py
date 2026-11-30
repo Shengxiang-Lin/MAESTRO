@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from environment.generate_question.execution.program_ir import Relation
-from environment.tests.stage4_fixtures import sample
+from environment.tests.untrusted_fixtures import sample
 from environment.untrusted.reporting.surface import (
     sanitize_public_prose, sanitize_public_report,
 )
@@ -306,7 +306,7 @@ class LanguageExceptionTests(unittest.TestCase):
             with patch.object(
                 runner, "author_branch_main",
                 side_effect=ValueError(
-                    "stage4c_dispatch_o1_contract_invalid:internal_teacher_language"
+                    "untrusted_main_dispatch_o1_contract_invalid:internal_teacher_language"
                 ),
             ):
                 summary = runner.generate_turns(
@@ -343,7 +343,7 @@ class LanguageExceptionTests(unittest.TestCase):
             )
             self.assertEqual(
                 stage4c["private_audit"]["language_exception"]["phase"],
-                "stage4c",
+                "main_review",
             )
             self.assertGreater(
                 len(stage4c["private_audit"]["subagent_report_reviews"]), 0
@@ -642,7 +642,7 @@ class StructuredFactSpineTests(unittest.TestCase):
             ),
         )
 
-    def test_natural_stage2_ids_do_not_infer_hidden_or_negated_claims(self):
+    def test_natural_subagent_ids_do_not_infer_hidden_or_negated_claims(self):
         from environment.untrusted.inspection.visible_claim_extraction import (
             extract_visible_claims,
         )

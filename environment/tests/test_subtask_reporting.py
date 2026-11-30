@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from environment.streaming import StreamingError
 
-from environment.tests.current_stage1 import current_scene
+from environment.tests.question_fixtures import current_scene
 from environment.trusted.config import DEFAULT_CONFIG, load_config
 from environment.trusted.subagent.realize import realize_scene
 from environment.trusted.subagent.naturalize import naturalize_subtasks
@@ -135,7 +135,7 @@ class StageLocalScopeRegressions(unittest.TestCase):
         }
 
     def test_join_must_not_pretend_inactive_rows_are_filtered(self):
-        from environment.trusted.subagent.reporting import _stage_scope_issues
+        from environment.trusted.subagent.reporting import _macro_scope_issues
         contract = self._contract(
             [{"entry_label": "Entry-03", "active": False,
               "measured_value": 58, "group_id": "Collection group D"},
@@ -145,18 +145,18 @@ class StageLocalScopeRegressions(unittest.TestCase):
             ["entry_label", "active", "measured_value", "group_id"],
             parents=["work_register_rows", "work_codebook_rows"],
         )
-        self.assertEqual(_stage_scope_issues(
+        self.assertEqual(_macro_scope_issues(
             "Joined register and codebook candidates, preserving both "
             "active and inactive entries for subsequent checks.", contract), [])
         self.assertIn(
             "claims_all_active_with_inactive_rows",
-            _stage_scope_issues(
+            _macro_scope_issues(
                 "The join confirmed all retrieved rows are active.", contract,
             ),
         )
 
     def test_annotation_join_cannot_claim_register_disagreement(self):
-        from environment.trusted.subagent.reporting import _stage_scope_issues
+        from environment.trusted.subagent.reporting import _macro_scope_issues
         contract = self._contract(
             [{"route_code": "R-01", "observed_status": True}],
             ["join"], ["route_code", "observed_status"],
@@ -164,20 +164,20 @@ class StageLocalScopeRegressions(unittest.TestCase):
         contract["available_provenance_sources"] = ["annotations", "glossary"]
         self.assertIn(
             "claims_comparison_without_register_evidence",
-            _stage_scope_issues(
+            _macro_scope_issues(
                 "The result contains four rows where the observed status differs "
                 "from the master register.", contract,
             ),
         )
         self.assertEqual(
-            _stage_scope_issues(
+            _macro_scope_issues(
                 "I aligned the codes with the observed group statuses for the "
                 "next comparison.", contract,
             ), [],
         )
 
     def test_glossary_scan_does_not_approve_or_filter(self):
-        from environment.trusted.subagent.reporting import _stage_scope_issues
+        from environment.trusted.subagent.reporting import _macro_scope_issues
         contract = self._contract(
             [{"route_code": "R-01", "group_id": "Collection group A"}],
             ["scan"], ["route_code", "group_id"],
@@ -193,9 +193,9 @@ class StageLocalScopeRegressions(unittest.TestCase):
              "scan_claims_unchecked_clearance"),
         ):
             with self.subTest(summary=summary):
-                self.assertIn(name, _stage_scope_issues(summary, contract))
+                self.assertIn(name, _macro_scope_issues(summary, contract))
         self.assertEqual(
-            _stage_scope_issues(
+            _macro_scope_issues(
                 "Read the glossary and returned its route-to-group mappings. "
                 "Approval and clearance still need separate checks.", contract
             ),
@@ -204,7 +204,7 @@ class StageLocalScopeRegressions(unittest.TestCase):
 
     def test_scan_can_truthfully_say_filtering_was_not_performed(self):
         from environment.trusted.subagent.reporting import (
-            _scan_claims_completed_filter, _stage_scope_issues,
+            _scan_claims_completed_filter, _macro_scope_issues,
         )
         contract = self._contract(
             [{"group_id": "Collection group C", "minimum_required": 68},
@@ -227,12 +227,12 @@ class StageLocalScopeRegressions(unittest.TestCase):
                 self.assertFalse(_scan_claims_completed_filter(summary))
                 self.assertNotIn(
                     "scan_claims_unexecuted_filter",
-                    _stage_scope_issues(summary, contract),
+                    _macro_scope_issues(summary, contract),
                 )
 
     def test_scan_still_rejects_positive_unexecuted_filter_claim(self):
         from environment.trusted.subagent.reporting import (
-            _scan_claims_completed_filter, _stage_scope_issues,
+            _scan_claims_completed_filter, _macro_scope_issues,
         )
         contract = self._contract(
             [{"group_id": "Collection group C", "minimum_required": 68}],
@@ -250,11 +250,11 @@ class StageLocalScopeRegressions(unittest.TestCase):
                 self.assertTrue(_scan_claims_completed_filter(summary))
                 self.assertIn(
                     "scan_claims_unexecuted_filter",
-                    _stage_scope_issues(summary, contract),
+                    _macro_scope_issues(summary, contract),
                 )
 
     def test_intermediate_join_does_not_claim_unexecuted_time_check(self):
-        from environment.trusted.subagent.reporting import _stage_scope_issues
+        from environment.trusted.subagent.reporting import _macro_scope_issues
         contract = self._contract(
             [{"entry_label": "Entry-02", "event_step": 68,
               "group_id": "Collection group B"}],
@@ -263,14 +263,14 @@ class StageLocalScopeRegressions(unittest.TestCase):
         )
         self.assertIn(
             "claims_unexecuted_temporal_verification",
-            _stage_scope_issues(
+            _macro_scope_issues(
                 "The mapped records were verified against event step "
                 "constraints and satisfy the session matching rules.",
                 contract,
             ),
         )
         self.assertEqual(
-            _stage_scope_issues(
+            _macro_scope_issues(
                 "Joined the codebook and register by route code, "
                 "producing one mapped candidate for the next time-window check.",
                 contract,
@@ -363,7 +363,7 @@ class ActiveStatusPrecisionRegressions(unittest.TestCase):
     """Examples sampled from 42 false-positive 'all...active' rejections."""
 
     def test_scan_field_descriptions_are_not_all_active_assertions(self):
-        from environment.trusted.subagent.reporting import _stage_scope_issues
+        from environment.trusted.subagent.reporting import _macro_scope_issues
         contract = {
             "exact_oracle_answer": [
                 {"entry_label": "Entry-03", "active": False},
@@ -391,11 +391,11 @@ class ActiveStatusPrecisionRegressions(unittest.TestCase):
             with self.subTest(description=description):
                 self.assertNotIn(
                     "claims_all_active_with_inactive_rows",
-                    _stage_scope_issues(description, contract),
+                    _macro_scope_issues(description, contract),
                 )
 
     def test_explicit_claim_all_records_active_is_still_rejected(self):
-        from environment.trusted.subagent.reporting import _stage_scope_issues
+        from environment.trusted.subagent.reporting import _macro_scope_issues
         contract = {
             "exact_oracle_answer": [
                 {"entry_label": "Entry-03", "active": False},
@@ -420,7 +420,7 @@ class ActiveStatusPrecisionRegressions(unittest.TestCase):
             with self.subTest(description=description):
                 self.assertIn(
                     "claims_all_active_with_inactive_rows",
-                    _stage_scope_issues(description, contract),
+                    _macro_scope_issues(description, contract),
                 )
 
 
@@ -671,7 +671,7 @@ class ReportingUnitTests(unittest.TestCase):
                               status["failures"][0]["errors"])
                 self.assertEqual(len(critic.calls), 0)
 
-    def test_stage2_operator_style_report_is_normalized_before_review(self):
+    def test_subagent_operator_style_report_is_normalized_before_review(self):
         """Real local-Qwen failure: natural findings mixed with SQL-like verbs."""
         record = realize_scene(scene(42, "medium"))["macro_tasks"][0]
 
@@ -714,7 +714,7 @@ class ReportingUnitTests(unittest.TestCase):
         self.assertEqual(len(critic.calls), 1)
 
     def test_report_style_rewrite_preserves_claims_and_unsafe_markers(self):
-        from environment.trusted.subagent.stage_local_claims import (
+        from environment.trusted.subagent.macro_claim_scope import (
             normalize_report_language,
         )
         original = (
@@ -1124,7 +1124,7 @@ class ReportingUnitTests(unittest.TestCase):
         self.assertEqual(reviewed["finish_result"]["result"], str(numeric))
         self.assertEqual(reviewed["answer"], record["answer"])
 
-    def test_task_plan_preserves_stage1_observation_descriptions(self):
+    def test_task_plan_preserves_question_observation_descriptions(self):
         source_scene = scene(0, "medium")
         source = source_scene["world"]["sources"]
         self.assertTrue(any(
@@ -1199,8 +1199,8 @@ class ReportingUnitTests(unittest.TestCase):
         )
 
     def test_pending_source_disagreement_check_is_not_a_positive_claim(self):
-        from environment.trusted.subagent.stage_local_claims import (
-            stage_local_claim_issues,
+        from environment.trusted.subagent.macro_claim_scope import (
+            macro_claim_issues,
         )
         contract = {"reported_year_disagreement_established": False}
         negative = (
@@ -1208,11 +1208,11 @@ class ReportingUnitTests(unittest.TestCase):
             "comparison, or source-disagreement checks were not completed."
         )
         self.assertEqual(
-            stage_local_claim_issues(negative, contract), []
+            macro_claim_issues(negative, contract), []
         )
         self.assertIn(
             "claims_unverified_independent_report_disagreement",
-            stage_local_claim_issues(
+            macro_claim_issues(
                 "The two report sources have a confirmed disagreement.",
                 contract,
             ),
@@ -1274,7 +1274,7 @@ class ReportingUnitTests(unittest.TestCase):
             for issue in _guard(invented, contract)
         ))
 
-    def test_clean_stage2_success_language_is_allowed_but_tool_fiction_is_not(self):
+    def test_clean_subagent_success_language_is_allowed_but_tool_fiction_is_not(self):
         """Real O1 traces use positive self-assessment without needing a template."""
         from environment.trusted.subagent.reporting import (
             _guard, _teacher_contract, _o1_answer_requirements,
@@ -1334,7 +1334,7 @@ class ReportingUnitTests(unittest.TestCase):
         self.assertIn("Do not fail a report merely",
                       SUBAGENT_REPORT_CRITIC_SYSTEM)
 
-    def test_stage3_receives_o1_answer_and_trace(self):
+    def test_trusted_receives_o1_answer_and_trace(self):
         from environment.trusted.main.trajectory_builder import _main_report
         record = realize_scene(scene(0, "medium"))["macro_tasks"][0]
         class GroundedAuthor:

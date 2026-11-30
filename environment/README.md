@@ -78,11 +78,10 @@ Both trusted internal steps retain their independent Author/Critic logs.
 Do not resume old code-signature journals after this refactor; use a fresh
 output directory.
 
-The canonical data exporter writes `views/decision_pairs.jsonl` and compact
-supervision metadata. Source subsets are filters on `decisions.jsonl`. Stable
-historical internal decision IDs and pair-field identifiers are unchanged
-for existing training adapters; output paths use functional names. Training/evaluation
-splits must be disjoint by Scene.
+The canonical exporter writes a compact pair index and supervision metadata.
+Decision IDs use `trusted:` and `untrusted:`; pair fields use
+`trusted_decision_id` and `untrusted_decision_id`. Source subsets are filters
+on decisions.jsonl. Training/evaluation splits must be disjoint by Scene.
 
 The unified exporter requires the matching accepted Trusted Scene bank and reviewed
 Sub-Agent reports, publishes private claim/evidence products in one pass, and
@@ -105,17 +104,23 @@ run manifest; use a fresh output directory when changing it. Canonical
 unified export and Thinking construction continue to verify the required
 files. Use `python -m environment.data_export.supervision_quality` for
 read-only supervision statistics; the temporary Pilot retry CLI is retired.
-Schema and manifest versions remain intentional compatibility contracts.
+Only the current dataset contract is supported. Use a fresh batch root.
 
 ## Stage-owned Thinking supervision
 
 Trusted Main and Untrusted each publish a compact Thinking sidecar after reviewed decisions. Unified Export joins them by decision ID and verifies exact prompt/action hashes. Stage 1/Stage 2 sample selection belongs in train_maestro. The 10,000 target is a reviewed next-decision budget, not guaranteed yield; inspect the published gap and scenario coverage before training.
 
-## Offline maintenance
+## Validation
 
-`environment/maintenance/` contains explicit legacy-bank maintenance tools:
-reference-bank combination, exact prompt inspection, and archived Thinking.
-They are not canonical generation stages, are not called by the three YAML
-workflows, and must not overwrite frozen source data. For retired module paths,
-use the matching historical Git revision. New batches construct Thinking within
-Trusted and Untrusted and do not need these maintenance tools.
+Use the current, read-only quality tools:
+
+```bash
+ROOT=environment/data/batches/final_500_10000
+python -m environment.maintenance.audit_supervision --input-dir "$ROOT/unified"
+python -m environment.maintenance.validate_batch --batch-dir "$ROOT" --questions 500 --target 10000
+```
+
+The Environment has exactly three generation stages. Unified Export and
+validation are not additional stages. Previous data formats and generation
+checkpoints are not supported; preserve them separately and regenerate in a
+fresh directory. Code symbols and serialized identifiers use functional names.

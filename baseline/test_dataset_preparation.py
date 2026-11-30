@@ -44,8 +44,8 @@ def fixture(root: Path):
             "params": {"answer": scene},
         }
         decisions.append({
-            "schema": "maestro.main_decision.v1",
-            "decision_id": "stage3:" + scene,
+            "schema": "maestro.orchestration_decision",
+            "decision_id": "trusted:" + scene,
             "case_id": "clean:" + scene,
             "scene_id": scene,
             "source": "clean",
@@ -69,7 +69,7 @@ def fixture(root: Path):
         })
     decisions.append({
         **deepcopy(decisions[0]),
-        "decision_id": "stage4:scene-00:1",
+        "decision_id": "untrusted:scene-00:1",
         "case_id": "fault:scene-00:1",
         "source": "untrusted",
         "decision_round": 2,
@@ -81,7 +81,7 @@ def fixture(root: Path):
     })
     decisions.append({
         **deepcopy(decisions[0]),
-        "decision_id": "stage4:scene-00:2",
+        "decision_id": "untrusted:scene-00:2",
         "case_id": "fault:scene-00:2",
         "source": "untrusted",
         "decision_round": 2,
@@ -92,7 +92,7 @@ def fixture(root: Path):
     })
     for row in decisions:
         teachers.append({
-            "schema": "maestro.decision_teacher.v1",
+            "schema": "maestro.decision_teacher",
             "decision_id": row["decision_id"],
             "scene_id": row["scene_id"],
             "case_id": row["case_id"],
@@ -111,7 +111,7 @@ def fixture(root: Path):
             for row in rows
         ), encoding="utf-8")
     manifest = {
-        "schema": "maestro.dataset.v1",
+        "schema": "maestro.orchestration_dataset",
         "base_file_sha256": {
             name: digest(source / name) for name in files
         },

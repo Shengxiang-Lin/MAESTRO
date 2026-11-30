@@ -20,7 +20,7 @@ from environment.untrusted.runtime.evidence_planning import (
     evidence_assignment, evidence_request,
 )
 from environment.untrusted.review_pipeline import _visibility_issues
-from environment.tests.test_stage4_claim_guards import PublicVerificationFocusTests
+from environment.tests.test_claim_guards import PublicVerificationFocusTests
 
 
 def handoff(rows, *, summary="Completed the evidence retrieval.", refs=True):

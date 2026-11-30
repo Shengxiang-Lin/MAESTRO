@@ -10,7 +10,7 @@ from environment.supervision.thinking import _index
 def publish_thinking(scenes_path, output_dir, *, progress=True):
     root = Path(output_dir)
     turns_path = root / "main_turns.jsonl"
-    settings = settings_for(turns_path, scenes_path, "stage4")
+    settings = settings_for(turns_path, scenes_path, "untrusted")
     turns = read_jsonl(turns_path)
     scene_ids = {t["task_id"] for t in turns}
     scenes = {s["task_id"]: s for s in read_jsonl(scenes_path) if s["task_id"] in scene_ids}
@@ -19,6 +19,6 @@ def publish_thinking(scenes_path, output_dir, *, progress=True):
     states = {key: row["state"] for key, row in _index(
         state_rows, lambda x: (x["round_sample_id"], x["decision_round"])).items()}
     snapshots = read_jsonl(root / "private/claim_state_supervision.jsonl")
-    decisions, labels = _build_decisions([("stage4", turns, settings)], scenes, set(episodes), states)
+    decisions, labels = _build_decisions([("untrusted", turns, settings)], scenes, set(episodes), states)
     return publish_stage(root, decisions, labels, snapshots, list(scenes.values()),
                          source="untrusted", progress=progress)

@@ -39,7 +39,7 @@ def _intent_reference_question(spec: dict) -> str:
         plan = spec["macro_plan"]
         goal = plan["goal"]["semantic"]
         topic = spec["scenario"]["topic"]
-        if plan.get("question_surface_policy") == "macro_goal_reference_card_v2":
+        if plan.get("question_surface_policy") == "macro_goal_reference_card":
             # User intent comes from the Task Plan's semantic Goal and
             # eligibility rule. Target-specific features belong to the
             # provided reference material, NOT the user question.
@@ -141,7 +141,7 @@ def _intent_reference_question(spec: dict) -> str:
             f"following identifying clues: {clues}. {instruction} "
             f"{goal['question']}"
         )
-    raise ValueError("unsupported_stage1_reasoning_pattern")
+    raise ValueError("unsupported_question_reasoning_pattern")
 
 
 AUTHOR_SYSTEM = """You write ONE realistic natural-language user question from a
@@ -425,7 +425,7 @@ def guard_question(question: str, spec: dict,
             q, flags=re.I,
         ):
             errors.append("task_plan_meta_fiction_framing")
-        compact = plan.get("question_surface_policy") == "macro_goal_reference_card_v2"
+        compact = plan.get("question_surface_policy") == "macro_goal_reference_card"
         if compact:
             if not _supplied_reference_pointer(q):
                 errors.append("task_plan_reference_material_not_identified")
@@ -536,7 +536,7 @@ def naturalize_one(spec: dict, *, author, critic, max_revisions: int = 2,
     compact_task_plan = (
         spec.get("reasoning_pattern") == "task_plan"
         and spec["macro_plan"].get("question_surface_policy")
-        == "macro_goal_reference_card_v2"
+        == "macro_goal_reference_card"
     )
     instruction = {
         "intent": intent_contract(spec),
@@ -600,7 +600,7 @@ def naturalize_one(spec: dict, *, author, critic, max_revisions: int = 2,
                 }] if (
                     spec.get("reasoning_pattern") == "task_plan" and
                     spec["macro_plan"].get("question_surface_policy") ==
-                        "macro_goal_reference_card_v2"
+                        "macro_goal_reference_card"
                 ) else [
                     {"title": source["title"],
                      "modality": source["modality"],
@@ -757,14 +757,13 @@ def naturalize_one(spec: dict, *, author, critic, max_revisions: int = 2,
         }, ensure_ascii=False)
         try:
             from environment.generate_question.authoring.prompt_templates import (
-                QUESTION_AUTHOR, QUESTION_CRITIC, QUESTION_AUTHOR_SINGLE_SLOT,
+                QUESTION_AUTHOR_SINGLE_SLOT,
                 TASK_PLAN_QUESTION_AUTHOR, TASK_PLAN_QUESTION_CRITIC,
             )
-            v2 = spec.get("reasoning_pattern") == "macro_first_v2"
             system_prompt = (
                 TASK_PLAN_QUESTION_AUTHOR if compact_task_plan
                 else QUESTION_AUTHOR_SINGLE_SLOT if spec.get("scene_realism_version")
-                else QUESTION_AUTHOR if v2 else AUTHOR_SYSTEM
+                else AUTHOR_SYSTEM
             )
             candidate = author.complete_json(system_prompt, user_text)
             raw = candidate.get("question")
@@ -792,7 +791,7 @@ def naturalize_one(spec: dict, *, author, critic, max_revisions: int = 2,
                 continue
             critic_prompt = (
                 TASK_PLAN_QUESTION_CRITIC if compact_task_plan
-                else QUESTION_CRITIC if v2 else CRITIC_SYSTEM
+                else CRITIC_SYSTEM
             )
             if compact_task_plan:
                 # The Critic needs answer/constraint semantics, not a

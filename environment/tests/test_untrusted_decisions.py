@@ -18,7 +18,7 @@ from environment.untrusted.review_pipeline import (
 from environment.untrusted.scenario.single_turn_selection import (
     select_single_turn_candidates, coordination_pattern, evidence_relation,
 )
-from environment.tests.stage4_fixtures import sample
+from environment.tests.untrusted_fixtures import sample
 from environment.trusted.main.trajectory_builder import (
     build_episode, clean_reference_identity, _strict_reports,
 )
@@ -68,7 +68,7 @@ class SingleTurnBranchTests(unittest.TestCase):
             clean_reference_identity(changed_scene, raw), identity,
         )
         invalid = {**clean, "clean_reference_id": "clean-invalid"}
-        with self.assertRaisesRegex(ValueError, "stage4_clean_reference_fingerprint_mismatch"):
+        with self.assertRaisesRegex(ValueError, "untrusted_clean_reference_fingerprint_mismatch"):
             build_faulted_decision(self.scene, reports, invalid, branch_round=2,
                          faults=[Fault(task, "missing")])
 
@@ -121,7 +121,7 @@ class SingleTurnBranchTests(unittest.TestCase):
             self.scene, self.reports, self.clean, branch_round=3,
             faults=[Fault(target, "missing")],
         )
-        self.assertTrue(audit["stage3_prior_history_preserved"])
+        self.assertTrue(audit["trusted_prior_history_preserved"])
         assert episode["trajectory"]
         original = self.clean["trajectory"][0]
         previous = episode["trajectory"][0]
@@ -145,9 +145,9 @@ class SingleTurnBranchTests(unittest.TestCase):
         self.assertFalse(trusted_scope_conflict(assignment,report))
 
     def test_cardinality_native_replay_and_publication(self):
-        # Build a genuine current Stage-1 scene with a scalar count goal,
+        # Build a genuine current Question scene with a scalar count goal,
         # then use the audited public ledger/assignment surface.
-        from environment.tests.current_stage1 import current_scene
+        from environment.tests.question_fixtures import current_scene
         from environment.trusted.subagent.realize import realize_scene
         from environment.untrusted.inspection.cardinality import cardinality_contract
         from environment.untrusted.scenario.observable_scenarios import (
@@ -212,7 +212,7 @@ class SingleTurnBranchTests(unittest.TestCase):
         for original, observed in zip(clean["trajectory"][:wave],final["trajectory"][:wave]):
             self.assertEqual(original,observed)
 
-    def test_stage4b_c_publish_one_turn_without_terminal_gold_recovery(self):
+    def test_untrusted_feedback_c_publish_one_turn_without_terminal_gold_recovery(self):
         task = self.scene["macro_graph"]["reference_waves"][0][0]
         episode, _, audit = build_faulted_decision(
             self.scene, self.reports, self.clean, branch_round=2,
@@ -271,10 +271,10 @@ class SingleTurnBranchTests(unittest.TestCase):
             self.assertEqual(summary["published_episodes"],
                              summary["single_turn_accepted"])
             self.assertEqual(summary[
-                "published_single_turn_stage3_prior_history"
+                "published_single_turn_trusted_prior_history"
             ], {"preserved": summary["single_turn_accepted"]})
             self.assertEqual(
-                sum(summary["published_single_turn_evidence_relations_4a"].values()),
+                sum(summary["published_single_turn_evidence_relations"].values()),
                 summary["single_turn_accepted"],
             )
             self.assertEqual(

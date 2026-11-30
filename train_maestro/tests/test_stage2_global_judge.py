@@ -402,7 +402,7 @@ class GlobalContextTests(unittest.TestCase):
             b.write_text(json.dumps(claim) + "\n")
             selected = row()
             info = json.loads(selected["extra_info_json"])
-            sid = "stage3:scene_A-round-03"
+            sid = "trusted:scene_A-round-03"
             info.update(sample_id=sid, step_index=3, scene_id="scene_A",
                         case_id="clean:scene_A")
             selected["extra_info_json"] = json.dumps(info)
@@ -412,7 +412,7 @@ class GlobalContextTests(unittest.TestCase):
             )
             self.assertEqual(summary["with_observed_evidence"], 1)
             self.assertEqual(contexts[sid]["decision_round"], 3)
-            first = "stage3:scene_A-round-01"
+            first = "trusted:scene_A-round-01"
             info.update(sample_id=first, step_index=1)
             selected["extra_info_json"] = json.dumps(info)
             contexts, summary = load_global_contexts(
@@ -542,7 +542,7 @@ class GlobalJudgeTests(unittest.TestCase):
                                 }]}})
         outputs = fn(
             completions=[candidate, "not JSON"],
-            data_source=["maestro_stage4"]*2, ground_truth=["PRIVATE GOLD"]*2,
+            data_source=["maestro_untrusted"]*2, ground_truth=["PRIVATE GOLD"]*2,
             extra_info_json=[row()["extra_info_json"]]*2,
         )
         self.assertEqual(outputs, [.62, -1])

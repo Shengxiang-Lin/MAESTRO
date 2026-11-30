@@ -1,4 +1,4 @@
-"""Small reproducible Stage-2/3/4 pairing pilot (no LLM endpoint).
+"""Small reproducible Trusted/Untrusted pairing pilot (no LLM endpoint).
 
 Uses synthetic Task Plan fixtures, the real Macro Oracle and public Finish
 Results. Stage 3 and Stage 4 use deterministic template-language mode so
@@ -12,7 +12,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 
-from environment.tests.current_stage1 import current_scene
+from environment.tests.question_fixtures import current_scene
 from environment.trusted.subagent.realize import realize_scene
 from environment.trusted.subagent.reporting import code_owned_result
 from environment.trusted.main.trajectory_builder import build_episode
@@ -46,9 +46,9 @@ def _read_jsonl(path: Path) -> list[dict]:
 def run_pilot(output_dir: Path, *, count: int = 4,
               feedback_rounds: int = 2) -> dict:
     if count not in range(1, len(CASES) + 1):
-        raise ValueError("stage234_pilot_scene_count_out_of_range")
+        raise ValueError("orchestration_smoke_scene_count_out_of_range")
     if feedback_rounds not in range(1, 5):
-        raise ValueError("stage234_pilot_round_cap_out_of_range")
+        raise ValueError("orchestration_smoke_round_cap_out_of_range")
     output_dir.mkdir(parents=True, exist_ok=True)
     scenes, reports, episodes, turns = [], [], [], []
     workload = []
@@ -77,7 +77,7 @@ def run_pilot(output_dir: Path, *, count: int = 4,
             scene, current_reports, freeze_dispatch=True, max_attempts=16,
         )
         if clean is None or status.get("status") != "accepted":
-            raise RuntimeError("stage234_pilot_clean_rejected:" + repr(status))
+            raise RuntimeError("orchestration_smoke_clean_rejected:" + repr(status))
         scenes.append(scene)
         reports.extend(current_reports)
         episodes.append(clean)
@@ -94,20 +94,20 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         })
 
     _write_jsonl(output_dir / "scenes.jsonl", scenes)
-    _write_jsonl(output_dir / "stage2" / "subtasks.jsonl", reports)
-    _write_jsonl(output_dir / "stage3" / "episodes.jsonl", episodes)
-    _write_jsonl(output_dir / "stage3" / "main_turns.jsonl", turns)
-    _write_jsonl(output_dir / "stage3" / "accepted_scenes.jsonl", scenes)
+    _write_jsonl(output_dir / "trusted" / "subagent" / "subtasks.jsonl", reports)
+    _write_jsonl(output_dir / "trusted" / "main" / "episodes.jsonl", episodes)
+    _write_jsonl(output_dir / "trusted" / "main" / "main_turns.jsonl", turns)
+    _write_jsonl(output_dir / "trusted" / "main" / "accepted_scenes.jsonl", scenes)
     # These frozen offline fixtures are generated directly through
-    # build_episode rather than the Stage-3 CLI. Supply the matching
+    # build_episode rather than the Trusted Main CLI. Supply the matching
     # source manifest required by the canonical exporter, including
     # its scene digest and exact O1 prompt settings.
-    (output_dir / "stage3" / "manifest.json").write_text(
+    (output_dir / "trusted" / "main" / "manifest.json").write_text(
         json.dumps({
             "scenes_sha256": digest(output_dir / "scenes.jsonl"),
             "code_sha256": {
-                "o1_compat.py": digest(Path(__file__).resolve().parents[1]
-                                       / "trusted/main/o1_compat.py"),
+                "prompt_renderer.py": digest(Path(__file__).resolve().parents[1]
+                                       / "trusted/main/prompt_renderer.py"),
             },
             "max_attempts": 16,
             "sub_model": "qwen3-8b",
@@ -116,11 +116,11 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         encoding="utf-8",
     )
 
-    stage4 = generate_turns(
-        scenes_path=output_dir / "stage3" / "accepted_scenes.jsonl",
-        reports_path=output_dir / "stage2" / "subtasks.jsonl",
-        clean_episodes_path=output_dir / "stage3" / "episodes.jsonl",
-        output_dir=output_dir / "stage4",
+    untrusted = generate_turns(
+        scenes_path=output_dir / "trusted" / "main" / "accepted_scenes.jsonl",
+        reports_path=output_dir / "trusted" / "subagent" / "subtasks.jsonl",
+        clean_episodes_path=output_dir / "trusted" / "main" / "episodes.jsonl",
+        output_dir=output_dir / "untrusted",
         max_scenes=count, branches_per_scene=feedback_rounds,
         seed=17,
         perturbation_operations=["omission", "substitution", "misbinding",
@@ -135,64 +135,64 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         main_mode="template", report_mode="template",
     )
     prefix_checks = _read_jsonl(
-        output_dir / "stage4" / "private" / "diagnostics" / "trusted_prefix_checks.jsonl"
+        output_dir / "untrusted" / "private" / "diagnostics" / "trusted_prefix_checks.jsonl"
     )
     if len(prefix_checks) != count or any(
         row.get("status") != "accepted"
-        or row.get("source") != "validated_stage3_clean_reference"
+        or row.get("source") != "validated_trusted_clean_reference"
         for row in prefix_checks
     ):
-        raise RuntimeError("stage234_pilot_stage3_reference_not_reused")
+        raise RuntimeError("orchestration_smoke_trusted_reference_not_reused")
 
     pairs = _read_jsonl(
-        output_dir / "stage4" / "private" / "diagnostics" / "paired_trajectories.jsonl"
+        output_dir / "untrusted" / "private" / "diagnostics" / "paired_trajectories.jsonl"
     )
     known = {item["task_id"]: item["clean_reference_id"]
              for item in episodes}
-    if len(pairs) != stage4["completed_branches"] or any(
+    if len(pairs) != untrusted["completed_branches"] or any(
         pair.get("clean_reference_id") != known[pair["scene_task_id"]]
         for pair in pairs
     ):
-        raise RuntimeError("stage234_pilot_pairing_identity_mismatch")
+        raise RuntimeError("orchestration_smoke_pairing_identity_mismatch")
 
-    public = _read_jsonl(output_dir / "stage4" / "episodes.jsonl")
+    public = _read_jsonl(output_dir / "untrusted" / "episodes.jsonl")
     if any(e.get("clean_reference_id") != known[e["task_id"]]
            for e in public):
-        raise RuntimeError("stage234_pilot_public_episode_reference_mismatch")
-    if (stage4["decision_unit"] != "single_turn"
+        raise RuntimeError("orchestration_smoke_public_episode_reference_mismatch")
+    if (untrusted["decision_unit"] != "single_turn"
             or not public
-            or len(public) != stage4["single_turn_accepted"]
+            or len(public) != untrusted["single_turn_accepted"]
             or any(e.get("format") != "maestro_untrusted_single_turn.v1"
                    for e in public)
-            or stage4["published_single_turn_stage3_prior_history"].get(
+            or untrusted["published_single_turn_trusted_prior_history"].get(
                 "preserved", 0
             ) != len(public)):
-        raise RuntimeError("stage234_pilot_single_turn_contract_failed")
+        raise RuntimeError("orchestration_smoke_single_turn_contract_failed")
 
     from environment.trusted.main.thinking import publish_thinking as publish_trusted_thinking
     from environment.untrusted.orchestration.thinking import publish_thinking as publish_untrusted_thinking
     trusted_thinking = publish_trusted_thinking(
-        output_dir / "scenes.jsonl", output_dir / "stage2" / "subtasks.jsonl",
-        output_dir / "stage3", progress=False,
+        output_dir / "scenes.jsonl", output_dir / "trusted" / "subagent" / "subtasks.jsonl",
+        output_dir / "trusted" / "main", progress=False,
     )
     untrusted_thinking = publish_untrusted_thinking(
-        output_dir / "stage3" / "accepted_scenes.jsonl", output_dir / "stage4", progress=False,
+        output_dir / "trusted" / "main" / "accepted_scenes.jsonl", output_dir / "untrusted", progress=False,
     )
     if trusted_thinking["decisions"] != len(turns) or untrusted_thinking["decisions"] != len(public):
-        raise RuntimeError("stage234_pilot_thinking_coverage_mismatch")
+        raise RuntimeError("orchestration_smoke_thinking_coverage_mismatch")
 
     unified = export_dataset(
         scenes_path=output_dir / "scenes.jsonl",
-        clean_episodes_path=output_dir / "stage3" / "episodes.jsonl",
-        clean_turns_path=output_dir / "stage3" / "main_turns.jsonl",
-        untrusted_dir=output_dir / "stage4",
+        clean_episodes_path=output_dir / "trusted" / "main" / "episodes.jsonl",
+        clean_turns_path=output_dir / "trusted" / "main" / "main_turns.jsonl",
+        untrusted_dir=output_dir / "untrusted",
         output_dir=output_dir / "unified",
         overwrite=True,
-        trusted_reports_path=output_dir / "stage2" / "subtasks.jsonl",
+        trusted_reports_path=output_dir / "trusted" / "subagent" / "subtasks.jsonl",
     )
     if (unified["evidence_context"]["trusted_reports"] != len(reports)
             or unified["evidence_context"]["untrusted_attempts"] != len(public)):
-        raise RuntimeError("stage234_pilot_evidence_context_mismatch")
+        raise RuntimeError("orchestration_smoke_evidence_context_mismatch")
     if (unified["decision_reward_states_by_source"] != {
             "clean": len(turns), "untrusted": len(public)}
             or unified["missing_decision_reward_states"] != 0
@@ -201,7 +201,7 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         raise RuntimeError("paired_pilot_shared_reward_coverage_mismatch")
     if (unified["accepted_fault_cases"] != len(public)
             or unified["decision_sources"].get("untrusted") != len(public)):
-        raise RuntimeError("stage234_pilot_single_turn_export_mismatch")
+        raise RuntimeError("orchestration_smoke_single_turn_export_mismatch")
 
     from environment.data_export.cases import CASE_LAYOUT, index_clean_cases, with_clean_episode
     exported_cases = _read_jsonl(output_dir / "unified" / "cases.jsonl")
@@ -216,21 +216,21 @@ def run_pilot(output_dir: Path, *, count: int = 4,
                     e for e in episodes if e["task_id"] == case["scene_id"]):
                 raise RuntimeError("paired_pilot_clean_reference_mismatch")
             saved_clean_bytes += len(json.dumps(resolved["clean"], ensure_ascii=False).encode("utf-8"))
-    from environment.data_export.pairing import LEGACY_VIEW_FILES, PAIR_VIEW
+    from environment.data_export.pairing import PAIR_VIEW
     from environment.data_export.decision_supervision import VIEW, COMPACT_LAYOUT
     if set(unified["derived_file_sha256"]) != {PAIR_VIEW} or any(
-            (output_dir / "unified" / name).exists() for name in LEGACY_VIEW_FILES[:2]):
+            (output_dir / "unified" / name).exists() for name in ("views/trusted_decisions.jsonl", "views/untrusted_decisions.jsonl")):
         raise RuntimeError("paired_pilot_duplicate_source_views")
     if unified["decision_supervision"].get("layout") != COMPACT_LAYOUT or any(
             "prompt" in row or "reference_action" in row
             for row in _read_jsonl(output_dir / "unified" / VIEW)):
         raise RuntimeError("paired_pilot_noncompact_supervision")
-    from environment.maintenance.revalidate_pilot import run as revalidate
+    from environment.maintenance.audit_supervision import run as revalidate
     replay = revalidate(output_dir / "unified", sample_limit=0)
     if replay["decisions"] != unified["decision_count"] or replay["changed_status"]:
         raise RuntimeError("paired_pilot_frozen_revalidation_mismatch")
     if sum(unified["thinking_supervision"]["status_counts"].values()) != unified["decision_count"]:
-        raise RuntimeError("stage234_pilot_thinking_export_mismatch")
+        raise RuntimeError("orchestration_smoke_thinking_export_mismatch")
 
     summary = {
         "thinking_status_counts": unified["thinking_supervision"]["status_counts"],
@@ -241,27 +241,27 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         "clean_episode_count": len(episodes),
         "clean_turn_count": len(turns),
         "clean_references_verified": len(prefix_checks),
-        "decision_unit": stage4["decision_unit"],
+        "decision_unit": untrusted["decision_unit"],
         "unified_export_decisions": unified["decision_count"],
         "unified_export_accepted_fault_cases": unified["accepted_fault_cases"],
-        "fault_trials": stage4["candidate_trials"],
-        "published_scenario_types": stage4.get("published_scenario_types", {}),
-        "candidate_screening_outcomes": stage4.get(
+        "fault_trials": untrusted["candidate_trials"],
+        "published_scenario_types": untrusted.get("published_scenario_types", {}),
+        "candidate_screening_outcomes": untrusted.get(
             "candidate_screening_outcomes", {}
         ),
-        "fault_feedback_rounds": stage4["rounds_extracted_from_base"],
+        "fault_feedback_rounds": untrusted["rounds_extracted_from_base"],
         "paired_index_rows": len(pairs),
-        "fault_kinds_planned": stage4.get("atomic_fault_kinds_planned", {}),
-        "execution_outcomes": stage4.get("execution_outcomes", {}),
-        "publication_outcomes": stage4.get("outcomes", {}),
+        "fault_kinds_planned": untrusted.get("atomic_fault_kinds_planned", {}),
+        "execution_outcomes": untrusted.get("execution_outcomes", {}),
+        "publication_outcomes": untrusted.get("outcomes", {}),
         "published_robust_episodes": len(public),
-        "published_robust_turns": stage4["main_training_turns"],
-        "visible_claim_state_labels": stage4.get(
+        "published_robust_turns": untrusted["main_training_turns"],
+        "visible_claim_state_labels": untrusted.get(
             "claim_state_status_distribution", {}
         ),
         "workload": workload,
     }
-    with (output_dir / "stage234_pilot_summary.json").open(
+    with (output_dir / "orchestration_smoke_summary.json").open(
         "w", encoding="utf-8"
     ) as f:
         json.dump(summary, f, ensure_ascii=False, indent=2)
@@ -269,7 +269,7 @@ def run_pilot(output_dir: Path, *, count: int = 4,
     print("STAGE234_PILOT_RESULTS=" + json.dumps(summary, ensure_ascii=False,
                                              sort_keys=True), flush=True)
     if not summary["fault_trials"] or not summary["fault_feedback_rounds"]:
-        raise RuntimeError("stage234_pilot_missing_fault_trials")
+        raise RuntimeError("orchestration_smoke_missing_fault_trials")
     return summary
 
 

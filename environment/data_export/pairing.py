@@ -1,4 +1,4 @@
-"""Method-agnostic Stage-3/Stage-4 decision alignment.
+"""Method-agnostic Trusted/Untrusted decision alignment.
 
 Pairs are *counterfactual decision contexts*, not preference comparisons:
 a clean decision and a fault-conditioned decision share an original Scene,
@@ -12,14 +12,9 @@ from pathlib import Path
 
 from .source_io import digest, read_jsonl
 
-PAIR_SCHEMA = "maestro.clean_fault_decision_pair.v1"
+PAIR_SCHEMA = "maestro.counterfactual_decision_pair"
 
-LEGACY_VIEW_FILES = (
-    "views/trusted_decisions.jsonl",
-    "views/untrusted_decisions.jsonl",
-    "views/decision_pairs.jsonl",
-)
-PAIR_VIEW = LEGACY_VIEW_FILES[2]
+PAIR_VIEW = "views/decision_pairs.jsonl"
 VIEW_FILES = (PAIR_VIEW,)
 
 
@@ -33,7 +28,7 @@ def _identity(scene_id: str, round_number: int) -> str:
 
 
 def annotate_and_pair(cases: list[dict], decisions: list[dict]) -> list[dict]:
-    """Attach non-prompt trust metadata and build exact Stage4->Stage3 pairs.
+    """Attach non-prompt trust metadata and build exact Untrusted-to-Trusted pairs.
 
     Mutates decision rows only to add metadata. Existing prompt, visible
     history and reference action are never modified. A missing same-round
@@ -45,10 +40,8 @@ def annotate_and_pair(cases: list[dict], decisions: list[dict]) -> list[dict]:
     for row in decisions:
         source = row.get("source")
         _require(source in {"clean", "untrusted"}, "unexpected_source")
-        stage, trust = (
-            ("stage3", "trusted") if source == "clean" else
-            ("stage4", "untrusted")
-        )
+        trust = "trusted" if source == "clean" else "untrusted"
+        stage = trust
         for field, expected in (
             ("stage", stage), ("trust_label", trust),
             ("pair_group_id", _identity(row["scene_id"], row["decision_round"])),
@@ -106,10 +99,10 @@ def annotate_and_pair(cases: list[dict], decisions: list[dict]) -> list[dict]:
             "pair_group_id": row["pair_group_id"],
             "decision_round": number,
             "clean_reference_id": ref,
-            "stage3_case_id": baseline["case_id"],
-            "stage3_decision_id": baseline["decision_id"],
-            "stage4_case_id": row["case_id"],
-            "stage4_decision_id": row["decision_id"],
+            "trusted_case_id": baseline["case_id"],
+            "trusted_decision_id": baseline["decision_id"],
+            "untrusted_case_id": row["case_id"],
+            "untrusted_decision_id": row["decision_id"],
             "pair_type": "same_scene_round_clean_vs_faulty_feedback",
             "prompt_changed": baseline["prompt"] != row["prompt"],
             "reference_action_changed": (
@@ -128,22 +121,13 @@ def verify_paired_views(root: Path, cases: list[dict],
     expected_decisions = deepcopy(decisions)
     expected_pairs = annotate_and_pair(cases, expected_decisions)
     _require(expected_decisions == decisions, "unverified_decision_metadata")
-    expected = {
-        LEGACY_VIEW_FILES[0]: [d for d in decisions if d["source"] == "clean"],
-        LEGACY_VIEW_FILES[1]: [d for d in decisions if d["source"] == "untrusted"],
-        PAIR_VIEW: expected_pairs,
-    }
-    present = {name for name in LEGACY_VIEW_FILES if (root / name).is_file()}
-    allowed = (set(VIEW_FILES), set(LEGACY_VIEW_FILES))
-    _require(present in allowed, "incomplete_paired_views")
     if manifest is not None:
         declared = manifest.get("derived_file_sha256") or {}
-        _require(set(declared) in allowed and set(declared) == present,
-                 "manifest_view_file_set")
+        _require(set(declared) == set(VIEW_FILES), "manifest_view_file_set")
         _require(manifest.get("paired_decisions") == len(expected_pairs),
                  "manifest_pair_count")
-    for name in sorted(present):
-        _require(read_jsonl(root / name) == expected[name], "view_mismatch:" + name)
-        if manifest is not None and verify_hashes:
-            _require(digest(root / name) == declared[name],
-                     "view_hash_changed:" + name)
+        if verify_hashes:
+            _require(digest(root / PAIR_VIEW) == declared[PAIR_VIEW],
+                     "view_hash_changed:" + PAIR_VIEW)
+    _require(read_jsonl(root / PAIR_VIEW) == expected_pairs,
+             "view_mismatch:" + PAIR_VIEW)

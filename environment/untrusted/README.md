@@ -9,13 +9,13 @@ The untrusted stage **requires** `trusted/main/accepted_scenes.jsonl`, reviewed
 `trusted/subagent/subtasks.jsonl` and matching reviewed `trusted/main/episodes.jsonl`.
 For a custom batch root, pass `--scenes`, `--reports`, `--clean-episodes` and
 `--output-dir` together; all three inputs must belong to the same Trusted run.
-The code still independently recompiles Stage-1/2 execution to **validate**
-the supplied Stage-3 dispatch waves and returned evidence; this is not a
+The code still independently recompiles Question and Trusted Sub-Agent execution to **validate**
+the supplied Trusted Main dispatch waves and returned evidence; this is not a
 replacement or alternate source of Main history.
 
-From a **reviewed Stage-3 Clean Reference**, perturb one already returned
+From a **reviewed Trusted Clean Reference**, perturb one already returned
 Sub-Agent feedback batch and produce **one** independently reviewed Main
-next-decision label. Historical Stage-3 Main dispatches and earlier reports
+next-decision label. Historical Trusted Main dispatches and earlier reports
 stay unchanged. No hidden Oracle truth enters the Main prompt; no future
 Sub-Agent task is executed to certify recovery.
 
@@ -39,8 +39,8 @@ fault or Gold value never establishes an observable witness.
 
 ## Runtime modules
 
-- `trusted_prefix.py`: validates the supplied Stage-3 Episode against
-  independently compiled Stage-1/2 trusted evidence
+- `trusted_prefix.py`: validates the supplied Trusted Episode against
+  independently compiled Question and Trusted Sub-Agent evidence
 - `scenario/`: I1/I2/I3/II1/II2/II3 feasibility, one-fault candidates,
   round sampling and scenario-first selection
 - `runtime/`: actual atomic faults, evidence requests and replay
@@ -109,7 +109,7 @@ Source-free audited two-join chains can replay multiple explicit numeric/date co
 
 The existing joint_derivation atom can perturb one entity-scoped observation count, including a count inside a structured answer. The native witness independently recomputes it from a closed public ledger of distinct IDs and years under an explicit public threshold. No World lookup, new fault category, or extra verifier is used. The O1 latest-history diagnostic calls the real formatter; assignment Context is recorded separately because it is not rendered. This is a literal-copy screen, not proof of semantic history necessity. A narrowly detected pre-existing public project-scope contradiction rejects the trusted reference without modifying it.
 
-### Joint candidate uniqueness (V8)
+### Joint candidate uniqueness
 
 The opt-in Stage 1 candidate profile supports the existing II3 label via a
 source-backed single membership substitution (one internal parameter of
@@ -145,7 +145,7 @@ The summary distinguishes available and selected patterns, legal width,
 single-task decisions with a legal parallel opportunity, and utilization.
 The single-turn setting still does not evaluate eventual recovery.
 
-### Shared task contracts and pre-review replay (v3)
+### Shared task contracts and pre-review replay
 
 Versioned scenes use the same compiled local execution contract as Trusted.
 Evidence focus is not a reduced output schema; the original complete handoff,

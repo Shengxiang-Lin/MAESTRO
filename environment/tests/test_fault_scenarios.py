@@ -8,9 +8,9 @@ import json
 import unittest
 import yaml
 
-from environment.tests.stage4_fixtures import sample
-from environment.tests.current_stage1 import current_scene
-from environment.tests.test_current_stage_pipeline import accepted_reports
+from environment.tests.untrusted_fixtures import sample
+from environment.tests.question_fixtures import current_scene
+from environment.tests.test_question_pipeline import accepted_reports
 from environment.trusted.main.trajectory_builder import build_episode
 from environment.untrusted.generate_turns import (
     generate_turns, _plan_fault_candidates,
@@ -121,7 +121,7 @@ class ScenarioFeasibilityTests(unittest.TestCase):
         self.assertEqual(comparable_incoming_tasks(scene, None, round_plan),
                          set())
 
-    def test_single_turn_constructor_freezes_stage3_and_uses_one_atom(self):
+    def test_single_turn_constructor_freezes_trusted_and_uses_one_atom(self):
         scene, _, clean = sample(0)
         kinds = [kind for kind in TARGETS["I1"][2]] + [
             "result_summary_conflict", "fabricated_claim",
@@ -241,7 +241,7 @@ class ScenarioSelectionTests(unittest.TestCase):
             self.assertEqual(sum(summary["published_scenario_families"].values()),
                              summary["single_turn_accepted"])
             self.assertEqual(
-                summary["published_single_turn_stage3_prior_history"],
+                summary["published_single_turn_trusted_prior_history"],
                 {"preserved": summary["single_turn_accepted"]},
             )
             public = (out / "main_turns.jsonl").read_text()
@@ -249,7 +249,7 @@ class ScenarioSelectionTests(unittest.TestCase):
             self.assertNotIn('"target_scenario"', public)
 
 
-# Stage-3 Clean References are mandatory for every Stage-4 scenario.
+# Trusted Main Clean References are mandatory for every Untrusted scenario.
 class Stage3MandatoryTests(unittest.TestCase):
     def test_yaml_omits_or_nulls_clean_reference(self):
         source = yaml.safe_load(DEFAULT_CONFIG.read_text(encoding="utf-8"))
@@ -268,7 +268,7 @@ class Stage3MandatoryTests(unittest.TestCase):
                 ):
                     load_config(config)
 
-    def test_direct_runner_requires_stage3_episode_file(self):
+    def test_direct_runner_requires_trusted_episode_file(self):
         with TemporaryDirectory() as temp:
             base = Path(temp)
             scenes, reports = base / "scenes.jsonl", base / "reports.jsonl"
@@ -281,7 +281,7 @@ class Stage3MandatoryTests(unittest.TestCase):
                 )
             with self.assertRaisesRegex(
                 FileNotFoundError,
-                "stage4_requires_stage1_stage2_and_stage3_inputs",
+                "untrusted_missing_inputs: trusted_episodes=",
             ):
                 generate_turns(
                     scenes_path=scenes, reports_path=reports,
@@ -289,7 +289,7 @@ class Stage3MandatoryTests(unittest.TestCase):
                     output_dir=base / "missing-stage3",
                 )
 
-    def test_recompiler_cannot_publish_template_when_stage3_missing(self):
+    def test_recompiler_cannot_publish_template_when_trusted_missing(self):
         scene = current_scene(0, "medium")
         reports = accepted_reports(scene)
         with self.assertRaises(TypeError):
@@ -309,7 +309,7 @@ class Stage3MandatoryTests(unittest.TestCase):
         )
         self.assertFalse(accepted)
         self.assertEqual(checks[0]["cause"],
-                         "stage4_external_clean_reference_missing")
+                         "untrusted_external_clean_reference_missing")
         accepted, checks = compile_trusted_prefixes(
             [scene], reports, max_rounds=16,
             sub_model="qwen3-8b", model_alias="model_1",

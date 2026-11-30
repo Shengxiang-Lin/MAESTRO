@@ -185,6 +185,11 @@ def generate_from_config(
     for key in ("scenes_path", "reports_path", "clean_episodes_path", "output_dir"):
         cfg[key] = _path(cfg[key])
 
+    from environment.input_validation import require_input_files
+    require_input_files("untrusted", trusted_scenes=cfg["scenes_path"],
+                        trusted_reports=cfg["reports_path"],
+                        trusted_episodes=cfg["clean_episodes_path"])
+
     from environment.authoring.clients import review_clients
     from .generate_turns import generate_turns
 

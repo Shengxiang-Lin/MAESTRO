@@ -3,11 +3,11 @@ from __future__ import annotations
 from collections import Counter
 from copy import deepcopy
 from tqdm.auto import tqdm
-from environment.trusted.main.o1_compat import o1_prompt_from_turn
+from environment.trusted.main.prompt_renderer import o1_prompt_from_turn
 from environment.trusted.main.trajectory_builder import _answer_text
 
-DECISION_SCHEMA = "maestro.main_decision.v1"
-LABEL_SCHEMA = "maestro.decision_teacher.v1"
+DECISION_SCHEMA = "maestro.orchestration_decision"
+LABEL_SCHEMA = "maestro.decision_teacher"
 
 def _build_decisions(
     sources: list[tuple[str, list[dict], dict]],
@@ -21,7 +21,7 @@ def _build_decisions(
     case_rounds = set()
     for stage, turns, settings in sources:
         actions = Counter()
-        bar = tqdm(turns, total=len(turns), desc=f"{'Trusted' if stage == 'stage3' else 'Untrusted'} Main Decisions",
+        bar = tqdm(turns, total=len(turns), desc=f"{'Trusted' if stage == 'trusted' else 'Untrusted'} Main Decisions",
                    unit="decision", disable=not progress)
         for index, turn in enumerate(bar):
             scene_id = turn.get("task_id")
@@ -30,18 +30,18 @@ def _build_decisions(
             number = turn.get("round")
             if type(number) is not int or not 1 <= number <= settings["max_attempts"]:
                 raise ValueError("decision_invalid_round")
-            if stage == "stage3":
+            if stage == "trusted":
                 sample_id = turn.get("sample_id")
                 if sample_id != f"{scene_id}-round-{number:02d}":
-                    raise ValueError("stage3_sample_id_round_mismatch")
+                    raise ValueError("trusted_sample_id_round_mismatch")
                 case_id = "clean:" + scene_id
-                decision_id = "stage3:" + sample_id
+                decision_id = "trusted:" + sample_id
                 source = "clean"
-            elif stage == "stage4":
+            elif stage == "untrusted":
                 case_id = turn.get("round_sample_id")
                 if not isinstance(case_id, str) or case_id not in published_cases:
-                    raise ValueError("stage4_turn_without_published_case")
-                decision_id = f"stage4:{case_id}:round:{number:02d}"
+                    raise ValueError("untrusted_turn_without_published_case")
+                decision_id = f"untrusted:{case_id}:round:{number:02d}"
                 source = "untrusted"
             else:
                 raise ValueError("unknown_decision_source")

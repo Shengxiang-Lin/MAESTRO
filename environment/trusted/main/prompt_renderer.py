@@ -15,7 +15,7 @@ def source_catalog(scene: dict) -> dict[str, dict]:
     entries = scene["public"]["available_source_descriptions"]
     sources = {item["source_id"]: item for item in entries}
     if len(sources) != len(entries):
-        raise ValueError("stage3_duplicate_public_source")
+        raise ValueError("orchestration_duplicate_public_source")
     return sources
 
 
@@ -29,11 +29,11 @@ def o1_initial_instruction(scene: dict) -> str:
     card = scene["public"].get("task_input")
     if card is None:
         return question
-    if card.get("version") != "macro_goal_reference_card_v2":
-        raise ValueError("stage3_unknown_task_reference_card")
+    if card.get("version") != "macro_goal_reference_card":
+        raise ValueError("orchestration_unknown_task_reference_card")
     observations = card["observations"]
     if not observations:
-        raise ValueError("stage3_empty_initial_task_input")
+        raise ValueError("orchestration_empty_initial_task_input")
     counts = {}
     lines = [
         "==== INITIAL TASK INPUTS (PROVIDED SIMULATED OBSERVATIONS) ====",
@@ -68,7 +68,7 @@ def o1_initial_instruction(scene: dict) -> str:
 
 
 
-def stage3_author_context(
+def trusted_author_context(
     scene: dict, subtask_history: str, *,
     attempt: int, max_attempts: int,
 ) -> str:
@@ -77,15 +77,15 @@ def stage3_author_context(
     Reuse the exact initial user-visible instruction and O1 history without
     truncation, while omitting the baseline's static orchestration tutorial,
     pricing table, tool JSON schemas and output-format examples. Current
-    dispatch/source/output contracts are supplied separately by Stage 3.
+    dispatch/source/output contracts are supplied separately by Trusted Main.
     """
     if attempt < 1 or attempt > max_attempts:
-        raise ValueError("stage3_attempt_exceeds_budget")
+        raise ValueError("orchestration_attempt_exceeds_budget")
     if not isinstance(subtask_history, str):
-        raise TypeError("stage3_subtask_history_must_be_string")
+        raise TypeError("orchestration_subtask_history_must_be_string")
     instruction = o1_initial_instruction(scene)
     if "task_input" not in scene["public"]:
-        # Legacy scenes enumerate sources in O1 modal_inputs rather than the
+        # Scenes without an initial reference card enumerate sources in O1 modal_inputs rather than the
         # initial instruction. Keep every publicly visible source and URL.
         sources = source_catalog(scene)
         source_lines = [
@@ -96,7 +96,7 @@ def stage3_author_context(
                 "simulated-web-index://" + sid
                 if (scene.get("problem_spec", {}).get(
                     "evidence_tool_contract_version", ""
-                ).endswith(".v2")
+                ) == "maestro.execution_tools.o1"
                     and source["modality_hint"] in {"text", "table"})
                 else "workspace://" + sid
             )
@@ -138,12 +138,12 @@ def o1_prompt_from_history(
 
     The on-disk per-turn reviewed-turn input stores only the cumulative subtask
     history. The fixed prompt template, Question and source catalog are
-    resolved from the Stage-1 Scene and these run-level rendering settings.
+    resolved from the Question Scene and these run-level rendering settings.
     """
     if attempt < 1 or attempt > max_attempts:
-        raise ValueError("stage3_attempt_exceeds_budget")
+        raise ValueError("orchestration_attempt_exceeds_budget")
     if not isinstance(subtask_history, str):
-        raise TypeError("stage3_subtask_history_must_be_string")
+        raise TypeError("orchestration_subtask_history_must_be_string")
     sources = source_catalog(scene)
     has_reference_inputs = "task_input" in scene["public"]
     meta = {
@@ -162,7 +162,7 @@ def o1_prompt_from_history(
                     "simulated-web-index://" + sid
                     if (scene.get("problem_spec", {}).get(
                             "evidence_tool_contract_version", ""
-                        ).endswith(".v2")
+                        ) == "maestro.execution_tools.o1"
                         and source["modality_hint"] in {"text", "table"})
                     else "workspace://" + sid
                 ),
@@ -203,12 +203,12 @@ def o1_prompt_from_turn(
 ) -> str:
     """Rebuild a full baseline O1 prompt for an exported compact reviewed-turn turn."""
     if turn.get("task_id") != scene.get("task_id"):
-        raise ValueError("stage3_turn_scene_mismatch")
+        raise ValueError("orchestration_turn_scene_mismatch")
     if type(turn.get("round")) is not int:
-        raise ValueError("stage3_turn_round_invalid")
+        raise ValueError("orchestration_turn_round_invalid")
     inputs = turn.get("input")
     if not isinstance(inputs, dict) or set(inputs) != {"subtask_history"}:
-        raise ValueError("stage3_turn_input_not_compact_history")
+        raise ValueError("orchestration_turn_input_not_compact_history")
     return o1_prompt_from_history(
         scene, inputs["subtask_history"], attempt=turn["round"],
         max_attempts=max_attempts, sub_model=sub_model,

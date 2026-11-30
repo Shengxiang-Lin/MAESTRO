@@ -177,7 +177,7 @@ class DeterministicRewardTests(unittest.TestCase):
 
     def test_logged_attempt_replay_matches_live_stage4_snapshots(self):
         # Real deterministic Stage4 branch, without any LLM calls.
-        from environment.tests.stage4_fixtures import sample
+        from environment.tests.untrusted_fixtures import sample
         from environment.untrusted.runtime.faults import Fault
         from environment.untrusted.trajectory_builder import build_faulted_decision
         from train_maestro.data.backfill_rewards import replay_reward_states

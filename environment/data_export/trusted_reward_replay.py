@@ -11,7 +11,7 @@ from collections import defaultdict
 import json
 from pathlib import Path
 
-from environment.trusted.main.o1_compat import o1_history, source_catalog
+from environment.trusted.main.prompt_renderer import o1_history, source_catalog
 from environment.trusted.main.trajectory_builder import (
     _strict_reports, _history_item, _main_report, _answer_text,
     _can_derive_local_answer, _visible_terminal_answer, clean_reference_identity,

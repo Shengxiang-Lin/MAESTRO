@@ -1,10 +1,10 @@
-"""Frozen Stage-1/2/3 fixtures for current single-turn Stage-4 tests."""
+"""Frozen Question/2/3 fixtures for current single-turn Untrusted tests."""
 from __future__ import annotations
 
 from copy import deepcopy
 import json
 
-from environment.tests.current_stage1 import current_scene
+from environment.tests.question_fixtures import current_scene
 from environment.trusted.subagent.realize import realize_scene
 from environment.trusted.main.trajectory_builder import build_episode
 

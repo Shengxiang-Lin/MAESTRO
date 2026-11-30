@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from inspect import signature
+from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -56,8 +57,8 @@ class CanonicalStagePathsTests(TestCase):
         self.assertEqual(cfg["main_workers"], 16)
         self.assertEqual(untrusted["workers"], 16)
 
-    def test_stage4_yaml_adapter_matches_runner_signature(self):
-        """Canonical Stage-4 YAML must match the maintained runner API.
+    def test_untrusted_yaml_adapter_matches_runner_signature(self):
+        """Canonical Untrusted YAML must match the maintained runner API.
 
         Mock only the runner execution, not the config loader, so this
         catches stale translated options before expensive 4A enumeration.
@@ -76,12 +77,16 @@ class CanonicalStagePathsTests(TestCase):
 
         for config in (UNTRUSTED,):
             with self.subTest(config=config.name):
-                with patch(
+                with TemporaryDirectory() as tmp, patch(
                     "environment.untrusted.generate_turns.generate_turns",
                     side_effect=check_call,
                 ) as runner:
+                    paths = {name: Path(tmp) / (name + ".jsonl") for name in
+                             ("scenes_path", "reports_path", "clean_episodes_path")}
+                    for path in paths.values():
+                        path.touch()
                     summary = generate_untrusted_from_config(
-                        config, mode="template", workers=1,
+                        config, mode="template", workers=1, **paths,
                     )
                 self.assertEqual(summary, {"validated": True})
                 runner.assert_called_once()

@@ -1,4 +1,4 @@
-"""Main-visible history activity for Stage-4C factual prose checks.
+"""Main-visible history activity for Untrusted Main review factual prose checks.
 
 The executor/Gold/fault planner must NEVER be used to infer what Main
 previously requested. Only already returned O1 public history is inspected.

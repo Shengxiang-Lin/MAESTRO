@@ -6,7 +6,7 @@ never add the resolved episode to a Main policy prompt.
 """
 from __future__ import annotations
 
-CASE_LAYOUT = "clean_reference_links_v1"
+CASE_LAYOUT = "clean_reference_links"
 
 
 def index_clean_cases(cases):
@@ -22,8 +22,10 @@ def index_clean_cases(cases):
 
 
 def resolve_clean_episode(case, clean_cases):
-    """Resolve a linked episode, or read a historical inline episode."""
+    """Resolve the trusted episode owned by a clean Case or referenced by a fault Case."""
     if "clean_case_id" not in case:
+        if case.get("kind") != "clean":
+            raise ValueError("case_reference:missing_clean_link")
         episode = case.get("clean")
         if not isinstance(episode, dict):
             raise ValueError("case_reference:missing_inline_episode")
@@ -54,7 +56,7 @@ def resolve_clean_episode(case, clean_cases):
 
 
 def validate_case_references(cases, *, layout=None):
-    """Require links in compact manifests; preserve historical inline data."""
+    """Validate the maintained compact case layout."""
     if layout not in (None, CASE_LAYOUT):
         raise ValueError("case_reference:unknown_layout")
     clean_cases = index_clean_cases(cases)
@@ -70,7 +72,7 @@ def validate_case_references(cases, *, layout=None):
 
 
 def with_clean_episode(case, clean_cases):
-    """Provide an in-memory legacy-shaped case without copying the episode."""
+    """Provide the resolved trusted episode to an in-memory reasoning consumer."""
     if "clean_case_id" not in case:
         return case
     episode = resolve_clean_episode(case, clean_cases)

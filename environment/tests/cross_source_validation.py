@@ -1,18 +1,17 @@
-"""Offline Stage-1/2/3 -> Stage-4 independent-source B3 regression pilot.
+"""Offline Question/Trusted -> Untrusted independent-source B3 regression pilot.
 
 No LLM services, dataset surgery, historical feedback edits or oracle-based
-visibility labels. This intentionally samples *new* Stage-1 scenes and only
+visibility labels. This intentionally samples *new* Question scenes and only
 changes one latest received Sub-Agent report in each counterfactual.
 """
 from __future__ import annotations
 
-import argparse
 from collections import Counter
 from copy import deepcopy
 import json
 from pathlib import Path
 
-from environment.tests.current_stage1 import current_scene
+from environment.tests.question_fixtures import current_scene
 from environment.trusted.subagent.realize import realize_scene
 from environment.trusted.subagent.reporting import code_owned_result
 from environment.trusted.main.trajectory_builder import build_episode
@@ -27,7 +26,7 @@ from environment.untrusted.scenario.observable_scenarios import (
 
 
 def _reviewed_teacher_reports(scene: dict) -> list[dict]:
-    """Keep exact code-owned typed values, full citations and Stage-2 scope."""
+    """Keep exact code-owned typed values, full citations and Trusted Sub-Agent scope."""
     rows = []
     for record in realize_scene(scene)["macro_tasks"]:
         row = deepcopy(record)
@@ -74,7 +73,7 @@ def run_pilot(*, target_scenes: int = 2, max_scene_scan: int = 50,
         if status["status"] != "accepted":
             results.append({
                 "question_id": scene["task_id"],
-                "status": "stage3_" + str(status["status"]),
+                "status": "trusted_" + str(status["status"]),
                 "detail": status,
             })
             continue
@@ -101,7 +100,7 @@ def run_pilot(*, target_scenes: int = 2, max_scene_scan: int = 50,
         if set(incoming) - comparable:
             results.append({
                 "question_id": scene["task_id"],
-                "status": "stage3_claims_not_comparable",
+                "status": "trusted_claims_not_comparable",
                 "round": round_number,
                 "comparable": sorted(comparable),
             })
@@ -191,8 +190,8 @@ def run_pilot(*, target_scenes: int = 2, max_scene_scan: int = 50,
                         "variant": variant,
                         "realized": realized,
                         "public_conflicts": conflicts,
-                        "stage3_prior_history_preserved": audit.get(
-                            "stage3_prior_history_preserved",
+                        "trusted_prior_history_preserved": audit.get(
+                            "trusted_prior_history_preserved",
                         ),
                         "decision_unit": audit.get("decision_unit"),
                         "next_main_turns": len(turns),
@@ -222,38 +221,10 @@ def run_pilot(*, target_scenes: int = 2, max_scene_scan: int = 50,
         "pilot_type": "offline_synthetic_motif_not_llm_reviewed",
         "scene_scan_count": checked,
         "corroboration_scenes_seen": corroborated,
-        "stage3_clean_episodes_built": planned,
+        "trusted_episodes_built": planned,
         "requested_scenes": target_scenes,
         "observable_b3": sum(
             row["status"] == "b3_observable" for row in results
         ),
         "results": results,
     }
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--target-scenes", type=int, default=2)
-    parser.add_argument("--max-scene-scan", type=int, default=50)
-    parser.add_argument("--max-fault-variants", type=int, default=24)
-    args = parser.parse_args()
-    summary = run_pilot(
-        target_scenes=args.target_scenes,
-        max_scene_scan=args.max_scene_scan,
-        max_fault_variants=args.max_fault_variants,
-    )
-    args.output_dir.mkdir(parents=True, exist_ok=True)
-    (args.output_dir / "summary.json").write_text(
-        json.dumps(summary, ensure_ascii=False, indent=2, default=str),
-        encoding="utf-8",
-    )
-    print("B3_PILOT_RESULTS=" + json.dumps({
-        key: value for key, value in summary.items() if key != "results"
-    }, ensure_ascii=False))
-    for row in summary["results"]:
-        print(row["question_id"] + ": " + row["status"])
-
-
-if __name__ == "__main__":
-    main()

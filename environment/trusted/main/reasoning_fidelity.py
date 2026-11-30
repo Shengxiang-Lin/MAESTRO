@@ -1,4 +1,4 @@
-"""Stage-3 Main reasoning fidelity against the *currently visible* handoff.
+"""Trusted Main reasoning fidelity against the *currently visible* handoff.
 
 This is not an alternative planner: the DAG already fixes which work may
 be dispatched. These checks concern only unsupported assertions about
@@ -199,7 +199,7 @@ def build_round_evidence_contract(
     copied only from delivered Main-visible results.
     """
     if not assignments or not all(isinstance(x, dict) for x in assignments):
-        raise ValueError("stage3_evidence_contract_requires_assignments")
+        raise ValueError("trusted_main_evidence_contract_requires_assignments")
     current = []
     for item in assignments:
         current.append({
@@ -212,7 +212,7 @@ def build_round_evidence_contract(
     if upstream_result_groups is not None and (
         len(upstream_result_groups) != len(assignments)
     ):
-        raise ValueError("stage3_visible_result_group_cardinality_mismatch")
+        raise ValueError("trusted_main_visible_result_group_cardinality_mismatch")
     witnessed_relations = []
     for i, item in enumerate(assignments):
         group = (upstream_result_groups[i]

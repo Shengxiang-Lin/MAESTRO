@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 from environment.__main__ import parser
-from environment.tests.current_stage1 import current_scene
+from environment.tests.question_fixtures import current_scene
 from environment.trusted.config import (
     DEFAULT_CONFIG, load_config,
 )
@@ -31,7 +31,7 @@ def _write(path: Path, scenes: list[dict]) -> None:
 
 
 class Stage2ConfigTests(unittest.TestCase):
-    def test_stage2_config_and_cli_are_separate_from_generation(self):
+    def test_subagent_config_and_cli_are_separate_from_generation(self):
         cfg = load_config(DEFAULT_CONFIG)
         self.assertTrue(str(cfg["scenes_path"]).endswith("questions/scenes.jsonl"))
         self.assertNotIn("strict_replay", cfg)
@@ -131,7 +131,7 @@ class Stage2TraceTests(unittest.TestCase):
 
 
 class Stage2OutputTests(unittest.TestCase):
-    def test_rejected_stage1_scene_never_enters_macro_bank(self):
+    def test_rejected_question_scene_never_enters_macro_bank(self):
         valid = _scene(31, "medium")
         rejected = _scene(34, "easy")
         rejected["question_authoring"]["status"] = "fallback"
@@ -169,7 +169,7 @@ class Stage2OutputTests(unittest.TestCase):
                     no_progress=True,
                 )
 
-    def test_unreviewed_deterministic_stage1_question_is_publishable(self):
+    def test_unreviewed_deterministic_question_question_is_publishable(self):
         # Stage 1's default question.model=null produces this exact shape:
         # deterministic_frozen_problem_spec with no question_authoring.
         valid = _scene(50, "medium")

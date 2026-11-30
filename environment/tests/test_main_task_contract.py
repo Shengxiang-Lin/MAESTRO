@@ -3,7 +3,7 @@ import json
 import unittest
 from environment.trusted.main.task_contract import compile_task_contract, contract_prose_issues
 from environment.trusted.main.action_author import (
-    author_delegate_action, _stage3_compile_task_prose, proposed_template_action,
+    author_delegate_action, _trusted_main_compile_task_prose, proposed_template_action,
     _critic_dispatch_rewrite_request,
 )
 
@@ -59,7 +59,7 @@ class TaskContractTests(unittest.TestCase):
         a, c = Author(), Critic()
         action, status = author_delegate_action(assignments=[assignment()], prompt='Find the eligible event for project PRJ-ABC123.',
             author=a, critic=c, max_revisions=1, freeze_assignment_prose=True,
-            reasoning_only_stage3=True, naturalize_assignment_prose=True)
+            trusted_reasoning_only=True, naturalize_assignment_prose=True)
         self.assertEqual(status['mode'], 'llm_reviewed_contract_frozen')
         self.assertTrue(a.requests[1]['previous_draft'])
         self.assertTrue(any('event_year' in x and '2025' in x for x in a.requests[1]['repair_guidance']))
@@ -72,7 +72,7 @@ class TaskContractTests(unittest.TestCase):
             assignments=[assignment()],
             prompt='Find the eligible event for project PRJ-ABC123.',
             author=Author(bad=True), critic=Critic(), max_revisions=0,
-            freeze_assignment_prose=True, reasoning_only_stage3=True,
+            freeze_assignment_prose=True, trusted_reasoning_only=True,
             naturalize_assignment_prose=True,
         )
         self.assertIsNone(action)
@@ -91,7 +91,7 @@ class TaskContractTests(unittest.TestCase):
     def test_context_evidence_is_attached_once(self):
         a = assignment(); draft = {'reasoning': 'The available project identifier supports this investigation.',
             'tasks': [{'task_instruction': a['target_instruction'], 'context': a['context']}]}
-        action = _stage3_compile_task_prose(draft, [a], proposed_template_action([a]))
+        action = _trusted_main_compile_task_prose(draft, [a], proposed_template_action([a]))
         self.assertEqual(action['params']['tasks'][0]['context'], a['context'])
 
     def test_unknown_operator_is_rejected(self):
@@ -100,7 +100,7 @@ class TaskContractTests(unittest.TestCase):
         self.assertFalse(compile_task_contract(target, {})['operator_supported'])
 
     def test_no_fallback_rejects_scene_and_publishes_no_partial_turns(self):
-        from environment.tests.current_stage1 import current_scene
+        from environment.tests.question_fixtures import current_scene
         from environment.tests.test_main_turn_dataset import reviewed_rows
         from environment.trusted.main.trajectory_builder import build_episode
 
@@ -124,9 +124,9 @@ class TaskContractTests(unittest.TestCase):
         self.assertEqual(status['authoring']['mode'], 'llm_reviewed_contract_frozen')
 
     def test_completion_fallback_counts_as_failed_scene_in_strict_mode(self):
-        from environment.tests.current_stage1 import current_scene
+        from environment.tests.question_fixtures import current_scene
         from environment.tests.test_main_turn_dataset import reviewed_rows
-        from environment.tests.test_stage3_natural_task_prose import (
+        from environment.tests.test_main_task_authoring import (
             TaskProseAuthor, PassingCritic,
         )
         from environment.trusted.main.trajectory_builder import build_episode
@@ -191,27 +191,27 @@ class TaskContractTests(unittest.TestCase):
         self.assertTrue(any('Dossier-X3' in h for h in hints))
 
     def test_reasoning_cannot_invent_or_abbreviate_identifiers(self):
-        from environment.trusted.main.action_author import _stage3_task_prose_issues
+        from environment.trusted.main.action_author import _trusted_main_task_prose_issues
         a = assignment()
         draft = {'reasoning': 'The project PRJ-ABC is ready for the next investigation.',
                  'tasks': [{'task_instruction': a['target_instruction'],
                             'context': 'Use the identified project to retrieve eligible events.'}]}
-        issues = _stage3_task_prose_issues(draft, [a], prompt='The returned project is PRJ-ABC123.')
-        self.assertIn('stage3_reasoning_invented_visible_identifier', issues)
+        issues = _trusted_main_task_prose_issues(draft, [a], prompt='The returned project is PRJ-ABC123.')
+        self.assertIn('trusted_main_reasoning_invented_visible_identifier', issues)
 
     def test_handoff_shortening_never_creates_partial_identifiers(self):
-        from environment.trusted.main.action_author import _short, _STAGE3_IDENTIFIER
+        from environment.trusted.main.action_author import _short, _TRUSTED_MAIN_IDENTIFIER
         text = 'Already returned identifier PRJ-ABCDEFGHIJKLMNO and supporting observations.'
         clipped = _short(text, 38)
-        self.assertTrue(set(_STAGE3_IDENTIFIER.findall(clipped)) <= set(_STAGE3_IDENTIFIER.findall(text)))
+        self.assertTrue(set(_TRUSTED_MAIN_IDENTIFIER.findall(clipped)) <= set(_TRUSTED_MAIN_IDENTIFIER.findall(text)))
         self.assertLessEqual(len(clipped), 38)
 
     def test_shortened_context_cannot_authorize_an_unseen_identifier(self):
-        from environment.trusted.main.action_author import _stage3_task_prose_issues
+        from environment.trusted.main.action_author import _trusted_main_task_prose_issues
         a = assignment(); a['context'] = 'Previously returned result: PRJ-ABC...'
         draft = {'reasoning': 'Use project PRJ-ABC to request the eligible event records.',
                  'tasks': [{'task_instruction': a['target_instruction'],
                             'context': 'Use project PRJ-ABC to retrieve eligible events.'}]}
-        issues = _stage3_task_prose_issues(draft, [a], prompt='The returned project is PRJ-ABC123.')
-        self.assertIn('stage3_reasoning_invented_visible_identifier', issues)
+        issues = _trusted_main_task_prose_issues(draft, [a], prompt='The returned project is PRJ-ABC123.')
+        self.assertIn('trusted_main_reasoning_invented_visible_identifier', issues)
         self.assertIn('task_0_invented_visible_identifier', issues)

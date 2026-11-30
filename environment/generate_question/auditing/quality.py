@@ -109,7 +109,8 @@ def audit_scene(scene: dict, *, strict: bool = True) -> dict:
             raise
         issues.append("execution_error:" + type(exc).__name__ + ":" + str(exc)[:140])
         return {"status": "invalid", "issues": issues}
-    if spec.get("macro_plan", {}).get("relation_profile"):
+    from environment.generate_question.planning.evidence_plan import JOINT_CANDIDATES
+    if spec.get("macro_plan", {}).get("relation_profile") == JOINT_CANDIDATES:
         from environment.generate_question.auditing.evidence_relations import audit_evidence_relations
         evidence_relation_audit = audit_evidence_relations(scene)
         if not evidence_relation_audit["passed"]:
@@ -126,18 +127,8 @@ def audit_scene(scene: dict, *, strict: bool = True) -> dict:
     difficulty = spec["difficulty_target"]
     profile = program_complexity(program)
     profile["necessary_structural_operator_depth"] = _needed_operator_depth(program)
-    levels = {
-        "easy": (1, 0, 1),
-        "medium": (3, 2, 3),
-        "hard": (4, 3, 4),
-    }
-    if spec.get("reasoning_pattern") in {"task_plan"}:
-        source_count, joins, depth = 2, 0, 2
-    else:
-        source_count, joins, depth = levels[difficulty]
-    budget = (MAX_MACRO_TASKS if spec.get("reasoning_pattern") == "task_plan"
-              else 9)
-    if spec.get("version") == VERSION and graph["macro_task_count"] > budget:
+    source_count, joins, depth = 2, 0, 2
+    if graph["macro_task_count"] > MAX_MACRO_TASKS:
         issues.append("macro_task_budget_exceeded")
     if profile["source_count"] < source_count:
         issues.append("insufficient_source_count")
@@ -170,15 +161,6 @@ def audit_scene(scene: dict, *, strict: bool = True) -> dict:
             issues.append("macro_branches_not_informationally_necessary")
     if not answer:
         issues.append("unexpected_empty_answer")
-    if (spec.get("version") == "maestro.problem_spec.v4"
-            and spec["family"] == "evidence_reconcile"):
-        if any(
-            set(entry) != {"entry_label", "evidence_refs"}
-            or not isinstance(entry.get("evidence_refs"), list)
-            or not entry["evidence_refs"]
-            for entry in answer
-        ):
-            issues.append("gold_evidence_output_contract_mismatch")
     if len({json.dumps(row, sort_keys=True) for row in answer}) != len(answer):
         issues.append("duplicate_answer_rows")
     one_source = weak_single_source_baseline(scene)

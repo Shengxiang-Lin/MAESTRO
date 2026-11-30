@@ -14,7 +14,7 @@ STYLES = (
 
 def intent_contract(spec: dict) -> dict:
     if spec.get("reasoning_pattern") != "task_plan":
-        raise ValueError("unsupported_stage1_reasoning_pattern")
+        raise ValueError("unsupported_question_reasoning_pattern")
     pattern = "task_plan"
     plan = spec["macro_plan"]
     goal_kind = plan["goal_spec"]["source_profile"]
@@ -39,7 +39,7 @@ def intent_contract(spec: dict) -> dict:
             if condition["field"] == "event_status"
             else "Only events in or after 2025 qualify."
         )
-    compact = plan.get("question_surface_policy") == "macro_goal_reference_card_v2"
+    compact = plan.get("question_surface_policy") == "macro_goal_reference_card"
     if compact:
         constraints.extend([
             "The initial public view provides a separate reference card "

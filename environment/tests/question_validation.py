@@ -1,4 +1,4 @@
-"""Offline 100-question Stage-1 end-to-end pilot without an LLM endpoint.
+"""Offline 100-question Question end-to-end pilot without an LLM endpoint.
 
 The embedded RDF is a *tiny test vocabulary only*. The generator still
 composes a new synthetic World. Use --knowledge-yago with the real YAGO
@@ -107,7 +107,7 @@ def run_pilot(output_dir: Path, *, target: int = 100,
             not result["grounded_evidence"]["all_grounding_checks_pass"] or
             result["questions_leaking_relation_program"] or
             result["answer_shortcut_warning_fields"]):
-        raise RuntimeError("stage1_100_pilot_quality_gate_failed")
+        raise RuntimeError("question_validation_quality_gate_failed")
     return result
 
 

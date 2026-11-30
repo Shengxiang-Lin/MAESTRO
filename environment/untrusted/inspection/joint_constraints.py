@@ -5,7 +5,7 @@ No private candidate inventory, correct answer or injected position is read.
 """
 from itertools import combinations
 from environment.generate_question.planning.evidence_plan import JOINT_CANDIDATES_RULE
-from environment.trusted.main.o1_compat import o1_initial_instruction
+from environment.trusted.main.prompt_renderer import o1_initial_instruction
 from .joint_evidence import public_rows
 
 

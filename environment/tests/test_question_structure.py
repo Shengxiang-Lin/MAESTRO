@@ -21,7 +21,7 @@ class StructuralStage1Tests(unittest.TestCase):
             validate_macro_task_range([12, 9])
 
     def test_ungraded_native_replay_and_clean_relation_audit(self):
-        from environment.tests.test_stage1_generator import fixture
+        from environment.tests.test_question_generation import fixture
         from environment.generate_question.planning.task_plan import make_spec
         from environment.generate_question.authoring.question import reference_question
         from environment.generate_question.auditing.quality import compile_and_validate, validate_replay
@@ -47,7 +47,7 @@ class StructuralStage1Tests(unittest.TestCase):
 
 
     def test_joint_membership_shapes_vary_without_relaxing_necessity(self):
-        from environment.tests.test_stage1_generator import fixture
+        from environment.tests.test_question_generation import fixture
         from environment.generate_question.planning.task_plan import make_spec
         from environment.generate_question.authoring.question import reference_question
         from environment.generate_question.auditing.quality import compile_and_validate, validate_replay
@@ -72,7 +72,7 @@ class StructuralStage1Tests(unittest.TestCase):
 
     def test_compact_event_claims_are_source_local_and_cross_wave(self):
         from copy import deepcopy
-        from environment.tests.test_stage1_generator import fixture
+        from environment.tests.test_question_generation import fixture
         from environment.generate_question.planning.task_plan import make_spec
         from environment.generate_question.authoring.question import reference_question
         from environment.generate_question.auditing.quality import compile_and_validate, validate_replay
@@ -159,4 +159,4 @@ class StructuralStage1Tests(unittest.TestCase):
         decision = audit["decision_audit"][0]["task_ids"]
         self.assertIn(parent["task_id"], decision)
         self.assertNotIn(target["task_id"], decision)
-        self.assertTrue(audit["stage3_prior_history_preserved"])
+        self.assertTrue(audit["trusted_prior_history_preserved"])

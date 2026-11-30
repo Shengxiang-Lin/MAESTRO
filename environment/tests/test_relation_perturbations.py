@@ -10,7 +10,7 @@ from environment.untrusted.reporting.work_evidence import (
     public_filter_values, visible_work_discrepancy,
 )
 from environment.untrusted.scenario.observable_scenarios import classify_observable_scenario
-from environment.tests.stage4_fixtures import sample
+from environment.tests.untrusted_fixtures import sample
 from environment.untrusted.state_machine import ExecutionState, Attempt
 from environment.untrusted.reporting.faults import render_report_fault
 

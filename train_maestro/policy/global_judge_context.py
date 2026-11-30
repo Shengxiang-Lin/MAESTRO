@@ -54,8 +54,8 @@ def index_claim_snapshots(path: str | Path) -> dict[tuple[str, int], dict]:
 def _branch_and_round(sample_id: str) -> tuple[str, int]:
     if not isinstance(sample_id, str):
         raise ValueError("Invalid global-context sample_id")
-    if sample_id.startswith("stage3:"):
-        scene, separator, digit = sample_id[len("stage3:"):].rpartition("-round-")
+    if sample_id.startswith("trusted:"):
+        scene, separator, digit = sample_id[len("trusted:"):].rpartition("-round-")
         if not scene or not separator:
             raise ValueError("Invalid Trusted global-context sample_id")
         branch = "clean:" + scene

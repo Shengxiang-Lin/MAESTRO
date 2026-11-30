@@ -1,4 +1,4 @@
-"""Stage-2 Subtask-bank export from accepted Stage-1 frozen scenes."""
+"""Trusted Sub-Agent Subtask-bank export from accepted Question frozen scenes."""
 from __future__ import annotations
 
 import json
@@ -46,10 +46,10 @@ def materialize_subtasks(*, scenes_path: Path, output_dir: Path,
         "summary": output_dir / "summary.json",
     }
     if not overwrite and any(path.exists() for path in filenames.values()):
-        raise FileExistsError("Stage-2 output exists; choose a new directory")
+        raise FileExistsError("Trusted Sub-Agent output exists; choose a new directory")
     rows = read_jsonl(scenes_path, limit=max_records)
     if not rows:
-        raise ValueError("No accepted Stage-1 scenes found")
+        raise ValueError("No accepted Question scenes found")
     output_dir.mkdir(parents=True, exist_ok=True)
     temp_paths = {
         key: path.with_suffix(path.suffix + ".tmp")

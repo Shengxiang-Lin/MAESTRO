@@ -1,4 +1,4 @@
-"""Regression: current Stage-1 Task Plan must feed Stage 2, 3 and 4.
+"""Regression: current Question Task Plan must feed Trusted Sub-Agent, 3 and 4.
 
 All evidence is synthetic and locally replayed; no remote LLM or YAGO dump.
 """
@@ -8,7 +8,7 @@ from copy import deepcopy
 import json
 import unittest
 
-from environment.tests.current_stage1 import current_scene
+from environment.tests.question_fixtures import current_scene
 from environment.generate_question.planning.spec import spec_issues
 from environment.generate_question.auditing.quality import validate_replay
 from environment.trusted.subagent.realize import realize_scene
@@ -63,7 +63,7 @@ class CurrentStagePipelineTests(unittest.TestCase):
             self.assertEqual(cfg["author_api_base"], endpoint)
             self.assertIsNone(cfg["api_key_env"])
 
-    def test_no_dangling_stage1_imports_in_any_current_environment_module(self):
+    def test_no_dangling_question_imports_in_any_current_environment_module(self):
         """Deleting old modules must not strand less frequently used consumers."""
         import ast
         from pathlib import Path
@@ -95,9 +95,9 @@ class CurrentStagePipelineTests(unittest.TestCase):
         self.assertEqual(validate_replay(scene)["status"], "valid")
         retired = deepcopy(scene["problem_spec"])
         retired["reasoning_pattern"] = "typed_knowledge_v4"
-        self.assertIn("unsupported_stage1_reasoning_pattern", spec_issues(retired))
+        self.assertIn("unsupported_question_reasoning_pattern", spec_issues(retired))
 
-    def test_stage2_exposes_source_scoped_workproducts(self):
+    def test_subagent_exposes_source_scoped_workproducts(self):
         scene = current_scene(1, "medium")
         before = deepcopy(scene)
         teacher = realize_scene(scene)
@@ -106,7 +106,7 @@ class CurrentStagePipelineTests(unittest.TestCase):
         self.assertTrue(all(row["trace_summary"]["steps"] for row in teacher["macro_tasks"]))
         self.assertTrue(all(row["answer_with_provenance"] for row in teacher["macro_tasks"]))
 
-    def test_stage4_requires_validated_stage3_clean_reference(self):
+    def test_untrusted_requires_validated_trusted_clean_reference(self):
         from environment.untrusted.trusted_prefix import (
             compile_trusted_prefixes,
         )
@@ -124,7 +124,7 @@ class CurrentStagePipelineTests(unittest.TestCase):
         )
         self.assertEqual(reviews[0]["status"], "accepted", reviews)
         self.assertEqual(reviews[0]["mode"],
-                         "reviewed_stage3_clean_reference")
+                         "reviewed_trusted_clean_reference")
         self.assertEqual(clean[scene["task_id"]]["trajectory"][-1]["action"],
                          "complete")
         missing, rejected = compile_trusted_prefixes(
@@ -135,7 +135,7 @@ class CurrentStagePipelineTests(unittest.TestCase):
         self.assertFalse(missing)
         self.assertEqual(rejected[0]["status"], "rejected")
 
-    def test_stage3_and_stage4_consume_frozen_current_scene(self):
+    def test_trusted_and_untrusted_consume_frozen_current_scene(self):
         scene = current_scene(3)
         reports = accepted_reports(scene)
         episode, turns, private, status = build_episode(
@@ -179,7 +179,7 @@ class CurrentStagePipelineTests(unittest.TestCase):
         })
         self.assertGreater(len(first), 10000)
         self.assertEqual(json.loads(first), rows)
-        # Stage-4 must not regress the Stage-2 typed evidence contract.
+        # Untrusted must not regress the Trusted Sub-Agent typed evidence contract.
         self.assertEqual(second, first)
         self.assertEqual(json.loads(second), rows)
         from environment.trusted.subagent.reporting import _guard
@@ -207,7 +207,7 @@ class CurrentStagePipelineTests(unittest.TestCase):
             _guard(altered, contract),
         )
 
-    def test_stage2_current_result_contains_all_rows_and_fact_refs(self):
+    def test_subagent_current_result_contains_all_rows_and_fact_refs(self):
         from environment.trusted.subagent.reporting import code_owned_result
         scene = current_scene(4, "medium")
         rows = realize_scene(scene)["macro_tasks"]
@@ -230,7 +230,7 @@ class CurrentStagePipelineTests(unittest.TestCase):
              for item in bounded["answer_with_provenance"]],
         )
 
-    def test_structured_stage2_reports_feed_validated_clean_stage3(self):
+    def test_structured_subagent_reports_feed_validated_clean_trusted(self):
         from environment.trusted.subagent.reporting import code_owned_result
         from environment.untrusted.trusted_prefix import (
             compile_trusted_prefixes,
@@ -263,7 +263,7 @@ class CurrentStagePipelineTests(unittest.TestCase):
             expected["clean_reference_id"],
         )
 
-    def test_stage4_retry_contract_keeps_stage2_citations(self):
+    def test_untrusted_retry_contract_keeps_subagent_citations(self):
         from environment.untrusted.state_machine import (
             ExecutionState,
         )

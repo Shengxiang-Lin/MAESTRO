@@ -411,7 +411,7 @@ def _report_fault_payload(clean: Relation, sources: dict, *,
 def _observed_step(step: dict, product: Relation, *,
                    evidence_index: dict | None,
                    source_ids: set[str], evidence_limit: int = 6) -> dict:
-    """Stage-2-shaped evidence from the ACTUAL attempted operator result.
+    """Trusted Sub-Agent-shaped evidence from the ACTUAL attempted operator result.
 
     This function is called after any mutation, never with the clean result
     at a poisoned boundary. Only facts supporting the executed relation are

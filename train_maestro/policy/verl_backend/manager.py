@@ -18,7 +18,7 @@ class MaestroRewardManager(RewardManagerBase):
         info = item.non_tensor_batch
         prompt = item.batch["prompts"][:int(info["prompt_len"])].tolist()
         response = item.batch["responses"][:int(info["response_len"])].tolist()
-        if info["data_source"] != "maestro_stage4":
+        if info["data_source"] != "maestro_untrusted":
             raise ValueError("Unexpected MAESTRO data source")
         text = decode_action(self.tokenizer, prompt, response)
         # V1 puts uid/session_id in non_tensor_batch. An exception here causes

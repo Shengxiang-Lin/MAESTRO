@@ -305,7 +305,7 @@ def operation_subgraph_leq(smaller: dict, larger: dict) -> bool:
 
 def compose_goal_plan(*, seed: int, ordinal: int, difficulty: str | None = None,
                       hops: int, goal_keys: tuple[str, ...],
-                      relation_profile: str = "legacy",
+                      relation_profile: str = "mixed_access",
                       macro_task_range=None) -> dict:
     from environment.generate_question.planning.evidence_plan import compose_evidence_plan
     output = sample_output(seed, ordinal)

@@ -23,28 +23,13 @@ an independently configured production stage.
 
 ## Contract-preserving Main prose recovery
 
-For versioned scenes, the final allowed Author attempt after unsuccessful
+The final allowed Author attempt after unsuccessful
 naturalization uses the complete compiled local instruction and the original
 public handoff. A fresh reasoning-only draft and independent Critic review of
 both reasoning and compiled assignment are mandatory. The action retains the
-native reviewed mode for compatibility; private authoring metadata and summary
+native reviewed mode; private authoring metadata and summary
 separately record `compiled_reviewed_recovery`. No extra Author revision budget,
 no automatic pass and no replacement of a rejected complete episode by a template.
 Reasoning may explain conditional later work while the current task instruction
 stays within its output/source/key/condition contract. Multi-parent literal
 identifier witnesses are shared with the existing reasoning fidelity guard.
-
-### Offline maintenance (not a generation stage)
-
-    python -m environment.maintenance.combine_references --batch-dir PATH --retry-dir PATH/main_retest --output-dir PATH/main_combined
-
-Prefer reviewed retest episodes for the same Scene; preserve accepted original
-references for untouched Scenes. Validate original/retest input hashes,
-renderer configuration, public turns, private alignment, tool assignment and
-independent trusted replay before writing a fresh publication-only bank.
-Use explicit Untrusted and Unified Export input paths for this bank; it is
-not a resumable generation journal. No LLM calls or original file edits.
-
-For exact prompt inspection of an existing reviewed bank, use
-`python -m environment.maintenance.rebuild_prompts --help`. The production
-exporter uses the canonical O1 renderer and does not call this utility.

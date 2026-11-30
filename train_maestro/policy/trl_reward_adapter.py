@@ -98,7 +98,7 @@ def private_sample_id(entry: dict) -> str:
             or type(decision_round) is not int or decision_round < 1):
         raise ValueError("Invalid private reward-state identity")
     if candidate == "clean:" + task:
-        return f"stage3:{task}-round-{decision_round:02d}"
+        return f"trusted:{task}-round-{decision_round:02d}"
     if not candidate.startswith(task + "-"):
         raise ValueError("Invalid private reward-state identity")
     return f"{candidate}-decision-round-{decision_round:02d}"

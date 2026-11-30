@@ -11,6 +11,9 @@ import json
 from pathlib import Path
 
 from environment.data_export.audit import audit_output
+from environment.data_export.cases import CASE_LAYOUT
+from environment.data_export.export import DATASET_SCHEMA
+from environment.data_export.pairing import PAIR_SCHEMA, PAIR_VIEW
 
 SCENARIOS = {"I1", "I2", "I3", "II1", "II2", "II3"}
 
@@ -21,6 +24,15 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
     def require(condition, reason):
         if not condition:
             errors.append(reason)
+    require(manifest.get("schema") == DATASET_SCHEMA, "current_dataset_schema")
+    require(manifest.get("case_layout") == CASE_LAYOUT, "current_case_layout")
+    require(manifest.get("pair_schema") == PAIR_SCHEMA, "current_pair_schema")
+    require(set(manifest.get("derived_file_sha256") or {}) == {PAIR_VIEW},
+            "current_pair_view_layout")
+    for section in ("base_file_sha256", "private_context", "evidence_context",
+                    "decision_supervision", "thinking_supervision"):
+        require(isinstance(manifest.get(section), dict) and bool(manifest[section]),
+                "missing_manifest_section:" + section)
     q = question.get("generated", 0)
     t = trusted.get("main_accepted_scenes", 0)
     n = fault.get("main_training_turns", 0)

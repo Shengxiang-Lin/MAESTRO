@@ -23,12 +23,11 @@ POLICY = "single_task_plan_counterfactual_v1"
 COMPACT_CLAIMS = "compact_claims_v1"
 SALT = "maestro-single-task-plan-frozen"
 MODES = ("trace", "event", "verify")
-# Sampling policy flags only: do not create another complete generator or
-# invalidate frozen task_plan scenes that omitted these fields.
+# Sampling policies within the single maintained Task Plan generator.
 CALIBRATED = "calibrated_structural_difficulty_v1"
 BLIND_EVENTS = "eligibility_blind_event_names_v1"
 GOAL_QUESTIONS = "grounded_relation_goal_question_v1"
-MACRO_GOAL_QUESTION = "macro_goal_reference_card_v2"
+MACRO_GOAL_QUESTION = "macro_goal_reference_card"
 SEMANTIC_GOALS = "goal_constrained_yago_grounding_v1"
 SYNTHETIC_WORLD = "maestro.fictional_semantic_world.v1"
 SYNTHETIC_WITNESS = "maestro.task_plan.fictional_witness.v1"
@@ -102,18 +101,14 @@ def _semantic_goal(path: list, count: int) -> dict:
     }
 
 
-def _fictional_fork(paths: dict, *, source_style: str = "legacy") -> dict:
+def _fictional_fork(paths: dict) -> dict:
     # A distinct simulated registry is an independent *world source*, not
     # independent historical corroboration.
     predicate = "urn:maestro:fictional:predicate:cataloguedIn"
     forks = {}
     for case, path in paths.items():
         subject = path[0]["subject"]
-        object_id = (
-            "REG-" + digest(case, subject)[:12].upper()
-            if source_style == "archive" else
-            "urn:maestro:fictional:register:" + digest(case, subject)[:20]
-        )
+        object_id = "REG-" + digest(case, subject)[:12].upper()
         forks[case] = {
             "subject": subject, "predicate": predicate, "object": object_id,
             "subject_label": subject.rsplit(":", 1)[-1],
@@ -235,7 +230,7 @@ def _compose_ground(kg, index, plan, *, seed: int, ordinal: int):
         "excluded_anchor_id": world_model["context_by_case"][excluded]["anchor_id"],
         "excluded_anchor_label": world_model["context_by_case"][excluded]["anchor_label"],
     }
-    fork = (_fictional_fork(paths, source_style="archive")
+    fork = (_fictional_fork(paths)
             if plan["mode"] == "verify" else None)
     world_model["verification_facts"] = (
         {case: copy.deepcopy(row) for case, row
@@ -549,10 +544,10 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
             from .evidence_plan import JOINT_CANDIDATES
             relation_profile = (JOINT_CANDIDATES if random.Random(
                 int(digest(seed, ordinal, "joint-candidate-obligation")[:15], 16)
-            ).random() < joint_candidate_probability else "legacy")
+            ).random() < joint_candidate_probability else "mixed_access")
     else:
         hops = min_hops if difficulty == "medium" else max_hops
-        relation_profile = relation_profile or "legacy"
+        relation_profile = relation_profile or "mixed_access"
     yago_index = index or YagoKnowledgeIndex(kg)
     choices = tuple(
         row for row in _SEMANTIC_RECIPES if len(row[0]) == hops
@@ -637,10 +632,10 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
         "real_fork": copy.deepcopy(grounding["real_fork"]),
     }
     spec = {
-        "version": "maestro.problem_spec.v4",
+        "version": "maestro.problem_spec",
         "task_id": f"question-tp-{ordinal:06d}-"+digest(
             seed, ordinal, plan["mode"], hops,
-            *([relation_profile] if relation_profile != "legacy" else []),
+            *([relation_profile] if relation_profile != "mixed_access" else []),
             *(["macro_budget_v1", list(macro_task_range), COMPACT_CLAIMS] if difficulty is None else [])
         )[:8],
         "scene_id": f"task-plan-{ordinal:06d}",
@@ -721,11 +716,6 @@ def validate_spec(spec: dict) -> list[str]:
                 return ["task_plan_reference_card_not_frozen"]
         elif "task_input" in spec:
             return ["task_plan_unversioned_reference_card"]
-        if any(k in spec for k in ("task_first_v1_backbone",
-                                   "hybrid_backbone_v3",
-                                   "task_first_v2_relation_sketch",
-                                   "task_first_grounding")):
-            return ["task_plan_nested_legacy_spec"]
         target, cases = binding["target_case"], binding["all_cases"]
         paths = binding["candidate_paths"]
         if (set(paths) != set(cases) or target not in cases
@@ -929,7 +919,7 @@ def validate_spec(spec: dict) -> list[str]:
             seed=spec["seed"], ordinal=spec["ordinal"],
             difficulty=None if budget is not None else spec["difficulty_target"], hops=plan["hops"],
             goal_keys=tuple(plan["goal_recipe_keys"]),
-            relation_profile=plan.get("relation_profile", "legacy"),
+            relation_profile=plan["relation_profile"],
             macro_task_range=budget,
         )
         if (plan["goal_recipe_keys"] != [

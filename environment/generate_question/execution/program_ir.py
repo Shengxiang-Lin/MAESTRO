@@ -1,6 +1,6 @@
-"""Source-scoped, executable Reasoning Program IR for an isolated V2 pilot.
+"""Source-scoped, executable Reasoning Program IR.
 
-Unlike the legacy executor, downstream operations consume typed upstream
+Downstream operations consume typed upstream
 results, never a complete Teacher World or rehydrated source observations.
 """
 from __future__ import annotations

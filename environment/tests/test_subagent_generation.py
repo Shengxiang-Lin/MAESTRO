@@ -1,4 +1,4 @@
-"""One-command Stage-2 Oracle -> realistic Sub-Agent report regressions."""
+"""One-command Trusted Sub-Agent Oracle -> realistic Sub-Agent report regressions."""
 from __future__ import annotations
 
 import json
@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from environment.__main__ import main, parser
-from environment.tests.current_stage1 import current_scene
+from environment.tests.question_fixtures import current_scene
 from environment.trusted.subagent.combined import generate_subagent_reports
 
 

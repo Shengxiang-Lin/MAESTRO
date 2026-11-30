@@ -1,4 +1,4 @@
-"""Evidence-centric dynamic requests for the Stage-4 offline planner.
+"""Evidence-centric dynamic requests for the Untrusted offline planner.
 
 The frozen Macro DAG constrains *executability*; it is not the Main-Agent
 delegation language. Each dispatch targets current evidence gaps and retains
@@ -310,7 +310,7 @@ def evidence_assignment(state, task_id: str, *, catalog: dict,
             "and report any remaining disagreement rather than "
             "silently picking an unsupported candidate."
         )
-    # Retain Stage-3 source/workflow specification and O1 tool routing;
+    # Retain Trusted Main source/workflow specification and O1 tool routing;
     # narrow the actual evidence goal and constraints dynamically.
     focus = (
         "Recover the complete missing row set"

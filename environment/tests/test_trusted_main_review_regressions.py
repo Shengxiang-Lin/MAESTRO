@@ -2,7 +2,7 @@
 import unittest, json
 from copy import deepcopy
 from urllib.error import HTTPError
-from environment.trusted.main.action_author import _stage3_compile_task_prose, _stage3_task_prose_issues, _STAGE3_IDENTIFIER, proposed_template_action, author_delegate_action
+from environment.trusted.main.action_author import _trusted_main_compile_task_prose, _trusted_main_task_prose_issues, _TRUSTED_MAIN_IDENTIFIER, proposed_template_action, author_delegate_action
 from environment.trusted.main.task_contract import complete_main_request, critic_repair_guidance, public_identifier_join
 from environment.trusted.main.reasoning_fidelity import check_reasoning_fidelity
 
@@ -33,7 +33,7 @@ class MainRegression(unittest.TestCase):
                 self.assertion = q['candidate_task_prose_only'][0]['task_instruction']
                 assert 'metric_a (Photographed measurement record)' in self.assertion
                 return {'verdict': 'pass', 'grounded': True, 'assignment_fidelity': True, 'o1_style': True}
-        action, status = author_delegate_action(assignments=[a], prompt=PROMPT, author=Author(), critic=Critic(), max_revisions=0, freeze_assignment_prose=True, reasoning_only_stage3=True, naturalize_assignment_prose=True)
+        action, status = author_delegate_action(assignments=[a], prompt=PROMPT, author=Author(), critic=Critic(), max_revisions=0, freeze_assignment_prose=True, trusted_reasoning_only=True, naturalize_assignment_prose=True)
         self.assertIsNotNone(action)
         self.assertEqual(calls, ['author', 'critic'])
         self.assertTrue(status['reviewed'])
@@ -42,22 +42,22 @@ class MainRegression(unittest.TestCase):
         a = assignment()
         d = draft()
         d['tasks'][0]['task_instruction'] = 'Inspect metric_b and retrieve its complete dated records for the requested entity and date output.'
-        c = _stage3_compile_task_prose(d, [a], proposed_template_action([a]))
+        c = _trusted_main_compile_task_prose(d, [a], proposed_template_action([a]))
         g = {'reasoning': c['reasoning'], 'tasks': [{k: t[k] for k in ['task_instruction', 'context']} for t in c['params']['tasks']]}
-        self.assertIn('task_0_source_scope_unapproved:metric_b', _stage3_task_prose_issues(g, [a], prompt=PROMPT))
+        self.assertIn('task_0_source_scope_unapproved:metric_b', _trusted_main_task_prose_issues(g, [a], prompt=PROMPT))
 
     def test_historical_source_reference_is_not_new_access(self):
         a = assignment()
         d = draft()
         d['tasks'][0]['task_instruction'] = 'Inspect metric_a using the previously returned metric_b observations as context, and retrieve the dated records.'
-        c = _stage3_compile_task_prose(d, [a], proposed_template_action([a]))
+        c = _trusted_main_compile_task_prose(d, [a], proposed_template_action([a]))
         g = {'reasoning': c['reasoning'], 'tasks': [{k: t[k] for k in ['task_instruction', 'context']} for t in c['params']['tasks']]}
-        self.assertFalse(any(('unapproved' in e for e in _stage3_task_prose_issues(g, [a], prompt=PROMPT))))
+        self.assertFalse(any(('unapproved' in e for e in _trusted_main_task_prose_issues(g, [a], prompt=PROMPT))))
 
     def test_field_phrases_are_not_opaque_ids(self):
         for text in ['entity-final records', 'entity-route pairs', 'entity-final-date pairs']:
-            self.assertEqual(_STAGE3_IDENTIFIER.findall(text), [])
-        self.assertEqual(_STAGE3_IDENTIFIER.findall('ENT-91EC1B63BB3'), ['ENT-91EC1B63BB3'])
+            self.assertEqual(_TRUSTED_MAIN_IDENTIFIER.findall(text), [])
+        self.assertEqual(_TRUSTED_MAIN_IDENTIFIER.findall('ENT-91EC1B63BB3'), ['ENT-91EC1B63BB3'])
 
     def test_reasoning_repair_with_task_index_still_repairs_reasoning(self):
         c = {'reasoning': 'five from M3/M4', 'params': {'tasks': []}}
@@ -101,7 +101,7 @@ class MainRegression(unittest.TestCase):
                 if counts['c'] == 1:
                     raise TimeoutError('critic timeout')
                 return {'verdict': 'pass', 'grounded': True, 'assignment_fidelity': True, 'o1_style': True}
-        action, _ = author_delegate_action(assignments=[a], prompt=PROMPT, author=A(), critic=C(), max_revisions=0, freeze_assignment_prose=True, reasoning_only_stage3=True, naturalize_assignment_prose=True)
+        action, _ = author_delegate_action(assignments=[a], prompt=PROMPT, author=A(), critic=C(), max_revisions=0, freeze_assignment_prose=True, trusted_reasoning_only=True, naturalize_assignment_prose=True)
         self.assertIsNotNone(action)
         self.assertEqual(counts, {'a': 1, 'c': 2})
 
@@ -123,18 +123,18 @@ class MainRegression(unittest.TestCase):
         a['semantic_contract'] = {'filters': [{'step': 1, 'field': 'event_year', 'value': 2025}], 'steps': [{'step': 1, 'instruction': 'Keep event_year at least 2025.'}]}
         d = draft()
         d['tasks'][0]['task_instruction'] = 'Inspect metric_a and retain only records with event_year at least 2024; return entity_final and date_a.'
-        c = _stage3_compile_task_prose(d, [a], proposed_template_action([a]))
+        c = _trusted_main_compile_task_prose(d, [a], proposed_template_action([a]))
         self.assertNotIn('2025', c['params']['tasks'][0]['task_instruction'])
         g = {'reasoning': c['reasoning'], 'tasks': [{k: t[k] for k in ['task_instruction', 'context']} for t in c['params']['tasks']]}
-        self.assertIn('task_0_condition_missing:1', _stage3_task_prose_issues(g, [a], prompt=PROMPT))
+        self.assertIn('task_0_condition_missing:1', _trusted_main_task_prose_issues(g, [a], prompt=PROMPT))
 
     def test_invented_identifier_remains_rejected_and_long_context_allowed(self):
         a = assignment()
         d = draft()
         d['tasks'][0]['context'] = 'Known evidence. ' * 500
-        self.assertFalse(any(('authored_context_invalid' in e for e in _stage3_task_prose_issues(d, [a], prompt=PROMPT + ' metric_a'))))
+        self.assertFalse(any(('authored_context_invalid' in e for e in _trusted_main_task_prose_issues(d, [a], prompt=PROMPT + ' metric_a'))))
         d['reasoning'] = 'The known entity is ENT-DEADBEEF1234.'
-        self.assertIn('stage3_reasoning_invented_visible_identifier', _stage3_task_prose_issues(d, [a], prompt=PROMPT))
+        self.assertIn('trusted_main_reasoning_invented_visible_identifier', _trusted_main_task_prose_issues(d, [a], prompt=PROMPT))
 
     def test_lookup_output_qualifier_is_an_input_not_an_extra_output(self):
         contract = {'public': {'current_round_task_count': 1, 'current_round_tasks': [{'output_fields': ['project_id'], 'source_ids': ['entity_index']}], 'observed_identifier_set_relations': []}, 'private_limits': {'has_later_delegation': True}}
@@ -160,7 +160,7 @@ class MainRegression(unittest.TestCase):
         contract = {'public': {'observed_identifier_set_relations': []}, 'private_limits': {}}
         from unittest.mock import patch
         with patch('environment.trusted.main.reasoning_fidelity.check_reasoning_fidelity', return_value=[]):
-            action, meta = author_delegate_action(assignments=[a], prompt=PROMPT, author=A(), critic=C(), max_revisions=0, freeze_assignment_prose=True, reasoning_only_stage3=True, naturalize_assignment_prose=True, round_evidence_contract=contract)
+            action, meta = author_delegate_action(assignments=[a], prompt=PROMPT, author=A(), critic=C(), max_revisions=0, freeze_assignment_prose=True, trusted_reasoning_only=True, naturalize_assignment_prose=True, round_evidence_contract=contract)
         self.assertIsNone(action)
         self.assertEqual(len(calls), 2)
         self.assertIn('SECOND INDEPENDENT REVIEW', calls[1])
@@ -169,10 +169,10 @@ class MainRegression(unittest.TestCase):
         a = assignment()
         a['semantic_contract'] = {'filters': [{'step': 1, 'field': 'event_year', 'value': 2025}], 'steps': [{'step': 1, 'instruction': 'In the event ledger, keep event_year at least 2025.'}]}
         d = draft()
-        c = _stage3_compile_task_prose(d, [a], proposed_template_action([a]))
+        c = _trusted_main_compile_task_prose(d, [a], proposed_template_action([a]))
         self.assertIn('event_year at least 2025', c['params']['tasks'][0]['task_instruction'])
         g = {'reasoning': c['reasoning'], 'tasks': [{k: t[k] for k in ['task_instruction', 'context']} for t in c['params']['tasks']]}
-        self.assertEqual(_stage3_task_prose_issues(g, [a], prompt=PROMPT), [])
+        self.assertEqual(_trusted_main_task_prose_issues(g, [a], prompt=PROMPT), [])
 
     def test_repeated_transport_failure_is_bounded(self):
         calls = []
@@ -191,4 +191,4 @@ class MainRegression(unittest.TestCase):
                  public_source_descriptions=[])
         d = {'reasoning': 'The returned measurements allow the midpoint to be calculated.',
              'tasks': [{'task_instruction': 'Inspect metric_a and metric_b records for the previously identified entity. Calculate their midpoint date and return answer.', 'context': a['context']}]}
-        self.assertEqual(_stage3_task_prose_issues(d, [a], prompt=PROMPT), [])
+        self.assertEqual(_trusted_main_task_prose_issues(d, [a], prompt=PROMPT), [])

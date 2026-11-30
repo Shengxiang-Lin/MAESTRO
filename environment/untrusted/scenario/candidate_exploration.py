@@ -1,7 +1,7 @@
 """Enumerate executable one-atom, Main-visible scenario targets.
 
-The frozen Stage-3 history and Macro DAG are never rewritten. A candidate
-becomes positive only when the Stage-4A public-witness check succeeds.
+The frozen Trusted Main history and Macro DAG are never rewritten. A candidate
+becomes positive only when the Untrusted evidence simulation public-witness check succeeds.
 """
 from __future__ import annotations
 
@@ -134,7 +134,7 @@ def _enumerate_scenario_first(
     atomic_fault_kinds: list[str], max_candidates: int | None,
     max_distractors: int | None, seed: int, base_episode: dict | None,
 ) -> list[dict]:
-    """Current Stage-4 main path: A/B1/B2/B3 -> legal operator -> public audit.
+    """Current Untrusted main path: A/B1/B2/B3 -> legal operator -> public audit.
 
     No historical augmentation, extra Main delegation, future recovery
     rollout, or secret Gold is used to establish the *target* scenario.
@@ -252,8 +252,8 @@ def enumerate_round_candidates(
 ) -> list[dict]:
     """Enumerate one-atom variants for a frozen latest-feedback batch.
 
-    Stage 4 has no delayed faults, historical prefix rewrites, synthetic
-    witnesses, or multi-round continuation. Stage 4A separately determines
+    Untrusted has no delayed faults, historical prefix rewrites, synthetic
+    witnesses, or multi-round continuation. Evidence simulation separately determines
     whether each target is actually observable to Main.
     """
     if ((max_candidates is not None and max_candidates < 1)
@@ -278,7 +278,7 @@ def expand_all_rounds(
     seed: int = 17,
     base: dict[str, dict] | None = None,
 ) -> list[dict]:
-    """Expand frozen feedback rounds without mutating their Stage-3 prefix."""
+    """Expand frozen feedback rounds without mutating their Trusted Main prefix."""
     expanded = []
     for original in round_plans:
         scene = scenes[original["scene_index"]]

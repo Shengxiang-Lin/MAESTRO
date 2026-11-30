@@ -56,8 +56,8 @@ def convert(decisions: list[dict], teachers: dict[str, dict],
             raise ValueError("grpo_invalid_expert_delegation:" + identity)
         result[split].append({
             "data_source": (
-                "maestro_stage3" if decision["source"] == "clean"
-                else "maestro_stage4"
+                "maestro_trusted" if decision["source"] == "clean"
+                else "maestro_untrusted"
             ),
             "prompt": decision["prompt"],
             "reward_model": {

@@ -306,7 +306,7 @@ def compile_frozen_macro_plan(spec: dict, program: dict,
     primitive dependency fails closed.
     """
     if spec.get("reasoning_pattern") != "task_plan":
-        raise ProgramError("unsupported_stage1_reasoning_pattern")
+        raise ProgramError("unsupported_question_reasoning_pattern")
     from environment.generate_question.planning.task_plan import validate_spec as validate_macro_first_spec
     from environment.generate_question.execution.task_plan_runtime import compile_macro_solvers
     errors = validate_macro_first_spec(spec)
@@ -390,7 +390,6 @@ def compile_frozen_macro_plan(spec: dict, program: dict,
         chain = [dict(by_node[nid]) for nid in ids]
         tool_fields = (
             {"required_tools": tools_from_primitive_steps(chain)}
-            if spec.get("evidence_tool_contract_version") else {}
         )
         tasks.append({
             "task_id": "work_" + mid,
@@ -420,7 +419,7 @@ def compile_frozen_macro_plan(spec: dict, program: dict,
         raise ProgramError("macro_final_output_mismatch")
     waves = compile_waves(tasks)
     return {
-        "version": "maestro.dependency_macro_graph.v4",
+        "version": "maestro.dependency_macro_graph",
         "tasks": tasks,
         "reference_waves": waves,
         "terminal_task_id": tasks[-1]["task_id"],

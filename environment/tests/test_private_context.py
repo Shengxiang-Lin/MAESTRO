@@ -61,7 +61,7 @@ class FrozenGlobalContextTests(unittest.TestCase):
             "claim_states": {},
         }])
         manifest = {
-            "schema": "maestro.dataset.v1",
+            "schema": "maestro.orchestration_dataset",
             "base_file_sha256": {
                 name: digest(base / name) for name in source_files
             },

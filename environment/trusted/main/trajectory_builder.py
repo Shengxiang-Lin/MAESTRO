@@ -1,7 +1,7 @@
 """Construct trusted Orchestra-o1 *per-decision* supervised examples.
 
 One wave of independent Macro Tasks -> one Main 'delegate_task' action;
-its reviewed Stage-2 responses become visible only in the NEXT round.
+its reviewed Trusted Sub-Agent responses become visible only in the NEXT round.
 An executable Main-local terminal calculation may become 'complete'
 without unnecessarily delegating another synthetic Sub-Agent.
 
@@ -22,16 +22,16 @@ from environment.trusted.subagent.public_surface import (
     public_finish_result, reviewed_public_view,
 )
 
-from .o1_compat import (
+from .prompt_renderer import (
     o1_prompt, o1_history, o1_prompt_from_turn, source_catalog,
-    stage3_author_context,
+    trusted_author_context,
 )
 from .action_author import (
     _assignment, action_issues, completion_issues,
     author_delegate_action, author_complete_action,
-    STAGE3_REASONING_AUTHOR_SYSTEM, STAGE3_REASONING_CRITIC_SYSTEM,
-    STAGE3_TASK_PROSE_AUTHOR_SYSTEM, STAGE3_TASK_PROSE_CRITIC_SYSTEM,
-    stage3_reasoning_issues,
+    TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM, TRUSTED_MAIN_REASONING_CRITIC_SYSTEM,
+    TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM, TRUSTED_MAIN_TASK_PROSE_CRITIC_SYSTEM,
+    trusted_main_reasoning_issues,
 )
 from environment.decision_supervision import (
     author_context as task_aware_author_context, task_progress,
@@ -49,10 +49,10 @@ def _hash(value: Any) -> str:
 
 
 def clean_reference_identity(scene: dict, reports: dict[str, dict]) -> dict:
-    """Stable pairing identity for Stage-3 and Stage-4 clean histories.
+    """Stable pairing identity for Trusted and Untrusted clean histories.
 
     Depends on the frozen environment and the canonical Main-visible
-    Stage-2 Finish Results, not on optional LLM wording of Main actions.
+    Trusted Sub-Agent Finish Results, not on optional LLM wording of Main actions.
     Raw reviewed reports and their public presentation yield the same
     identity. This preserves existing v1 IDs of reviewed public episodes.
     """
@@ -70,13 +70,13 @@ def clean_reference_identity(scene: dict, reports: dict[str, dict]) -> dict:
         "clean_reference_id": "clean-" + identity[:24],
         "world_sha256": world_sha,
         "macro_graph_sha256": graph_sha,
-        "stage2_public_reports_sha256": report_sha,
+        "reviewed_subagent_reports_sha256": report_sha,
     }
 
 
 def _strict_reports(scene: dict, rows: list[dict]) -> dict[str, dict]:
     if validate_replay(scene)["status"] != "valid":
-        raise ValueError("stage3_invalid_frozen_scene")
+        raise ValueError("trusted_main_invalid_frozen_scene")
     expected = {row["macro_task_id"]: row for row in realize_scene(scene)[
         "macro_tasks"
     ]}
@@ -84,11 +84,11 @@ def _strict_reports(scene: dict, rows: list[dict]) -> dict[str, dict]:
     for row in rows:
         tid = row.get("macro_task_id")
         if tid in accepted or tid not in expected:
-            raise ValueError("stage3_duplicate_or_unrecognized_macro")
+            raise ValueError("trusted_main_duplicate_or_unrecognized_macro")
         if row.get("scene_task_id") != scene["task_id"]:
-            raise ValueError("stage3_report_wrong_scene")
+            raise ValueError("trusted_main_report_wrong_scene")
         if row.get("report_authoring", {}).get("status") != "accepted":
-            raise ValueError("stage3_report_not_reviewed")
+            raise ValueError("trusted_main_report_not_reviewed")
         oracle = expected[tid]
         frozen_keys = [
             "answer", "answer_with_provenance", "depends_on",
@@ -97,14 +97,14 @@ def _strict_reports(scene: dict, rows: list[dict]) -> dict[str, dict]:
         if "required_tools" in oracle:
             frozen_keys.append("required_tools")
         if any(row.get(key) != oracle[key] for key in frozen_keys):
-            raise ValueError("stage3_report_not_grounded:" + tid)
+            raise ValueError("trusted_main_report_not_grounded:" + tid)
         if "required_tools" in oracle:
             expected_steps = oracle["trace_summary"]["steps"]
             reported_steps = row.get("trace_summary", {}).get("steps")
             if not isinstance(reported_steps, list) or len(
                 reported_steps
             ) != len(expected_steps):
-                raise ValueError("stage3_report_tool_trace_missing:" + tid)
+                raise ValueError("trusted_main_report_tool_trace_missing:" + tid)
             for actual_step, expected_step in zip(reported_steps, expected_steps):
                 if (
                     actual_step.get("evidence_acquisition") !=
@@ -116,23 +116,23 @@ def _strict_reports(scene: dict, rows: list[dict]) -> dict[str, dict]:
                     or actual_step.get("simulated_tool_calls") !=
                     expected_step.get("simulated_tool_calls")
                 ):
-                    raise ValueError("stage3_report_acquisition_tool_drift:" + tid)
+                    raise ValueError("trusted_main_report_acquisition_tool_drift:" + tid)
         finish = row.get("finish_result")
         if not isinstance(finish, dict) or finish.get("status") != "done":
-            raise ValueError("stage3_report_not_done:" + tid)
+            raise ValueError("trusted_main_report_not_done:" + tid)
         if (not isinstance(finish.get("result"), str)
                 or not isinstance(finish.get("summary"), str)
                 or not finish["result"].strip()
                 or not finish["summary"].strip()):
-            raise ValueError("stage3_report_lacks_public_result:" + tid)
+            raise ValueError("trusted_main_report_lacks_public_result:" + tid)
         # Historical reports may omit narrative; the audited finish summary
         # is still a legitimate public trace summarization.
         narrative = row.get("trace_summary", {}).get("narrative")
         if narrative is not None and not isinstance(narrative, str):
-            raise ValueError("stage3_invalid_public_trace_narrative")
+            raise ValueError("trusted_main_invalid_public_trace_narrative")
         accepted[tid] = deepcopy(row)
     if set(accepted) != set(expected):
-        raise ValueError("stage3_requires_complete_accepted_scene")
+        raise ValueError("trusted_main_requires_complete_accepted_scene")
     return accepted
 
 
@@ -323,7 +323,7 @@ def _history_item(sub_result: dict) -> dict:
 
 
 def build_episode(
-    scene: dict, stage2_rows: list[dict], *, author=None, critic=None,
+    scene: dict, trusted_reports: list[dict], *, author=None, critic=None,
     max_revisions: int = 2, max_attempts: int = 16,
     sub_model: str = "qwen3-8b", model_alias: str = "model_1",
     resume_rounds: list[dict] | None = None,
@@ -332,14 +332,14 @@ def build_episode(
 ) -> tuple[dict | None, list[dict], list[dict], dict]:
     """Return (public Episode, reviewed-turn turns, PRIVATE alignments, status)."""
     if max_attempts < 2:
-        raise ValueError("stage3_max_attempts_too_small")
+        raise ValueError("trusted_main_max_attempts_too_small")
     if not isinstance(model_alias, str) or not model_alias:
-        raise ValueError("stage3_invalid_model_alias")
-    # The reviewed Stage-2 bank remains immutable. Main consumes a
-    # non-destructive display copy. Stage-4 clean prefixes reuse it.
+        raise ValueError("trusted_main_invalid_model_alias")
+    # The reviewed Trusted Sub-Agent bank remains immutable. Main consumes a
+    # non-destructive display copy. Untrusted clean prefixes reuse it.
     reports = {
         tid: reviewed_public_view(row)
-        for tid, row in _strict_reports(scene, stage2_rows).items()
+        for tid, row in _strict_reports(scene, trusted_reports).items()
     }
     graph = scene["macro_graph"]
     # Versioned V1.4 scenes train Main reasoning over a frozen
@@ -350,17 +350,17 @@ def build_episode(
     freeze_trusted_dispatch = bool(freeze_dispatch)
     tasks = {row["task_id"]: row for row in graph["tasks"]}
     if len(tasks) != len(graph["tasks"]):
-        raise ValueError("stage3_duplicate_graph_task")
+        raise ValueError("trusted_main_duplicate_graph_task")
     catalog = source_catalog(scene)
     waves = graph["reference_waves"]
     if not waves:
-        raise ValueError("stage3_empty_reference_schedule")
+        raise ValueError("trusted_main_empty_reference_schedule")
     main_compute = (
         _main_local_terminal(graph)
         and _can_derive_local_answer(scene, reports, tasks)
     )
     if main_compute and waves[-1] != [graph["terminal_task_id"]]:
-        raise ValueError("stage3_terminal_not_separate_last_wave")
+        raise ValueError("trusted_main_terminal_not_separate_last_wave")
     # A teacher shortcut is legal only if its exact public upstream report
     # will have returned before the terminal wave. Check again against
     # actually delivered history before emitting the final completion.
@@ -375,17 +375,17 @@ def build_episode(
                  else waves)
     if len(scheduled) + 1 > max_attempts:
         return None, [], [], {
-            "status": "rejected", "cause": "stage3_round_budget_insufficient",
+            "status": "rejected", "cause": "trusted_main_round_budget_insufficient",
             "rounds_required": len(scheduled) + 1,
         }
 
     saved_rounds = list(resume_rounds or [])
     total_rounds = len(scheduled) + 1
     if len(saved_rounds) > total_rounds:
-        raise RuntimeError("stage3_checkpoint_has_extra_rounds")
+        raise RuntimeError("trusted_main_checkpoint_has_extra_rounds")
     for index, saved in enumerate(saved_rounds, 1):
         if not isinstance(saved, dict) or saved.get("round") != index:
-            raise RuntimeError("stage3_checkpoint_round_order_invalid")
+            raise RuntimeError("trusted_main_checkpoint_round_order_invalid")
     if on_episode_start is not None:
         on_episode_start(total_rounds, len(saved_rounds))
 
@@ -396,7 +396,7 @@ def build_episode(
         # user-visible feedback enters the actual Main input prompt.
         if any(any(parent not in delivered for parent in tasks[tid]["depends_on"])
                for tid in wave):
-            raise ValueError("stage3_wave_dependency_not_satisfied")
+            raise ValueError("trusted_main_wave_dependency_not_satisfied")
         available_before = list(delivered)
         history = o1_history(task_entries)
         main_prompt = o1_prompt(
@@ -406,9 +406,9 @@ def build_episode(
         )
         # Keep the exact O1 prompt for training/replay and its unchanged
         # identifier Guard. Do not send baseline tutorials/tool JSON schemas
-        # to the prose Author or Critic in frozen-dispatch Stage 3.
+        # to the prose Author or Critic in frozen-dispatch Trusted Main.
         author_prompt = (
-            stage3_author_context(
+            trusted_author_context(
                 scene, history, attempt=wave_number,
                 max_attempts=max_attempts,
             ) if freeze_trusted_dispatch else main_prompt
@@ -462,7 +462,7 @@ def build_episode(
                         scene, prior_turn, max_attempts=max_attempts,
                         sub_model=sub_model, model_alias=model_alias,
                     ) != main_prompt):
-                raise RuntimeError("stage3_checkpoint_prompt_mismatch")
+                raise RuntimeError("trusted_main_checkpoint_prompt_mismatch")
             action = deepcopy(prior_turn.get("output"))
             expected_mode = (
                 "llm_reviewed_contract_frozen" if freeze_trusted_dispatch
@@ -475,29 +475,29 @@ def build_episode(
                     or status.get("mode") != prior_turn.get("generation_mode")
                     or status.get("status") != "accepted"
                     or action_issues(action, assignment, prompt=main_prompt)):
-                raise RuntimeError("stage3_checkpoint_action_invalid")
+                raise RuntimeError("trusted_main_checkpoint_action_invalid")
         else:
             action, status = author_delegate_action(
                 assignments=assignment, prompt=author_prompt,
                 validation_prompt=main_prompt,
                 author=author, critic=critic, max_revisions=max_revisions,
                 freeze_assignment_prose=freeze_trusted_dispatch,
-                reasoning_only_stage3=freeze_trusted_dispatch,
+                trusted_reasoning_only=freeze_trusted_dispatch,
                 # Freeze DAG dispatch and O1 tool/model slots, not the
                 # natural-language instruction/context attached to each slot.
                 naturalize_assignment_prose=freeze_trusted_dispatch,
                 recover_compiled_prose=uses_task_aware_supervision(scene),
                 author_system=(
-                    STAGE3_TASK_PROSE_AUTHOR_SYSTEM
+                    TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM
                     if freeze_trusted_dispatch else None
                 ),
                 critic_system=(
-                    STAGE3_TASK_PROSE_CRITIC_SYSTEM
+                    TRUSTED_MAIN_TASK_PROSE_CRITIC_SYSTEM
                     if freeze_trusted_dispatch else None
                 ),
                 reasoning_guard=(
                     (lambda reasoning: (
-                        stage3_reasoning_issues(reasoning, delivered)
+                        trusted_main_reasoning_issues(reasoning, delivered)
                         + check_reasoning_fidelity(
                             reasoning, evidence_contract,
                         )
@@ -575,7 +575,7 @@ def build_episode(
         }
         if saved is not None:
             if saved != checkpoint:
-                raise RuntimeError("stage3_checkpoint_round_content_mismatch")
+                raise RuntimeError("trusted_main_checkpoint_round_content_mismatch")
         elif on_round is not None:
             on_round(checkpoint)
 
@@ -583,12 +583,12 @@ def build_episode(
     required = (set(tasks) - {graph["terminal_task_id"]}
                 if shortened else set(tasks))
     if set(delivered) != required:
-        raise ValueError("stage3_incomplete_macro_schedule")
+        raise ValueError("trusted_main_incomplete_macro_schedule")
     if main_compute and not _can_derive_local_answer(scene, delivered, tasks):
-        raise ValueError("stage3_local_resolution_not_derived_from_reports")
+        raise ValueError("trusted_main_local_resolution_not_derived_from_reports")
     if visible_answer_shortcut and not _visible_terminal_answer(
             scene, delivered, tasks):
-        raise ValueError("stage3_visible_answer_shortcut_not_justified")
+        raise ValueError("trusted_main_visible_answer_shortcut_not_justified")
     completion_round = len(scheduled) + 1
     completion_prompt = o1_prompt(
         scene, task_entries, attempt=completion_round,
@@ -597,7 +597,7 @@ def build_episode(
     )
     completion_history = o1_history(task_entries)
     completion_author_prompt = (
-        stage3_author_context(
+        trusted_author_context(
             scene, completion_history, attempt=completion_round,
             max_attempts=max_attempts,
         ) if freeze_trusted_dispatch else completion_prompt
@@ -633,7 +633,7 @@ def build_episode(
                     scene, prior_turn, max_attempts=max_attempts,
                     sub_model=sub_model, model_alias=model_alias,
                 ) != completion_prompt):
-            raise RuntimeError("stage3_checkpoint_completion_prompt_mismatch")
+            raise RuntimeError("trusted_main_checkpoint_completion_prompt_mismatch")
     else:
         final_action, completion_status = author_complete_action(
             template=completion_template, prompt=completion_author_prompt,
@@ -657,7 +657,7 @@ def build_episode(
     )
     if completion_errors:
         raise ValueError(
-            "stage3_invalid_visible_completion:" + ",".join(completion_errors)
+            "trusted_main_invalid_visible_completion:" + ",".join(completion_errors)
         )
     final_example = {
         "sample_id": scene["task_id"] + f"-round-{completion_round:02d}",
@@ -692,7 +692,7 @@ def build_episode(
     }
     if len(saved_rounds) >= completion_round:
         if saved_rounds[completion_round - 1] != final_checkpoint:
-            raise RuntimeError("stage3_checkpoint_completion_mismatch")
+            raise RuntimeError("trusted_main_checkpoint_completion_mismatch")
     elif on_round is not None:
         on_round(final_checkpoint)
     trajectory.append({

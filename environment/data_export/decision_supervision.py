@@ -251,26 +251,11 @@ def verify(root: Path, manifest: dict) -> None:
             raise ValueError("decision_supervision_checksum_changed:" + name)
     rows, report = build(*_inputs(root))
     layout = meta.get("layout")
-    if layout not in (None, COMPACT_LAYOUT):
+    if layout != COMPACT_LAYOUT:
         raise ValueError("decision_supervision_unknown_layout")
-    expected = compact_rows(rows) if layout == COMPACT_LAYOUT else rows
+    expected = compact_rows(rows)
     if (expected != read_jsonl(root / VIEW)
             or len(rows) != meta["decision_count"]
             or report != json.loads((root / REPORT).read_text(encoding="utf-8"))):
         raise ValueError("decision_supervision_view_drift")
 
-
-def main(argv=None):
-    import argparse
-    from .audit import audit_output
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output-dir", required=True, type=Path)
-    args = parser.parse_args(argv)
-    # Read-only diagnostic also works for old frozen datasets.
-    audit_output(args.output_dir, verify_manifest=True)
-    _, report = build(*_inputs(args.output_dir))
-    print(json.dumps(report, ensure_ascii=False, indent=2))
-
-
-if __name__ == "__main__":
-    main()

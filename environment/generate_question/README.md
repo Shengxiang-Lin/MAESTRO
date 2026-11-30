@@ -1,6 +1,6 @@
 # Stage 1 — executable Question and evidence-scene generation
 
-The **only maintained** Stage-1 entrypoint is:
+The **only maintained** Question entrypoint is:
 
 ```bash
 python -m environment generate-questions --config environment/configs/questions.yaml
@@ -50,8 +50,8 @@ An offline test can be run without the 500-scene LLM batch:
 
 ```bash
 python -m unittest discover -s environment/tests -p 'test_*.py'
-python -m environment.tests.stage1_pilot --target 100 \
-  --output-dir environment/data/stage1_offline_100
+python -m environment.tests.question_validation --target 100 \
+  --output-dir environment/data/question_validation
 ```
 
 Keep original Scene identifiers and provenance intact across later Stages.
@@ -76,7 +76,7 @@ budget permits. The ordinary source inventory, World and executable
 operator chain remain authoritative. Clean executed claim overlap is
 audited by aligned route claims and direct observation provenance, not
 by matching Macro DAG edges or field names. Audit results are private
-and do not constitute Stage-4 public witness proof.
+and do not constitute Untrusted public witness proof.
 
 
 For new closed-candidate Worlds, the additional nonmatching dossiers

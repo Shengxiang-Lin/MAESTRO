@@ -1,18 +1,18 @@
 import unittest
 from copy import deepcopy
 
-from environment.tests.current_stage1 import current_scene
+from environment.tests.question_fixtures import current_scene
 from environment.generate_question.auditing.quality import validate_replay
 from environment.generate_question.auditing.evidence_relations import audit_evidence_relations
 from environment.generate_question.planning.evidence_plan import JOINT_CANDIDATES_RULE
-from environment.trusted.main.o1_compat import o1_initial_instruction
+from environment.trusted.main.prompt_renderer import o1_initial_instruction
 from environment.trusted.subagent.realize import realize_scene
 
 
 class JointCandidateProfileTests(unittest.TestCase):
     def test_current_profile_uses_three_necessary_independent_sets(self):
         for i in (0, 1, 2):
-            scene = current_scene(i, relation_profile="joint_candidates_v1")
+            scene = current_scene(i, relation_profile="joint_candidates")
             audit = scene["difficulty_audit"]["evidence_relation_audit"]
             self.assertTrue(audit["passed"])
             self.assertEqual(audit["joint_intersection_size"], 1)
@@ -26,9 +26,9 @@ class JointCandidateProfileTests(unittest.TestCase):
             changed["public"]["task_input"]["observations"].pop()
             self.assertFalse(audit_evidence_relations(changed)["passed"])
 
-    def test_legacy_replay_unchanged(self):
+    def test_mixed_access_profile_replays(self):
         scene = current_scene(0)
-        self.assertNotIn("relation_profile", scene["problem_spec"]["macro_plan"])
+        self.assertEqual(scene["problem_spec"]["macro_plan"]["relation_profile"], "mixed_access")
         self.assertNotIn("evidence_relation_audit", scene["difficulty_audit"])
         self.assertEqual(validate_replay(scene)["status"], "valid")
 

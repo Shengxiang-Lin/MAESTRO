@@ -6,8 +6,8 @@ import json
 import unittest
 
 from environment.trusted.main.action_author import (
-    author_delegate_action, STAGE3_REASONING_AUTHOR_SYSTEM,
-    STAGE3_REASONING_CRITIC_SYSTEM,
+    author_delegate_action, TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM,
+    TRUSTED_MAIN_REASONING_CRITIC_SYSTEM,
 )
 from environment.trusted.main.reasoning_fidelity import (
     build_round_evidence_contract, check_reasoning_fidelity,
@@ -141,10 +141,10 @@ class ReasoningFidelityTests(unittest.TestCase):
             assignments=assignments,
             prompt="==== QUESTION ==== Determine a confirmed match year.",
             author=Author(), critic=critic, max_revisions=0,
-            freeze_assignment_prose=True, reasoning_only_stage3=True,
+            freeze_assignment_prose=True, trusted_reasoning_only=True,
             round_evidence_contract=contract,
-            author_system=STAGE3_REASONING_AUTHOR_SYSTEM,
-            critic_system=STAGE3_REASONING_CRITIC_SYSTEM,
+            author_system=TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM,
+            critic_system=TRUSTED_MAIN_REASONING_CRITIC_SYSTEM,
             reasoning_guard=lambda reasoning: check_reasoning_fidelity(
                 reasoning, contract,
             ),
@@ -167,10 +167,10 @@ class ReasoningFidelityTests(unittest.TestCase):
             assignments=assignments,
             prompt="==== QUESTION ==== Determine a confirmed match year.",
             author=Author(), critic=rejecting, max_revisions=0,
-            freeze_assignment_prose=True, reasoning_only_stage3=True,
+            freeze_assignment_prose=True, trusted_reasoning_only=True,
             round_evidence_contract=contract,
-            author_system=STAGE3_REASONING_AUTHOR_SYSTEM,
-            critic_system=STAGE3_REASONING_CRITIC_SYSTEM,
+            author_system=TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM,
+            critic_system=TRUSTED_MAIN_REASONING_CRITIC_SYSTEM,
             reasoning_guard=lambda reasoning: check_reasoning_fidelity(
                 reasoning, contract,
             ),
@@ -369,10 +369,10 @@ class ReasoningFidelityTests(unittest.TestCase):
             prompt="==== QUESTION ==== Retrieve a confirmed year from sources."
                    " ==== SUBTASK HISTORY ==== MK-4059 was reported.",
             author=author, critic=critic, max_revisions=2,
-            freeze_assignment_prose=True, reasoning_only_stage3=True,
+            freeze_assignment_prose=True, trusted_reasoning_only=True,
             round_evidence_contract=contract,
-            author_system=STAGE3_REASONING_AUTHOR_SYSTEM,
-            critic_system=STAGE3_REASONING_CRITIC_SYSTEM,
+            author_system=TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM,
+            critic_system=TRUSTED_MAIN_REASONING_CRITIC_SYSTEM,
             reasoning_guard=lambda value: check_reasoning_fidelity(
                 value, contract,
             ),

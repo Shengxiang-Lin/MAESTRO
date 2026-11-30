@@ -1,7 +1,7 @@
-"""Validate reviewed Stage-3 histories against independent Stage-1/2 replay.
+"""Validate reviewed Trusted Main histories against independent Question/Trusted Sub-Agent replay.
 
 The deterministic rebuild is only a verifier, never a replacement for a
-Stage-3 Clean Reference. Stage 4 requires supplied Stage-3 episodes.
+Trusted Main Clean Reference. Untrusted requires supplied Trusted Main episodes.
 """
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ def trusted_scope_conflict(assignment: dict, report: dict) -> bool:
 
 
 def validate_clean_episode(expected: dict, supplied: dict) -> None:
-    """Reject Stage-3 artifacts that changed trusted Stage-2 observations.
+    """Reject Trusted Main artifacts that changed trusted Trusted Sub-Agent observations.
 
     Main reasoning/instructions may differ; delegated batches and actually
     returned Finish Results must match the frozen, executable baseline.
@@ -40,21 +40,21 @@ def validate_clean_episode(expected: dict, supplied: dict) -> None:
             or supplied.get("clean_reference_id") !=
             expected["clean_reference_id"]
             or supplied.get("trusted_subagent_feedback") is not True):
-        raise ValueError("stage4_external_clean_reference_identity_mismatch")
+        raise ValueError("untrusted_external_clean_reference_identity_mismatch")
     reference_steps = expected["trajectory"]
     candidate_steps = supplied.get("trajectory")
     if (not isinstance(candidate_steps, list)
             or len(candidate_steps) != len(reference_steps)):
-        raise ValueError("stage4_external_clean_schedule_mismatch")
+        raise ValueError("untrusted_external_clean_schedule_mismatch")
     for reference, candidate in zip(reference_steps, candidate_steps):
         if (candidate.get("attempt") != reference["attempt"]
                 or candidate.get("action") != reference["action"]):
-            raise ValueError("stage4_external_clean_action_mismatch")
+            raise ValueError("untrusted_external_clean_action_mismatch")
         if reference["action"] == "complete":
             if candidate.get("params", {}).get("answer") != (
                 reference["params"]["answer"]
             ):
-                raise ValueError("stage4_external_clean_answer_mismatch")
+                raise ValueError("untrusted_external_clean_answer_mismatch")
             continue
         actual = (candidate.get("result") or {}).get("subtask_results")
         trusted = reference["result"]["subtask_results"]
@@ -62,13 +62,13 @@ def validate_clean_episode(expected: dict, supplied: dict) -> None:
         if (not isinstance(actual, list) or not isinstance(assigned, list)
                 or len(actual) != len(trusted)
                 or len(assigned) != len(trusted)):
-            raise ValueError("stage4_external_clean_batch_mismatch")
+            raise ValueError("untrusted_external_clean_batch_mismatch")
         for delivered, known, assignment in zip(actual, trusted, assigned):
             if trusted_scope_conflict(assignment, delivered):
-                raise ValueError("stage4_trusted_public_project_scope_conflict")
+                raise ValueError("untrusted_trusted_public_project_scope_conflict")
             if (delivered.get("finish_result") != known["finish_result"]
                     or delivered.get("model") != known["model"]):
-                raise ValueError("stage4_external_clean_report_mismatch")
+                raise ValueError("untrusted_external_clean_report_mismatch")
 
 
 def compile_trusted_prefixes(
@@ -95,7 +95,7 @@ def compile_trusted_prefixes(
             supplied = clean_episodes.get(task_id)
             try:
                 if supplied is None:
-                    raise ValueError("stage4_external_clean_reference_missing")
+                    raise ValueError("untrusted_external_clean_reference_missing")
                 validate_clean_episode(episode, supplied)
             except (ValueError, TypeError, AttributeError) as exc:
                 status = {"status": "rejected", "cause": str(exc)[:250]}
@@ -109,7 +109,7 @@ def compile_trusted_prefixes(
             "trusted_decision_rounds": (
                 len(episode["trajectory"]) if episode else 0
             ),
-            "source": "validated_stage3_clean_reference",
-            "mode": "reviewed_stage3_clean_reference",
+            "source": "validated_trusted_clean_reference",
+            "mode": "reviewed_trusted_clean_reference",
         })
     return accepted, reviews

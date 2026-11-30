@@ -238,7 +238,7 @@ def naturalize_subtasks(
     ):
         raise ValueError("max_scenes must be null or positive")
     if not source_subtasks.is_file() or not source_scene_index.is_file():
-        raise FileNotFoundError("Stage-2 oracle subtasks and scene_index required")
+        raise FileNotFoundError("trusted_subagent_missing_oracle_subtasks_or_scene_index")
     if output_dir.resolve() in {
         source_subtasks.parent.resolve(), source_scene_index.parent.resolve()
     }:
@@ -346,8 +346,8 @@ def naturalize_subtasks(
         "visible_evidence_code_hash": file_digest(
             code_root / "visible_evidence.py"
         ),
-        "stage_local_claim_code_hash": file_digest(
-            code_root / "stage_local_claims.py"
+        "macro_claim_scope_sha256": file_digest(
+            code_root / "macro_claim_scope.py"
         ),
         "pipeline_code_hash": file_digest(Path(__file__)),
     })

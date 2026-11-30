@@ -1,26 +1,23 @@
-"""Regression tests: Stage 3 writes task prose but never schedules new work."""
+"""Regression tests: Trusted Main writes task prose but never schedules new work."""
 from __future__ import annotations
 
 from copy import deepcopy
 import json
 import unittest
 
-from environment.generate_question.execution.evidence_tools import (
-    legacy_tools_from_task,
-)
 from environment.trusted.main.action_author import (
     _assignment,
-    _stage3_task_prose_issues,
-    _stage3_compile_task_prose,
-    _stage3_task_prose_repair_guidance, author_delegate_action,
-    stage3_reasoning_issues, STAGE3_TASK_PROSE_AUTHOR_SYSTEM,
+    _trusted_main_task_prose_issues,
+    _trusted_main_compile_task_prose,
+    _trusted_main_task_prose_repair_guidance, author_delegate_action,
+    trusted_main_reasoning_issues, TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM,
     proposed_template_action,
 )
-from environment.trusted.main.o1_compat import (
-    source_catalog, o1_prompt_from_turn, stage3_author_context,
+from environment.trusted.main.prompt_renderer import (
+    source_catalog, o1_prompt_from_turn, trusted_author_context,
 )
 from environment.trusted.main.trajectory_builder import build_episode
-from environment.tests.current_stage1 import current_scene
+from environment.tests.question_fixtures import current_scene
 from environment.tests.test_main_turn_dataset import reviewed_rows
 
 
@@ -98,7 +95,7 @@ class PassingCritic:
 
 
 class CriticDispatchBoundaryTests(unittest.TestCase):
-    """Do not let a Critic redesign a code-frozen Stage-3 investigation."""
+    """Do not let a Critic redesign a code-frozen Trusted Main investigation."""
 
     @staticmethod
     def _assignment_and_prompt():
@@ -136,9 +133,9 @@ class CriticDispatchBoundaryTests(unittest.TestCase):
             assignments=[assignment], prompt=prompt,
             author=TaskProseAuthor(), critic=critic,
             freeze_assignment_prose=True,
-            reasoning_only_stage3=True,
+            trusted_reasoning_only=True,
             naturalize_assignment_prose=True, max_revisions=0,
-            author_system=STAGE3_TASK_PROSE_AUTHOR_SYSTEM,
+            author_system=TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM,
         )
         self.assertEqual(status["status"], "accepted", status)
         self.assertTrue(status["critic_dispatch_scope_rereviewed"])
@@ -159,7 +156,7 @@ class CriticDispatchBoundaryTests(unittest.TestCase):
             assignments=[assignment], prompt=prompt,
             author=TaskProseAuthor(), critic=stubborn,
             freeze_assignment_prose=True,
-            reasoning_only_stage3=True,
+            trusted_reasoning_only=True,
             naturalize_assignment_prose=True, max_revisions=0,
         )
         self.assertIsNone(rejected)
@@ -185,16 +182,16 @@ class CriticDispatchBoundaryTests(unittest.TestCase):
         action, status = author_delegate_action(
             assignments=[assignment], prompt=prompt,
             author=TaskProseAuthor(), critic=critic,
-            freeze_assignment_prose=True, reasoning_only_stage3=True,
+            freeze_assignment_prose=True, trusted_reasoning_only=True,
             naturalize_assignment_prose=True, max_revisions=0,
         )
         self.assertIsNone(action)
         self.assertEqual(status["status"], "failed")
         self.assertEqual(critic.calls, 1)
 
-    def test_stage3_delegate_prompt_returns_to_stable_o1_scope(self):
+    def test_trusted_delegate_prompt_returns_to_stable_o1_scope(self):
         """Avoid the v3 instruction inflation and primed boilerplate."""
-        prompt = STAGE3_TASK_PROSE_AUTHOR_SYSTEM
+        prompt = TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM
         self.assertIn("an actionable request", prompt)
         self.assertIn("which specific clue/identifier/date/relationship", prompt)
         self.assertIn("completed by\nthe compiler before review", prompt)
@@ -210,7 +207,7 @@ class CriticDispatchBoundaryTests(unittest.TestCase):
         self.assertNotIn("fixed", prompt.casefold())
         self.assertNotIn("frozen", prompt.casefold())
 
-    def test_stage3_completion_review_improvements_are_retained(self):
+    def test_trusted_completion_review_improvements_are_retained(self):
         """Prompt rollback must NOT roll back P1 or Completion review."""
         from environment.trusted.main.action_author import (
             _COMPLETE_CRITIC_SYSTEM, author_complete_action,
@@ -238,20 +235,20 @@ class FrozenTaskProseTests(unittest.TestCase):
             with self.subTest(reason=reason):
                 self.assertIn(
                     "internal_orchestration_language",
-                    stage3_reasoning_issues(reason, {}),
+                    trusted_main_reasoning_issues(reason, {}),
                 )
-        self.assertEqual(stage3_reasoning_issues(
+        self.assertEqual(trusted_main_reasoning_issues(
             "The fixed deadline is 2025-01-01, so I will inspect the "
             "register to verify the dates.", {},
         ), [])
-        self.assertEqual(stage3_reasoning_issues(
+        self.assertEqual(trusted_main_reasoning_issues(
             "The observation points to a geographic dependency; I will "
             "check the regional register.", {},
         ), [])
-        # The Stage-3 Author should no longer be primed by the terms
+        # The Trusted Main Author should no longer be primed by the terms
         # that caused the repeated public reasoning leak.
-        self.assertNotIn("fixed", STAGE3_TASK_PROSE_AUTHOR_SYSTEM.casefold())
-        self.assertNotIn("frozen", STAGE3_TASK_PROSE_AUTHOR_SYSTEM.casefold())
+        self.assertNotIn("fixed", TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM.casefold())
+        self.assertNotIn("frozen", TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM.casefold())
 
     def test_specific_task_with_generic_clause_is_not_a_false_rejection(self):
         """A copied clause is an issue only without additional real clues."""
@@ -285,7 +282,7 @@ class FrozenTaskProseTests(unittest.TestCase):
             scene["question"] + " The valley landmark and shoreline "
             "annotation are visible to the investigator."
         )
-        errors = _stage3_task_prose_issues(
+        errors = _trusted_main_task_prose_issues(
             plain, [assignment], prompt=prompt,
         )
         self.assertIn("task_0_generic_template_repeated", errors)
@@ -294,7 +291,7 @@ class FrozenTaskProseTests(unittest.TestCase):
             base + "Cross-reference the valley landmark with the shoreline "
             "annotation to identify the matching " + output_field + "."
         )
-        errors = _stage3_task_prose_issues(
+        errors = _trusted_main_task_prose_issues(
             grounded, [assignment], prompt=prompt,
         )
         self.assertNotIn("task_0_generic_template_repeated", errors)
@@ -303,7 +300,7 @@ class FrozenTaskProseTests(unittest.TestCase):
 
     def test_identifier_and_missing_source_hints_are_public_and_scoped(self):
         from environment.trusted.main.action_author import (
-            _stage3_task_prose_repair_guidance,
+            _trusted_main_task_prose_repair_guidance,
         )
         assignments = [{
             "target_instruction": (
@@ -322,12 +319,12 @@ class FrozenTaskProseTests(unittest.TestCase):
             ],
         }]
         failures = [{
-            "stage": "stage3_task_prose_guard",
+            "stage": "trusted_main_task_prose_guard",
             "errors": [
                 "task_0_invented_visible_identifier",
             ],
         }]
-        guidance = _stage3_task_prose_repair_guidance(
+        guidance = _trusted_main_task_prose_repair_guidance(
             failures, assignments,
             visible_prompt=(
                 "Question: Resolve the entity. Visible previous report "
@@ -342,7 +339,7 @@ class FrozenTaskProseTests(unittest.TestCase):
         self.assertNotIn("PRJ-UNSEEN-PRIVATE", full)
         self.assertNotIn("work_M", full)
         self.assertEqual(
-            _stage3_task_prose_repair_guidance(
+            _trusted_main_task_prose_repair_guidance(
                 [{"stage": "critic", "errors": [
                     "task_0_invented_visible_identifier",
                 ]}], assignments, visible_prompt="Question...",
@@ -352,7 +349,7 @@ class FrozenTaskProseTests(unittest.TestCase):
 
     def test_identifier_repair_with_no_visible_id_does_not_guess(self):
         from environment.trusted.main.action_author import (
-            _stage3_task_prose_repair_guidance,
+            _trusted_main_task_prose_repair_guidance,
         )
         assignment = {
             "target_instruction": "Inspect the public field notes for a clue.",
@@ -361,8 +358,8 @@ class FrozenTaskProseTests(unittest.TestCase):
             "output_fields": ["case_id"],
             "public_source_descriptions": [],
         }
-        hints = _stage3_task_prose_repair_guidance(
-            [{"stage": "stage3_task_prose_guard",
+        hints = _trusted_main_task_prose_repair_guidance(
+            [{"stage": "trusted_main_task_prose_guard",
               "errors": ["task_0_invented_visible_identifier"]}],
             [assignment], visible_prompt="Find the field-note clue.",
         )
@@ -403,17 +400,17 @@ class FrozenTaskProseTests(unittest.TestCase):
         action, status = author_delegate_action(
             assignments=[assignment], prompt=scene["question"],
             author=author, critic=critic, max_revisions=1,
-            freeze_assignment_prose=True, reasoning_only_stage3=True,
+            freeze_assignment_prose=True, trusted_reasoning_only=True,
             naturalize_assignment_prose=True,
-            reasoning_guard=lambda value: stage3_reasoning_issues(value, {}),
-            author_system=STAGE3_TASK_PROSE_AUTHOR_SYSTEM,
+            reasoning_guard=lambda value: trusted_main_reasoning_issues(value, {}),
+            author_system=TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM,
         )
         self.assertEqual(status["status"], "accepted", status)
         self.assertEqual(status["attempts"], 2)
         self.assertEqual(len(author.requests), 2)
         self.assertEqual(len(critic.requests), 1)
         self.assertEqual(
-            stage3_reasoning_issues(action["reasoning"], {}), [],
+            trusted_main_reasoning_issues(action["reasoning"], {}), [],
         )
         self.assertTrue(any(
             "visible source clues" in guidance
@@ -433,13 +430,13 @@ class FrozenTaskProseTests(unittest.TestCase):
         )
         assignment = _assignment(target, source_catalog(scene), {})
         failures = [{
-            "stage": "stage3_task_prose_guard",
+            "stage": "trusted_main_task_prose_guard",
             "errors": [
                 "task_0_authored_context_invalid",
                 "task_0_generic_template_repeated",
             ],
         }]
-        guidance = _stage3_task_prose_repair_guidance(
+        guidance = _trusted_main_task_prose_repair_guidance(
             failures, [assignment],
         )
         self.assertEqual(len(guidance), 2)
@@ -454,7 +451,7 @@ class FrozenTaskProseTests(unittest.TestCase):
         self.assertFalse(any("work_M" in item for item in guidance))
 
         # Invalid context type must not hide an independent instruction error.
-        simultaneous = _stage3_task_prose_issues({
+        simultaneous = _trusted_main_task_prose_issues({
             "reasoning": (
                 "The current source investigation can establish "
                 "the requested evidence using the provided clues."
@@ -506,7 +503,7 @@ class FrozenTaskProseTests(unittest.TestCase):
         action, status = author_delegate_action(
             assignments=[assignment], prompt=scene["question"],
             author=author, critic=PassingCritic(), max_revisions=1,
-            freeze_assignment_prose=True, reasoning_only_stage3=True,
+            freeze_assignment_prose=True, trusted_reasoning_only=True,
             naturalize_assignment_prose=True,
         )
         self.assertIsNotNone(action, status)
@@ -540,13 +537,13 @@ class FrozenTaskProseTests(unittest.TestCase):
                     "context": context,
                 }],
             }
-            errors = _stage3_task_prose_issues(
+            errors = _trusted_main_task_prose_issues(
                 draft, [assignment], prompt=scene["question"],
             )
             self.assertNotIn("task_0_authored_context_invalid", errors)
         draft["tasks"][0]["context"] = None
         self.assertIn("task_0_authored_context_invalid",
-                      _stage3_task_prose_issues(
+                      _trusted_main_task_prose_issues(
                           draft, [assignment], prompt=scene["question"]))
 
     def test_guard_blocks_invented_identifiers_or_missing_sources(self):
@@ -572,7 +569,7 @@ class FrozenTaskProseTests(unittest.TestCase):
         }
         prompt = scene["question"]
         self.assertEqual(
-            _stage3_task_prose_issues(draft, [assignment], prompt=prompt),
+            _trusted_main_task_prose_issues(draft, [assignment], prompt=prompt),
             [],
         )
         bad_id = deepcopy(draft)
@@ -581,7 +578,7 @@ class FrozenTaskProseTests(unittest.TestCase):
         )
         self.assertIn(
             "task_0_invented_visible_identifier",
-            _stage3_task_prose_issues(
+            _trusted_main_task_prose_issues(
                 bad_id, [assignment], prompt=prompt,
             ),
         )
@@ -592,7 +589,7 @@ class FrozenTaskProseTests(unittest.TestCase):
         )
         self.assertTrue(any(
             "source_scope_missing" in issue
-            for issue in _stage3_task_prose_issues(
+            for issue in _trusted_main_task_prose_issues(
                 bad_source, [assignment], prompt=prompt,
             )
         ))
@@ -600,12 +597,12 @@ class FrozenTaskProseTests(unittest.TestCase):
         improper["tasks"][0]["tools"] = ["unpermitted_tool"]
         self.assertIn(
             "task_0_prose_shape",
-            _stage3_task_prose_issues(
+            _trusted_main_task_prose_issues(
                 improper, [assignment], prompt=prompt,
             ),
         )
         template = proposed_template_action([assignment])
-        result = _stage3_compile_task_prose(draft, [assignment], template)
+        result = _trusted_main_compile_task_prose(draft, [assignment], template)
         self.assertEqual(
             result["params"]["tasks"][0]["tools"],
             template["params"]["tasks"][0]["tools"],
@@ -654,11 +651,7 @@ class FrozenTaskProseTests(unittest.TestCase):
             actions = turn["output"]["params"]["tasks"]
             for task, tid in zip(actions, audit["private_macro_alignment"]):
                 self.assertEqual(task["model"], "model_1")
-                expected_tools = task_map[tid].get("required_tools")
-                if expected_tools is None:
-                    expected_tools = legacy_tools_from_task(
-                        task_map[tid], source_catalog(scene),
-                    )
+                expected_tools = task_map[tid]["required_tools"]
                 self.assertEqual(task["tools"], expected_tools)
                 if task_map[tid]["source_ids"]:
                     self.assertIn(
@@ -735,7 +728,7 @@ class FrozenTaskProseTests(unittest.TestCase):
         scene = deepcopy(current_scene(0))
         scene["public"].pop("task_input", None)
         history = "[Attempt 1] A previously completed public result."
-        context = stage3_author_context(
+        context = trusted_author_context(
             scene, history, attempt=2, max_attempts=10,
         )
         self.assertIn(scene["question"], context)

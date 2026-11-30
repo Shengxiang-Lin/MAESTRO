@@ -17,9 +17,8 @@ from functools import lru_cache
 from urllib.parse import urlparse
 from pathlib import Path
 
-EVIDENCE_TOOL_CONTRACT_VERSION = "maestro.evidence_acquisition.o1.v2"
-LEGACY_EVIDENCE_TOOL_CONTRACT_VERSION = "maestro.evidence_acquisition.o1.v1"
-EXECUTION_TOOL_CONTRACT_VERSION = "maestro.execution_tools.o1.v3"
+EVIDENCE_TOOL_CONTRACT_VERSION = "maestro.evidence_acquisition.o1"
+EXECUTION_TOOL_CONTRACT_VERSION = "maestro.execution_tools.o1"
 
 # These are the exact Action classes registered by
 # benchmark.omnigaia.tools.build_omnigaia_tools, not invented workspace tools.
@@ -107,52 +106,17 @@ def web_acquisition_route(*, seed: int, ordinal: int,
     return choices[val % len(choices)]
 
 
-def _legacy_source_acquisition_policy(source: dict) -> dict:
-    """Preserve old v1 Scene regeneration and deterministic Replay."""
-    modality = source["modality"]
-    access_mode = source["access_mode"]
-    if access_mode not in {"browse", "keyed_lookup"}:
-        raise ValueError("evidence_unknown_access_mode:" + str(access_mode))
-    if modality in _MEDIA_ACTIONS:
-        if access_mode != "browse":
-            raise ValueError("evidence_media_keyed_lookup_unsupported")
-        tool = _MEDIA_ACTIONS[modality]
-        strategy, binding = "media_observation", "source_media"
-    elif modality in {"text", "table"}:
-        url = source.get("resource_url")
-        if url is not None:
-            if not isinstance(url, str) or not url.startswith(("https://", "http://")):
-                raise ValueError("evidence_invalid_real_url")
-            tool = "ExtractUrlContentAction"
-            strategy = "url_content_extraction"
-            binding = "upstream_url" if access_mode == "keyed_lookup" else "source_url"
-        else:
-            tool = "GoogleSearchAction"
-            strategy = "keyed_search" if access_mode == "keyed_lookup" else "search_discovery"
-            binding = "upstream_key_query" if access_mode == "keyed_lookup" else "question_cues_query"
-    else:
-        raise ValueError("evidence_unsupported_modality:" + str(modality))
-    if tool not in registered_o1_tool_names():
-        raise ValueError("evidence_unregistered_o1_tool:" + tool)
-    return {
-        "version": LEGACY_EVIDENCE_TOOL_CONTRACT_VERSION,
-        "modality": modality, "access_mode": access_mode,
-        "strategy": strategy, "tool": tool, "input_binding": binding,
-        "execution_mode": "simulated_no_tool_execution",
-    }
-
-
 def source_acquisition_policy(source: dict) -> dict:
     """Freeze real O1 tools at *individual evidence acquisition*, not Macro.
 
-    For v2 synthetic web sources, a query can be sufficient, a known URL
+    For synthetic web sources, a query can be sufficient, a known URL
     can be extracted directly, or a query can discover a URL that must be
     extracted in a subsequent local Sub-Agent step. A search result is not
     an Extract call, and a discovered URL is not available before search.
     """
     route = source.get("acquisition_route")
     if route is None:
-        return _legacy_source_acquisition_policy(source)
+        raise ValueError("evidence_missing_acquisition_route")
     modality, access_mode = source["modality"], source["access_mode"]
     if access_mode not in {"browse", "keyed_lookup"}:
         raise ValueError("evidence_unknown_access_mode:" + str(access_mode))
@@ -233,7 +197,7 @@ def simulate_acquisition_trace(node: dict, source: dict,
     """
     contract = node["evidence_acquisition"]
     if contract["version"] != EVIDENCE_TOOL_CONTRACT_VERSION:
-        return []  # v1 preserved without inventing a historical call history.
+        raise ValueError("evidence_acquisition_schema_mismatch")
     steps = contract["tool_steps"]
     source_id = node["source_id"]
     if source_id != source["source_id"]:
@@ -330,7 +294,7 @@ def bind_source_tools(source: dict, *, seed: int, ordinal: int,
 
 def validate_bound_sources(spec: dict) -> list[str]:
     if spec.get("evidence_tool_contract_version") != EXECUTION_TOOL_CONTRACT_VERSION:
-        return []
+        return ["evidence_tool_contract_version_mismatch"]
     metadata = {"acquisition_route", "simulated_page_url", "resource_url",
                 "evidence_access"}
     issues = []
@@ -418,9 +382,7 @@ def tools_from_primitive_steps(steps: list[dict]) -> list[str]:
         if acquisition is not None:
             if step.get("op") not in _ACQUISITION_OPS:
                 raise ValueError("evidence_contract_on_non_acquisition")
-            names = [item["tool"] for item in acquisition.get("tool_steps", [])]
-            if not names:
-                names = [acquisition.get("tool")]
+            names = [item["tool"] for item in acquisition["tool_steps"]]
         computation = step.get("computation_execution")
         if computation is not None:
             if computation != computation_for_operator(step):
@@ -434,44 +396,12 @@ def tools_from_primitive_steps(steps: list[dict]) -> list[str]:
     return tools
 
 
-def legacy_tools_from_task(task: dict, public_catalog: dict) -> list[str]:
-    """Read-only compatibility for pre-contract Stage-1 Scene snapshots.
-
-    This is NOT a new frozen Scene contract. Old Scenes have no acquisition
-    metadata; regenerate with Stage 1 for a fully audited contract.
-    """
-    result = []
-    for step in task["operator_chain"]:
-        if step["op"] not in _ACQUISITION_OPS:
-            continue
-        sid = step["source_id"]
-        modality = public_catalog[sid]["modality_hint"]
-        if modality in _MEDIA_ACTIONS:
-            tool = _MEDIA_ACTIONS[modality]
-        elif modality in {"text", "table"}:
-            # Synthetic records expose no real URL, so an O1 search-by-query
-            # affordance is closer than pretending URL extraction is possible.
-            tool = "GoogleSearchAction"
-        else:
-            raise ValueError("evidence_legacy_unknown_modality:" + str(modality))
-        if tool not in result:
-            result.append(tool)
-    return result
-
-
 def validate_scene_evidence_tools(scene: dict) -> list[str]:
     """Fail closed on source, primitive and Macro aggregation drift."""
     spec = scene["problem_spec"]
-    if not spec.get("evidence_tool_contract_version"):
-        return []  # Legacy source snapshots intentionally have no tool metadata.
-    issues = []
-    if spec["evidence_tool_contract_version"] not in {
-        LEGACY_EVIDENCE_TOOL_CONTRACT_VERSION, EVIDENCE_TOOL_CONTRACT_VERSION,
-        EXECUTION_TOOL_CONTRACT_VERSION,
-    }:
+    if spec.get("evidence_tool_contract_version") != EXECUTION_TOOL_CONTRACT_VERSION:
         return ["evidence_tool_contract_version_mismatch"]
-    issues.extend(validate_bound_sources(spec))
-    modern = spec["evidence_tool_contract_version"] == EXECUTION_TOOL_CONTRACT_VERSION
+    issues = validate_bound_sources(spec)
     sources = {role["source_id"]: role for role in spec["sources"]}
     for sid, source in sources.items():
         try:
@@ -490,7 +420,7 @@ def validate_scene_evidence_tools(scene: dict) -> list[str]:
                     )
                 if step.get("evidence_acquisition") != expected:
                     issues.append("evidence_step_contract_mismatch:" + step["id"])
-                if modern and step.get("computation_execution") != computation_for_operator(step):
+                if step.get("computation_execution") != computation_for_operator(step):
                     issues.append("computation_step_contract_mismatch:" + step["id"])
             except (KeyError, TypeError, ValueError) as exc:
                 issues.append("evidence_step_invalid:" + step["id"] + ":" + str(exc))
