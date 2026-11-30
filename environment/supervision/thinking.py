@@ -364,6 +364,76 @@ def joint_witnesses(selected, tasks, scene, reports, anchored, public):
 
 
 
+def joint_repair_witnesses(selected, tasks, scene, reports, anchored, assessment, public):
+    """Recompute an unresolved joint ID constraint from received lists.
+
+    The frozen join contract only checks operand scope. Every operand must
+    map to a unique complete report, with the actual source scope named in
+    its public assignment. No expected identifier or future result is read.
+    """
+    if scene is None or not any(opt["operation"] in REPAIR for opt in selected):
+        return []
+    visible_focus = assessment + "\n" + "\n".join(
+        t["task_instruction"] + "\n" + t["context"] for t in tasks
+    )
+    if not re.search(r"\b(?:unique|uniqueness|non.unique|single (?:matching )?(?:candidate|identifier|dossier))\b",
+                     visible_focus, re.I):
+        return []
+    if not re.search(r"\b(?:joint|intersect\w*|overlap\w*|common|candidate sets|candidate lists)\b",
+                     visible_focus, re.I):
+        return []
+    graph = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
+    repairing = {opt["task_id"] for opt in selected if opt["operation"] in REPAIR
+                 and "case_id" in opt["target_fields"]}
+    by_task = _by_task(anchored)
+    output, seen = [], set()
+    for target in graph.values():
+        parents = target.get("depends_on", [])
+        if not 2 <= len(parents) <= 5 or not repairing.intersection(parents):
+            continue
+        delivered, locations = {}, []
+        for parent in parents:
+            contract = graph.get(parent, {})
+            if contract.get("outputs", {}).get("typed_relation") != ["case_id"]:
+                break
+            sources = contract.get("source_ids", [])
+            if not sources:
+                break
+            def matches(report):
+                return (bool(_case_list(report)) and
+                        all(_mentions(report["task"], sid) for sid in sources))
+            # Prefer the anchored identity; if unavailable, only a unique
+            # matching actual public assignment can supply an operand.
+            report = by_task.get(parent)
+            if report is None:
+                candidates = [r for r in reports if matches(r)]
+                if len(candidates) != 1:
+                    break
+                report = candidates[0]
+            if not matches(report) or _report_key(report) in locations:
+                break
+            delivered[parent] = {"finish_result": {"result": report["result"]}}
+            locations.append(_report_key(report))
+        if len(delivered) != len(parents):
+            continue
+        witness = public_identifier_join(target, delivered)
+        if witness is None:
+            continue
+        common = witness["shared_identifiers"]
+        if len(common) == 1 or len(common) > 12:
+            continue
+        locs = ", ".join(f"R{r}/report {n} ({len(ids)} IDs)"
+                         for (r, n), ids in zip(locations, witness["input_identifier_sets"]))
+        line = (f"- Complete returned case_id lists ({locs}) intersect at "
+                + _literal(common) + f" ({len(common)} common identifiers). "
+                "The requested unique identification remains unresolved; "
+                "the overlap alone does not identify an incorrect report.")
+        if len(line) <= 650 and _safe(line, public) and line not in seen:
+            seen.add(line)
+            output.append(line)
+    return output[:3]
+
+
 def literal_identifier_list(result):
     """Recognize complete, explicitly returned identifier-only lists.
 
@@ -676,6 +746,8 @@ def construct(row, label, snapshot, *, scene=None):
     groups = evidence_relations(snapshot, anchored, relevant_ids, selected, public)
     relations = [item for group in groups.values() for item in group]
     joints = joint_witnesses(selected, tasks, scene, reports, anchored, public)
+    repair_joints = joint_repair_witnesses(selected, tasks, scene, reports, anchored,
+                                          action["reasoning"], public)
     _, progress = progress_lines(question, reports, anchored, selected, tasks, groups, public)
     used = {cid for _, pair in groups["conflict"] + groups["agreement"] for cid in pair}
     candidates = [(cid, item) for cid, item in anchored.items() if cid not in used]
@@ -716,6 +788,7 @@ def construct(row, label, snapshot, *, scene=None):
         lines.extend(line for line, _ in direct)
         lines.extend(line for line, _ in relations)
         lines.extend(joints)
+        lines.extend(repair_joints)
         lines.extend(historical_joints)
         lines.extend(historical_links)
     if len(lines) == 1:
@@ -778,6 +851,7 @@ def construct(row, label, snapshot, *, scene=None):
                 "emitted_shared_source_pairs": len(groups["shared_source"]),
                 "emitted_dependency_links": len(groups["dependency"]),
                 "emitted_joint_witnesses": len(joints),
+                "emitted_joint_repair_witnesses": len(repair_joints),
                 "task_requirements": bool(goals), "progress_statements": len(concrete_progress) + 1,
                 "emitted_direct_results": len(direct),
                 "emitted_literal_results": sum(kind == "literal_result" for _, kind in direct),

@@ -170,6 +170,42 @@ class StructuredThinkingTests(unittest.TestCase):
 
 
 
+    def test_joint_repair_recomputes_nonunique_intersection_without_guessing_truth(self):
+        from environment.supervision.thinking import joint_repair_witnesses
+        parents = [{"task_id": tid, "source_ids": [sid],
+                    "outputs": {"typed_relation": ["case_id"]}}
+                   for tid, sid in [("a", "src_a"), ("b", "src_b"), ("c", "src_c")]]
+        target = {"task_id": "join", "depends_on": ["a", "b", "c"],
+                  "external_inputs": ["x", "y", "z"],
+                  "operator_chain": [
+                      {"id": "j1", "op": "join", "inputs": ["x", "y"],
+                       "left_on": "case_id", "right_on": "case_id"},
+                      {"id": "j2", "op": "join", "inputs": ["j1", "z"],
+                       "left_on": "case_id", "right_on": "case_id"}]}
+        scene = {"macro_graph": {"tasks": parents + [target]}}
+        reports = [{"round": 1, "slot": i, "status": "done",
+                    "task": "Return case_ids from " + sid, "result": result}
+                   for i, (sid, result) in enumerate([
+                       ("src_a", "Dossier-A, Dossier-B, Dossier-C"),
+                       ("src_b", "Dossier-A, Dossier-B, Dossier-D"),
+                       ("src_c", "Dossier-A, Dossier-B, Dossier-E")], 1)]
+        selected = [{"task_id": "a", "operation": "verify_conflicting_evidence",
+                     "target_fields": ["case_id"]}]
+        tasks = [{"task_instruction": "Verify case_id from src_a.", "context": "Recheck joint uniqueness."}]
+        public = "Dossier-A Dossier-B Dossier-C Dossier-D Dossier-E"
+        out = joint_repair_witnesses(selected, tasks, scene, reports, {},
+                                     "The candidate sets violate the joint uniqueness constraint.", public)
+        self.assertEqual(len(out), 1)
+        self.assertIn('["Dossier-A", "Dossier-B"] (2 common identifiers)', out[0])
+        self.assertIn("does not identify an incorrect report", out[0])
+        reports[2]["status"] = "partial"
+        self.assertFalse(joint_repair_witnesses(selected, tasks, scene, reports, {},
+                                               "Joint uniqueness", public))
+        reports[2]["status"] = "done"
+        reports[2]["result"] = "Dossier-A, Dossier-E"
+        self.assertFalse(joint_repair_witnesses(selected, tasks, scene, reports, {},
+                                               "Joint uniqueness", public))
+
     def test_global_evidence_survives_unrelated_dispatch(self):
         row, label, snap = example()
         snap["claim_nodes"][0]["report_task_id"] = "work_M88"
