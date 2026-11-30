@@ -144,7 +144,7 @@ def _signature(inputs: tuple[Path, Path], settings: dict) -> dict:
         "../trusted/main/trajectory_builder.py",
         "../trusted/main/action_author.py",
         "../trusted/main/task_contract.py",
-        "../decision_supervision.py",
+        "../decision_supervision.py", "../input_validation.py",
         "../generate_question/execution/field_scope.py",
         "../trusted/main/generation_meta.py",
         "../trusted/subagent/reporting.py",
@@ -491,10 +491,10 @@ def generate_turns(
     #     evidence requests and ordered task attempts.
     # feedback review: only Sub-Agent Author/Guard/Critic calls.
     # Main review: only Main Author/Guard/Critic calls, based on FINAL feedback review reports.
-    stage_a = output / "evidence" / "journal"
-    stage_b = output / "feedback" / "journal"
+    evidence_journal = output / "evidence" / "journal"
+    feedback_journal = output / "feedback" / "journal"
     journal = output / "journal"
-    for directory in (stage_a, stage_b, journal):
+    for directory in (evidence_journal, feedback_journal, journal):
         directory.mkdir(parents=True, exist_ok=True)
 
     def saved(directory: Path, plan: dict) -> dict | None:
@@ -634,7 +634,7 @@ def generate_turns(
                 counts["written"] += len(reviews)
                 if stage == "main":
                     counts["processed"] += len(reviews)
-                    remaining = max(0, action_count(saved(stage_b, plan))
+                    remaining = max(0, action_count(saved(feedback_journal, plan))
                                     - len(reviews))
                     counts["skipped_downstream"] += remaining
         with tqdm(
@@ -704,7 +704,7 @@ def generate_turns(
                         counts["written"] += review_count
                         if stage == "main":
                             remaining = max(
-                                0, action_count(saved(stage_b, plan))
+                                0, action_count(saved(feedback_journal, plan))
                                 - review_count
                             )
                             counts["skipped_downstream"] += remaining
@@ -757,7 +757,7 @@ def generate_turns(
             else:
                 with ThreadPoolExecutor(
                     max_workers=workers,
-                    thread_name_prefix="untrusted-" + phase[:2],
+                    thread_name_prefix="untrusted-" + stage,
                 ) as pool:
                     futures = [
                         pool.submit(run_one, plan) for plan in pending
@@ -779,7 +779,7 @@ def generate_turns(
         "reports": dict(rows_by_scene),
         "base": base,
         "validated": validated_references,
-        "journal_dir": str(stage_a),
+        "journal_dir": str(evidence_journal),
         "build_options": {
             "max_rounds": max_rounds,
             "max_cost": max_cost,
@@ -791,8 +791,8 @@ def generate_turns(
         },
     }
     run_parallel(
-        "Evidence simulation", stage_a, "round",
-        len(planned), sum(saved(stage_a, p) is not None for p in planned),
+        "Evidence simulation", evidence_journal, "round",
+        len(planned), sum(saved(evidence_journal, p) is not None for p in planned),
         None, stage="simulation",
     )
 
@@ -801,7 +801,7 @@ def generate_turns(
     # and an explicit private selection ledger, including failures.
     selected_indices, selection_rows, selection_stats = (
         select_single_turn_candidates(
-            planned, (saved(stage_a, plan) for plan in planned),
+            planned, (saved(evidence_journal, plan) for plan in planned),
             target_main_turns=target_main_turns,
             max_selected_per_round=max_selected_per_round,
             seed=seed,
@@ -832,13 +832,13 @@ def generate_turns(
     # Backfilling never executes a future Sub-Agent or replays a fault.
     by_index = {plan["index"]: plan for plan in planned}
     def make_reports(plan: dict, tick) -> None:
-        source = saved(stage_a, plan)
+        source = saved(evidence_journal, plan)
         scene = scenes[plan["scene_index"]]
         if source["episode"] is None:
-            write(stage_b, plan, source)
+            write(feedback_journal, plan, source)
             return
         try:
-            existing = load_checkpoints(stage_b, plan, "feedback_review")
+            existing = load_checkpoints(feedback_journal, plan, "feedback_review")
             episode, audit = author_branch_reports(
                 scene, rows_by_scene[scene["task_id"]],
                 source["episode"], source["private_audit"],
@@ -846,7 +846,7 @@ def generate_turns(
                 max_revisions=report_max_revisions,
                 resume_reports=existing,
                 on_report_checkpoint=lambda row: save_checkpoint(
-                    stage_b, plan, "feedback_review", row,
+                    feedback_journal, plan, "feedback_review", row,
                 ),
                 on_report=lambda status: tick(status),
             )
@@ -857,10 +857,10 @@ def generate_turns(
             data = as_failure(
                 scene, exc, source=source, phase="feedback_review",
             )
-        write(stage_b, plan, data)
+        write(feedback_journal, plan, data)
 
     def make_main(plan: dict, tick) -> None:
-        source = saved(stage_b, plan)
+        source = saved(feedback_journal, plan)
         scene = scenes[plan["scene_index"]]
         if source["episode"] is None:
             write(journal, plan, source)
@@ -917,23 +917,23 @@ def generate_turns(
     while active:
         batch_plans = [by_index[i] for i in sorted(active)]
         total_reports = sum(
-            report_count(saved(stage_a, plan)) for plan in batch_plans
+            report_count(saved(evidence_journal, plan)) for plan in batch_plans
         )
         initial_reports = sum(
-            report_count(saved(stage_b, plan))
-            for plan in batch_plans if saved(stage_b, plan) is not None
+            report_count(saved(feedback_journal, plan))
+            for plan in batch_plans if saved(feedback_journal, plan) is not None
         )
         run_parallel(
-            "Sub-Agent feedback", stage_b, "report",
+            "Sub-Agent feedback", feedback_journal, "report",
             total_reports, initial_reports, make_reports,
             stage="reports", subset=batch_plans,
         )
         wave_actions = sum(
-            action_count(saved(stage_b, plan)) for plan in batch_plans
+            action_count(saved(feedback_journal, plan)) for plan in batch_plans
         )
         total_actions += wave_actions
         initial_actions = sum(
-            action_count(saved(stage_b, plan))
+            action_count(saved(feedback_journal, plan))
             for plan in batch_plans if saved(journal, plan) is not None
         )
         run_parallel(
@@ -1014,7 +1014,7 @@ def generate_turns(
     for plan in planned:
         if plan["index"] in attempted:
             continue
-        source = saved(stage_a, plan)
+        source = saved(evidence_journal, plan)
         placeholder = {
             "task_id": plan["task_id"], "round_sample_id": plan["sample_id"],
             "fork_round": plan["branch_round"],
@@ -1024,7 +1024,7 @@ def generate_turns(
             "execution_outcome": source["status"],
             "episode": None, "turns": [],
         }
-        write(stage_b, plan, placeholder)
+        write(feedback_journal, plan, placeholder)
         write(journal, plan, placeholder)
 
     for row in selection_rows:

@@ -72,7 +72,7 @@ Return JSON only:
 
 # V1.4 trusted orchestration fixes each dependency-safe Main dispatch.
 # The Author writes grounded reasoning ONLY, not task count or tool routing.
-STAGE3_REASONING_AUTHOR_SYSTEM = """You are the Main-Agent deciding the next
+TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM = """You are the Main-Agent deciding the next
 investigation from the user question and the Sub-Agent feedback ACTUALLY
 returned so far. Output JSON with ONLY {"reasoning":"..."}.
 
@@ -89,8 +89,8 @@ future results. Do not mention internal reference actions or model-review
 machinery. Respond with the reasoning field only.
 """
 
-STAGE3_REASONING_CRITIC_SYSTEM = _CRITIC_SYSTEM + """
-The Stage-3 model authored ONLY reasoning; task instructions, count, order,
+TRUSTED_MAIN_REASONING_CRITIC_SYSTEM = _CRITIC_SYSTEM + """
+The Trusted Main model authored ONLY reasoning; task instructions, count, order,
 tools and model are fixed by the executable plan. Review factual claims in
 reasoning against actually Main-visible Sub-Agent results and the supplied
 CURRENT-ROUND tasks. Reject invented earlier errors/retries, completed checks
@@ -119,7 +119,7 @@ Do not ask for changes to task prose or frozen dispatch. Return the normal
 three axes.
 """
 
-STAGE3_TASK_PROSE_AUTHOR_SYSTEM = """You are an Orchestra-o1 Main-Agent
+TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM = """You are an Orchestra-o1 Main-Agent
 writing the next investigation decision and its Sub-Agent instructions.
 
 The upcoming investigations are listed in the provided order. Write
@@ -165,8 +165,8 @@ Only claim facts visible in the original question and earlier feedback.
 Return JSON only, with reasoning and tasks, no extra fields.
 """
 
-STAGE3_TASK_PROSE_CRITIC_SYSTEM = _CRITIC_SYSTEM + """
-This is Stage-3 trusted, fixed-dispatch natural-language authoring.
+TRUSTED_MAIN_TASK_PROSE_CRITIC_SYSTEM = _CRITIC_SYSTEM + """
+This is Trusted Main trusted, fixed-dispatch natural-language authoring.
 The number/order of slots, model, tool routing, source permissions
 and required output fields are code-verified and IMMUTABLE.
 Assess the authored reasoning AND EACH task_instruction/context:
@@ -193,7 +193,7 @@ Return the normal JSON verdict and boolean review axes.
 """
 
 
-STAGE3_TASK_PROSE_AUTHOR_SYSTEM += """
+TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM += """
 Each investigation includes its COMPLETE local semantic_contract. Follow its
 source-to-key bindings, scoped filters, joins and computations, not a guessed
 plan inferred from the final question. A filter on event_year is NOT a filter
@@ -204,7 +204,7 @@ it will not repair a condition you contradict.
 Write concise instructions, normally 2-5 sentences. Context is a short handoff,
 not a copy of earlier Result or Summary. Those are attached once by code.
 """
-STAGE3_TASK_PROSE_CRITIC_SYSTEM += """
+TRUSTED_MAIN_TASK_PROSE_CRITIC_SYSTEM += """
 The semantic_contract is the authoritative specification of THIS investigation.
 Check ALL local conditions and lookup/join bindings, not just sources/outputs.
 In particular an event_year filter selects the earlier event/entity record;
@@ -231,11 +231,11 @@ output or filter. A task may inspect intermediate fields without returning them.
 Style alone is advisory: fail only for a concrete factual or task-scope error.
 """
 
-STAGE3_TASK_PROSE_CRITIC_SYSTEM = STAGE3_TASK_PROSE_CRITIC_SYSTEM.replace(
+TRUSTED_MAIN_TASK_PROSE_CRITIC_SYSTEM = TRUSTED_MAIN_TASK_PROSE_CRITIC_SYSTEM.replace(
     '"repair_hint":"specific prose-only change"}',
     '"repair_hint":"specific prose-only change","issues":[]}'
 )
-STAGE3_TASK_PROSE_CRITIC_SYSTEM += """
+TRUSTED_MAIN_TASK_PROSE_CRITIC_SYSTEM += """
 ALWAYS include issues, including an empty array [] on a passing review.
 Keep reason under 320 characters, repair_hint under 240, and at most 3 issues.
 Each quote is an EXACT short substring under 180 characters, without ellipses.
@@ -269,7 +269,7 @@ _PAST_FAILED_ATTEMPT = re.compile(
 # These are implementation terms, not Main-visible reasons for a decision.
 # Keep the pattern narrow: "fixed deadline", "dependency" and genuine graph
 # evidence in a user question are valid domain concepts.
-_STAGE3_ORCHESTRATION_META = re.compile(
+_TRUSTED_MAIN_ORCHESTRATION_META = re.compile(
     r"\b(?:fixed|frozen|locked|pre[- ]?assigned|pre[- ]?determined)\s+"
     r"(?:(?:task|dependency|macro|investigation|execution)\s+){0,2}"
     r"(?:graph|batch|slots?|dispatch|schedule|workflow|plan|steps?)\b"
@@ -282,7 +282,7 @@ _STAGE3_ORCHESTRATION_META = re.compile(
 )
 
 
-def stage3_reasoning_issues(reasoning: str, delivered: dict) -> list[str]:
+def trusted_main_reasoning_issues(reasoning: str, delivered: dict) -> list[str]:
     """Check Main-visible decisions, not the private generation machinery."""
     if not isinstance(reasoning, str):
         return ["invalid_main_reasoning"]
@@ -293,7 +293,7 @@ def stage3_reasoning_issues(reasoning: str, delivered: dict) -> list[str]:
         reasoning, re.I,
     ):
         issues.append("internal_reference_action_leak")
-    if _STAGE3_ORCHESTRATION_META.search(reasoning):
+    if _TRUSTED_MAIN_ORCHESTRATION_META.search(reasoning):
         issues.append("internal_orchestration_language")
     if _PAST_FAILED_ATTEMPT.search(reasoning):
         statuses = [
@@ -312,7 +312,7 @@ _FORBIDDEN = re.compile(
 )
 
 
-# Shared with the independent Stage-4 publication guard.
+# Shared with the independent Untrusted publication guard.
 _GENERATION_META = GENERATION_PROCESS_RE
 
 
@@ -455,7 +455,7 @@ def _prior_context(
     fragments = []
     for index, parent in enumerate(parents, 1):
         if parent not in delivered:
-            raise ValueError("stage3_undelivered_parent_for_context")
+            raise ValueError("trusted_main_undelivered_parent_for_context")
         item = delivered[parent]
         result = item["finish_result"]
         fragments.append(
@@ -537,20 +537,20 @@ def _assignment(target: dict, catalog: dict[str, dict],
     if "required_tools" in target:
         tools = list(target["required_tools"])
         if tools != tools_from_primitive_steps(target["operator_chain"]):
-            raise ValueError("stage3_macro_acquisition_tool_drift")
+            raise ValueError("trusted_main_macro_acquisition_tool_drift")
     else:
         if any("evidence_acquisition" in step
                for step in target["operator_chain"]):
-            raise ValueError("stage3_frozen_acquisition_tools_missing")
+            raise ValueError("trusted_main_frozen_acquisition_tools_missing")
         # Pre-contract Scene snapshots remain usable, but should be
         # regenerated at Stage 1 for fully audited tool requirements.
         tools = legacy_tools_from_task(target, catalog)
     if any(name not in registered_o1_tool_names() for name in tools):
-        raise ValueError("stage3_unknown_o1_tool_in_assignment")
+        raise ValueError("trusted_main_unknown_o1_tool_in_assignment")
     contract = compile_task_contract(target, catalog) if compile_contract else None
     if contract is not None:
         if not contract["operator_supported"]:
-            raise ValueError("stage3_unsupported_local_task_operator")
+            raise ValueError("trusted_main_unsupported_local_task_operator")
         witness = public_identifier_join(target, delivered)
         if witness is not None:
             contract["observed_identifier_join"] = witness
@@ -574,13 +574,13 @@ def _assignment(target: dict, catalog: dict[str, dict],
 
 
 # Hyphenated typed fields are ordinary prose, not legacy Entity IDs.
-_STAGE3_IDENTIFIER = re.compile(
+_TRUSTED_MAIN_IDENTIFIER = re.compile(
     r"\b(?:Case-\d+|Dossier-[A-Za-z0-9]+|PRJ-[A-Za-z0-9]+|"
     r"(?:Entity-(?!final\b|route\b)[A-Za-z0-9]+|ENT-[A-Za-z0-9]+)|MK-\d+|RK-\d+|Entry-\d+)\b", re.I,
 )
 
 
-_STAGE3_GENERIC_CLAUSE = re.compile(
+_TRUSTED_MAIN_GENERIC_CLAUSE = re.compile(
     r"\b(?:identify the candidates meeting the evidence described "
     r"in the user question|combine the returned records by their "
     r"matching identifiers)\b",
@@ -589,7 +589,7 @@ _STAGE3_GENERIC_CLAUSE = re.compile(
 # These words convey a task format, not a distinguishing clue. A specific
 # quoted landmark, known ID, date or entity from the visible history must
 # provide additional information beyond the provided reference instruction.
-_STAGE3_TEMPLATE_FILLER = frozenset({
+_TRUSTED_MAIN_TEMPLATE_FILLER = frozenset({
     "also", "another", "available", "based", "candidate", "candidates",
     "check", "checking", "clues", "combine", "confirm", "current",
     "described", "document", "documents", "evidence", "examine",
@@ -604,7 +604,7 @@ _STAGE3_TEMPLATE_FILLER = frozenset({
 })
 
 
-def _stage3_generic_template_only(
+def _trusted_main_generic_template_only(
     instruction: str, reference: str, visible_prompt: str,
 ) -> bool:
     """Flag a copied generic clause only if it adds no visible real clue.
@@ -615,18 +615,18 @@ def _stage3_generic_template_only(
     make such a phrase substantive: those were already in the reference.
     The independent Critic still evaluates the entire natural assignment.
     """
-    if not _STAGE3_GENERIC_CLAUSE.search(instruction):
+    if not _TRUSTED_MAIN_GENERIC_CLAUSE.search(instruction):
         return False
     if instruction.strip().casefold() == reference.strip().casefold():
         return True
     base_terms = set(re.findall(r"\b[\w-]+\b", reference.casefold()))
     visible_terms = set(re.findall(r"\b[\w-]+\b", visible_prompt.casefold()))
-    remaining = _STAGE3_GENERIC_CLAUSE.sub(" ", instruction).casefold()
+    remaining = _TRUSTED_MAIN_GENERIC_CLAUSE.sub(" ", instruction).casefold()
     grounded_specifics = {
         term for term in re.findall(r"\b[\w-]+\b", remaining)
         if len(term) >= 4
         and term not in base_terms
-        and term not in _STAGE3_TEMPLATE_FILLER
+        and term not in _TRUSTED_MAIN_TEMPLATE_FILLER
         and term in visible_terms
     }
     # Two distinct novel grounded terms avoids treating "Use M1_a and
@@ -634,7 +634,7 @@ def _stage3_generic_template_only(
     return len(grounded_specifics) < 2
 
 
-def _stage3_task_prose_issues(
+def _trusted_main_task_prose_issues(
     draft: dict, assignments: list[dict], *, prompt: str,
 ) -> list[str]:
     """Fail closed on authored task prose before the fixed O1 slots are built.
@@ -644,13 +644,13 @@ def _stage3_task_prose_issues(
     The independent Critic separately reviews semantic correctness.
     """
     if not isinstance(draft, dict) or set(draft) != {"reasoning", "tasks"}:
-        return ["stage3_task_prose_shape"]
+        return ["trusted_main_task_prose_shape"]
     tasks = draft.get("tasks")
     if not isinstance(tasks, list) or len(tasks) != len(assignments):
-        return ["stage3_task_prose_slot_count"]
+        return ["trusted_main_task_prose_slot_count"]
     allowed_identifiers = {
         token.casefold()
-        for token in _STAGE3_IDENTIFIER.findall(
+        for token in _TRUSTED_MAIN_IDENTIFIER.findall(
             prompt + "\n" + "\n".join(
                 item["target_instruction"] + "\n" + item["context"]
                 for item in assignments
@@ -659,17 +659,17 @@ def _stage3_task_prose_issues(
     }
     if all(item.get("semantic_contract") for item in assignments):
         # Public O1 history is authoritative, not shortened handoff copies.
-        allowed_identifiers = {token.casefold() for token in _STAGE3_IDENTIFIER.findall(prompt)}
+        allowed_identifiers = {token.casefold() for token in _TRUSTED_MAIN_IDENTIFIER.findall(prompt)}
     issues = []
     if isinstance(draft.get("reasoning"), str) and any(
         token.casefold() not in allowed_identifiers
-        for token in _STAGE3_IDENTIFIER.findall(draft["reasoning"])
+        for token in _TRUSTED_MAIN_IDENTIFIER.findall(draft["reasoning"])
     ):
-        issues.append("stage3_reasoning_invented_visible_identifier")
+        issues.append("trusted_main_reasoning_invented_visible_identifier")
     if isinstance(draft.get("reasoning"), str) and (
-        _STAGE3_ORCHESTRATION_META.search(draft["reasoning"])
+        _TRUSTED_MAIN_ORCHESTRATION_META.search(draft["reasoning"])
     ):
-        issues.append("stage3_internal_orchestration_language")
+        issues.append("trusted_main_internal_orchestration_language")
     for i, (item, expected) in enumerate(zip(tasks, assignments)):
         if not isinstance(item, dict) or set(item) != {
             "task_instruction", "context",
@@ -690,7 +690,7 @@ def _stage3_task_prose_issues(
         if instruction.strip() == expected["target_instruction"].strip():
             if not expected.get("semantic_contract"):
                 issues.append(f"task_{i}_instruction_not_naturalized")
-        if _stage3_generic_template_only(
+        if _trusted_main_generic_template_only(
             instruction, expected["target_instruction"], prompt,
         ):
             if not expected.get("semantic_contract"):
@@ -698,7 +698,7 @@ def _stage3_task_prose_issues(
         if expected.get("semantic_contract"):
             issues.extend(f"task_{i}_{code}" for code in contract_prose_issues(
                 instruction, expected["semantic_contract"]))
-        if _STAGE3_ORCHESTRATION_META.search(instruction + " " + context):
+        if _TRUSTED_MAIN_ORCHESTRATION_META.search(instruction + " " + context):
             issues.append(f"task_{i}_internal_orchestration_language")
         known_sources = set().union(*(set(a["source_ids"]) for a in assignments))
         known_sources.update(re.findall(r"(?m)^- ([\w.-]+) \[", prompt))
@@ -717,7 +717,7 @@ def _stage3_task_prose_issues(
                 re.I,
             ):
                 issues.append(f"task_{i}_source_scope_missing:{sid}")
-        for identifier in _STAGE3_IDENTIFIER.findall(
+        for identifier in _TRUSTED_MAIN_IDENTIFIER.findall(
             instruction + " " + context
         ):
             if identifier.casefold() not in allowed_identifiers:
@@ -730,7 +730,7 @@ def _stage3_task_prose_issues(
     return sorted(set(issues))
 
 
-def _stage3_task_prose_repair_guidance(
+def _trusted_main_task_prose_repair_guidance(
     failures: list[dict], assignments: list[dict], *,
     visible_prompt: str = "",
 ) -> list[str]:
@@ -740,13 +740,13 @@ def _stage3_task_prose_repair_guidance(
     private DAG IDs, future results or verbatim Critic dialogue are exposed.
     """
     guidance = []
-    if any("stage3_task_prose_slot_count" in f.get("errors", []) for f in failures[-2:]):
+    if any("trusted_main_task_prose_slot_count" in f.get("errors", []) for f in failures[-2:]):
         guidance.append("Return exactly " + str(len(assignments)) +
                         " task objects in the supplied order. Do not combine slots, even "
                         "when two sources serve the same later goal. Slot sources: " +
                         json.dumps([a["source_ids"] for a in assignments]) + ".")
     for failure in failures[-2:]:
-        if failure.get("stage") != "stage3_task_prose_guard":
+        if failure.get("stage") != "trusted_main_task_prose_guard":
             continue
         for issue in failure.get("errors", []):
             match = re.fullmatch(r"task_(\d+)_(.+)", issue)
@@ -792,12 +792,12 @@ def _stage3_task_prose_repair_guidance(
                 )
                 visible = {
                     token.casefold(): token for token
-                    in _STAGE3_IDENTIFIER.findall(visible_text)
+                    in _TRUSTED_MAIN_IDENTIFIER.findall(visible_text)
                 }
                 examples = list(dict.fromkeys(
                     token for token in (
-                        _STAGE3_IDENTIFIER.findall(local_text) +
-                        _STAGE3_IDENTIFIER.findall(visible_prompt)
+                        _TRUSTED_MAIN_IDENTIFIER.findall(local_text) +
+                        _TRUSTED_MAIN_IDENTIFIER.findall(visible_prompt)
                     ) if token.casefold() in visible
                 ))
                 if examples:
@@ -846,7 +846,7 @@ def _stage3_task_prose_repair_guidance(
     return list(dict.fromkeys(guidance))
 
 
-def _stage3_compile_task_prose(
+def _trusted_main_compile_task_prose(
     draft: dict, assignments: list[dict], template: dict,
 ) -> dict:
     """Keep exact fixed slots; edit only publicly visible task prose.
@@ -886,7 +886,7 @@ def _stage3_compile_task_prose(
 
 def proposed_template_action(assignments: list[dict]) -> dict:
     if not assignments:
-        raise ValueError("stage3_no_assignments")
+        raise ValueError("trusted_main_no_assignments")
     if len(assignments) == 1:
         reason = (
             "The next investigation depends on the currently available "
@@ -1094,7 +1094,7 @@ def author_complete_action(*, template: dict, prompt: str,
             "attempts": 0,
         }
     if critic is None:
-        raise ValueError("stage3_completion_author_requires_critic")
+        raise ValueError("trusted_main_completion_author_requires_critic")
     public_evidence = [{
         "result": report["finish_result"]["result"],
         "summary": report["finish_result"]["summary"],
@@ -1237,7 +1237,7 @@ def author_delegate_action(
     author_system: str | None = None,
     critic_system: str | None = None,
     freeze_assignment_prose: bool = False,
-    reasoning_only_stage3: bool = False,
+    trusted_reasoning_only: bool = False,
     naturalize_assignment_prose: bool = False,
     round_evidence_contract: dict | None = None,
     reasoning_goals: list[dict] | None = None,
@@ -1252,12 +1252,12 @@ def author_delegate_action(
     # rewrite if naturalization fails. Both reasoning and compiled prose
     # must pass independent review. No template-positive or extra budget.
     if (recover_compiled_prose and author is not None and max_revisions > 0
-            and freeze_assignment_prose and reasoning_only_stage3
+            and freeze_assignment_prose and trusted_reasoning_only
             and naturalize_assignment_prose
             and all(item.get("semantic_contract") for item in assignments)):
         common = dict(assignments=assignments, prompt=prompt, author=author,
                       critic=critic, freeze_assignment_prose=True,
-                      reasoning_only_stage3=True,
+                      trusted_reasoning_only=True,
                       round_evidence_contract=round_evidence_contract,
                       reasoning_goals=reasoning_goals,
                       reasoning_guard=reasoning_guard,
@@ -1273,12 +1273,12 @@ def author_delegate_action(
         result, last = author_delegate_action(
             **common, max_revisions=0, naturalize_assignment_prose=False,
             compiled_prose_review=True,
-            author_system=STAGE3_REASONING_AUTHOR_SYSTEM + (
+            author_system=TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM + (
                 "\nExplain the current handoff and its conditional contribution "
                 "to the overall question. Do not copy opaque identifiers unless "
                 "essential. Do not rewrite the supplied task instructions."
             ),
-            critic_system=STAGE3_TASK_PROSE_CRITIC_SYSTEM + (
+            critic_system=TRUSTED_MAIN_TASK_PROSE_CRITIC_SYSTEM + (
                 "\nThe actual compiled task prose is supplied separately. "
                 "Review it for faithful current-slot semantics and review the "
                 "newly authored reasoning for evidence grounding. An explicitly "
@@ -1297,7 +1297,7 @@ def author_delegate_action(
     # deterministic structure/Guard. Existing Base callers are unchanged.
     author_system = author_system or _AUTHOR_SYSTEM
     critic_system = critic_system or _CRITIC_SYSTEM
-    # Stage 3 can author/review against a compact evidence-only prompt while
+    # Trusted Main can author/review against a compact evidence-only prompt while
     # validating identifier reuse against the original exact O1 prompt.
     validation_prompt = prompt if validation_prompt is None else validation_prompt
     def review_json(system, payload):
@@ -1320,11 +1320,11 @@ def author_delegate_action(
     if author is None:
         errors = action_issues(template, assignments, prompt=validation_prompt)
         if errors:
-            raise ValueError("stage3_invalid_template:" + ",".join(errors))
+            raise ValueError("trusted_main_invalid_template:" + ",".join(errors))
         return template, {"status": "accepted", "mode": "template",
                           "attempts": 0}
     if critic is None:
-        raise ValueError("stage3_llm_author_requires_independent_critic")
+        raise ValueError("trusted_main_llm_author_requires_independent_critic")
     failures = []
     previous_draft = None
     critic_calls = 0
@@ -1338,8 +1338,8 @@ def author_delegate_action(
             "reference_action_for_structure_only": template,
             "previous_feedback": failures[-2:],
         }
-        if freeze_assignment_prose and reasoning_only_stage3:
-            # Stage-3 Author sees public Main history and pending work,
+        if freeze_assignment_prose and trusted_reasoning_only:
+            # Trusted Main Author sees public Main history and pending work,
             # never the private reference action or Critic dialogue.
             request = {
                 "question_and_subagent_history": prompt,
@@ -1428,9 +1428,9 @@ def author_delegate_action(
                     "invented_prior_subagent_failure":
                         "Do not describe a previously completed Sub-Agent "
                         "handoff as a failed retrieval.",
-                    "stage3_reasoning_invented_visible_identifier":
+                    "trusted_main_reasoning_invented_visible_identifier":
                         "Copy concrete identifiers exactly from public history, without abbreviations or ellipses. If an ID is unnecessary, describe its role instead.",
-                    "stage3_internal_orchestration_language":
+                    "trusted_main_internal_orchestration_language":
                         "Rewrite the reasoning as the Main investigator, "
                         "using visible source clues and unfinished evidence "
                         "goals. Do not describe software scheduling, "
@@ -1445,7 +1445,7 @@ def author_delegate_action(
                      for failed in failures[-2:]
                      for code in failed.get("errors", [])
                      if code in repairs]
-                    + (_stage3_task_prose_repair_guidance(
+                    + (_trusted_main_task_prose_repair_guidance(
                         failures, assignments, visible_prompt=prompt,
                     ) if naturalize_assignment_prose else [])
                 ))
@@ -1453,7 +1453,7 @@ def author_delegate_action(
                     request["repair_guidance"].extend(
                         hint for failed in failures[-2:]
                         for hint in failed.get("validated_repair_guidance", []))
-        if freeze_assignment_prose and not reasoning_only_stage3:
+        if freeze_assignment_prose and not trusted_reasoning_only:
             request["authoring_scope"] = (
                 "Generate natural grounded reasoning ONLY. The assigned "
                 "task instructions and contexts are already determined "
@@ -1466,7 +1466,7 @@ def author_delegate_action(
                     "Never claim a pending cross-check already succeeded."
                 )
             if decision_contract is not None:
-                # Stage-4-only author surface: do not put private
+                # Untrusted-only author surface: do not put private
                 # compiler/teacher vocabulary, action names, reference
                 # actions, or raw Critic dialogue in the model input.
                 # The Critic receives the full contract separately.
@@ -1525,11 +1525,11 @@ def author_delegate_action(
                 failures.append({"stage": "compiled_prose_reasoning_guard",
                                  "errors": ["invalid_reasoning_only_shape"]})
                 continue
-            visible_ids = {x.casefold() for x in _STAGE3_IDENTIFIER.findall(validation_prompt)}
+            visible_ids = {x.casefold() for x in _TRUSTED_MAIN_IDENTIFIER.findall(validation_prompt)}
             if any(x.casefold() not in visible_ids for x in
-                   _STAGE3_IDENTIFIER.findall(candidate["reasoning"])):
+                   _TRUSTED_MAIN_IDENTIFIER.findall(candidate["reasoning"])):
                 failures.append({"stage": "compiled_prose_reasoning_guard",
-                                 "errors": ["stage3_reasoning_invented_visible_identifier"]})
+                                 "errors": ["trusted_main_reasoning_invented_visible_identifier"]})
                 continue
             contract_errors = [
                 error for item in assignments
@@ -1548,7 +1548,7 @@ def author_delegate_action(
         if (decision_contract is not None and isinstance(candidate, dict)
                 and "action" not in candidate):
             candidate = {**candidate, "action": "delegate_task"}
-        if (freeze_assignment_prose and reasoning_only_stage3
+        if (freeze_assignment_prose and trusted_reasoning_only
                 and naturalize_assignment_prose):
             compiled = None
             if (isinstance(candidate, dict) and set(candidate) == {"reasoning", "tasks"}
@@ -1557,13 +1557,13 @@ def author_delegate_action(
                     and all(isinstance(t, dict) and set(t) == {"task_instruction", "context"}
                             and isinstance(t["task_instruction"], str)
                             and isinstance(t["context"], str) for t in candidate["tasks"])):
-                compiled = _stage3_compile_task_prose(candidate, assignments, template)
+                compiled = _trusted_main_compile_task_prose(candidate, assignments, template)
                 guarded = {"reasoning": compiled["reasoning"], "tasks": [
                     {k: t[k] for k in ("task_instruction", "context")}
                     for t in compiled["params"]["tasks"]]}
             else:
                 guarded = candidate
-            task_prose_errors = _stage3_task_prose_issues(
+            task_prose_errors = _trusted_main_task_prose_issues(
                 guarded, assignments, prompt=validation_prompt,
             )
             if task_prose_errors:
@@ -1572,7 +1572,7 @@ def author_delegate_action(
                     else []
                 )
                 failures.append({
-                    "stage": "stage3_task_prose_guard",
+                    "stage": "trusted_main_task_prose_guard",
                     "candidate": deepcopy(candidate),
                     "errors": task_prose_errors,
                     "task_prose_diagnostics": [{
@@ -1592,7 +1592,7 @@ def author_delegate_action(
                 })
                 continue
             candidate = compiled
-        # Stage-4C can explicitly freeze the entire evidence dispatch
+        # Untrusted Main review can explicitly freeze the entire evidence dispatch
         # contract. The Author writes *reasoning*, while all task language,
         # handoff context, tool routing and parallelism come from the
         # verified evidence plan. This avoids silently publishing an
@@ -1607,7 +1607,7 @@ def author_delegate_action(
                 "reasoning": candidate.get("reasoning"),
                 "params": deepcopy(template["params"]),
             }
-        # Default Stage-3 and legacy callers remain free to author the
+        # Default Trusted Main and legacy callers remain free to author the
         # task prose, subject to the original O1 Guard and critic.
         elif (not naturalize_assignment_prose
               and isinstance(candidate, dict)
@@ -1664,9 +1664,9 @@ def author_delegate_action(
         try:
             if freeze_assignment_prose:
                 # The LLM critic cannot alter code-frozen dispatch,
-                # source scope, model or tool routing. In Stage 3 it also
+                # source scope, model or tool routing. In Trusted Main it also
                 # reviews authored instructions/contexts for semantic
-                # fidelity; Stage 4's existing reasoning-only path is
+                # fidelity; Untrusted's existing reasoning-only path is
                 # unchanged.
                 review_payload = {
                     "current_main_visible_prompt": prompt,
@@ -1701,11 +1701,11 @@ def author_delegate_action(
  "only unsupported claims in authored reasoning.")
                         ),
                     } if freeze_assignment_prose
-                    and reasoning_only_stage3 else {}),
+                    and trusted_reasoning_only else {}),
                     **({
                         "current_round_evidence_contract":
                             round_evidence_contract["public"],
-                    } if reasoning_only_stage3
+                    } if trusted_reasoning_only
                     and round_evidence_contract is not None else {}),
                     "candidate_reasoning_only": (
                         authored_reasoning if decision_contract is not None
@@ -1750,7 +1750,7 @@ def author_delegate_action(
                            "Do not assess or rewrite task_instruction, "
                            "context, model, tools, or the overall frozen "
                            "delegation plan. ") +
-                        "In trusted Stage-3 review, distinguish this round's "
+                        "In trusted Trusted Main review, distinguish this round's "
                         "returned fields from later dependent evidence, "
                         "and distinguish the number of sources from the "
                         "number of independently delegated tasks. "
@@ -1795,7 +1795,7 @@ def author_delegate_action(
         # rejection disputes a publicly witnessed intersection, request
         # another INDEPENDENT judgment against the SAME public evidence.
         # Never auto-pass or erase a genuine unsupported Author claim.
-        if (freeze_assignment_prose and reasoning_only_stage3
+        if (freeze_assignment_prose and trusted_reasoning_only
                 and round_evidence_contract is not None
                 and not review_passes(review)
                 and (round_evidence_contract["public"].get(
@@ -1880,7 +1880,7 @@ def author_delegate_action(
         # The Critic cannot overturn a code-confirmed *visible* conflict
         # solely by asserting that the two delivered statements agree.
         # Invalid critiques trigger a second independent review, never
-        # automatic acceptance. Existing Stage-3/legacy behavior is unchanged.
+        # automatic acceptance. Existing Trusted Main/legacy behavior is unchanged.
         if freeze_assignment_prose and reasoning_goals and (
             not review_passes(review)
         ):
@@ -1972,7 +1972,7 @@ def author_delegate_action(
                         visible_set_relation_rereviewed,
                     "critic_dispatch_scope_rereviewed":
                         dispatch_scope_rereviewed,
-                } if reasoning_only_stage3 else {}),
+                } if trusted_reasoning_only else {}),
                 **({
                     "decision_contract_version": decision_contract.get(
                         "contract_version", "unknown"

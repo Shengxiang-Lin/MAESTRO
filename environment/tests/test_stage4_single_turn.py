@@ -68,7 +68,7 @@ class SingleTurnBranchTests(unittest.TestCase):
             clean_reference_identity(changed_scene, raw), identity,
         )
         invalid = {**clean, "clean_reference_id": "clean-invalid"}
-        with self.assertRaisesRegex(ValueError, "stage4_clean_reference_fingerprint_mismatch"):
+        with self.assertRaisesRegex(ValueError, "untrusted_clean_reference_fingerprint_mismatch"):
             build_faulted_decision(self.scene, reports, invalid, branch_round=2,
                          faults=[Fault(task, "missing")])
 

@@ -41,7 +41,7 @@ class MainProseRecoveryTests(unittest.TestCase):
             result, status = author_delegate_action(
                 assignments=[item], prompt="Find the eligible event for PRJ-ABC123.",
                 author=author, critic=critic, max_revisions=2,
-                freeze_assignment_prose=True, reasoning_only_stage3=True,
+                freeze_assignment_prose=True, trusted_reasoning_only=True,
                 naturalize_assignment_prose=True, recover_compiled_prose=True)
             self.assertEqual(author.calls, 3)
             self.assertEqual(status["prose_generation_mode"], "compiled_reviewed_recovery")

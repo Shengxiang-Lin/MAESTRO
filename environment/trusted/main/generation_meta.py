@@ -3,7 +3,7 @@
 Only evidence actually visible to the Main may appear in published Main
 reasoning or task prose. The critic/reviewer evaluating an Author draft is
 NOT an O1 Sub-Agent and is not part of user-visible execution history.
-Shared by the Stage-3/4 Author guard and Stage-4 publication guard to
+Shared by the Trusted/Untrusted Author guard and Untrusted publication guard to
 avoid drift between generation-time and release-time checks.
 """
 from __future__ import annotations

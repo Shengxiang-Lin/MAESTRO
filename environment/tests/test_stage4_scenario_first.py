@@ -281,7 +281,7 @@ class Stage3MandatoryTests(unittest.TestCase):
                 )
             with self.assertRaisesRegex(
                 FileNotFoundError,
-                "stage4_requires_stage1_stage2_and_stage3_inputs",
+                "untrusted_missing_inputs: trusted_episodes=",
             ):
                 generate_turns(
                     scenes_path=scenes, reports_path=reports,

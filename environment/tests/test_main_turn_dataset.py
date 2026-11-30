@@ -48,8 +48,8 @@ class MainTurnDatasetTests(unittest.TestCase):
     def test_v14_critic_receives_current_intermediate_lookup_scope(self):
         from environment.trusted.main.action_author import (
             author_delegate_action,
-            STAGE3_REASONING_AUTHOR_SYSTEM,
-            STAGE3_REASONING_CRITIC_SYSTEM,
+            TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM,
+            TRUSTED_MAIN_REASONING_CRITIC_SYSTEM,
         )
         # Final question asks to compare two metric tables, but this
         # current round is only the first dependency-key lookup.
@@ -108,9 +108,9 @@ class MainTurnDatasetTests(unittest.TestCase):
                 "Case-005 and marker MK-6787."
             ),
             author=Author(), critic=Critic(), max_revisions=0,
-            freeze_assignment_prose=True, reasoning_only_stage3=True,
-            author_system=STAGE3_REASONING_AUTHOR_SYSTEM,
-            critic_system=STAGE3_REASONING_CRITIC_SYSTEM,
+            freeze_assignment_prose=True, trusted_reasoning_only=True,
+            author_system=TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM,
+            critic_system=TRUSTED_MAIN_REASONING_CRITIC_SYSTEM,
         )
         self.assertEqual(review["status"], "accepted")
         self.assertEqual(review["mode"], "llm_reviewed_contract_frozen")
@@ -129,7 +129,7 @@ class MainTurnDatasetTests(unittest.TestCase):
 
     def test_v14_reasoning_guard_uses_prior_visible_status_only(self):
         from environment.trusted.main.action_author import (
-            stage3_reasoning_issues,
+            trusted_main_reasoning_issues,
         )
         delivered = {
             "public_slot": {"finish_result": {
@@ -139,20 +139,20 @@ class MainTurnDatasetTests(unittest.TestCase):
         }
         self.assertIn(
             "invented_prior_subagent_failure",
-            stage3_reasoning_issues(
+            trusted_main_reasoning_issues(
                 "The previous retrieval failed, so I must repeat the search.",
                 delivered,
             ),
         )
         self.assertEqual(
-            stage3_reasoning_issues(
+            trusted_main_reasoning_issues(
                 "Both independent sources disagree; I will compare them "
                 "before choosing the final case.", delivered,
             ), [],
         )
         self.assertIn(
             "internal_reference_action_leak",
-            stage3_reasoning_issues(
+            trusted_main_reasoning_issues(
                 "Follow reference_action_for_structure_only for this round.",
                 delivered,
             ),
@@ -1024,7 +1024,7 @@ class MainTurnDatasetTests(unittest.TestCase):
             reports.write_text("", encoding="utf-8")
             out = root / "stage3"
             with self.assertRaisesRegex(
-                ValueError, "stage3_no_complete_accepted_subagent_scenes",
+                ValueError, "trusted_main_no_complete_accepted_subagent_scenes",
             ):
                 generate_turns(
                     scenes_path=scenes, reports_path=reports,
