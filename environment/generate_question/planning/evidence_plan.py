@@ -78,7 +78,7 @@ SUBJECT_PRODUCERS = {
 
 def _plan_information_needs(*, seed: int, ordinal: int,
                             goal_keys: tuple[str, ...],
-                            difficulty: str | None, relation_profile: str = "legacy") -> dict:
+                            difficulty: str | None, relation_profile: str = "mixed_access") -> dict:
     """Plan goal obligations and source affordances *before* Macro edges.
 
     A route is accepted only if its typed producer satisfies the requested
@@ -156,11 +156,11 @@ def _plan_information_needs(*, seed: int, ordinal: int,
 
 def compose_evidence_plan(*, seed: int, ordinal: int, difficulty: str | None = None,
                           hops: int, goal_keys: tuple[str, ...],
-                          relation_profile: str = "legacy") -> dict:
+                          relation_profile: str = "mixed_access") -> dict:
     """Plan keyed discovery and source-scoped entity investigation."""
     if difficulty not in {None, "medium", "hard"}:
         raise ValueError("unsupported_composed_difficulty")
-    if relation_profile not in {"legacy", JOINT_CANDIDATES}:
+    if relation_profile not in {"mixed_access", JOINT_CANDIDATES}:
         raise ValueError("unsupported_evidence_relation_profile")
     if relation_profile == JOINT_CANDIDATES and difficulty not in {None, "hard"}:
         raise ValueError("joint_candidates_requires_hard")
@@ -317,7 +317,7 @@ def compose_evidence_plan(*, seed: int, ordinal: int, difficulty: str | None = N
         raise ValueError("composed_macro_budget_exceeded")
     return {
         "version": "maestro.task_plan.v1",
-        **({"relation_profile": relation_profile} if relation_profile != "legacy" else {}),
+        "relation_profile": relation_profile,
         "composer_policy": "output_first",
         "information_requirements": needs,
         "goal_recipe_keys": list(goal_keys),

@@ -4,7 +4,7 @@ import unittest
 
 from environment.data_export.trusted_reward_replay import replay_trusted_decisions
 from environment.tests.question_fixtures import current_scene
-from environment.tests.test_current_stage_pipeline import accepted_reports
+from environment.tests.test_question_pipeline import accepted_reports
 from environment.trusted.main.trajectory_builder import build_episode
 from environment.untrusted.rewards.orchestration_reward import score_decision, _legal_optima
 

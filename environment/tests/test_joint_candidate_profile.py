@@ -26,9 +26,9 @@ class JointCandidateProfileTests(unittest.TestCase):
             changed["public"]["task_input"]["observations"].pop()
             self.assertFalse(audit_evidence_relations(changed)["passed"])
 
-    def test_legacy_replay_unchanged(self):
+    def test_mixed_access_profile_replays(self):
         scene = current_scene(0)
-        self.assertNotIn("relation_profile", scene["problem_spec"]["macro_plan"])
+        self.assertEqual(scene["problem_spec"]["macro_plan"]["relation_profile"], "mixed_access")
         self.assertNotIn("evidence_relation_audit", scene["difficulty_audit"])
         self.assertEqual(validate_replay(scene)["status"], "valid")
 

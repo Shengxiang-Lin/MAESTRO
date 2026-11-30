@@ -1,4 +1,4 @@
-"""Current Stage-1 World and public projection, for task_plan only."""
+"""Question World and public projection, for task_plan only."""
 from __future__ import annotations
 from environment.generate_question.execution.program_ir import answer_values, evaluate_program
 from environment.generate_question.planning.spec import spec_issues
@@ -42,17 +42,11 @@ def initial_public_view(spec: dict, world: dict, question: str) -> dict:
             **public_source_tool_hint(item),
             **({"resource_url": item["resource_url"]}
                if "resource_url" in item else {}),
-            **({} if spec.get("reasoning_pattern") in {
-                "macro_first_v2", "task_plan"
-            } else {"representation": item["representation"]}),
             **({"access_mode": item["access_policy"]["mode"]}
                if "access_policy" in item else {}),
         } for sid, item in sorted(world["sources"].items())],
         "max_concurrent_subagents": 10,
-        "status": ("ready_for_investigation"
-                   if spec.get("reasoning_pattern") in {
-                       "macro_first_v2", "task_plan"
-                   } else "fictional_structured_multisource_world"),
+        "status": "ready_for_investigation",
     }
 
 

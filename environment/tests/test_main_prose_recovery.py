@@ -9,7 +9,7 @@ from environment.trusted.main.task_contract import compile_task_contract
 from environment.trusted.main.reasoning_fidelity import (
     build_round_evidence_contract, check_reasoning_fidelity,
 )
-from environment.tests.test_stage3_task_contract import assignment
+from environment.tests.test_main_task_contract import assignment
 
 
 class Author:
