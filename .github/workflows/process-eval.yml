@@ -1,0 +1,21 @@
+name: Process evaluation
+on:
+  pull_request:
+    paths:
+      - 'benchmark/process_eval/**'
+      - '.github/workflows/process-eval.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'benchmark/process_eval/**'
+      - '.github/workflows/process-eval.yml'
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m compileall -q benchmark/process_eval
+      - run: python -m unittest benchmark.process_eval.test_process_eval -v
