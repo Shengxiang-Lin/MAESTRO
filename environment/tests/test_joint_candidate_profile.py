@@ -1,7 +1,7 @@
 import unittest
 from copy import deepcopy
 
-from environment.tests.current_stage1 import current_scene
+from environment.tests.question_fixtures import current_scene
 from environment.generate_question.auditing.quality import validate_replay
 from environment.generate_question.auditing.evidence_relations import audit_evidence_relations
 from environment.generate_question.planning.evidence_plan import JOINT_CANDIDATES_RULE

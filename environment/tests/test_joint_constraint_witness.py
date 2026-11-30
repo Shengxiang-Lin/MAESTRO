@@ -2,7 +2,7 @@ import unittest
 from environment.untrusted.inspection.joint_constraints import (
     candidate_sets, constraint_witness, violation, member_variants,
 )
-from environment.tests.current_stage1 import current_scene
+from environment.tests.question_fixtures import current_scene
 from environment.untrusted.runtime.faults import run_attempt, relation_rows
 from environment.untrusted.runtime.atomic_faults import AtomicFault
 from environment.untrusted.reporting.surface import render_records

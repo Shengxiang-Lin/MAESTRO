@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 from environment.__main__ import parser
-from environment.tests.current_stage1 import current_scene
+from environment.tests.question_fixtures import current_scene
 from environment.trusted.config import (
     DEFAULT_CONFIG, load_config,
 )
