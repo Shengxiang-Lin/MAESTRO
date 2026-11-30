@@ -95,6 +95,18 @@ class PassingCritic:
 
 
 class CriticDispatchBoundaryTests(unittest.TestCase):
+    def test_action_author_facade_uses_split_modules(self):
+        from environment.trusted.main import (
+            action_author, action_assignment, action_prompts, action_review,
+            action_validation,
+        )
+        self.assertIs(action_author._assignment, action_assignment._assignment)
+        self.assertIs(action_author.action_issues, action_validation.action_issues)
+        self.assertIs(action_author.completion_issues, action_validation.completion_issues)
+        self.assertIs(action_author._critic_review_passes, action_review._critic_review_passes)
+        self.assertEqual(action_author.TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM,
+                         action_prompts.TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM)
+
     """Do not let a Critic redesign a code-frozen Trusted Main investigation."""
 
     @staticmethod
