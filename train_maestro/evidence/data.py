@@ -58,7 +58,7 @@ def export_dataset(source, output, *, seed=17, split_map=None):
                  for s in read_jsonl(source / "private/claim_state_supervision.jsonl")}
     sidecars = {r["decision_id"]: r for r in read_jsonl(source / "private/untrusted_evidence.jsonl")}
     pairs = read_jsonl(source / "views/decision_pairs.jsonl")
-    pair_by_case = {decisions[p["stage4_decision_id"]]["case_id"]: p for p in pairs}
+    pair_by_case = {decisions[p["untrusted_decision_id"]]["case_id"]: p for p in pairs}
     if len(pair_by_case) != len(pairs):
         raise ValueError("non_unique_fault_pair")
     split = load_splits(Path(split_map), scenes) if split_map else make_splits(scenes, seed=seed)
@@ -75,7 +75,7 @@ def export_dataset(source, output, *, seed=17, split_map=None):
         if cid not in pair_by_case:
             continue
         p = pair_by_case[cid]
-        dc, du = (decisions[p[k]] for k in ("stage3_decision_id", "stage4_decision_id"))
+        dc, du = (decisions[p[k]] for k in ("trusted_decision_id", "untrusted_decision_id"))
         sid, rnd, did = du["scene_id"], du["decision_round"], du["decision_id"]
         if did in seen or dc["scene_id"] != sid or dc["decision_round"] != rnd or p["scene_id"] != sid:
             raise ValueError("invalid_counterfactual_pair")

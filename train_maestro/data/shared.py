@@ -35,7 +35,7 @@ def read_pairs(root):
             did = row["sides"]["untrusted"]["decision_id"]
             if (row["schema"] != CER_SCHEMA or row["pair_id"] in pair_ids
                     or did in decision_ids or mapping.get(row["scene_id"]) != split
-                    or not did.startswith("stage4:")):
+                    or not did.startswith("untrusted:")):
                 raise ValueError("Invalid shared CER pair identity or split")
             pair_ids.add(row["pair_id"])
             decision_ids.add(did)

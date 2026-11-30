@@ -82,7 +82,7 @@ def generate_subagent_reports(
         # non-existent summary.json after rejecting every Scene.
         failure = {
             "status": "failed",
-            "pipeline": "maestro_stage2_oracle_and_subagent_reports_v1",
+            "pipeline": "maestro.trusted_subagent",
             "oracle_status": result["status"],
             "oracle_accepted_scenes": 0,
             "oracle_failed_scenes": result["failed_scenes"],
@@ -109,7 +109,7 @@ def generate_subagent_reports(
     reviewed = naturalize_subtasks(**naturalize_options)
     return {
         **reviewed,
-        "pipeline": "maestro_stage2_oracle_and_subagent_reports_v1",
+        "pipeline": "maestro.trusted_subagent",
         "oracle_status": result["status"],
         "oracle_accepted_scenes": result["accepted_scenes"],
         "oracle_failed_scenes": result["failed_scenes"],

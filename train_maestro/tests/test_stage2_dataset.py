@@ -13,8 +13,8 @@ from train_maestro.data.prepare_grpo import convert, prepare, sample_id
 def decision(scene: str, rnd: int, *, source: str = "untrusted",
              mode: str = "llm_reviewed") -> dict:
     case = f"{scene}-fork-round-02" if source == "untrusted" else f"clean:{scene}"
-    did = (f"stage4:{case}:round:{rnd:02d}" if source == "untrusted"
-           else f"stage3:{scene}-round-{rnd:02d}")
+    did = (f"untrusted:{case}:round:{rnd:02d}" if source == "untrusted"
+           else f"trusted:{scene}-round-{rnd:02d}")
     return {
         "decision_id": did, "case_id": case, "scene_id": scene,
         "source": source, "decision_round": rnd, "generation_mode": mode,
@@ -96,7 +96,7 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
         self.assertEqual(quality["excluded"]["clean_stage1_only"], 3)
         self.assertEqual(quality["selected_counts"], {"train": 1, "val": 1, "test": 1})
         self.assertEqual(len(private), 3)
-        self.assertTrue(all(row["data_source"] == "maestro_stage4"
+        self.assertTrue(all(row["data_source"] == "maestro_untrusted"
                             for subset in rows.values() for row in subset))
         self.assertTrue(all(not entry["round_sample_id"].startswith("clean:")
                             for entry in private))
@@ -158,7 +158,7 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
             convert([self.fault, dup], teachers, self.splits)
 
     def test_invalid_canonical_id_does_not_join_private_reward(self):
-        broken = dict(self.fault, decision_id="stage4:wrong-case:round:02")
+        broken = dict(self.fault, decision_id="untrusted:wrong-case:round:02")
         with self.assertRaisesRegex(ValueError, "identity mismatch"):
             sample_id(broken)
 
@@ -172,14 +172,14 @@ class Stage2CanonicalPreparationTests(unittest.TestCase):
             source = Path(tmp) / "unified"
             source.mkdir()
             (source / "manifest.json").write_text(
-                '{"schema":"maestro.dataset.v1"}', encoding="utf-8",
+                '{"schema":"maestro.orchestration_dataset"}', encoding="utf-8",
             )
             output = Path(tmp) / "prepared"
             with patch(
                 "train_maestro.data.prepare_grpo.load_unified",
                 return_value=(
                     rows, labels, scenes,
-                    {"schema": "maestro.dataset.v1",
+                    {"schema": "maestro.orchestration_dataset",
                      "base_file_sha256": {"decisions.jsonl": "fake"}},
                 ),
             ), patch("train_maestro.data.prepare_grpo.verify_private_context",
@@ -251,7 +251,7 @@ class Stage2CanonicalPreparationTests(unittest.TestCase):
                 encoding="utf-8",
             )
             source_manifest = {
-                "schema": "maestro.dataset.v1",
+                "schema": "maestro.orchestration_dataset",
                 "base_file_sha256": {
                     name: digest(base / name)
                     for name in ("cases.jsonl", "decisions.jsonl",
@@ -367,7 +367,7 @@ class Stage2CanonicalPreparationTests(unittest.TestCase):
             summary_path.write_text(original_summary, encoding="utf-8")
             import pyarrow as pa
             bad_rows = pq.read_table(output / "train.parquet").to_pylist()
-            bad_rows[0]["data_source"] = "maestro_stage3"
+            bad_rows[0]["data_source"] = "maestro_trusted"
             bad_path = output / "mixed.parquet"
             pq.write_table(pa.Table.from_pylist(bad_rows), bad_path)
             with self.assertRaisesRegex(ValueError, "Untrusted decisions only"):

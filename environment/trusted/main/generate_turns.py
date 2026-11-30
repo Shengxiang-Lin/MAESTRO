@@ -358,7 +358,7 @@ def generate_turns(
         current = len(scene_rows) - len(pending) + completed_now
         _dump_json(output_dir / "summary.json", {
             "status": "running" if current < len(scene_rows) else "finalizing",
-            "pipeline": "maestro_stage3_main_turn_dataset_v1",
+            "pipeline": "maestro.trusted_main",
             "mode": mode,
             "workers": workers,
             "requested_scenes": len(scene_rows),
@@ -469,7 +469,7 @@ def generate_turns(
         if not row.get("authoring", {}).get("mode", "").startswith("llm_reviewed")}
     summary = {
         "status": "done" if not failures else "partial",
-        "pipeline": "maestro_stage3_main_turn_dataset_v1",
+        "pipeline": "maestro.trusted_main",
         "mode": mode,
         "workers": workers,
         "requested_scenes": len(scene_rows),

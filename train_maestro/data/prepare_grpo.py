@@ -48,7 +48,7 @@ def load_unified(source_dir: Path, *, progress: bool = False):
             "python -m environment.data_export with the Stage1/3/4 inputs"
         )
     manifest = json.loads(location.read_text(encoding="utf-8"))
-    if manifest.get("schema") != "maestro.dataset.v1":
+    if manifest.get("schema") != "maestro.orchestration_dataset":
         raise ValueError("Invalid canonical Environment dataset schema")
     audit_output(root, verify_manifest=True, progress=progress)
     decisions = read_jsonl(root / "decisions.jsonl", progress=progress)
@@ -92,13 +92,13 @@ def sample_id(decision: dict) -> str:
     if type(rnd) is not int or rnd < 1:
         raise ValueError("Invalid canonical decision round: " + str(did))
     if decision["source"] == "untrusted":
-        if did != f"stage4:{case}:round:{rnd:02d}":
+        if did != f"untrusted:{case}:round:{rnd:02d}":
             raise ValueError("Stage4 decision identity mismatch: " + did)
         if not isinstance(case, str) or not case.startswith(scene + "-"):
             raise ValueError("Stage4 Scene/case mismatch: " + did)
         return f"{case}-decision-round-{rnd:02d}"
     if decision["source"] == "clean":
-        if did != f"stage3:{scene}-round-{rnd:02d}":
+        if did != f"trusted:{scene}-round-{rnd:02d}":
             raise ValueError("Stage3 decision identity mismatch: " + did)
         return did
     raise ValueError("Unknown canonical Main decision source")
@@ -164,7 +164,7 @@ def convert(decisions: list[dict], teachers: dict[str, dict],
             raise ValueError("Missing private ground truth: " + did)
         split = splits[scene]
         row = {
-            "data_source": "maestro_stage4",
+            "data_source": "maestro_untrusted",
             "prompt": decision["prompt"],
             "reward_model": {"style": "rule", "ground_truth": label["ground_truth"]},
             "extra_info": {

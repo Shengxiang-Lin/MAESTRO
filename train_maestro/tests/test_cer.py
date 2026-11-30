@@ -585,14 +585,14 @@ class CERTests(unittest.TestCase):
                               "issues":[{"issue_type":scenario,"task_id":"t","reported_round":1,
                                          "report_refs":[{"task_id":"t","round":1}]}]}]}})
             pair = {"scene_id":sid,"pair_id":f"p{index}"}
-            for source, key in (("clean","stage3_decision_id"),("untrusted","stage4_decision_id")):
+            for source, key in (("clean","trusted_decision_id"),("untrusted","untrusted_decision_id")):
                 did=f"{sid}/{source}"
                 pair[key]=did
                 decisions.append({"decision_id":did,"case_id":cid if source=="untrusted" else "clean:"+sid,
                                   "scene_id":sid,"decision_round":2,"source":source,
                                   "prompt":[{"role":"user","content":"Original O1 "+did}],
                                   "question":"Original question", "reference_action":{"secret":"not supervision"}})
-            sidecars.append({"decision_id":pair["stage4_decision_id"],"macro_task_id":"t"})
+            sidecars.append({"decision_id":pair["untrusted_decision_id"],"macro_task_id":"t"})
             snapshots.append({"round_sample_id":cid,"main_can_act_from_round":2})
             pairs.append(pair)
         files = {"cases.jsonl":cases,"decisions.jsonl":decisions,"private/scenes.jsonl":scenes,

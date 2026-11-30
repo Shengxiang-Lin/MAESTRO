@@ -39,7 +39,7 @@ def load_base(source_dir: Path, *, progress: bool = False) -> tuple[list[dict], 
     if not manifest_path.is_file():
         raise FileNotFoundError("missing_unified_manifest:" + str(manifest_path))
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    if manifest.get("schema") != "maestro.dataset.v1":
+    if manifest.get("schema") != "maestro.orchestration_dataset":
         raise ValueError("invalid_unified_dataset_schema")
     audit_output(root, verify_manifest=True, progress=progress)
     decisions = read_jsonl(root / "decisions.jsonl", progress=progress,
