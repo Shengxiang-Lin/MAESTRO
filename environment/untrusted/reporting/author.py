@@ -12,7 +12,7 @@ import json
 import re
 
 from environment.trusted.subagent.reporting import _public_field_text
-from environment.trusted.subagent.stage_local_claims import (
+from environment.trusted.subagent.macro_claim_scope import (
     normalize_report_language,
 )
 from .contract import (
