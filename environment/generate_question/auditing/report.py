@@ -5,6 +5,7 @@ Production reports expose only maintained coverage and quality metrics.
 """
 from __future__ import annotations
 
+import json
 import re
 from difflib import SequenceMatcher
 from collections import Counter
