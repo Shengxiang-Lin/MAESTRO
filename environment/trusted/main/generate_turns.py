@@ -51,6 +51,7 @@ def _signature(scenes: Path, reports: Path, *, max_scenes, sub_model,
     root = Path(__file__).parent
     tracked = (
         "trajectory_builder.py", "action_author.py", "task_contract.py",
+        "action_prompts.py", "action_assignment.py", "action_review.py", "action_validation.py",
         "reasoning_fidelity.py", "prompt_renderer.py", "generate_turns.py",
         "../../decision_supervision.py",
         "../../untrusted/inspection/visible_claim_extraction.py",
