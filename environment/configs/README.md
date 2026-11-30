@@ -86,3 +86,15 @@ For a custom batch root, `generate-untrusted-turns` accepts explicit `--scenes`,
 Question, Trusted and Untrusted default to `generation.diagnostics: false`.
 Use `--diagnostics` on the corresponding generation command for detailed
 projections. Durable replay state and private reward supervision remain required.
+
+## Capacity and review acceptance
+
+`untrusted/capacity.json` is published immediately after deterministic evidence
+screening (before LLM reviews) and updated after final publication. The same
+final statistics appear under `summary.json.capacity`. `capped_capacity` is
+sum of unique visible candidates per feedback round capped by the configured
+limit. `structural_target_gap` is the deficit even if every review succeeds.
+`unavoidable_review_gap` separates further losses after reviewed rejections;
+`remaining_capped_reserve` assumes all unused eligible reviews succeed. These
+are upper bounds on this frozen candidate bank, not guaranteed positives.
+`eligible_by_scenario` is before the shared round cap, not six independent quotas.

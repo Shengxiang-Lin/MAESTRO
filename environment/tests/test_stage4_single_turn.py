@@ -255,6 +255,11 @@ class SingleTurnBranchTests(unittest.TestCase):
                 target_main_turns=2, workers=1, no_progress=True,
             )
             self.assertEqual(summary["decision_unit"], "single_turn")
+            capacity = json.loads((output / "capacity.json").read_text())
+            self.assertEqual(capacity["phase"], "after_review")
+            self.assertEqual(capacity["accepted"], summary["main_training_turns"])
+            self.assertEqual(capacity["target_gap"], summary["global_published_main_turn_gap"])
+            self.assertLessEqual(capacity["accepted"], capacity["capped_capacity"])
             self.assertFalse(summary["diagnostics"])
             self.assertFalse((output / "private" / "diagnostics").exists())
             self.assertEqual(summary["trusted_prefixes_compiled"], 1)
@@ -407,6 +412,26 @@ class SingleTurnSelectionTests(unittest.TestCase):
         self.assertNotIn(3, selected)
         self.assertEqual(rows[1]["selection_reason"], "duplicate_public_issue_and_action")
         self.assertEqual(stats["single_turn_actionable"], 2)
+        self.assertEqual(stats["capacity"]["capped_capacity"], 2)
+        self.assertEqual(stats["capacity"]["structural_target_gap"], 1)
+
+    def test_capacity_separates_round_limit_and_review_losses(self):
+        from environment.untrusted.scenario.single_turn_selection import capacity_report
+        rows = [dict(candidate_index=i, candidate_rank=0, question_id="s",
+                     feedback_round=2 if i < 3 else 3, realized_scenario="I1")
+                for i in range(5)]
+        rows.append(dict(candidate_index=5, candidate_rank=None))
+        pre = capacity_report(rows, target=5, per_round_cap=2)
+        self.assertEqual(pre["capped_capacity"], 4)
+        self.assertEqual(pre["round_cap_loss"], 1)
+        self.assertEqual(pre["structural_target_gap"], 1)
+        post = capacity_report(rows, target=5, per_round_cap=2,
+                               attempted={0, 1, 2, 3}, accepted={0, 3})
+        self.assertEqual(post["remaining_capped_reserve"], 1)
+        self.assertEqual(post["reachable_upper_bound"], 3)
+        self.assertEqual(post["unavoidable_review_gap"], 1)
+        self.assertEqual(post["target_gap"], 3)
+        self.assertEqual(post["review_acceptance_rate"], 0.5)
 
     def test_realized_label_recovers_cross_target_without_mixed_joint(self):
         plans=[{**trial(0), "target_scenario":"I2"},

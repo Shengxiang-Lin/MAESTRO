@@ -14,7 +14,7 @@ SUMMARY_FIELDS = (
     "candidate_trials", "completed_branches", "single_turn_actionable",
     "single_turn_deduplicated", "candidate_screening_outcomes",
     "candidates_selected_for_language_review", "candidate_language_backfill_attempts",
-    "global_target_main_turns", "global_published_main_turn_gap",
+    "global_target_main_turns", "global_published_main_turn_gap", "capacity",
     "single_turn_accepted", "published_episodes", "main_training_turns",
     "available_scenarios", "selected_scenarios", "published_scenario_types",
     "published_scenario_families", "published_by_perturbation", "published_by_fault_kind",

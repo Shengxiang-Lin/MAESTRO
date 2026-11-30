@@ -8,6 +8,7 @@ No future Sub-Agent response or globally successful recovery is required.
 from __future__ import annotations
 
 from collections import Counter, defaultdict, deque
+from collections.abc import Iterable
 from hashlib import sha256
 import json
 
@@ -215,8 +216,46 @@ def _claim_focus(audit: dict) -> tuple:
     return tuple(sorted(set(focus)))
 
 
+def capacity_report(rows, *, target, per_round_cap, attempted=(), accepted=()):
+    """Exact upper bounds over the already simulated, unique visible candidates.
+
+    Assumes every remaining review passes. Scenario counts are raw capacities,
+    not additive per-class guarantees under the shared feedback-round cap.
+    """
+    attempted, accepted = set(attempted), set(accepted)
+    eligible = {r["candidate_index"]: r for r in rows if r["candidate_rank"] is not None}
+    if not accepted <= attempted <= set(eligible):
+        raise ValueError("capacity_review_identity_mismatch")
+    def key(row):
+        return row["question_id"], row["feedback_round"]
+    counts = Counter(key(r) for r in eligible.values())
+    passed = Counter(key(eligible[i]) for i in accepted)
+    reserve = Counter(key(r) for i, r in eligible.items() if i not in attempted)
+    if per_round_cap is not None and any(n > per_round_cap for n in passed.values()):
+        raise ValueError("capacity_accepted_round_cap_exceeded")
+    ceiling = sum(min(n, per_round_cap) if per_round_cap is not None else n for n in counts.values())
+    remaining = sum(min(n, max(0, per_round_cap-passed[k])) if per_round_cap is not None else n
+                    for k, n in reserve.items())
+    reachable = len(accepted) + remaining
+    structural_gap = max(0, target-ceiling) if target is not None else None
+    attainable_gap = max(0, target-reachable) if target is not None else None
+    return {
+        "target": target, "per_round_cap": per_round_cap,
+        "unique_visible_candidates": len(eligible), "eligible_feedback_rounds": len(counts),
+        "capped_capacity": ceiling, "round_cap_loss": len(eligible)-ceiling,
+        "structural_target_gap": structural_gap,
+        "capacity_per_scene": round(ceiling / len({k[0] for k in counts}), 3) if counts else 0.0,
+        "eligible_by_scenario": dict(sorted(Counter(r["realized_scenario"] for r in eligible.values()).items())),
+        "review_attempts": len(attempted), "accepted": len(accepted),
+        "review_acceptance_rate": round(len(accepted)/len(attempted), 4) if attempted else None,
+        "remaining_capped_reserve": remaining, "reachable_upper_bound": reachable,
+        "unavoidable_review_gap": max(0, attainable_gap-structural_gap) if target is not None else None,
+        "target_gap": max(0, target-len(accepted)) if target is not None else None,
+    }
+
+
 def select_single_turn_candidates(
-    planned: list[dict], journals: list[dict], *,
+    planned: list[dict], journals: Iterable[dict | None], *,
     target_main_turns: int | None, max_selected_per_round: int | None,
     seed: int,
 ) -> tuple[set[int], list[dict], dict]:
@@ -230,7 +269,7 @@ def select_single_turn_candidates(
     rows = []
     unique = set()
     pools: dict[tuple, list[dict]] = defaultdict(list)
-    for plan, data in zip(planned, journals):
+    for plan, data in zip(planned, journals, strict=True):
         audit = (data or {}).get("private_audit") or {}
         issues, conflicts = current_public_witness(audit, plan["branch_round"])
         relation = evidence_relation(issues, conflicts)
@@ -446,6 +485,7 @@ def select_single_turn_candidates(
         }
 
     stats = {
+        "capacity": capacity_report(rows, target=target_main_turns, per_round_cap=max_selected_per_round),
         "available_coordination_patterns": dict(Counter(
             row["coordination_pattern"] for row in available)),
         "available_parallel_opportunities": width_stats(available),
