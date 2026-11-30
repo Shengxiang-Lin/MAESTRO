@@ -25,6 +25,7 @@ from environment.untrusted.inspection.visible_claim_extraction import extract_vi
 from environment.untrusted.orchestration.action_binding import bind_tasks, _mentions
 from environment.trusted.main.task_contract import public_identifier_join
 from environment.untrusted.runtime.evidence_operators import align_claims
+from environment.identifiers import PUBLIC_IDENTIFIER, unknown_public_identifiers
 
 SCHEMA = "maestro.structured_decision_analysis.v3"
 OPERATION = {
@@ -37,7 +38,6 @@ OPERATION = {
     "derive_from_returned_evidence": "Derive from returned evidence",
 }
 REPAIR = set(OPERATION) - {"retrieve_required_evidence", "derive_from_returned_evidence"}
-_ID = re.compile(r"\b(?:Dossier|PRJ|ENT|EVT|OBS|Case|Entry|MK|RK|KEY[12])-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\b|\broute:[A-Za-z0-9]+\b", re.I)
 _PRIVATE = re.compile(r"</?think>|<\|[^>]*\|>|\b(?:oracle|gold answer|ground truth label|teacher-only|fault injection|private state|macro graph|work_[A-Za-z0-9_]+|reference action|supplied (?:next )?action|critic feedback|review feedback|previous review|previous draft)\b", re.I)
 _ATTEMPT = re.compile(r"(?m)^\[Attempt (\d+)\]\s+.*$")
 _SLOT = re.compile(r"(?m)^  \[(\d+)\]\s+\S+\s+([A-Za-z_?]+)\s+\| Model:.*$")
@@ -178,8 +178,7 @@ def _order(item):
 def _safe(text, public):
     if _PRIVATE.search(text):
         return False
-    known = {m.group().casefold() for m in _ID.finditer(public)}
-    return all(m.group().casefold() in known for m in _ID.finditer(text))
+    return not unknown_public_identifiers(text, public)
 
 
 def _report_key(report):
@@ -383,7 +382,7 @@ def literal_identifier_list(result):
     listing = token + r"(?:\s*(?:,\s*(?:and\s+)?|and\s+)" + token + r")*"
     text = result.strip()
     if re.fullmatch(listing + r"[.]?", text, re.I):
-        ids = _ID.findall(text)
+        ids = PUBLIC_IDENTIFIER.findall(text)
     else:
         match = re.fullmatch(
             r"(?:The current task returned\s+)?"
@@ -392,7 +391,7 @@ def literal_identifier_list(result):
             r"(?:\s+match (?:both|the two|all three) (?:[A-Za-z]+\s+)?clues)?"
             r":\s*(" + listing + r")[.]?", text, re.I)
         if match:
-            ids = _ID.findall(match[2])
+            ids = PUBLIC_IDENTIFIER.findall(match[2])
             words = "one two three four five six seven eight nine ten".split()
             count = int(match[1]) if match[1].isdigit() else words.index(match[1].lower()) + 1
             if count != len(ids):
@@ -660,7 +659,8 @@ def construct(row, label, snapshot, *, scene=None):
     elif not reports:
         return rejected("public_history_not_parsed")
     if not _safe(action["reasoning"], public):
-        return rejected("unsafe_existing_assessment")
+        return {**rejected("unsafe_existing_assessment"),
+                "unobserved_identifiers": unknown_public_identifiers(action["reasoning"], public)}
     selected = []
     tasks = action["params"].get("tasks", [])
     if action["action"] == "delegate_task":
@@ -826,6 +826,7 @@ def run(root, output, *, limit_per_state=None, progress=True):
         "limit_per_state": limit_per_state,
         "constructor_sha256": digest(Path(__file__)),
         "relation_and_witness_sha256": {
+            "identifiers.py": digest(Path(__file__).resolve().parents[1] / "identifiers.py"),
             "task_contract.py": digest(Path(__file__).resolve().parents[1] / "trusted/main/task_contract.py"),
             "visible_claim_extraction.py": digest(Path(__file__).resolve().parents[1] / "untrusted/inspection/visible_claim_extraction.py"),
             "evidence_operators.py": digest(Path(__file__).resolve().parents[1] / "untrusted/runtime/evidence_operators.py"),

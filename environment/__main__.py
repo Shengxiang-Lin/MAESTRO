@@ -64,6 +64,8 @@ def parser() -> argparse.ArgumentParser:
         help="Global budget of publishable Main decisions; evidence simulation remains exhaustive",
     )
     untrusted.add_argument("--mode", choices=("template", "llm"))
+    untrusted.add_argument("--diagnostics", action=argparse.BooleanOptionalAction, default=None,
+                           help="Publish optional detailed diagnostic views and metrics")
     return root
 
 
@@ -98,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
             ("output_dir", "output_dir"), ("max_scenes", "max_scenes"),
             ("branches_per_scene", "branches_per_scene"),
             ("workers", "workers"), ("mode", "mode"),
-            ("target_main_turns", "target_main_turns"),
+            ("target_main_turns", "target_main_turns"), ("diagnostics", "diagnostics"),
         ))
         summary = generate_untrusted_from_config(cli.config, **overrides)
         out = overrides.get("output_dir") or load_untrusted_config(

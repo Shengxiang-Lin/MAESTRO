@@ -94,3 +94,15 @@ For all default settings, see [configs/README.md](configs/README.md).
 ## Final dataset target
 
 The default batch root is `environment/data/batches/final_500_2000/`. The question candidate budget is 500, Trusted consumes up to 500 accepted Scenes, and Untrusted targets exactly 2,000 accepted next decisions (not 2,000 full recovery trajectories). Check `main_training_turns` and `global_target_main_turns` before exporting. Each accepted fault Case stores the full clean reference in `clean` and the faulty prefix plus next action in `untrusted.episode`; the decision pair view links the same Scene and round. Several fault Cases may share one clean episode. Use a fresh batch root; numbered legacy generation paths are not resumed under the new layout.
+
+## Production outputs and diagnostics
+
+Untrusted generation publishes only required public labels, evaluator state,
+replay inputs, journals and concise summary by default. Enable
+`--diagnostics` (or YAML `generation.diagnostics: true`) for additional
+engineering views in `private/diagnostics/`. The choice is frozen in the
+run manifest; use a fresh output directory when changing it. Canonical
+unified export and Thinking construction continue to verify the required
+files. Use `python -m environment.data_export.supervision_quality` for
+read-only supervision statistics; the temporary Pilot retry CLI is retired.
+Schema and manifest versions remain intentional compatibility contracts.

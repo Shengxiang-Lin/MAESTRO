@@ -29,6 +29,7 @@ from environment.trusted.main.trajectory_builder import (
 from .review_pipeline import author_branch_reports, author_branch_main
 from .trusted_prefix import compile_trusted_prefixes
 from .publication import _publish
+from .output_layout import production_summary
 from .inspection.publication_guard import review_turn_surface
 from .storage import _atomic_json, _atomic_jsonl
 from .scenario.candidate_exploration import expand_all_rounds
@@ -133,7 +134,7 @@ def _signature(inputs: tuple[Path, Path], settings: dict) -> dict:
         "state_machine.py", "reporting/author.py",
         "trusted_prefix.py",
         "trajectory_builder.py", "generate_turns.py",
-        "publication.py", "storage.py",
+        "publication.py", "storage.py", "output_layout.py", "../identifiers.py",
         "review_pipeline.py", "decision_reward_replay.py",
         "runtime/evidence_operators.py",
         "../generate_question/execution/compiler.py",
@@ -243,7 +244,7 @@ def generate_turns(
     main_max_revisions: int | None = None,
     sub_model: str = "qwen3-8b",
     model_alias: str = "model_1", overwrite: bool = False,
-    no_progress: bool = False,
+    no_progress: bool = False, diagnostics: bool = False,
     author=None, critic=None, report_author=None, report_critic=None,
     author_model: str | None = None, critic_model: str | None = None,
     report_author_model: str | None = None,
@@ -314,7 +315,10 @@ def generate_turns(
     if (not kinds or any(kind not in ATOM_TO_MODE for kind in kinds)
             or len(kinds) != len(set(kinds))):
         raise ValueError("invalid_atomic_fault_kinds")
+    if type(diagnostics) is not bool:
+        raise ValueError("untrusted_invalid_diagnostics")
     settings = {
+        "diagnostics": diagnostics,
         "decision_unit": "single_turn",
         "max_scenes": max_scenes,
         "branches_per_scene": branches_per_scene,
@@ -421,14 +425,11 @@ def generate_turns(
         analyze_scene_evidence_affordances(scene)
         for scene in scenes if scene["task_id"] in base
     ]
-    _atomic_jsonl(
-        output / "private" / "scene_evidence_affordances.jsonl",
-        affordance_rows,
-    )
-    _atomic_jsonl(
-        output / "private" / "trusted_prefix_checks.jsonl",
-        prefix_reviews,
-    )
+    if diagnostics:
+        _atomic_jsonl(output / "private" / "diagnostics" / "scene_evidence_affordances.jsonl",
+                      affordance_rows)
+        _atomic_jsonl(output / "private" / "diagnostics" / "trusted_prefix_checks.jsonl",
+                      prefix_reviews)
     _atomic_jsonl(
         output / "private" / "clean_references.jsonl",
         [base[scene["task_id"]] for scene in scenes
@@ -439,29 +440,30 @@ def generate_turns(
     # Two explicit levels of indexing: baseline feedback rounds and
     # the expanded one-fault trial ledger. Do not call 2,000 trials
     # "2,000 Main rounds" in a downstream data analysis.
-    feedback_groups = {}
-    for plan in planned:
-        key = (plan["task_id"], plan["branch_round"])
-        if key not in feedback_groups:
-            feedback_groups[key] = {
-                "question_id": plan["task_id"],
-                "main_decision_round": plan["branch_round"],
-                "received_from_delegate_round":
-                    plan["received_from_delegate_round"],
-                "latest_subagent_task_ids": plan["incoming_task_ids"],
-                "candidate_count": 0,
-                "candidate_trial_ids": [],
-                "candidates_pruned_by_cap":
-                    plan.get("candidate_count_pruned", 0),
-            }
-        feedback_groups[key]["candidate_count"] += 1
-        feedback_groups[key]["candidate_trial_ids"].append(
-            plan["sample_id"]
+    if diagnostics:
+        feedback_groups = {}
+        for plan in planned:
+            key = (plan["task_id"], plan["branch_round"])
+            if key not in feedback_groups:
+                feedback_groups[key] = {
+                    "question_id": plan["task_id"],
+                    "main_decision_round": plan["branch_round"],
+                    "received_from_delegate_round":
+                        plan["received_from_delegate_round"],
+                    "latest_subagent_task_ids": plan["incoming_task_ids"],
+                    "candidate_count": 0,
+                    "candidate_trial_ids": [],
+                    "candidates_pruned_by_cap":
+                        plan.get("candidate_count_pruned", 0),
+                }
+            feedback_groups[key]["candidate_count"] += 1
+            feedback_groups[key]["candidate_trial_ids"].append(
+                plan["sample_id"]
+            )
+        _atomic_jsonl(
+            output / "private" / "diagnostics" / "feedback_round_index.jsonl",
+            list(feedback_groups.values()),
         )
-    _atomic_jsonl(
-        output / "feedback_round_index.jsonl",
-        list(feedback_groups.values()),
-    )
     _atomic_jsonl(output / "round_index.jsonl", [{
         "round_sample_id": plan["sample_id"],
         "question_id": plan["task_id"],
@@ -1071,11 +1073,10 @@ def generate_turns(
         attempted - initial_selection
     )
     selection_stats["feedback_rounds_backfilled"] = len(backfilled_groups)
-    _atomic_jsonl(
-        output / "private" / "candidate_selection.jsonl",
-        selection_rows,
-    )
-    counts_summary = _publish(output, planned, base)
+    if diagnostics:
+        _atomic_jsonl(output / "private" / "diagnostics" / "candidate_selection.jsonl",
+                      selection_rows)
+    counts_summary = _publish(output, planned, base, diagnostics=diagnostics)
     published_rows = [
         row for row in selection_rows
         if row.get("candidate_index") in attempted
@@ -1117,10 +1118,10 @@ def generate_turns(
         "max_distractors_per_fault": max_distractors_per_fault,
         "max_selected_per_feedback_round": max_selected_per_round,
         "candidate_selection_diagnostics": str(
-            output / "private" / "candidate_selection.jsonl"
+            output / "private" / "diagnostics" / "candidate_selection.jsonl"
         ),
         "evidence_affordance_diagnostics": str(
-            output / "private" / "scene_evidence_affordances.jsonl"
+            output / "private" / "diagnostics" / "scene_evidence_affordances.jsonl"
         ),
         "potential_cross_check_macro_pairs": sum(
             x["potential_cross_check_pairs"] for x in affordance_rows
@@ -1175,7 +1176,7 @@ def generate_turns(
             row.get("cause") or "unknown" for row in prefix_reviews
             if row["status"] == "rejected"
         )),
-        "trusted_prefix_checks": str(output / "private" / "trusted_prefix_checks.jsonl"),
+        "trusted_prefix_checks": str(output / "private" / "diagnostics" / "trusted_prefix_checks.jsonl"),
         "scenes_without_accepted_base": no_base,
         "round_sampling_unit": "question_x_feedback_round_x_atomic_instance",
         "rounds_extracted_from_base": base_feedback_round_count,
@@ -1199,7 +1200,7 @@ def generate_turns(
         )),
         "round_index": str(output / "round_index.jsonl"),
         "feedback_round_index": str(
-            output / "feedback_round_index.jsonl"
+            output / "private" / "diagnostics" / "feedback_round_index.jsonl"
         ),
         "scenes_without_eligible_fault": no_eligible,
         **counts_summary,
@@ -1211,6 +1212,9 @@ def generate_turns(
             output / "private" / "fault_alignment.jsonl"
         ),
     }
+    summary["diagnostics"] = diagnostics
+    if not diagnostics:
+        summary = {**production_summary(summary), "diagnostics": False}
     _atomic_json(output / "summary.json", summary)
     if not no_progress:
         tqdm.write(

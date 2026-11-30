@@ -281,7 +281,7 @@ clean/untrusted mixing are the downstream trainer's responsibility.
 
 ## Field-level repair scope
 
-For new v3 scenes, repair requests record direct source-schema candidates for
+For task-aware scenes, repair requests record direct source-schema candidates for
 the public verification attribute (or outstanding handoff fields), their
 acquisition tools, direct consumer fields and conservative graph reachability.
 A schema candidate is not proof of a subject/value or an independently
@@ -294,11 +294,11 @@ truncating them; the author guard rejects instructions above the bounded
 and candidate acquisition tools. These private routing hints are not extra
 policy input fields.
 
-## Pilot quality and structured decision analysis
+## Supervision quality and structured Thinking
 
 Read-only graph, scheduling and supervision coverage audit:
 
-    python -m environment.data_export.pilot_quality --output-dir PATH/unified
+    python -m environment.data_export.supervision_quality --output-dir PATH/unified
 
 Reference waves remain unchanged. Max legal batch width is descriptive;
 maximal parallelism is not always the best evidence-acquisition decision.

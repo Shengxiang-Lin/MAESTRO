@@ -318,10 +318,11 @@ class LanguageExceptionTests(unittest.TestCase):
                     max_candidates_per_round=8,
                     max_distractors_per_fault=2,
                     max_selected_per_round=1,
+                    diagnostics=True,
                 )
             choices = [
                 json.loads(row) for row in
-                (root / "out/private/candidate_selection.jsonl")
+                (root / "out/private/diagnostics/candidate_selection.jsonl")
                 .read_text().splitlines()
                 if json.loads(row)["selected_for_language_review"]
             ]

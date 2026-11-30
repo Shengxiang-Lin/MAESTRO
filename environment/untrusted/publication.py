@@ -65,7 +65,7 @@ def _published_result_formats(episodes: list[dict]) -> dict:
 
 
 def _publish(output: Path, planned: list[dict],
-             base: dict[str, dict] | None = None) -> dict:
+             base: dict[str, dict] | None = None, *, diagnostics: bool = False) -> dict:
     base = base or {}
     journals = output / "journal"
     episodes, positive_turns, audits, failures = [], [], [], []
@@ -490,40 +490,25 @@ def _publish(output: Path, planned: list[dict],
                     local_qualified.append(info)
                 else:
                     local_rejections.append(info)
-    _atomic_jsonl(
-        output / "private" / "paired_trajectories.jsonl",
-        paired_trajectories,
-    )
     _atomic_jsonl(output / "episodes.jsonl", episodes)
     _atomic_jsonl(output / "main_turns.jsonl", positive_turns)
     _atomic_jsonl(output / "failed.jsonl", failures)
     _atomic_jsonl(output / "private" / "fault_alignment.jsonl", audits)
-    _atomic_jsonl(
-        output / "private" / "decision_reward_states.jsonl",
-        decision_reward_states,
-    )
-    _atomic_jsonl(
-        output / "private" / "claim_state_supervision.jsonl",
-        claim_state_supervision,
-    )
-    _atomic_jsonl(
-        output / "private" / "claim_state_diagnostics.jsonl",
-        claim_state_diagnostics,
-    )
-    _atomic_jsonl(
-        output / "private" / "reviewed_observable_states.jsonl",
-        reviewed_observable_states,
-    )
-    _atomic_jsonl(output / "private" / "publication_guard.jsonl",
-                  publication_guard_rows)
-    _atomic_jsonl(output / "private" / "event_timeline.jsonl",
-                  event_timeline_rows)
-    _atomic_jsonl(output / "private" / "wrong_visibility.jsonl",
-                  wrong_visibility_rows)
-    _atomic_jsonl(output / "private" / "main_turns_local_review.jsonl",
-                  local_candidates)
-    _atomic_jsonl(output / "private" / "main_turns_local_qualified.jsonl",
-                  local_qualified)
+    _atomic_jsonl(output / "private" / "decision_reward_states.jsonl", decision_reward_states)
+    _atomic_jsonl(output / "private" / "claim_state_supervision.jsonl", claim_state_supervision)
+    if diagnostics:
+        directory = output / "private" / "diagnostics"
+        for name, rows in (
+            ("paired_trajectories", paired_trajectories),
+            ("claim_state_diagnostics", claim_state_diagnostics),
+            ("reviewed_observable_states", reviewed_observable_states),
+            ("publication_guard", publication_guard_rows),
+            ("event_timeline", event_timeline_rows),
+            ("wrong_visibility", wrong_visibility_rows),
+            ("main_turns_local_review", local_candidates),
+            ("main_turns_local_qualified", local_qualified),
+        ):
+            _atomic_jsonl(directory / (name + ".jsonl"), rows)
     return {
         "completed_branches": sum(counters.values()),
         "single_turn_accepted": counters["single_turn_accepted"],
@@ -565,7 +550,7 @@ def _publish(output: Path, planned: list[dict],
         "local_decisions_qualified_diagnostic": len(local_qualified),
         "local_decisions_rejected_diagnostic": len(local_rejections),
         "local_decision_review_file": str(
-            output / "private" / "main_turns_local_review.jsonl"
+            output / "private" / "diagnostics" / "main_turns_local_review.jsonl"
         ),
         "publication_rejected_by_language_or_action": (
             counters["language_review_unaccepted"]
@@ -588,7 +573,7 @@ def _publish(output: Path, planned: list[dict],
         "verified_without_downstream_invalidation": revalidations_total,
         "visible_late_conflicts_detected": late_conflicts_total,
         "event_timeline_diagnostics": str(
-            output / "private" / "event_timeline.jsonl"
+            output / "private" / "diagnostics" / "event_timeline.jsonl"
         ),
         "publication_generation_process_leaks": len(
             publication_guard_rows
@@ -601,7 +586,7 @@ def _publish(output: Path, planned: list[dict],
             for name, counters in sorted(wrong_visibility_outcomes.items())
         },
         "wrong_visibility_diagnostics": str(
-            output / "private" / "wrong_visibility.jsonl"
+            output / "private" / "diagnostics" / "wrong_visibility.jsonl"
         ),
         "outcomes": dict(counters),
         "fault_mode_outcomes": {
@@ -635,7 +620,7 @@ def _publish(output: Path, planned: list[dict],
             for row in reviewed_observable_states
         ),
         "reviewed_observable_states": str(
-            output / "private" / "reviewed_observable_states.jsonl"
+            output / "private" / "diagnostics" / "reviewed_observable_states.jsonl"
         ),
         "claim_state_diagnostic_rounds": len(claim_state_diagnostics),
         "claim_state_status_distribution": dict(claim_state_statuses),
@@ -643,7 +628,7 @@ def _publish(output: Path, planned: list[dict],
             output / "private" / "claim_state_supervision.jsonl"
         ),
         "claim_state_diagnostics": str(
-            output / "private" / "claim_state_diagnostics.jsonl"
+            output / "private" / "diagnostics" / "claim_state_diagnostics.jsonl"
         ),
         "main_action_generation_modes": dict(main_modes),
         "main_action_review_statuses": dict(main_statuses),
