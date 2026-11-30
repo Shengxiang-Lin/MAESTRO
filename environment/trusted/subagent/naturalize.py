@@ -8,7 +8,8 @@ from pathlib import Path
 
 from tqdm.auto import tqdm
 
-from environment.generate_question.authoring.backend import OpenAICompatibleBackend
+from environment.authoring.clients import review_clients
+from environment.persistence import write_json_atomic as _write_json
 from environment.generate_question.stages import read_jsonl
 from .reporting import author_critic_report
 from environment.streaming import (
@@ -17,41 +18,17 @@ from environment.streaming import (
 )
 
 
-def _write_json(path: Path, value: dict) -> None:
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(path)
-
-
-def _write_jsonl(path: Path, rows: list[dict]) -> None:
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    with tmp.open("w", encoding="utf-8") as handle:
-        for row in rows:
-            handle.write(json.dumps(row, ensure_ascii=False) + "\n")
-    tmp.replace(path)
-
-
 def _clients(*, api_base: str, model: str,
              critic_api_base: str | None, critic_model: str | None,
              api_key_env: str | None, critic_api_key_env: str | None,
              timeout: int) -> tuple:
     if not api_base or not model:
         raise ValueError("reporting API base and model are required")
-    key = os.environ.get(api_key_env) if api_key_env else None
-    critic_key = (
-        os.environ.get(critic_api_key_env)
-        if critic_api_key_env else key
-    )
-    return (
-        OpenAICompatibleBackend(
-            base_url=api_base, model=model, api_key=key,
-            temperature=0.55, max_tokens=1100, timeout=timeout,
-        ),
-        OpenAICompatibleBackend(
-            base_url=critic_api_base or api_base,
-            model=critic_model or model, api_key=critic_key,
-            temperature=0.0, max_tokens=800, timeout=timeout,
-        ),
+    return review_clients(
+        api_base=api_base, author_model=model, critic_model=critic_model,
+        api_key_env=api_key_env, critic_api_base=critic_api_base,
+        critic_api_key_env=critic_api_key_env, temperature=0.55,
+        author_max_tokens=1100, critic_max_tokens=800, timeout=timeout,
     )
 
 
@@ -359,6 +336,9 @@ def naturalize_subtasks(
             code_root / "macro_claim_scope.py"
         ),
         "pipeline_code_hash": file_digest(Path(__file__)),
+        "persistence_code_hash": file_digest(code_root.parents[1] / "persistence.py"),
+        "review_clients_code_hash": file_digest(code_root.parents[1] / "authoring/clients.py"),
+        "backend_code_hash": file_digest(code_root.parents[1] / "generate_question/authoring/backend.py"),
     })
     output_dir.mkdir(parents=True, exist_ok=True)
     if diagnostics:

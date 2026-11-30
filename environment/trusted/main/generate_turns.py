@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -18,31 +17,11 @@ from threading import current_thread
 from tqdm import tqdm
 
 from environment.generate_question.stages import read_jsonl
+from environment.persistence import (
+    file_digest as _digest, write_json_atomic as _dump_json,
+    write_jsonl_atomic as _write_jsonl,
+)
 from .trajectory_builder import build_episode
-
-
-def _digest(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def _dump_json(path: Path, value: dict) -> None:
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text(json.dumps(value, ensure_ascii=False, indent=2),
-                    encoding="utf-8")
-    os.replace(temp, path)
-
-
-def _write_jsonl(path: Path, data: list[dict]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix(path.suffix + ".tmp")
-    with temp.open("w", encoding="utf-8") as stream:
-        for row in data:
-            stream.write(json.dumps(row, ensure_ascii=False) + "\n")
-    os.replace(temp, path)
 
 
 def _signature(scenes: Path, reports: Path, *, max_scenes, sub_model,
@@ -53,7 +32,7 @@ def _signature(scenes: Path, reports: Path, *, max_scenes, sub_model,
         "trajectory_builder.py", "action_author.py", "task_contract.py",
         "action_prompts.py", "action_assignment.py", "action_review.py", "action_validation.py",
         "reasoning_fidelity.py", "prompt_renderer.py", "generate_turns.py",
-        "../../decision_supervision.py",
+        "../../decision_supervision.py", "../../persistence.py",
         "../../untrusted/inspection/visible_claim_extraction.py",
         "../subagent/public_surface.py",
         "../../generate_question/execution/evidence_tools.py",

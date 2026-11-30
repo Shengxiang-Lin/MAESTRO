@@ -17,6 +17,59 @@ from environment.streaming import (
 
 
 class StreamingTests(unittest.TestCase):
+    def test_shared_publication_keeps_existing_byte_formats(self):
+        from environment.persistence import (
+            file_digest, write_json_atomic, write_jsonl_atomic,
+        )
+        from environment.streaming import file_digest as streaming_digest
+        from environment.data_export.source_io import digest
+        from environment.untrusted.storage import _atomic_json, _atomic_jsonl
+
+        value = {"name": "证据", "count": 2}
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            path = root / "nested" / "record.json"
+            write_json_atomic(path, value)
+            self.assertEqual(path.read_bytes(),
+                             json.dumps(value, ensure_ascii=False, indent=2).encode())
+            _atomic_json(path, value)
+            self.assertEqual(path.read_bytes(),
+                             (json.dumps(value, ensure_ascii=False,
+                                         separators=(",", ":")) + "\n").encode())
+            write_json_atomic(path, value, trailing_newline=True)
+            self.assertEqual(path.read_bytes(),
+                             (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode())
+            _atomic_jsonl(path, [value])
+            expected = (json.dumps(value, ensure_ascii=False) + "\n").encode()
+            self.assertEqual(path.read_bytes(), expected)
+            self.assertEqual(file_digest(path), hashlib.sha256(expected).hexdigest())
+            self.assertIs(streaming_digest, file_digest)
+            self.assertIs(digest, file_digest)
+            with self.assertRaises(TypeError):
+                write_jsonl_atomic(path, [value, {"bad": object()}])
+            self.assertEqual(path.read_bytes(), expected)
+            write_jsonl_atomic(path, [])
+            self.assertEqual(path.read_bytes(), b"")
+
+    def test_subagent_clients_use_shared_transport_with_original_settings(self):
+        from environment.trusted.subagent.naturalize import _clients
+
+        with patch.dict("os.environ", {"MAESTRO_TEST_AUTHOR": "author-key",
+                                      "MAESTRO_TEST_CRITIC": "critic-key"}):
+            author, critic = _clients(
+                api_base="http://author.invalid/v1", model="author",
+                critic_api_base="http://critic.invalid/v1", critic_model="critic",
+                api_key_env="MAESTRO_TEST_AUTHOR", critic_api_key_env="MAESTRO_TEST_CRITIC",
+                timeout=17,
+            )
+        self.assertIsNot(author, critic)
+        self.assertEqual((author.model, author.api_key, author.temperature,
+                          author.max_tokens, author.timeout, author.top_p),
+                         ("author", "author-key", 0.55, 1100, 17, None))
+        self.assertEqual((critic.model, critic.api_key, critic.temperature,
+                          critic.max_tokens, critic.timeout, critic.top_p),
+                         ("critic", "critic-key", 0.0, 800, 17, None))
+
     def test_bounded_parallel_completion_writes_in_original_order(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

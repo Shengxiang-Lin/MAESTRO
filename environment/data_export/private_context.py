@@ -11,21 +11,13 @@ import json
 from pathlib import Path
 
 from .source_io import digest, read_jsonl
+from environment.persistence import write_jsonl_atomic as _write_jsonl
 
 SCENE_FILE = "private/scenes.jsonl"
 CLAIM_FILE = "private/claim_state_supervision.jsonl"
 PRIVATE_FILES = (SCENE_FILE, CLAIM_FILE)
 CONTEXT_SCHEMA = "maestro.private_evaluator_context.v1"
 CLAIM_SCHEMA = "claim_source_dependency"
-
-
-def _write_jsonl(path: Path, rows: list[dict]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix(path.suffix + ".tmp")
-    with temp.open("w", encoding="utf-8") as handle:
-        for row in rows:
-            handle.write(json.dumps(row, ensure_ascii=False) + "\n")
-    temp.replace(path)
 
 
 def _claim_requirements(decisions):
