@@ -451,6 +451,8 @@ def export_dataset(
             reports_path=trusted_reports_path, untrusted_dir=untrusted_dir, manifest=result)
     from .decision_supervision import publish as publish_decision_supervision
     publish_decision_supervision(output_dir, manifest=result)
+    from environment.supervision.publication import publish_unified
+    publish_unified(output_dir, (paths[2].parent, untrusted_dir), decisions, result)
     _write_json(output_dir / "manifest.json", result)
     # Verify persisted private context together with immutable base files.
     audit_output(output_dir, verify_manifest=True, progress=False)
