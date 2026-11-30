@@ -399,14 +399,13 @@ def construct_scenes(args) -> dict:
                     private.write(json.dumps(scene, ensure_ascii=False) + "\n")
                     public.write(json.dumps(scene["public"], ensure_ascii=False) + "\n")
                     if audit is not None:
-                        if audit is not None:
-                            audit.write(json.dumps({
-                                "task_id": scene["task_id"],
-                                "scenario_authoring": (
-                                    scene["problem_spec"].get("scenario_authoring")
-                                ),
-                                **scene["difficulty_audit"],
-                            }, ensure_ascii=False) + "\n")
+                        audit.write(json.dumps({
+                            "task_id": scene["task_id"],
+                            "scenario_authoring": (
+                                scene["problem_spec"].get("scenario_authoring")
+                            ),
+                            **scene["difficulty_audit"],
+                        }, ensure_ascii=False) + "\n")
                 except (ValueError, TypeError, KeyError) as exc:
                     rejected[type(exc).__name__ + ":" + str(exc)[:140]] += 1
                     case = {
@@ -683,11 +682,12 @@ def review_questions(args) -> dict:
                         accepted_count += 1
                         private.write(json.dumps(scene, ensure_ascii=False) + "\n")
                         public.write(json.dumps(scene["public"], ensure_ascii=False) + "\n")
-                        audit.write(json.dumps({
-                            "task_id": scene["task_id"],
-                            "difficulty": scene["difficulty_audit"],
-                            "question_authoring": review,
-                        }, ensure_ascii=False) + "\n")
+                        if audit is not None:
+                            audit.write(json.dumps({
+                                "task_id": scene["task_id"],
+                                "difficulty": scene["difficulty_audit"],
+                                "question_authoring": review,
+                            }, ensure_ascii=False) + "\n")
                     else:
                         rejected_count += 1
                         failed.write(json.dumps({
