@@ -425,6 +425,18 @@ class ActiveStatusPrecisionRegressions(unittest.TestCase):
 
 
 class ReportingUnitTests(unittest.TestCase):
+    def test_reporting_modules_preserve_existing_entry_points(self):
+        from environment.trusted.subagent import (
+            reporting, report_contract, report_rendering, report_validation,
+            report_prompts,
+        )
+        self.assertIs(reporting._teacher_contract, report_contract._teacher_contract)
+        self.assertIs(reporting.code_owned_result, report_rendering.code_owned_result)
+        self.assertIs(reporting.trace_narrative, report_rendering.trace_narrative)
+        self.assertIs(reporting._guard, report_validation._guard)
+        self.assertEqual(reporting.SUBAGENT_REPORT_AUTHOR_SYSTEM,
+                         report_prompts.SUBAGENT_REPORT_AUTHOR_SYSTEM)
+
     def test_empty_structured_answer_still_done(self):
         from environment.trusted.subagent.reporting import _normalize_author_result
         text, errors = _normalize_author_result([], [], ["entry_label"])
