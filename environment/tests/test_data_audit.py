@@ -28,7 +28,7 @@ def example():
     decisions = []
     for scene in scenes:
         decisions.append({
-            "decision_id": "stage3:" + scene,
+            "decision_id": "trusted:" + scene,
             "case_id": "clean:" + scene,
             "scene_id": scene,
             "source": "clean",
@@ -45,14 +45,14 @@ def example():
         })
     decisions.append({
         **deepcopy(decisions[0]),
-        "decision_id": "stage4:a:1",
+        "decision_id": "untrusted:a:1",
         "case_id": "fault:a:1",
         "source": "untrusted",
         "decision_round": 2,
         "prompt": [{"role": "user", "content": "Next-decision prompt a"}],
     })
     labels = [{
-        "schema": "maestro.decision_teacher.v1",
+        "schema": "maestro.decision_teacher",
         "decision_id": row["decision_id"],
         "case_id": row["case_id"],
         "scene_id": row["scene_id"],

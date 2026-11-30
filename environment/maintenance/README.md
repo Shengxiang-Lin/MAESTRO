@@ -1,10 +1,6 @@
-# Offline maintenance
+# Environment validation
 
-These commands are not part of Environment production generation.
+- `python -m environment.maintenance.audit_supervision --input-dir PATH`: verify frozen supervision hashes, replay public claim history and recompute Thinking without LLM calls.
+- `python -m environment.maintenance.validate_batch --batch-dir PATH --questions N --target N`: validate production target attainment, reviewed decisions and private-state integrity.
 
-- `python -m environment.maintenance.combine_references --help`: independently validate and combine accepted reference banks after a separately reviewed retest.
-- `python -m environment.maintenance.rebuild_prompts --help`: inspect exact native prompts from compact Trusted turns, preserving renderer and source hashes.
-- `python -m environment.maintenance.archived_thinking --help`: construct diagnostic Thinking only for historical unified batches without stage-owned Thinking.
-
-Use fresh output directories. Do not run these tools as extra generation stages.
-New batches use Question, Trusted, Untrusted, and Unified Export.
+These are read-only quality checks, not additional generation stages. Only the current data contract is supported. Use a fresh directory for a new generation run.

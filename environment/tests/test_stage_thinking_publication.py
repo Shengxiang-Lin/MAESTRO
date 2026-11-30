@@ -42,3 +42,9 @@ class StageThinkingPublicationTests(unittest.TestCase):
             (fault / MANIFEST).unlink()
             with self.assertRaisesRegex(ValueError, "incomplete_stage"):
                 publish_unified(unified, (clean, fault), [row], {})
+
+    def test_missing_both_stage_publications_is_rejected(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with self.assertRaisesRegex(ValueError, "incomplete_stage"):
+                publish_unified(root / "unified", (root / "trusted", root / "untrusted"), [], {})

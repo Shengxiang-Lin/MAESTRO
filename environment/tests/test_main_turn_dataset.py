@@ -855,8 +855,9 @@ class MainTurnDatasetTests(unittest.TestCase):
                 )
 
 
-    def test_optional_export_rebuilds_exact_full_prompts_and_checks_identity(self):
-        from environment.maintenance.rebuild_prompts import export_full_prompts
+    def test_canonical_renderer_rebuilds_exact_prompts_and_checks_identity(self):
+        from environment.data_export.source_io import settings_for
+        from environment.trusted.main.o1_compat import o1_prompt_from_turn
         from hashlib import sha256
 
         scene = fixture(9)
@@ -879,27 +880,19 @@ class MainTurnDatasetTests(unittest.TestCase):
                              "cumulative_o1_subtask_history_only")
             compact_path = output / "main_turns.jsonl"
             original_compact = compact_path.read_bytes()
-            exported_path = folder / "rehydrated.jsonl"
-            exported = export_full_prompts(
-                scenes_path=scenes, turns_path=compact_path,
-                manifest_path=output / "manifest.json",
-                output_path=exported_path,
-            )
-            self.assertEqual(exported["exported_turns"],
-                             summary["main_training_turns"])
+            settings = settings_for(compact_path, scenes, "trusted")
             compact = [json.loads(line) for line in
                        original_compact.decode("utf-8").splitlines()]
-            reconstructed = [json.loads(line) for line in
-                             exported_path.read_text().splitlines()]
+            reconstructed = [o1_prompt_from_turn(scene, turn, **settings)
+                             for turn in compact]
             audits = [json.loads(line) for line in
                       (output / "private" / "teacher_alignment.jsonl")
                       .read_text().splitlines()]
             self.assertEqual(len(reconstructed), len(compact))
             for short, full, audit in zip(compact, reconstructed, audits):
                 self.assertEqual(set(short["input"]), {"subtask_history"})
-                prompt = full["input"]["prompt"]
+                prompt = full
                 self.assertIn(short["input"]["subtask_history"], prompt)
-                self.assertEqual(full["output"], short["output"])
                 self.assertEqual(
                     sha256(json.dumps(prompt, sort_keys=True,
                                       ensure_ascii=False).encode("utf-8"))
@@ -908,20 +901,9 @@ class MainTurnDatasetTests(unittest.TestCase):
                 )
             # The exporter never mutates the compact source.
             self.assertEqual(compact_path.read_bytes(), original_compact)
-            with self.assertRaisesRegex(ValueError, "must_not_replace_inputs"):
-                export_full_prompts(
-                    scenes_path=scenes, turns_path=compact_path,
-                    manifest_path=output / "manifest.json",
-                    output_path=compact_path,
-                )
-            # The manifest binds a particular frozen Stage-1 source.
             scenes.write_text(scenes.read_text() + "\n", encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "scene_manifest_mismatch"):
-                export_full_prompts(
-                    scenes_path=scenes, turns_path=compact_path,
-                    manifest_path=output / "manifest.json",
-                    output_path=folder / "should_not_exist.jsonl",
-                )
+            with self.assertRaisesRegex(ValueError, "scene_manifest_hash_mismatch"):
+                settings_for(compact_path, scenes, "trusted")
 
     def test_stage3_max_scenes_selects_from_reviewed_subagent_not_stage1_prefix(self):
         """Stage-2 failures do not consume max_scenes or Stage-3 attempts."""

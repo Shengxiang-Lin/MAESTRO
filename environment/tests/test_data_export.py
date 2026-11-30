@@ -13,7 +13,7 @@ from environment.data_export.export import (
     _accepted_scene_input_path, main,
 )
 from environment.data_export.pairing import (
-    PAIR_SCHEMA, LEGACY_VIEW_FILES, PAIR_VIEW, VIEW_FILES, annotate_and_pair, verify_paired_views,
+    PAIR_SCHEMA, PAIR_VIEW, VIEW_FILES, annotate_and_pair, verify_paired_views,
 )
 from environment.data_export.splits import (
     load_splits, make_splits, verify_splits,
@@ -190,40 +190,7 @@ class PairingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "nonpublished_fault_decision"):
             annotate_and_pair(broken, deepcopy(rows))
 
-    def test_verified_paired_views_and_manifest_hashes(self):
-        cases, rows = _fixtures()
-        pairs = annotate_and_pair(cases, rows)
-        with TemporaryDirectory() as folder:
-            root = Path(folder)
-            views = {
-                LEGACY_VIEW_FILES[0]: [rows[0]],
-                LEGACY_VIEW_FILES[1]: [rows[1]],
-                LEGACY_VIEW_FILES[2]: pairs,
-            }
-            for filename, items in views.items():
-                _write(root / filename, items)
-            manifest = {
-                "derived_file_sha256": {
-                    filename: digest(root / filename) for filename in LEGACY_VIEW_FILES
-                },
-                "paired_decisions": 1,
-            }
-            verify_paired_views(
-                root, cases, rows, manifest=manifest, verify_hashes=True,
-            )
-            modified = deepcopy(rows[1])
-            modified["paired_clean_decision_id"] = "fake"
-            _write(root / LEGACY_VIEW_FILES[1], [modified])
-            with self.assertRaisesRegex(ValueError, "view_mismatch"):
-                verify_paired_views(root, cases, rows, manifest=manifest)
-            _write(root / LEGACY_VIEW_FILES[1], [rows[1]])
-            manifest["derived_file_sha256"][LEGACY_VIEW_FILES[2]] = "bad-hash"
-            with self.assertRaisesRegex(ValueError, "view_hash_changed"):
-                verify_paired_views(
-                    root, cases, rows, manifest=manifest, verify_hashes=True,
-                )
-
-    def test_compact_pair_view_and_legacy_partial_rejected(self):
+    def test_verified_pair_view_rejects_tampering_and_obsolete_manifest(self):
         cases, rows = _fixtures()
         pairs = annotate_and_pair(cases, rows)
         with TemporaryDirectory() as folder:
@@ -233,13 +200,15 @@ class PairingTests(unittest.TestCase):
                         "paired_decisions": len(pairs)}
             self.assertEqual(VIEW_FILES, (PAIR_VIEW,))
             verify_paired_views(root, cases, rows, manifest=manifest, verify_hashes=True)
-            _write(root / LEGACY_VIEW_FILES[0], [rows[0]])
-            with self.assertRaisesRegex(ValueError, "incomplete_paired_views"):
+            manifest["derived_file_sha256"]["views/trusted_decisions.jsonl"] = "obsolete"
+            with self.assertRaisesRegex(ValueError, "manifest_view_file_set"):
                 verify_paired_views(root, cases, rows, manifest=manifest)
-            (root / LEGACY_VIEW_FILES[0]).unlink()
+            del manifest["derived_file_sha256"]["views/trusted_decisions.jsonl"]
             _write(root / PAIR_VIEW, [])
             with self.assertRaisesRegex(ValueError, "view_mismatch"):
                 verify_paired_views(root, cases, rows, manifest=manifest)
+            with self.assertRaisesRegex(ValueError, "view_hash_changed"):
+                verify_paired_views(root, cases, rows, manifest=manifest, verify_hashes=True)
 
     def test_stage4_manifest_uses_published_stage3_scene_subset(self):
         with TemporaryDirectory() as folder:
@@ -323,8 +292,8 @@ class CompactCaseReferenceTests(unittest.TestCase):
         self.assertIs(resolved["clean"], owner["clean"])
         self.assertNotIn("clean", fault)
         self.assertNotIn("clean_case_id", resolved)
-        self.assertIs(resolve_clean_episode(resolved, index), owner["clean"])
-        validate_case_references([owner, resolved])
+        with self.assertRaisesRegex(ValueError, "missing_clean_link"):
+            resolve_clean_episode(resolved, index)
         with self.assertRaisesRegex(ValueError, "missing_clean_link"):
             validate_case_references([owner, resolved], layout=CASE_LAYOUT)
         for key, value in (("scene_id", "other"), ("clean_case_id", "clean:other"),

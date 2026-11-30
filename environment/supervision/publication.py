@@ -78,8 +78,6 @@ def verify_rows(rows, decisions):
 def publish_unified(root, stage_dirs, decisions, manifest):
     """Aggregate stage records; never generate Thinking in the exporter."""
     present = [(Path(d) / FILE).exists() or (Path(d) / MANIFEST).exists() for d in stage_dirs]
-    if not any(present):
-        return  # archived explicit-input datasets
     if not all(present):
         raise ValueError("thinking_incomplete_stage_publication")
     rows, source_manifests = [], {}

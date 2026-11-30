@@ -1,8 +1,8 @@
-"""Read-only replay of archived supervision with the current Environment code.
+"""Read-only audit of frozen supervision with the current Environment code.
 
 This is a diagnostic comparison, NOT a data migration or a training exporter.
 It verifies the frozen files, reconstructs visible claim snapshots from the
-actual delivered history and archived round bindings, and recomputes Thinking.
+actual delivered history and recorded round bindings, and recomputes Thinking.
 It intentionally keeps original actions and reward states immutable.
 """
 from __future__ import annotations
@@ -127,7 +127,7 @@ def run(root, *, sample_limit=6):
             "by_scenario": {k: dict(v) for k, v in sorted(stats.items())},
             "old_claim_relations": dict(old_relations), "new_claim_relations": dict(new_relations),
             "changed_status": changed_status, "samples": samples,
-            "limits": "Read-only replay of archived decisions and bindings. No LLM calls, new action reviews, reward replay, or proof of production capacity."}
+            "limits": "Read-only replay of frozen decisions and bindings. No LLM calls, new action reviews, reward replay, or proof of production capacity."}
 
 
 def main(argv=None):

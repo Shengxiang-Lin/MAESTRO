@@ -94,7 +94,7 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         })
 
     _write_jsonl(output_dir / "scenes.jsonl", scenes)
-    _write_jsonl(output_dir / "stage2" / "subtasks.jsonl", reports)
+    _write_jsonl(output_dir / "trusted" / "subagent" / "subtasks.jsonl", reports)
     _write_jsonl(output_dir / "trusted" / "main" / "episodes.jsonl", episodes)
     _write_jsonl(output_dir / "trusted" / "main" / "main_turns.jsonl", turns)
     _write_jsonl(output_dir / "trusted" / "main" / "accepted_scenes.jsonl", scenes)
@@ -118,7 +118,7 @@ def run_pilot(output_dir: Path, *, count: int = 4,
 
     untrusted = generate_turns(
         scenes_path=output_dir / "trusted" / "main" / "accepted_scenes.jsonl",
-        reports_path=output_dir / "stage2" / "subtasks.jsonl",
+        reports_path=output_dir / "trusted" / "subagent" / "subtasks.jsonl",
         clean_episodes_path=output_dir / "trusted" / "main" / "episodes.jsonl",
         output_dir=output_dir / "untrusted",
         max_scenes=count, branches_per_scene=feedback_rounds,
@@ -172,7 +172,7 @@ def run_pilot(output_dir: Path, *, count: int = 4,
     from environment.trusted.main.thinking import publish_thinking as publish_trusted_thinking
     from environment.untrusted.orchestration.thinking import publish_thinking as publish_untrusted_thinking
     trusted_thinking = publish_trusted_thinking(
-        output_dir / "scenes.jsonl", output_dir / "stage2" / "subtasks.jsonl",
+        output_dir / "scenes.jsonl", output_dir / "trusted" / "subagent" / "subtasks.jsonl",
         output_dir / "trusted" / "main", progress=False,
     )
     untrusted_thinking = publish_untrusted_thinking(
@@ -188,7 +188,7 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         untrusted_dir=output_dir / "untrusted",
         output_dir=output_dir / "unified",
         overwrite=True,
-        trusted_reports_path=output_dir / "stage2" / "subtasks.jsonl",
+        trusted_reports_path=output_dir / "trusted" / "subagent" / "subtasks.jsonl",
     )
     if (unified["evidence_context"]["trusted_reports"] != len(reports)
             or unified["evidence_context"]["untrusted_attempts"] != len(public)):
@@ -216,16 +216,16 @@ def run_pilot(output_dir: Path, *, count: int = 4,
                     e for e in episodes if e["task_id"] == case["scene_id"]):
                 raise RuntimeError("paired_pilot_clean_reference_mismatch")
             saved_clean_bytes += len(json.dumps(resolved["clean"], ensure_ascii=False).encode("utf-8"))
-    from environment.data_export.pairing import LEGACY_VIEW_FILES, PAIR_VIEW
+    from environment.data_export.pairing import PAIR_VIEW
     from environment.data_export.decision_supervision import VIEW, COMPACT_LAYOUT
     if set(unified["derived_file_sha256"]) != {PAIR_VIEW} or any(
-            (output_dir / "unified" / name).exists() for name in LEGACY_VIEW_FILES[:2]):
+            (output_dir / "unified" / name).exists() for name in ("views/trusted_decisions.jsonl", "views/untrusted_decisions.jsonl")):
         raise RuntimeError("paired_pilot_duplicate_source_views")
     if unified["decision_supervision"].get("layout") != COMPACT_LAYOUT or any(
             "prompt" in row or "reference_action" in row
             for row in _read_jsonl(output_dir / "unified" / VIEW)):
         raise RuntimeError("paired_pilot_noncompact_supervision")
-    from environment.maintenance.revalidate_pilot import run as revalidate
+    from environment.maintenance.audit_supervision import run as revalidate
     replay = revalidate(output_dir / "unified", sample_limit=0)
     if replay["decisions"] != unified["decision_count"] or replay["changed_status"]:
         raise RuntimeError("paired_pilot_frozen_revalidation_mismatch")
