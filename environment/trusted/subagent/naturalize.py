@@ -343,6 +343,15 @@ def naturalize_subtasks(
         "critic_endpoint": critic_api_base or api_base,
         "max_revisions": max_revisions, "timeout": timeout,
         "prompt_code_hash": file_digest(code_root / "reporting.py"),
+        "report_source_sha256": {
+            name: file_digest(code_root / name) for name in (
+                "report_prompts.py",
+                "report_contract.py",
+                "report_rendering.py",
+                "report_validation.py",
+                "oracle_review.py",
+            )
+        },
         "visible_evidence_code_hash": file_digest(
             code_root / "visible_evidence.py"
         ),
