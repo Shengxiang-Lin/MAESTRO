@@ -170,7 +170,7 @@ def make_global_judge_instance(args, cfg):
     """Version-separated reward-only full graph / factual evidence Judge."""
     from train_maestro.policy.global_judge import make_global_judge
     cache = args.judge_cache_jsonl or str(
-        cfg["paths"]["output_dir"] / "global_judge_v8_cache.jsonl"
+        cfg["paths"]["output_dir"] / "global_judge_v9_cache.jsonl"
     )
     cache = str(runtime.ranked_path(cache))
     return make_global_judge(
@@ -209,7 +209,7 @@ def run(args):
         raise ValueError("Invalid semantic Judge timeout/retries")
     if args.dry_run:
         runtime.show_config(cfg)
-        print("[MAESTRO/Stage2] reward=global-v8" +
+        print("[MAESTRO/Stage2] reward=global-v9" +
               " decision_states=" + str(args.decision_states))
         return
     checks = runtime.environment_checks(cfg)
@@ -243,7 +243,7 @@ def run(args):
             '"params":{"tasks":[{"task_instruction":"Verify missing evidence",'
             '"model":"model_1","tools":["GoogleSearchAction"]}]}}',
         )
-        print("[MAESTRO/Stage2] global-v8 Judge HTTP OK: " +
+        print("[MAESTRO/Stage2] global-v9 Judge HTTP OK: " +
               json.dumps(result, ensure_ascii=False), flush=True)
         return
     if args.resume_from_checkpoint:
@@ -252,9 +252,9 @@ def run(args):
         for folder in (checkpoint, checkpoint.parent):
             manifest = folder / "stage2_da_training.json"
             if manifest.is_file() and json.loads(manifest.read_text(encoding="utf-8")).get("rubric_version") != RUBRIC_VERSION:
-                raise ValueError("Cannot resume an optimizer trained with a different Judge rubric; start a fresh v8 run")
+                raise ValueError("Cannot resume an optimizer trained with a different Judge rubric; start a fresh run")
     print("[MAESTRO/Stage2] backend=Unsloth+TRL/vLLM; risk_head=off; "
-          "reward=global-v8; formatter=Qwen3_chat_template", flush=True)
+          "reward=global-v9; formatter=Qwen3_chat_template", flush=True)
     train_stage2(
         cfg, resume=args.resume_from_checkpoint, args=args,
     )
@@ -269,7 +269,7 @@ def run(args):
         "batch_plan": runtime.batch_plan(cfg),
         "stage1_adapter": str(args.stage1_adapter) if args.stage1_adapter else None,
         "reward": "global",
-        "rubric_version": "maestro.global_evidence_orchestration_judge.v8",
+        "rubric_version": "maestro.global_evidence_orchestration_judge.v9",
         "reward_formula": "0.10*format+0.15*task_tool+0.35*evidence_awareness+0.40*global_orchestration",
         "decision_states": str(args.decision_states),
         "global_scene_file": str(args.scenes_file),

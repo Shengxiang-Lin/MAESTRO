@@ -83,7 +83,7 @@ def build_scorer(sidecar, output_dir):
     # The reward manager has a single bounded thread pool across all candidates.
     # The existing Judge's per-call pool therefore needs only one worker.
     kwargs["workers"] = 1
-    kwargs["cache_path"] = str(Path(output_dir) / "judge_cache_v8.jsonl")
+    kwargs["cache_path"] = str(Path(output_dir) / "judge_cache_v9.jsonl")
     return CandidateScorer(prompts=config["prompts"], judge=make_global_judge(**kwargs),
                            diagnostics=Path(output_dir) / "verl_rewards.jsonl")
 

@@ -489,7 +489,7 @@ def historical_assessment(scene, state, snapshot, visible_prompt, *, audit=None)
     }
 
 
-def remaining_work(scene, state, visible_prompt=""):
+def remaining_work(scene, state, visible_prompt="", *, history=None):
     tasks = _task_map(scene)
     actionable = {g["task_id"]: g for g in state.get("actionable", [])}
     blocked = set(state.get("blocked_task_ids", [])) | set(state.get("public_conflict_blocked_task_ids", []))
@@ -527,6 +527,11 @@ def remaining_work(scene, state, visible_prompt=""):
                 goal["target_fields"] = active["target_fields"]
             if active.get("tools"):
                 goal["reference_tools"] = active["tools"]
+            if active.get("kind") == "repair" and history is not None:
+                from train_maestro.policy.evidence_reference import repair_reference
+                repair = repair_reference(active, task, tasks, history)
+                if repair:
+                    goal["repair_reference"] = repair
         goals.append(goal)
     # Preserve capability/schema for every publicly available source, even
     # alternatives outside the reference DAG. Never include raw source rows.

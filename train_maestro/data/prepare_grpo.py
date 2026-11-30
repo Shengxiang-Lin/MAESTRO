@@ -17,6 +17,7 @@ import shutil
 from tqdm.auto import tqdm
 
 from train_maestro.data.contracts import REVIEWED_MODES
+from train_maestro.data.workproduct_audit import audit_workproducts
 from environment.data_export.audit import audit_output
 from environment.data_export.source_io import digest, read_jsonl
 from environment.data_export.splits import load_splits, make_splits
@@ -276,6 +277,7 @@ def prepare(*, source_dir: Path = DEFAULT_SOURCE,
     )
     if reward_mode == "global":
         validate_selected_claims(source, rows)
+    workproduct_audit = audit_workproducts(source, manifest, rows)
     if strict_conflicts and quality["conflicting_prompt_groups"]:
         raise ValueError("Conflicting expert references for identical prompts")
     for split in SPLITS:
@@ -297,7 +299,8 @@ def prepare(*, source_dir: Path = DEFAULT_SOURCE,
         "private_state_rows": len(private),
         "tokenizer_checked": bool(tokenizer),
         "max_prompt_tokens": max_prompt_tokens,
-        "trainer": "unsloth_trl_grpo",
+        "workproduct_audit": workproduct_audit,
+        "trainer": "backend_independent_grpo",
     }
     if dry_run:
         return summary

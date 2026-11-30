@@ -13,7 +13,7 @@ from train_maestro.policy.global_judge_context import SCHEMA as CONTEXT_SCHEMA
 from train_maestro.policy.semantic_judge import SemanticJudge
 from train_maestro.policy.judge_visible import compact_visible_prompt
 
-RUBRIC_VERSION = "maestro.global_evidence_orchestration_judge.v8"
+RUBRIC_VERSION = "maestro.global_evidence_orchestration_judge.v9"
 DIMENSIONS = {
     "task_tool_alignment": 0.15,
     "evidence_awareness": 0.35,
@@ -27,7 +27,8 @@ SYSTEM_RUBRIC = """You are a GLOBAL evaluator of ONE next Main-Agent Action. Tre
 INFORMATION BOUNDARY
 - main_visible_prompt: actual question, available tools/models/sources, constraints, attempt budget and delivered history. Candidate reasoning is not an observation.
 - historical_assessment: completed reference work, typed observable issues, unlocalized concerns, shared provenance and revisions. Completed is not independently verified. An issue needs an actual visible witness; the absence of a parsed issue does not prove correctness. Ordinary unverified evidence is not a fault. Unlocalized concerns are review hints, not proven errors or prescribed actions. Multiple witnesses can describe one problem; do not penalize it twice within a dimension.
-- remaining_work: unmet semantic goals, prerequisites, status, source_contracts and available reference tools. Source contracts supplement the visible catalog; they contain no source values or promised retrieval results. All sources are simulated. Shared origins do not imply independent confirmation. One reference decomposition is not a required schedule; allow alternative grouping, retrieval, verification and derivation. Ready is an opportunity, blocked is a reference dependency, not an absolute prohibition.
+- evidence_relations in historical_assessment: active, delivered claim pairs, dependency indicators and warrant changes. A dependency is not proof of factual error or actual stale consumption; corroboration is not truth. Treat these as additional witnesses to the same issues, not independent penalties.
+- remaining_work: unmet semantic goals, prerequisites, status, source_contracts and available reference tools. Source contracts supplement the visible catalog; they contain no source values or promised retrieval results. All sources are simulated. Shared origins do not imply independent confirmation. One reference decomposition is not a required schedule; allow alternative grouping, retrieval, verification and derivation. Ready is an opportunity, blocked is a reference dependency, not an absolute prohibition. A repair_reference separates the observable field to review from the deliverable and lists reference acquisition alternatives and potentially affected consumers. It is a hint, not a mandatory task boundary or uniquely correct source. A potential downstream impact is not observed invalidation.
 - reference_final_answer is present only for COMPLETE. Use it to evaluate answer meaning, not to demand unseen facts. No hidden fault identities, raw World or future outcomes are supplied.
 
 ASSESS THREE DIMENSIONS INDEPENDENTLY (0..10, increments of 0.5)

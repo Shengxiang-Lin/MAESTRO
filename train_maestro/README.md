@@ -99,3 +99,5 @@ memory and distributed paths require real GPU validation.
 Stage1 experiment defaults and model profiles live in `evidence/config.yaml`;
 use `run/pipeline.sh evidence-train PROFILE --background` for automatic paths
 and log naming. See [run instructions](run/README.md).
+
+The Global Judge consumes explicit decision-time claim relations/dependencies and witness-bound repair scopes in addition to historical assessment and remaining semantic work. Stage2 preparation independently audits the frozen typed WorkProducts against Scene contracts; it does not expose their raw values or fault identities to the policy or Judge. The scalar reward weights are unchanged.

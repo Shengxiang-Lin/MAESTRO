@@ -13,7 +13,7 @@ from pathlib import Path
 from train_maestro.policy.judge_visible import compact_visible_prompt
 from train_maestro.policy.judge_reference import historical_assessment, remaining_work
 
-SCHEMA = "maestro.global_evaluation_reference.v4"
+SCHEMA = "maestro.global_evaluation_reference.v5"
 CLAIM_SCHEMA = "claim_source_dependency"
 
 
@@ -94,7 +94,9 @@ def build_global_context(scene: dict, state: dict, snapshot: dict | None,
     if not isinstance(tasks, list) or not tasks:
         raise ValueError("Global Judge requires a Macro DAG")
     history = historical_assessment(scene, state, snapshot or {}, visible_prompt, audit=audit)
-    remaining = remaining_work(scene, state, visible_prompt)
+    from train_maestro.policy.evidence_reference import evidence_relations
+    history["evidence_relations"] = evidence_relations(scene, state, snapshot or {}, history, audit=audit)
+    remaining = remaining_work(scene, state, visible_prompt, history=history)
     return {
         "schema": SCHEMA,
         "decision_round": round_number,
@@ -157,6 +159,7 @@ def load_global_contexts(*, scenes_path: str | Path,
         context = build_global_context(scene, private_states[sample], snap,
                                        round_number=rnd, visible_prompt=visible, audit=count)
         contexts[sample] = context
+        count["goals_with_repair_reference"] += sum("repair_reference" in g for g in context["remaining_work"]["goals"])
         for name in ("historical_assessment", "remaining_work"):
             modules.setdefault(name, []).append(len(compact_json(context[name])))
         count["completed_reference_tasks"] += len(context["historical_assessment"]["completed_work"])

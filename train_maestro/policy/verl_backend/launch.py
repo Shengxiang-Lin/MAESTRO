@@ -1,4 +1,4 @@
-"""Launch upstream V1 separate_async with MAESTRO's independent GRPO data and V8 Judge."""
+"""Launch upstream V1 separate_async with MAESTRO's independent GRPO data and evidence-grounded Global Judge."""
 from __future__ import annotations
 
 import argparse
@@ -13,6 +13,7 @@ import tempfile
 import yaml
 
 from train_maestro.policy import grpo_runtime as runtime
+from train_maestro.policy.global_judge import RUBRIC_VERSION
 
 ROOT = Path(__file__).resolve().parents[3]
 DEFAULT = Path(__file__).with_name("config.yaml")
@@ -208,10 +209,11 @@ def main(argv=None):
         raise ValueError("Resume the matching full run")
     root = Path(os.environ.get("RUN_ROOT") or "workspace/maestro").resolve()
     tag = ("sft" if adapter else "base") + ("-pilot" if args.command == "pilot" else "")
-    output = Path(args.output_dir or root / "checkpoints" / ("stage2-verl-v8-" + tag)).resolve()
+    output = Path(args.output_dir or root / "checkpoints" / ("stage2-verl-" + tag)).resolve()
     from transformers import AutoTokenizer
     from train_maestro.policy.verl_backend.dataset import prepare, write_prepared
     tokenizer = AutoTokenizer.from_pretrained(str(cfg["paths"]["model"]))
+    runtime.verify_workproduct_audit(cfg["paths"]["train_parquet"])
     rows, refs, audits = prepare(cfg["paths"]["train_parquet"], tokenizer,
                                  cfg["rollout"]["max_prompt_tokens"],
                                  pilot_rows=32 if args.command == "pilot" else 0)
@@ -226,6 +228,7 @@ def main(argv=None):
     if not os.environ.get(judge["api_key_env"]):
         raise RuntimeError("Missing Judge API key: " + judge["api_key_env"])
     fingerprint = {
+        "reward_rubric": RUBRIC_VERSION,
         "settings": s, "model": str(cfg["paths"]["model"]), "adapter": adapter,
         "adapter_sha256": hashlib.sha256((Path(adapter) / "adapter_model.safetensors").read_bytes()).hexdigest() if adapter else None,
         "data_sha256": hashlib.sha256(json.dumps(rows, ensure_ascii=False, sort_keys=True).encode()).hexdigest(),

@@ -154,7 +154,7 @@ def prepare(cfg, args, *, skip_failed_groups=False):
         skip_failed_groups=skip_failed_groups,
         judge_kwargs=dict(registry_path=str(j["registry"]), model=j["model"],
                           api_key_env=j["api_key_env"], workers=j["workers"], timeout=j["timeout"],
-                          retries=j["retries"], cache_path=str(paths["output_dir"] / "judge_cache_v8.jsonl")),
+                          retries=j["retries"], cache_path=str(paths["output_dir"] / "judge_cache_v9.jsonl")),
     )
     print("[MAESTRO/Async] " + json.dumps({"alignment": alignment, "selected": len(rows), "context": audit}), flush=True)
     return rows, policy_rows(rows), reward

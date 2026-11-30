@@ -364,6 +364,17 @@ def verify_prepared_global_context(train_parquet: Path) -> dict:
             raise ValueError("Prepared Global Judge evidence checksum mismatch: " + name)
     return expected
 
+def verify_workproduct_audit(train_parquet: Path) -> dict:
+    """Require evidence-product audit from the independent Stage2 conversion."""
+    summary = json.loads((Path(train_parquet).parent / "summary.json").read_text(encoding="utf-8"))
+    audit = summary.get("workproduct_audit")
+    from environment.data_export.evidence_context import FILES
+    if (not isinstance(audit, dict) or set(audit.get("source_file_sha256", {})) != set(FILES)
+            or audit.get("counts", {}).get("selected_attempts") != sum(summary["counts"].values())):
+        raise ValueError("Missing new WorkProduct audit; rebuild Stage2 data from Unified")
+    return audit
+
+
 def check_prompt_lengths(rows: list[dict], tokenizer: Any, limit: int) -> None:
     # Fail instead of silently truncating evidence or Sub-Agent history.
     from dataset.tokenization import extract_token_ids
