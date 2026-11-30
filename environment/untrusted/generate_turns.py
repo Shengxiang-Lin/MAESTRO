@@ -7,7 +7,9 @@ This module never schedules future evidence or executes a recovery rollout.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
+from concurrent.futures import (
+    FIRST_COMPLETED, ProcessPoolExecutor, ThreadPoolExecutor, wait,
+)
 from copy import deepcopy
 from hashlib import sha256
 from pathlib import Path
@@ -97,6 +99,38 @@ def _execute_evidence_candidate(plan: dict) -> str:
         Path(ctx["journal_dir"]) / f"{plan['index']:06d}.json", result,
     )
     return result["status"]
+
+
+def _run_bounded(pool, worker, items, *, max_pending, on_complete=None):
+    """Submit only a bounded window of independent candidate tasks."""
+    if type(max_pending) is not int or max_pending < 1:
+        raise ValueError("untrusted_invalid_pending_limit")
+    remaining = iter(items)
+    futures = {}
+
+    def fill():
+        while len(futures) < max_pending:
+            try:
+                item = next(remaining)
+            except StopIteration:
+                break
+            futures[pool.submit(worker, item)] = item
+
+    try:
+        fill()
+        while futures:
+            done, _ = wait(futures, return_when=FIRST_COMPLETED)
+            for future in done:
+                item = futures.pop(future)
+                result = future.result()
+                if on_complete is not None:
+                    on_complete(item, result)
+            fill()
+    finally:
+        # Cancel queued work on error; already running tasks may still
+        # finish and atomically publish their resumable journals.
+        for future in futures:
+            future.cancel()
 
 
 def _hash_file(path: Path) -> str:
@@ -433,7 +467,7 @@ def generate_turns(
     affordance_rows = [
         analyze_scene_evidence_affordances(scene)
         for scene in scenes if scene["task_id"] in base
-    ]
+    ] if diagnostics else []
     if diagnostics:
         _atomic_jsonl(output / "private" / "diagnostics" / "scene_evidence_affordances.jsonl",
                       affordance_rows)
@@ -609,8 +643,9 @@ def generate_turns(
             counts["fallback"] += 1
 
     def run_parallel(phase: str, directory: Path, unit: str,
-                     total: int, initial: int, callback_worker,
-                     *, stage: str, subset: list[dict] | None = None):
+                     total: int, callback_worker,
+                     *, stage: str, subset: list[dict] | None = None,
+                     planned_actions: dict[int, int] | None = None):
         """Concurrent independent round samples, truthful live counters.
 
         Per-review callbacks update the *completed-call* bar immediately.
@@ -627,6 +662,9 @@ def generate_turns(
         units = planned if subset is None else subset
         pending = []
         counts = Counter()
+        initial = 0
+        if stage == "main" and planned_actions is None:
+            raise ValueError("untrusted_missing_planned_action_counts")
         for plan in units:
             existing = saved(directory, plan)
             if existing is None:
@@ -636,6 +674,7 @@ def generate_turns(
             if stage == "simulation":
                 counts[_progress_bucket(existing)] += 1
                 counts["written"] += 1
+                initial += 1
             else:
                 reviews = ((existing.get("private_audit") or {})
                            .get(review_key, []))
@@ -644,9 +683,12 @@ def generate_turns(
                 counts["written"] += len(reviews)
                 if stage == "main":
                     counts["processed"] += len(reviews)
-                    remaining = max(0, action_count(saved(feedback_journal, plan))
-                                    - len(reviews))
+                    planned_count = planned_actions[plan["index"]]
+                    remaining = max(0, planned_count - len(reviews))
                     counts["skipped_downstream"] += remaining
+                    initial += planned_count
+                else:
+                    initial += len(reviews)
         with tqdm(
             total=max(total, initial), initial=initial,
             desc=phase, unit=unit, dynamic_ncols=True,
@@ -714,7 +756,7 @@ def generate_turns(
                         counts["written"] += review_count
                         if stage == "main":
                             remaining = max(
-                                0, action_count(saved(feedback_journal, plan))
+                                0, planned_actions[plan["index"]]
                                 - review_count
                             )
                             counts["skipped_downstream"] += remaining
@@ -745,35 +787,23 @@ def generate_turns(
                         initializer=_init_evidence_worker,
                         initargs=(evidence_context,),
                     ) as pool:
-                        futures = {
-                            pool.submit(_execute_evidence_candidate, plan): plan
-                            for plan in pending
-                        }
-                        try:
-                            for future in as_completed(futures):
-                                commit_round(
-                                    futures[future],
-                                    process_status=future.result(),
-                                )
-                                tick()
-                        except BaseException:
-                            # Fail fast if an unexpected programming error
-                            # reaches the coordinator. Journals already
-                            # atomically written remain resumable; cancel
-                            # tasks still queued rather than replaying them.
-                            for future in futures:
-                                future.cancel()
-                            raise
+                        def evidence_completed(plan, status):
+                            commit_round(plan, process_status=status)
+                            tick()
+
+                        _run_bounded(
+                            pool, _execute_evidence_candidate, pending,
+                            max_pending=2 * process_count,
+                            on_complete=evidence_completed,
+                        )
             else:
                 with ThreadPoolExecutor(
                     max_workers=workers,
                     thread_name_prefix="untrusted-" + stage,
                 ) as pool:
-                    futures = [
-                        pool.submit(run_one, plan) for plan in pending
-                    ]
-                    for future in as_completed(futures):
-                        future.result()
+                    _run_bounded(
+                        pool, run_one, pending, max_pending=2 * workers,
+                    )
             # Main progress includes explicitly skipped downstream
             # actions, so its denominator stays at the evidence simulation plan count.
             # Report counts can vary after a failed sample; allow that
@@ -802,8 +832,7 @@ def generate_turns(
     }
     run_parallel(
         "Evidence simulation", evidence_journal, "round",
-        len(planned), sum(saved(evidence_journal, p) is not None for p in planned),
-        None, stage="simulation",
+        len(planned), None, stage="simulation",
     )
 
     # The evidence simulation search is intentionally wider than the expensive feedback review/Main review
@@ -929,30 +958,24 @@ def generate_turns(
         total_reports = sum(
             report_count(saved(evidence_journal, plan)) for plan in batch_plans
         )
-        initial_reports = sum(
-            report_count(saved(feedback_journal, plan))
-            for plan in batch_plans if saved(feedback_journal, plan) is not None
-        )
         run_parallel(
             "Sub-Agent feedback", feedback_journal, "report",
-            total_reports, initial_reports, make_reports,
+            total_reports, make_reports,
             stage="reports", subset=batch_plans,
         )
-        wave_actions = sum(
-            action_count(saved(feedback_journal, plan)) for plan in batch_plans
-        )
+        planned_actions = {
+            plan["index"]: action_count(saved(feedback_journal, plan))
+            for plan in batch_plans
+        }
+        wave_actions = sum(planned_actions.values())
         total_actions += wave_actions
-        initial_actions = sum(
-            action_count(saved(feedback_journal, plan))
-            for plan in batch_plans if saved(journal, plan) is not None
-        )
         run_parallel(
             "Main orchestration", journal, "action",
-            wave_actions, initial_actions, make_main,
+            wave_actions, make_main,
             stage="main", subset=batch_plans,
+            planned_actions=planned_actions,
         )
         attempted.update(active)
-        next_active = set()
         successful = sum(
             published_decision(i) for i in attempted
         )
@@ -1134,7 +1157,7 @@ def generate_turns(
         len(((saved(journal, by_index[i]) or {}).get("private_audit")
              or {}).get("main_action_reviews", []))
         for i in attempted
-    )
+    ) if diagnostics else 0
     summary = {
         # "status" describes whether all requested round units were
         # processed. Training-label acceptance is a separate measurement:
