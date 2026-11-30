@@ -1,4 +1,4 @@
-"""Launch upstream V1 separate_async with MAESTRO's shared data and V8 Judge."""
+"""Launch upstream V1 separate_async with MAESTRO's independent GRPO data and V8 Judge."""
 from __future__ import annotations
 
 import argparse
@@ -75,8 +75,8 @@ def check_adapter(path, model, model_cfg):
     weights = path / "adapter_model.safetensors"
     if not weights.is_file():
         raise FileNotFoundError(weights)
-    if not str(manifest.get("schema", "")).startswith("maestro.stage1_cer_checkpoint.v"):
-        raise ValueError("Expected a MAESTRO Stage1 CER adapter")
+    if manifest.get("schema") != "maestro.stage1_orchestration_sft_checkpoint.v1":
+        raise ValueError("Expected a MAESTRO Stage1 SFT adapter")
     if (Path(manifest["base_model"]).expanduser().resolve() != Path(model).resolve()
         or manifest["lora_rank"] != model_cfg["lora_rank"]
         or manifest["lora_alpha"] != model_cfg["lora_alpha"]
@@ -195,8 +195,11 @@ def main(argv=None):
     if cfg["model"]["load_in_4bit"] or cfg["model"]["dtype"] != "bfloat16":
         raise ValueError("This profile is BF16 LoRA only")
     adapter = check_adapter(args.stage1_adapter, cfg["paths"]["model"], cfg["model"])
+    if adapter:
+        from train_maestro.policy.adapter_init import verify_stage1_alignment
+        verify_stage1_alignment(adapter, cfg["paths"]["train_parquet"])
     if args.command == "stage2" and adapter is None:
-        raise ValueError("Stage2 needs a completed CER adapter; use grpo for base-only")
+        raise ValueError("Stage2 needs a completed SFT adapter; use grpo for base-only")
     if cfg["model"]["lora_dropout"] != 0:
         raise ValueError("This native FSDP LoRA profile requires zero dropout")
     if args.command == "grpo" and adapter is not None:
@@ -204,7 +207,7 @@ def main(argv=None):
     if args.resume and args.command in ("check", "pilot"):
         raise ValueError("Resume the matching full run")
     root = Path(os.environ.get("RUN_ROOT") or "workspace/maestro").resolve()
-    tag = ("cer" if adapter else "base") + ("-pilot" if args.command == "pilot" else "")
+    tag = ("sft" if adapter else "base") + ("-pilot" if args.command == "pilot" else "")
     output = Path(args.output_dir or root / "checkpoints" / ("stage2-verl-v8-" + tag)).resolve()
     from transformers import AutoTokenizer
     from train_maestro.policy.verl_backend.dataset import prepare, write_prepared

@@ -19,10 +19,8 @@ TRAINING_OPTIONS = {
     "max_steps": "EVIDENCE_MAX_STEPS",
     "max_length": "EVIDENCE_MAX_LENGTH",
     "lr": "EVIDENCE_LR",
-    "cf_weight": "EVIDENCE_CF_WEIGHT",
-    "transition_weight": "EVIDENCE_TRANSITION_WEIGHT",
-    "generation_weight": "EVIDENCE_GENERATION_WEIGHT",
-    "temperature": "EVIDENCE_TEMPERATURE",
+    "reasoning_weight": "EVIDENCE_REASONING_WEIGHT",
+    "action_weight": "EVIDENCE_ACTION_WEIGHT",
     "batch_size": "EVIDENCE_BATCH_SIZE",
     "grad_accum": "EVIDENCE_GRAD_ACCUM",
     "attention_backend": "EVIDENCE_ATTN_BACKEND",
@@ -75,7 +73,7 @@ def load_config(path=DEFAULT_CONFIG):
     if cfg["paths"]["checkpoint_name"] == cfg["smoke"]["checkpoint_name"]:
         raise ValueError("Stage1 smoke output must differ from full training")
     t = cfg["training"]
-    for key in ("transition_weight", "generation_weight"):
+    for key in ("reasoning_weight", "action_weight"):
         if type(t[key]) not in (int, float) or not math.isfinite(t[key]) or t[key] < 0:
             raise ValueError(f"Invalid Stage1 training.{key}")
     for key in ("epochs", "max_length", "batch_size", "grad_accum", "save_steps", "save_total_limit"):
@@ -83,10 +81,10 @@ def load_config(path=DEFAULT_CONFIG):
             raise ValueError(f"Invalid Stage1 training.{key}")
     if type(t["max_steps"]) is not int or (t["max_steps"] != -1 and t["max_steps"] < 1):
         raise ValueError("Invalid Stage1 max_steps")
-    for key in ("lr", "temperature", "cf_weight"):
-        value = t[key]
-        if type(value) not in (float, int) or not math.isfinite(value) or value < 0 or (key != "cf_weight" and value == 0):
-            raise ValueError(f"Invalid Stage1 training.{key}")
+    if t["reasoning_weight"] + t["action_weight"] <= 0:
+        raise ValueError("At least one Stage1 supervision weight must be positive")
+    if type(t["lr"]) not in (float, int) or not math.isfinite(t["lr"]) or t["lr"] <= 0:
+        raise ValueError("Invalid Stage1 learning rate")
     if type(t["bf16_full"]) is not bool or t["attention_backend"] not in ("sdpa", "flash_attention_2"):
         raise ValueError("Invalid Stage1 precision/attention backend")
     for value in (t["seed"], cfg["data"]["split_seed"]):
@@ -101,13 +99,14 @@ def load_config(path=DEFAULT_CONFIG):
 
 
 def dataset_values(cfg):
-    """Model-independent paths for the shared CER dataset."""
+    """Model-independent paths for the independent Stage1 and Stage2 datasets."""
     paths = cfg["paths"]
     return {
         "DA_UNIFIED_DIR": runtime.repo_path(paths["unified_dir"]),
         "DA_SPLIT_MAP": runtime.repo_path(paths["split_map"]) if paths["split_map"] else "",
         "DA_SPLIT_SEED": cfg["data"]["split_seed"],
         "EVIDENCE_DATA": runtime.repo_path(paths["experiment_root"]) / paths["data_name"],
+        "DA_DATA": runtime.repo_path(paths["experiment_root"]) / "stage2_grpo",
     }
 
 
@@ -158,7 +157,7 @@ def shell_defaults(path, profile=None, *, smoke=False):
             print(f"{key}={shlex.quote(str(value))}")
     else:
         # Legacy RUN_ROOT explicitly relocates its data/checkpoint. Without it,
-        # use the configured shared data directory and model-specific run root.
+        # use the configured dataset directory and model-specific run root.
         data_name = shlex.quote(cfg["paths"]["data_name"])
         checkpoint = shlex.quote(cfg["smoke"]["checkpoint_name"] if smoke else cfg["paths"]["checkpoint_name"])
         print('if [[ -n "${RUN_ROOT:-}" ]]; then')

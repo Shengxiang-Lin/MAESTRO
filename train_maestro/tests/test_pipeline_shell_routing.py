@@ -23,9 +23,9 @@ class PipelineShellRoutingTests(unittest.TestCase):
         self.assertEqual(a["EVIDENCE_DATA"], b["EVIDENCE_DATA"])
         self.assertNotEqual(a["EVIDENCE_CKPT"], b["EVIDENCE_CKPT"])
         self.assertEqual(a["EVIDENCE_EPOCHS"], 1)
-        self.assertEqual(a["EVIDENCE_TRANSITION_WEIGHT"], 1.0)
-        self.assertEqual(a["EVIDENCE_GENERATION_WEIGHT"], 0.5)
-        self.assertIn("final_500_10000", str(a["EVIDENCE_DATA"]))
+        self.assertEqual(a["EVIDENCE_REASONING_WEIGHT"], 1.0)
+        self.assertEqual(a["EVIDENCE_ACTION_WEIGHT"], 1.0)
+        self.assertIn("production_50_250", str(a["EVIDENCE_DATA"]))
         self.assertEqual(a["GRPO_LORA_RANK"], 32)
         self.assertEqual(a["EVIDENCE_SAVE_STEPS"], 100)
         self.assertEqual(a["EVIDENCE_UNSLOTH_BLOCK_COMPILE"], "")
@@ -48,7 +48,7 @@ class PipelineShellRoutingTests(unittest.TestCase):
             cfg["training"]["lr"] = 0.00002
             config = base/"custom.yaml"
             config.write_text(yaml.safe_dump(cfg))
-            data = base/"experiment"/"stage1_cer"
+            data = base/"experiment"/"stage1_sft"
             data.mkdir(parents=True)
             for name in ("train.jsonl","val.jsonl","splits.json","summary.json"):
                 (data/name).write_text("mock")
@@ -74,7 +74,7 @@ class PipelineShellRoutingTests(unittest.TestCase):
             # Dataset construction uses only YAML paths, independent of models.
             cfg["profiles"]["qwen3.5-9b"]["grpo_config"] = "/missing/grpo.yaml"
             config.write_text(yaml.safe_dump(cfg))
-            result = subprocess.run(["bash", str(PIPELINE), "dataset"],
+            result = subprocess.run(["bash", str(PIPELINE), "stage1-data"],
                 cwd=ROOT, env=env, text=True, capture_output=True, timeout=20)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
             self.assertIn(f"--source-dir {base/'source'}",result.stdout)
@@ -83,8 +83,14 @@ class PipelineShellRoutingTests(unittest.TestCase):
             self.assertNotIn("/stale/",result.stdout)
             self.assertNotIn("--model",result.stdout)
             self.assertNotIn("policy.config_options",result.stdout)
-            self.assertIn("-m train_maestro.data.shared",result.stdout)
-            bad = call("dataset")
+            self.assertIn("-m train_maestro.evidence.data",result.stdout)
+            result = subprocess.run(["bash", str(PIPELINE), "stage2-data"],
+                cwd=ROOT, env=env, text=True, capture_output=True, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+            self.assertIn("-m train_maestro.data.prepare_grpo", result.stdout)
+            self.assertIn(f"--output-dir {base/'experiment'/'stage2_grpo'}", result.stdout)
+            self.assertNotIn("train_maestro.evidence.data", result.stdout)
+            bad = call("stage1-data")
             self.assertNotEqual(bad.returncode,0)
             cfg["profiles"]["qwen3.5-9b"]["grpo_config"] = "train_maestro/policy/grpo_config.yaml"
             config.write_text(yaml.safe_dump(cfg))
@@ -98,18 +104,25 @@ class PipelineShellRoutingTests(unittest.TestCase):
                 self.assertIn("--lora_rank 32",result.stdout)
                 self.assertIn("ENV 1 expandable_segments:True",result.stdout)
                 self.assertIn("\nBLOCK_COMPILE=0\n", result.stdout)
-                self.assertIn("cer-smoke20" if command=="evidence-smoke" else "cer-epoch1",result.stdout)
+                self.assertIn("sft-smoke20" if command=="evidence-smoke" else "sft-epoch1",result.stdout)
                 self.assertEqual("--resume_from_checkpoint latest" in result.stdout,command=="evidence-resume")
             # The Qwen3-8B profile must not inherit the Qwen3.5 workaround.
             result = subprocess.run(["bash", str(PIPELINE), "evidence-train", "qwen3-8b"],
                 cwd=ROOT, env=env, text=True, capture_output=True, timeout=20)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("\nBLOCK_COMPILE=unset\n", result.stdout)
-            # Both GRPO backends select the identical shared training file.
+            # GRPO uses a separate dataset, not Stage1 JSONL.
+            grpo_data = base / "experiment" / "stage2_grpo"
+            for name in ("train.parquet", "summary.json", "splits.json",
+                         "private/decision_reward_states.jsonl", "private/scenes.jsonl",
+                         "private/claim_state_supervision.jsonl"):
+                path = grpo_data / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("mock")
             result = call("preflight")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn(f"--train_file {data/'train.jsonl'}", result.stdout)
-            self.assertIn(f"--decision_states {data/'private/decision_reward_states.jsonl'}",result.stdout)
+            self.assertIn(f"--train_file {base/'experiment'/'stage2_grpo'/'train.parquet'}", result.stdout)
+            self.assertIn(f"--decision_states {base/'experiment'/'stage2_grpo'/'private/decision_reward_states.jsonl'}",result.stdout)
             self.assertNotIn("prepare_grpo",result.stdout)
             self.assertIn("\nBLOCK_COMPILE=unset\n", result.stdout)
             self.assertNotIn("\nBLOCK_COMPILE=0\n", result.stdout)

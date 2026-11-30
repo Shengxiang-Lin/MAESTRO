@@ -1,250 +1,205 @@
-"""Export Counterfactual Evidence Reasoning from a frozen Unified Dataset."""
+"""Independent Stage1 evidence-aware orchestration SFT from frozen Unified."""
 from __future__ import annotations
 import argparse
-from collections import Counter, defaultdict
-from hashlib import sha256
-from filecmp import cmp
-from tempfile import TemporaryDirectory
+from collections import Counter
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from environment.data_export.cases import index_clean_cases, with_clean_episode
 from environment.data_export.audit import audit_output
-from environment.data_export.private_context import verify_private_context
-from environment.data_export.evidence_context import verify as verify_evidence_context
-from environment.data_export.source_io import read_jsonl
 from environment.data_export.splits import make_splits, load_splits
-from .grounding import bind_reports, original_prompt, valid_implication
-from .implication import build_evidence_implication
+from environment.persistence import read_jsonl, file_digest, write_json_atomic, write_jsonl_atomic
+from train_maestro.data.contracts import REVIEWED_MODES
 
-from .transition import SCHEMA, TARGET_TYPE, attach_transition_targets
+SCHEMA = "maestro.orchestration_sft"
+TARGET_TYPE = "structured_thinking_and_reference_action"
+SPLITS = ("train", "val", "test")
+DATA_FILES = (*tuple(s + ".jsonl" for s in SPLITS), "splits.json", "rejections.jsonl", "examples.json")
+DEFAULT_SOURCE = Path("environment/data/pilots/production_50_250/unified")
+DEFAULT_OUTPUT = Path("workspace/maestro/production_50_250/stage1_sft")
 
 
+def index(rows, key):
+    result = {}
+    for row in rows:
+        identity = row[key]
+        if not isinstance(identity, str) or not identity or identity in result:
+            raise ValueError("invalid_or_duplicate_identity:" + key)
+        result[identity] = row
+    return result
 
-def is_reverse_ranking_eligible(example):
-    """Only reverse a verified public incompatibility, never detector silence.
 
-    Explicit unequal semantic values and distinct delivered projections
-    contradict in both contexts. A provenance claim present on one side
-    and explicitly absent on the other is also reversible. Other direct
-    local-consistency text without structured symmetric proof stays
-    prediction-only in the clean direction.
-    """
-    answers = example["answers"]
-    if not example["contrastive_eligible"] or not all(answers) or answers[0] == answers[1]:
+def original_prompt(row):
+    prompt = row["prompt"]
+    if (not isinstance(prompt, list) or len(prompt) != 1
+            or not isinstance(prompt[0], dict)
+            or set(prompt[0]) != {"role", "content"} or prompt[0]["role"] != "user"
+            or not isinstance(prompt[0]["content"], str) or not prompt[0]["content"].strip()):
+        raise ValueError("invalid_original_o1_prompt")
+    return prompt
+
+
+def action_valid(action):
+    if (not isinstance(action, dict) or set(action) != {"action", "reasoning", "params"}
+            or not isinstance(action["reasoning"], str) or not action["reasoning"].strip()
+            or not isinstance(action["params"], dict)):
         return False
-    basis = example.get("reference_basis")
-    semantic = example.get("semantic", (None, None))
-    if basis == "direct_relation":
-        return all(value is not None for value in semantic) and semantic[0] != semantic[1]
-    return basis in {"reported_projection", "reported_support_claim"}
+    params = action["params"]
+    if action["action"] == "complete":
+        return set(params) == {"answer"} and isinstance(params["answer"], str) and bool(params["answer"].strip())
+    if action["action"] != "delegate_task" or set(params) != {"tasks"} or not isinstance(params["tasks"], list) or not params["tasks"]:
+        return False
+    return all(isinstance(t, dict) and set(t) == {"task_instruction", "context", "model", "tools"}
+               and all(isinstance(t[k], str) for k in ("task_instruction", "context", "model"))
+               and t["task_instruction"].strip() and t["model"].strip()
+               and isinstance(t["tools"], list) and all(isinstance(v, str) for v in t["tools"])
+               for t in params["tasks"])
+
+
+def action_text(action):
+    if not action_valid(action):
+        raise ValueError("invalid_reference_action")
+    return json.dumps(action, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+
+
+def safe_target(text):
+    return isinstance(text, str) and bool(text.strip()) and not any(
+        tag in text for tag in ("<think>", "</think>", "<|"))
+
+
+def build_rows(decisions, thinking, supervision, labels, cases, mapping):
+    """Join only at the decision boundary; never include teacher state in input."""
+    indexes = [index(rows, "decision_id") for rows in (decisions, thinking, supervision, labels)]
+    ds, ts, ss, ls = indexes
+    if any(set(i) != set(ds) for i in indexes[1:]):
+        raise ValueError("sft_decision_coverage_mismatch")
+    cs = index(cases, "case_id")
+    rows, rejected = {s: [] for s in SPLITS}, []
+    prompts = set()
+    for did, d in ds.items():
+        t, s, l = ts[did], ss[did], ls[did]
+        sid, cid = d["scene_id"], d["case_id"]
+        if (any(v.get("scene_id") != sid for v in (t, s, l))
+                or any(v.get("source") != d["source"] for v in (t, s))
+                or s.get("case_id") != cid or l.get("case_id") != cid
+                or s.get("decision_round") != d["decision_round"]
+                or s.get("generation_mode") != d["generation_mode"]
+                or s.get("state_type") != t.get("state_type")
+                or l.get("reference_action") != d["reference_action"]
+                or cs[cid].get("scene_id") != sid):
+            raise ValueError("sft_decision_identity_mismatch:" + did)
+        state = l.get("reward_state") or {}
+        reason = None
+        if t["status"] != "constructed":
+            reason = "thinking_requires_review"
+        elif s.get("eligible_by_deterministic_checks") is not True:
+            reason = "orchestration_checks_failed"
+        elif d["generation_mode"] not in REVIEWED_MODES:
+            reason = "unreviewed_action"
+        elif state.get("scorable") is not True or state.get("decision_round") != d["decision_round"]:
+            reason = "unscorable_action"
+        elif not action_valid(d["reference_action"]):
+            reason = "invalid_action"
+        elif not safe_target(t.get("thinking")) or not safe_target(action_text(d["reference_action"])):
+            reason = "unsafe_response"
+        if reason:
+            rejected.append({"decision_id": did, "scene_id": sid, "reason": reason})
+            continue
+        prompt = original_prompt(d)
+        content = prompt[0]["content"]
+        if content in prompts:
+            raise ValueError("duplicate_sft_prompt:" + did)
+        prompts.add(content)
+        scenario = ((cs[cid].get("untrusted") or {}).get("observable_scenario") or {}).get("scenario_id")
+        rows[mapping[sid]].append({
+            "schema": SCHEMA, "decision_id": did, "scene_id": sid,
+            "source": d["source"], "state_type": t["state_type"], "scenario": scenario,
+            "prompt": prompt, "thinking": t["thinking"], "action": d["reference_action"],
+        })
+    return rows, rejected
 
 
 def export_dataset(source, output, *, seed=17, split_map=None):
-    schema = SCHEMA
-    source, output = Path(source), Path(output)
-    if output.resolve() == source.resolve() or source.resolve() in output.resolve().parents:
-        raise ValueError("output_must_be_outside_frozen_unified")
-    if output.exists() and any(output.iterdir()):
-        raise ValueError("output exists; use a fresh directory")
+    source, output = Path(source).resolve(), Path(output).resolve()
+    if output == source or source in output.parents or output in source.parents:
+        raise ValueError("output_must_not_overlap_unified")
+    source_hash = file_digest(source / "manifest.json")
     audit_output(source, verify_manifest=True, require_production=True)
-    decisions = read_jsonl(source / "decisions.jsonl")
-    verify_private_context(source, decisions=decisions)
-    verify_evidence_context(source)
-    decisions = {d["decision_id"]: d for d in decisions}
-    labels = {r["decision_id"]: r for r in read_jsonl(source / "private/decision_labels.jsonl")}
-    scenes = {s["task_id"]: s for s in read_jsonl(source / "private/scenes.jsonl")}
-    snapshots = {(s["round_sample_id"], s["main_can_act_from_round"]): s
-                 for s in read_jsonl(source / "private/claim_state_supervision.jsonl")}
-    sidecars = {r["decision_id"]: r for r in read_jsonl(source / "private/untrusted_evidence.jsonl")}
-    pairs = read_jsonl(source / "views/decision_pairs.jsonl")
-    pair_by_case = {decisions[p["untrusted_decision_id"]]["case_id"]: p for p in pairs}
-    if len(pair_by_case) != len(pairs):
-        raise ValueError("non_unique_fault_pair")
-    split = load_splits(Path(split_map), scenes) if split_map else make_splits(scenes, seed=seed)
-    mapping = split["scene_to_split"]
-    by_scenario, by_split, by_split_scenario = defaultdict(Counter), defaultdict(Counter), defaultdict(Counter)
-    rows = defaultdict(list)
-    pair_audit = []
-    seen = set()
-    from tqdm.auto import tqdm
     cases = read_jsonl(source / "cases.jsonl")
-    clean_cases = index_clean_cases(cases)
-    for case in tqdm(cases, desc="Ground CER pairs", unit="case"):
-        cid = case["case_id"]
-        if cid not in pair_by_case:
-            continue
-        p = pair_by_case[cid]
-        dc, du = (decisions[p[k]] for k in ("trusted_decision_id", "untrusted_decision_id"))
-        sid, rnd, did = du["scene_id"], du["decision_round"], du["decision_id"]
-        if did in seen or dc["scene_id"] != sid or dc["decision_round"] != rnd or p["scene_id"] != sid:
-            raise ValueError("invalid_counterfactual_pair")
-        seen.add(did)
-        scene = scenes[sid]
-        info = sidecars[did]
-        tid = info["macro_task_id"]
-        scenario = (case["untrusted"].get("observable_scenario") or {}).get("scenario_id") or "unknown"
-        split_name = mapping[sid]
-        counters = (by_scenario[scenario], by_split[split_name], by_split_scenario[f'{split_name}/{scenario}'])
-        def add(key, n=1):
-            for counter in counters:
-                counter[key] += n
-        add("pairs")
-        add("original_clean_pairs")
-        record = {"scene_id": sid, "pair_id": p["pair_id"], "clean_decision_id": dc["decision_id"],
-                  "untrusted_decision_id": did, "split": split_name, "scenario": scenario,
-                  "status": "not_exported", "reason": None}
-        pair_audit.append(record)
-        def reject(reason):
-            record["reason"] = reason
-            add(reason)
-        issues = []
-        for snap in case["recovery"].get("observable_issues", []):
-            if snap.get("decision_round") != rnd:
-                continue
-            for issue in snap.get("issues", []):
-                refs = issue.get("report_refs", [])
-                if (issue.get("issue_type") == scenario
-                        and (issue.get("reported_round") == rnd - 1 or any(x.get("round") == rnd - 1 for x in refs))
-                        and (issue.get("task_id") == tid or any(x.get("task_id") == tid for x in refs))):
-                    issues.append(issue)
-        try:
-            bound_case = with_clean_episode(case, clean_cases)
-            sides = [bind_reports(scene, bound_case, d) for d in (dc, du)]
-        except ValueError as exc:
-            reject("grounding_rejected:" + str(exc)); continue
-        if any(side["locations"].get(tid, (None,))[0] != rnd - 1 for side in sides):
-            reject("target_not_latest"); continue
-        if any(side["locations"].get(t) != sides[1]["locations"].get(t)
-               for side in sides for t in side["locations"]):
-            reject("report_location_mismatch"); continue
-        if any(side["locations"].get(ref["task_id"], (None,))[0] != ref.get("round")
-               for side in sides for issue in issues for ref in issue.get("report_refs", [])):
-            reject("witness_reference_mismatch"); continue
-        ex = build_evidence_implication(sides, scene, tid, issues, snapshots[(cid, rnd)], scenario)
-        if not ex or not ex["answers"][1]:
-            reject("no_verified_implication")
-            continue
-        clean_answer, untrusted_answer = ex["answers"]
-        if not clean_answer:
-            reject("no_verified_clean_implication")
-            continue
-        if not all(valid_implication(text) for text in (clean_answer, untrusted_answer)):
-            reject("invalid_implication")
-            continue
-        ranking = bool(ex["contrastive_eligible"] and clean_answer != untrusted_answer)
-        basis = ex.get("reference_basis", "unresolved")
-        reverse = is_reverse_ranking_eligible(ex)
-        refs = sorted({sides[0]["locations"][r["task_id"]] for i in issues for r in i.get("report_refs", [])})
-        # Bind the local statement to its visible report(s), not a hidden macro ID.
-        # The shared locator is target text only; the input stays the original O1 prompt.
-        locator = "Evidence from " + "; ".join(f"round {r}, report {i}" for r, i in refs) + ": "
-        row = {"schema": schema, "scene_id": sid, "pair_id": p["pair_id"],
-               "decision_round": rnd,
-               "sides": {
-                   "clean": {"decision_id": dc["decision_id"], "prompt": original_prompt(dc),
-                             "implication": locator + clean_answer, "ranking_eligible": reverse},
-                   "untrusted": {"decision_id": did, "prompt": original_prompt(du),
-                                 "implication": locator + untrusted_answer, "ranking_eligible": ranking}},
-               "audit": {"scenario": scenario, "method": ex["method"], "reference_basis": basis,
-                         "witness_report_refs": refs}}
-        for index, (side, decision) in enumerate((("clean", dc), ("untrusted", du))):
-            current = row["sides"][side]
-            reason = attach_transition_targets(current, decision=decision, label=labels.get(decision["decision_id"]),
-                side=side, scenario=scenario, instruction=sides[index]["reports"][tid]["task_instruction"],
-                semantic=ex.get("semantic", (None, None))[index], basis=basis)
-            row["audit"][side + "_continuation"] = reason
-            add(side + "_continuation:" + reason)
-            if current["continuation_action"] is not None:
-                add(side + "_action:" + current["continuation_action"]["action"])
-        rows[split_name].append(row)
-        record.update(status="exported", reason=None,
-                      ranking_eligible=ranking, reverse_ranking_eligible=reverse,
-                      reference_basis=basis)
-        add("exported_rows")
-        add("ranking_pairs", int(ranking))
-        add("reverse_ranking_pairs", int(reverse))
-        add("bidirectional_ranking_pairs", int(ranking and reverse))
-    if len(seen) != len(pairs) or seen != set(sidecars):
-        raise ValueError("missing_published_pair")
-    output.mkdir(parents=True, exist_ok=True)
-    datasets = {name: rows[name] for name in ("train", "val", "test")}
-    for name, items in datasets.items():
-        with (output / (name + ".jsonl")).open("w", encoding="utf-8") as f:
-            for row in items:
-                f.write(json.dumps(row, ensure_ascii=False) + "\n")
-    with (output / "pair_audit.jsonl").open("w", encoding="utf-8") as f:
-        for record in pair_audit:
-            f.write(json.dumps(record, ensure_ascii=False) + "\n")
-    summary = {"schema": schema, "source": str(source.resolve()),
-               "manifest_sha256": sha256((source / "manifest.json").read_bytes()).hexdigest(),
-               "original_pairs": len(pairs), "original_clean_pairs": len(pair_audit),
-               "counts": {k: len(v) for k, v in datasets.items()},
-               "target_type": TARGET_TYPE,
-               "coverage_by_scenario": {k: dict(v) for k, v in sorted(by_scenario.items())},
-               "coverage_by_split": {k: dict(v) for k, v in sorted(by_split.items())},
-               "coverage_by_split_and_scenario": {k: dict(v) for k, v in sorted(by_split_scenario.items())}}
-    # Deterministic train-only inspection samples; never expose held-out answers
-    # in the preview used for method tuning.
-    import random
-    rng = random.Random(seed)
-    grouped = defaultdict(list)
+    scenes = [c["scene_id"] for c in cases if c["kind"] == "clean"]
+    split = load_splits(Path(split_map), scenes) if split_map else make_splits(scenes, seed=seed)
+    rows, rejected = build_rows(read_jsonl(source / "decisions.jsonl"),
+        read_jsonl(source / "views/thinking.jsonl"),
+        read_jsonl(source / "views/orchestration_supervision.jsonl"),
+        read_jsonl(source / "private/decision_labels.jsonl"), cases, split["scene_to_split"])
+    if any(not rows[s] for s in SPLITS):
+        raise ValueError("empty_sft_split")
+    if file_digest(source / "manifest.json") != source_hash:
+        raise ValueError("unified_manifest_changed")
+    # Recheck every frozen sidecar before publication, not just the manifest.
+    audit_output(source, verify_manifest=True, require_production=True)
+    output.mkdir(parents=True, exist_ok=False)
+    for s in SPLITS:
+        write_jsonl_atomic(output / (s + ".jsonl"), rows[s])
+    write_jsonl_atomic(output / "rejections.jsonl", rejected)
+    write_json_atomic(output / "splits.json", split, trailing_newline=True)
+    examples = {}
     for row in rows["train"]:
-        grouped[row["audit"]["scenario"]].append(row)
-    preview = {k: rng.sample(v, min(5, len(v))) for k, v in sorted(grouped.items())}
-    for name, obj in (("summary.json", summary), ("splits.json", split), ("examples.json", preview)):
-        (output / name).write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    if any(not items for items in datasets.values()):
-        raise ValueError("empty_CER_split; inspect summary")
+        key = row["scenario"] or row["state_type"]
+        examples.setdefault(key, [])
+        if len(examples[key]) < 2:
+            examples[key].append(row)
+    write_json_atomic(output / "examples.json", examples, trailing_newline=True)
+    summary = {"schema": SCHEMA, "target_type": TARGET_TYPE, "source": str(source),
+               "manifest_sha256": source_hash, "counts": {s: len(rows[s]) for s in SPLITS},
+               "rejections": dict(Counter(r["reason"] for r in rejected)),
+               "coverage": {s: {k: dict(Counter(r[k] or "none" for r in rows[s]))
+                                for k in ("source", "state_type", "scenario")}
+                            | {"action": dict(Counter(r["action"]["action"] for r in rows[s]))}
+                            for s in SPLITS},
+               "file_sha256": {name: file_digest(output / name) for name in DATA_FILES}}
+    write_json_atomic(output / "summary.json", summary, trailing_newline=True)
     return summary
 
 
-DATA_FILES = ("train.jsonl", "val.jsonl", "test.jsonl", "pair_audit.jsonl",
-              "summary.json", "splits.json", "examples.json")
+def verify_dataset(root):
+    root = Path(root)
+    summary = json.loads((root / "summary.json").read_text())
+    if (summary.get("schema") != SCHEMA or summary.get("target_type") != TARGET_TYPE
+            or set(summary.get("file_sha256", {})) != set(DATA_FILES)):
+        raise ValueError("invalid_orchestration_sft_manifest")
+    for name, expected in summary["file_sha256"].items():
+        if file_digest(root / name) != expected:
+            raise ValueError("sft_checksum_mismatch:" + name)
+    return summary
 
 
 def prepare_dataset(source, output, *, seed=17, split_map=None):
-    """Build a fresh dataset or verify exact deterministic reuse.
-
-    Never modify an existing dataset, even if it is incomplete or stale.
-    Token caches and other runtime files are not part of the comparison.
-    """
     source, output = Path(source).resolve(), Path(output).resolve()
-    if output == source or source in output.parents:
-        raise ValueError("output_must_be_outside_frozen_unified")
-    if not output.exists() or (output.is_dir() and not any(output.iterdir())):
-        summary = export_dataset(source, output, seed=seed, split_map=split_map)
-        print(f"[MAESTRO/Stage1] Prepared dataset: {output}", flush=True)
-        return summary
-    if not output.is_dir():
-        raise ValueError(f"Stage1 dataset output is not a directory: {output}")
-    missing = [name for name in DATA_FILES if not (output / name).is_file()]
-    if missing:
-        raise ValueError(f"Existing dataset is incomplete at {output}: {', '.join(missing)}; "
-                         "choose a fresh experiment_root in evidence/config.yaml")
-    print(f"[MAESTRO/Stage1] Checking existing dataset against deterministic export: {output}", flush=True)
-    with TemporaryDirectory(prefix=".cer-verify-", dir=output.parent) as folder:
-        candidate = Path(folder) / "dataset"
+    if output == source or source in output.parents or output in source.parents:
+        raise ValueError("output_must_not_overlap_unified")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".sft-", dir=output.parent) as directory:
+        candidate = Path(directory) / "dataset"
         summary = export_dataset(source, candidate, seed=seed, split_map=split_map)
-        changed = [name for name in DATA_FILES
-                   if not cmp(output / name, candidate / name, shallow=False)]
-        if changed:
-            raise ValueError(f"Existing dataset differs at {output}: {', '.join(changed)}; "
-                             "choose a fresh experiment_root in evidence/config.yaml; "
-                             "existing files were not changed")
-    print(f"[MAESTRO/Stage1] Reusing verified dataset: {output}", flush=True)
+        if output.exists():
+            previous = verify_dataset(output)
+            if previous != summary:
+                raise ValueError("existing_sft_dataset_differs; use a fresh output")
+        else:
+            candidate.rename(output)
     return summary
 
 
-def main():
+def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--source-dir", required=True)
-    p.add_argument("--output-dir", required=True)
+    p.add_argument("--source-dir", type=Path, default=DEFAULT_SOURCE)
+    p.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT)
     p.add_argument("--split-map")
     p.add_argument("--seed", type=int, default=17)
-    args = p.parse_args()
-    summary = prepare_dataset(args.source_dir, args.output_dir, seed=args.seed, split_map=args.split_map)
-    print(json.dumps(summary, ensure_ascii=False, indent=2), flush=True)
+    args = p.parse_args(argv)
+    print(json.dumps(prepare_dataset(args.source_dir, args.output_dir, seed=args.seed,
+                                    split_map=args.split_map), ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

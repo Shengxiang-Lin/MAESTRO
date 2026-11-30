@@ -19,12 +19,12 @@ CUDA/PyTorch wheel support must be checked on the host. Export the existing
 Judge API key in this environment. No Stage1 training changes are needed.
 
 ```bash
-# Shared dataset already produced by pipeline.sh dataset.
+# Independent GRPO dataset already produced by pipeline.sh stage2-data.
 bash train_maestro/run/pipeline.sh verl-check qwen3-8b
 CUDA_VISIBLE_DEVICES=0,1 bash train_maestro/run/pipeline.sh verl-pilot qwen3-8b
 # Warm-start smoke using actual Stage1 adapter (separate output):
 CUDA_VISIBLE_DEVICES=0,1 bash train_maestro/run/pipeline.sh verl-pilot qwen3-8b \
-  --stage1-adapter /path/to/cer-epoch1/adapter --output-dir /path/to/verl-cer-smoke
+  --stage1-adapter /path/to/sft-epoch1/adapter --output-dir /path/to/verl-sft-smoke
 # Full method:
 CUDA_VISIBLE_DEVICES=0,1 bash train_maestro/run/pipeline.sh verl-stage2 qwen3-8b
 # Pure base control:
@@ -48,19 +48,7 @@ LoRA deltas; learner still trains LoRA. Switching introduces refit/offload
 costs and can be slower. These settings are pilot choices, not exact TRL
 objective equivalence. Qwen3.5 requires a separate smoke.
 
-A minimal public parquet is a deterministic projection of the existing CER
-Untrusted members; no separate data synthesis. Private evaluator context is
-stored in a separate sidecar read only by a bounded reward worker. V8
-structural checks, scores, weights and retries stay unchanged. Exhausted
-Judge retries raise to V1 AgentLoopTQ, which marks the prompt failed after
-all siblings settle; native async replay buffer drops/refills it. DAPO
-filtering drops all equal-reward groups. No fake negative rewards. Review
-`verl_rewards.jsonl` and upstream native metrics:
-```bash
-python -m train_maestro.policy.verl_backend.reward /path/to/run/verl_rewards.jsonl
-```
-Audit counts scored groups, not trained groups. Native refill changes
-effective sample count; exact one pass through the pool is not guaranteed.
+A minimal public Parquet is projected from the independently prepared GRPO dataset. Private evaluator context remains separate; only sample identity and the original public prompt enter rollout.
 
 Full runs use model-specific output roots, isolated from TRL. For matching
 native checkpoints use the same command/config plus `--resume`. Resume

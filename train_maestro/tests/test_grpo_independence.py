@@ -18,7 +18,7 @@ class StandaloneGRPOTests(unittest.TestCase):
         from train_maestro.evidence.config import dataset_values, load_config
         shared = dataset_values(load_config())
         self.assertEqual(cfg["paths"]["train_parquet"],
-                         shared["EVIDENCE_DATA"] / "train.jsonl")
+                         shared["DA_DATA"] / "train.parquet")
         plan = grpo_runtime.batch_plan(cfg)
         self.assertEqual(plan["num_generations"], 8)
         self.assertEqual(plan["gradient_accumulation_steps"], 8)

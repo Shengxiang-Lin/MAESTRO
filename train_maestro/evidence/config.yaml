@@ -1,13 +1,13 @@
-# Stage1 CER: one common dataset and independent model experiments.
+# Stage1 joint reasoning/action SFT: one model-independent dataset and independent model experiments.
 # All relative paths resolve from the repository root.
 default_profile: qwen3-8b
 
 paths:
-  unified_dir: environment/data/batches/final_500_10000/unified
+  unified_dir: environment/data/pilots/production_50_250/unified
   split_map: ""  # deterministic fresh Scene split for the current dataset
-  experiment_root: workspace/maestro/final_500_10000
-  data_name: stage1_cer
-  checkpoint_name: cer-epoch1
+  experiment_root: workspace/maestro/production_50_250
+  data_name: stage1_sft
+  checkpoint_name: sft-epoch1
 
 # Rank, alpha and target projections are owned by the shared GRPO YAML
 # selected in each profile; Stage1 and Stage2 use the same settings.
@@ -29,10 +29,8 @@ training:
   max_steps: -1
   max_length: 12288
   lr: 0.00001
-  cf_weight: 0.3
-  transition_weight: 1.0
-  generation_weight: 0.5
-  temperature: 1.0
+  reasoning_weight: 1.0
+  action_weight: 1.0
   batch_size: 1
   grad_accum: 2
   attention_backend: sdpa
@@ -46,7 +44,7 @@ data:
 smoke:
   max_steps: 20
   save_steps: 10
-  checkpoint_name: cer-smoke20
+  checkpoint_name: sft-smoke20
 
 runtime:
   pythonunbuffered: "1"

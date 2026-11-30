@@ -1,9 +1,8 @@
-"""Stage 1: counterfactual evidence and evidence-to-action learning."""
+"""Stage 1: joint evidence reasoning and orchestration action SFT."""
 from __future__ import annotations
 import argparse
 from collections import defaultdict
 from contextlib import nullcontext
-from functools import lru_cache
 import json
 import math
 import os
@@ -13,11 +12,9 @@ import torch
 from torch.utils.data import Dataset
 from torch.utils.checkpoint import checkpoint
 
-from dataset.tokenization import extract_token_ids
-from .data import SCHEMA, TARGET_TYPE
-from .continuation import continuation_tokens
-from .grounding import original_prompt, valid_implication
-from .objectives import candidate_keys, row_objective, sequence_score, sequence_span_scores
+from .data import SCHEMA, verify_dataset
+from .continuation import tokenize_response
+from .objectives import sequence_span_scores
 from .token_cache import load_or_build
 from .checkpoints import (publish_checkpoint, resume_signature, select_resume,
                           verify_resume, write_manifest)
@@ -70,7 +67,7 @@ def make_lora_backbone(model_name: str, *, load_in_4bit: bool,
     policy = FastLanguageModel.get_peft_model(
         policy, r=rank, lora_alpha=alpha, lora_dropout=0.,
         target_modules=target_modules, bias="none",
-        # Candidate graphs are recomputed; avoid unverified activation-offload buffers.
+        # Response activations are recomputed; avoid unverified offload buffers.
         use_gradient_checkpointing=True, random_state=seed,
     )
     FastLanguageModel.for_training(policy, use_gradient_checkpointing=True)
@@ -83,12 +80,12 @@ def make_lora_backbone(model_name: str, *, load_in_4bit: bool,
 
 
 
-# Stable serialized adapter manifest identifier; retain for existing checkpoint resume and inference.
-CHECKPOINT_SCHEMA = "maestro.stage1_cer_checkpoint.v7"
+# New objective requires a new native checkpoint identity.
+CHECKPOINT_SCHEMA = "maestro.stage1_orchestration_sft_checkpoint.v1"
 
 
 def text_tokenizer(processor_or_tokenizer):
-    """Use the text interface for CER, including multimodal Unsloth loaders."""
+    """Use the text interface, including multimodal Unsloth loaders."""
     tokenizer = getattr(processor_or_tokenizer, "tokenizer", processor_or_tokenizer)
     if tokenizer is not processor_or_tokenizer:
         # A processor can own the native template instead of its text tokenizer.
@@ -98,114 +95,26 @@ def text_tokenizer(processor_or_tokenizer):
     return tokenizer
 
 
-def prepare_thinking_prefix(tokenizer, prompt):
-    """Render and verify the exact native assistant prefix once per prompt."""
-    original_prompt({"prompt": prompt})
-    rendered = tokenizer.apply_chat_template(
-        prompt, tokenize=False, add_generation_prompt=True, enable_thinking=True)
-    if not isinstance(rendered, str) or not rendered:
-        raise ValueError("invalid Qwen3 generation prefix")
-    tail = rendered.rstrip()
-    if tail.endswith("</think>"):
-        raise ValueError("Thinking template already closed the reasoning block")
-    if tail.endswith("<think>"):
-        opening = "" if rendered.endswith("\n") else "\n"
-    else:
-        if not tail.endswith("<|im_start|>assistant"):
-            raise ValueError("unrecognized Qwen3 assistant generation boundary")
-        opening = "<think>\n"
-    prefix = extract_token_ids(tokenizer.apply_chat_template(
-        prompt, tokenize=True, add_generation_prompt=True, enable_thinking=True))
-    return rendered, prefix, opening
-
-
-def tokenize_evidence_target(tokenizer, prepared, implication):
-    """Still tokenize the complete sequence to detect boundary merges."""
-    if not valid_implication(implication):
-        raise ValueError("invalid Thinking supervision")
-    rendered, prefix, opening = prepared
-    full = extract_token_ids(tokenizer(rendered + opening + implication.strip(),
-                                       add_special_tokens=False))
-    if full[:len(prefix)] != prefix or len(full) <= len(prefix):
-        raise ValueError("non-exact Qwen3 token boundary")
-    if tokenizer.eos_token_id in full[len(prefix):]:
-        raise ValueError("EOS inside partial Thinking target")
-    return full, len(prefix)
-
-
-def tokenize_evidence_sequence(tokenizer, prompt, implication):
-    """Score a partial native Thinking prefix, never its termination or an action."""
-    return tokenize_evidence_target(tokenizer, prepare_thinking_prefix(tokenizer, prompt), implication)
-
-
-def tokenize_pairs(lines, tokenizer, *, split, mapping):
-    # Identical clean prompts can recur across fault pairs. Bounded reuse avoids
-    # holding every rendered prompt in memory; each candidate still checks its
-    # exact full-sequence prefix against the native tokenization.
-    @lru_cache(maxsize=256)
-    def prepare(content):
-        return prepare_thinking_prefix(tokenizer, [{"role": "user", "content": content}])
-
+def tokenize_rows(lines, tokenizer, *, split, mapping):
     seen = set()
     for line in lines:
         row = json.loads(line)
-        if row.get("schema") != SCHEMA:
-            raise ValueError("wrong CER transition schema; run pipeline.sh dataset")
-        if row["pair_id"] in seen or (mapping is not None and mapping.get(row["scene_id"]) != split):
-            raise ValueError("duplicate or cross-split evidence pair")
-        seen.add(row["pair_id"])
-        sides = row["sides"]
-        if set(sides) != {"clean", "untrusted"}:
-            raise ValueError("missing paired side")
-        pair = {}
-        for side, other in (("clean", "untrusted"), ("untrusted", "clean")):
-            current = sides[side]
-            eligible = current["ranking_eligible"]
-            if type(eligible) is not bool:
-                raise ValueError("invalid ranking eligibility")
-            answers = {"supported": current["implication"], "counterfactual": sides[other]["implication"]}
-            if eligible and answers["supported"] == answers["counterfactual"]:
-                raise ValueError("identical contrastive targets")
-            prompt = original_prompt(current)
-            prepared = prepare(prompt[0]["content"])
-            evidence = {key: tokenize_evidence_target(tokenizer, prepared, answers[key])
-                        for key in candidate_keys(eligible)}
-            pair[side] = {"rank": eligible, "candidates": evidence,
-                          "scenario": row["audit"]["scenario"], "side": side}
-            pair[side]["continuation"] = continuation_tokens(tokenizer, prepared, current, evidence["supported"][0])
-        yield pair
+        if row.get("schema") != SCHEMA or row["decision_id"] in seen or mapping.get(row["scene_id"]) != split:
+            raise ValueError("invalid_or_cross_split_sft_row")
+        seen.add(row["decision_id"])
+        yield tokenize_response(tokenizer, row)
 
 
-class CERDataset(Dataset):
-    """One item per original pair, both directions under exact O1 prompts."""
-    def __init__(self, path, tokenizer, max_length, *, ranking=True, split=None,
-                 mapping=None, cache_dir=None):
-        self.rows = []
-        self.overlong = 0
-        self.ranking_pairs = 0
-        self.directional_ranking = {"clean": 0, "untrusted": 0}
-        self.generation_coverage = {"clean": 0, "untrusted": 0}
-        pairs, self.cache_hit = load_or_build(
+class OrchestrationDataset(Dataset):
+    """Each independently reviewed Decision is trained exactly once per epoch."""
+    def __init__(self, path, tokenizer, max_length, *, split, mapping, cache_dir=None):
+        self.rows, self.cache_hit = load_or_build(
             path, tokenizer=tokenizer, schema=SCHEMA, split=split, mapping=mapping,
             directory=cache_dir,
-            build=lambda lines: tokenize_pairs(lines, tokenizer, split=split, mapping=mapping))
-        for pair in pairs:
-            # Same filtering for CF and SFT-only ablations; never discard the
-            # length checks of eligible negative candidates.
-            if (any(len(ids) > max_length for item in pair.values()
-                   for ids, _ in item["candidates"].values())
-                    or any(len(item["continuation"]["ids"]) > max_length for item in pair.values())):
-                self.overlong += 1
-                continue
-            for side, item in pair.items():
-                item["rank"] = item["rank"] and ranking
-                if not item["rank"]:
-                    item["candidates"].pop("counterfactual", None)
-                self.directional_ranking[side] += int(item["rank"])
-                c = item["continuation"]
-                self.generation_coverage[side] += int(c["generation_start"] < len(c["ids"]))
-            self.rows.append(pair)
-            self.ranking_pairs += int(any(v["rank"] for v in pair.values()))
+            build=lambda lines: tokenize_rows(lines, tokenizer, split=split, mapping=mapping))
+        overlong = [(r["decision_id"], len(r["ids"])) for r in self.rows if len(r["ids"]) > max_length]
+        if not self.rows or overlong:
+            raise ValueError(f"empty or overlong SFT {split}: {len(overlong)} examples={overlong[:5]}; no silent truncation")
 
     def __len__(self):
         return len(self.rows)
@@ -213,137 +122,52 @@ class CERDataset(Dataset):
     def __getitem__(self, index):
         return self.rows[index]
 
-    def evaluation_rows(self):
-        for pair in self.rows:
-            for side in ("clean", "untrusted"):
-                yield pair[side]
-
-
-class PairedDataset(Dataset):
-    """Balanced deterministic complementary directions, no independent action pool."""
-    def __init__(self, evidence, *, seed=17):
-        if evidence.overlong or not len(evidence):
-            raise ValueError("empty or overlong Thinking CER data; no silent truncation")
-        self.evidence, self.seed = evidence, seed
-        self.ranking_pairs = evidence.ranking_pairs
-        order = list(range(len(evidence)))
-        random.Random(seed).shuffle(order)
-        self.clean = set(order[:len(order)//2])
-        self.set_epoch(0)
-
-    def set_epoch(self, epoch):
-        self.plan = ["clean" if ((i in self.clean) != bool(epoch % 2)) else "untrusted"
-                     for i in range(len(self.evidence))]
-
     def statistics(self):
-        sides = {"clean": 0, "untrusted": 0}
-        ranks = {"clean": 0, "untrusted": 0}
-        for index, side in enumerate(self.plan):
-            sides[side] += 1
-            ranks[side] += int(self.evidence[index][side]["rank"])
-        result = {"evidence_sides": sides, "ranking_by_side": ranks,
-                  "sequence_scores": len(self) + sum(ranks.values())}
-        coverage = {"clean": 0, "untrusted": 0}
-        for index, side in enumerate(self.plan):
-            c = self.evidence[index][side]["continuation"]
-            coverage[side] += int(c["generation_start"] < len(c["ids"]))
-        result["generation_by_side"] = coverage
-        result["sequence_scores"] += len(self)
-        return result
-
-    def __len__(self):
-        return len(self.evidence)
-
-    def __getitem__(self, index):
-        return self.evidence[index][self.plan[index]]
+        lengths = sorted(len(r["ids"]) for r in self.rows)
+        return {"samples": len(self), "max_tokens": lengths[-1],
+                "p95_tokens": lengths[math.ceil(.95*len(lengths))-1],
+                "reasoning_tokens": sum(r["boundary"]-r["start"] for r in self.rows),
+                "action_tokens": sum(len(r["ids"])-r["boundary"] for r in self.rows),
+                "cache_hit": self.cache_hit}
 
 
 def collate(items):
-    return {"cer_items": items}
+    return {"sft_items": items}
 
 
-def score_candidate(model, tokens, prefix, *, attention_backend="sdpa"):
+def compute_example_loss(model, item, *, attention_backend="sdpa", reasoning_weight=1., action_weight=1.):
     base = model.get_base_model()
     backbone, head = base.model, base.lm_head
-    ids = torch.tensor(tokens, dtype=torch.long, device=next(backbone.parameters()).device)
+    ids = torch.tensor(item["ids"], dtype=torch.long, device=next(backbone.parameters()).device)
+    spans = [(item["start"], item["boundary"]), (item["boundary"], len(ids))]
     def run(ids):
-        return sequence_score(backbone, head, ids, prefix,
-                              attention_context=lambda: safe_attention_context(attention_backend))
-    # Recompute each candidate instead of retaining long-context activations.
-    return checkpoint(run, ids, use_reentrant=False) if torch.is_grad_enabled() else run(ids)
-
-
-def score_continuation(model, continuation, *, attention_backend):
-    base = model.get_base_model()
-    backbone, head = base.model, base.lm_head
-    ids = torch.tensor(continuation["ids"], dtype=torch.long, device=next(backbone.parameters()).device)
-    start, boundary = continuation["start"], continuation["generation_start"]
-    def run(ids):
-        spans = [(start, boundary), (boundary, len(ids))]
-        close = continuation["closure"]
-        if close is not None:
-            spans += [(close, close+1), (len(ids)-1, len(ids))]
-        scores = sequence_span_scores(backbone, head, ids, spans,
+        return sequence_span_scores(backbone, head, ids, spans,
             attention_context=lambda: safe_attention_context(attention_backend))
-        # Explicit boundary weighting prevents long JSON from diluting the two
-        # critical termination tokens. No boundary loss for a partial target.
-        generation = scores[1] if close is None else .5*scores[1] + .25*(scores[2]+scores[3])
-        return torch.stack((scores[0], generation))
-    return checkpoint(run, ids, use_reentrant=False) if torch.is_grad_enabled() else run(ids)
+    scores = checkpoint(run, ids, use_reentrant=False) if torch.is_grad_enabled() else run(ids)
+    reasoning, action = -scores
+    return reasoning_weight*reasoning + action_weight*action, reasoning, action
 
 
-def compute_example_loss(model, item, *, attention_backend="sdpa", cf_weight=.3, temperature=1., transition_weight=1., generation_weight=.5):
-    scores = {key: score_candidate(model, *tokens, attention_backend=attention_backend)
-              for key, tokens in item["candidates"].items()}
-    result = row_objective(scores, item["rank"], cf_weight=cf_weight, temperature=temperature)
-    loss, pred, cf, margins = result
-    transition, generation = -score_continuation(model, item["continuation"], attention_backend=attention_backend)
-    return (loss + transition_weight * transition + generation_weight * generation, pred, cf, margins, transition, generation)
-
-
-def evaluate(model, dataset, *, attention_backend="sdpa", cf_weight=.3,
-             temperature=1., transition_weight=1., generation_weight=.5):
-    """Evaluate both directions of each held-out pair."""
+def evaluate(model, dataset, **kwargs):
     from tqdm.auto import tqdm
     was_training = model.training
     model.eval()
-    totals = defaultdict(float)
     groups = defaultdict(lambda: defaultdict(float))
-    directions = defaultdict(lambda: defaultdict(float))
     try:
         with torch.no_grad():
-            for item in tqdm(dataset.evaluation_rows(), total=2*len(dataset), desc="CER validation (both sides)", unit="row"):
-                result = compute_example_loss(model, item, attention_backend=attention_backend,
-                    cf_weight=cf_weight, temperature=temperature, transition_weight=transition_weight,
-                    generation_weight=generation_weight)
-                loss, pred, cf, margins = result[:4]
-                for acc in (totals, groups[item["scenario"]], directions[item["side"]]):
+            for item in tqdm(dataset, desc="Orchestration SFT validation", unit="row"):
+                loss, reasoning, action = compute_example_loss(model, item, **kwargs)
+                for key in ("all", "source/" + item["source"], "state/" + item["state_type"],
+                            "scenario/" + item["scenario"], "action/" + item["action_type"]):
+                    acc = groups[key]
                     acc["rows"] += 1
                     acc["loss"] += float(loss)
-                    acc["prediction_nll"] += float(pred)
-                    acc["cf_loss"] += float(cf)
-                    acc["transition_nll"] += float(result[4])
-                    acc["transition_rows"] += 1
-                    c = item["continuation"]
-                    if c["generation_start"] < len(c["ids"]):
-                        acc["generation_rows"] += 1
-                        acc["generation_nll"] += float(result[5])
-                    if margins.numel():
-                        acc["ranking_pairs"] += 1
-                        acc["ranking_correct"] += int((margins > 0).sum())
-                        acc["margin"] += float(margins.mean())
+                    acc["reasoning_nll"] += float(reasoning)
+                    acc["action_nll"] += float(action)
         def finish(acc):
-            n, pairs = int(acc["rows"]), int(acc["ranking_pairs"])
-            extra = {"transition_nll": acc["transition_nll"]/acc["transition_rows"],
-                     "generation_rows": int(acc["generation_rows"]),
-                     "generation_nll": acc["generation_nll"]/acc["generation_rows"] if acc["generation_rows"] else None}
-            return {**extra, "rows": n, "loss": acc["loss"]/n, "prediction_nll": acc["prediction_nll"]/n,
-                    "cf_loss": acc["cf_loss"]/n, "ranking_pairs": pairs,
-                    "pairwise_accuracy": acc["ranking_correct"]/pairs if pairs else None,
-                    "mean_margin": acc["margin"]/pairs if pairs else None}
-        return {**finish(totals),
-                "by_scenario": {k: finish(v) for k, v in sorted(groups.items())},
-                "by_side": {k: finish(v) for k, v in sorted(directions.items())}}
+            n = int(acc["rows"])
+            return {"rows": n, **{k:v/n for k,v in acc.items() if k != "rows"}}
+        return {**finish(groups["all"]), "by_group": {k:finish(v) for k,v in sorted(groups.items()) if k != "all"}}
     finally:
         model.train(was_training)
 
@@ -385,10 +209,8 @@ def main(argv=None):
     p.add_argument("--lr", type=float, default=defaults["lr"])
     p.add_argument("--lora_rank", type=int, default=None)
     p.add_argument("--lora_alpha", type=int, default=None)
-    p.add_argument("--cf_weight", type=float, default=defaults["cf_weight"])
-    p.add_argument("--temperature", type=float, default=defaults["temperature"])
-    p.add_argument("--transition_weight", type=float, default=defaults["transition_weight"])
-    p.add_argument("--generation_weight", type=float, default=defaults["generation_weight"])
+    p.add_argument("--reasoning_weight", type=float, default=defaults["reasoning_weight"])
+    p.add_argument("--action_weight", type=float, default=defaults["action_weight"])
     precision = p.add_mutually_exclusive_group()
     precision.add_argument("--bf16_full", action="store_true", default=defaults["bf16_full"])
     precision.add_argument("--load_in_4bit", dest="bf16_full", action="store_false")
@@ -396,8 +218,8 @@ def main(argv=None):
     p.add_argument("--check_only", action="store_true", help="Validate tokenization and data without loading weights")
     args = p.parse_args(argv)
     resolve_model_config(args)
-    if min(args.epochs, args.grad_accum, args.max_length, args.lora_rank, args.lora_alpha, args.batch_size, args.save_steps, args.save_total_limit) < 1 or args.max_steps == 0 or args.lr <= 0 or not math.isfinite(args.cf_weight) or args.cf_weight < 0 or not math.isfinite(args.temperature) or args.temperature <= 0:
-        raise ValueError("invalid CER training configuration")
+    if min(args.epochs, args.grad_accum, args.max_length, args.lora_rank, args.lora_alpha, args.batch_size, args.save_steps, args.save_total_limit) < 1 or args.max_steps == 0 or args.lr <= 0 or any(not math.isfinite(w) or w < 0 for w in (args.reasoning_weight, args.action_weight)) or args.reasoning_weight + args.action_weight <= 0:
+        raise ValueError("invalid SFT training configuration")
     output = Path(args.output_dir).expanduser().resolve()
     resume = None if args.check_only else select_resume(output, args.resume_from_checkpoint)
     if args.check_only:
@@ -405,7 +227,7 @@ def main(argv=None):
         tokenizer = AutoTokenizer.from_pretrained(args.model, local_files_only=True)
     else:
         if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported() or torch.cuda.device_count() != 1 or int(os.environ.get("WORLD_SIZE", "1")) != 1:
-            raise RuntimeError("CER Stage1 requires exactly one visible BF16-capable CUDA GPU")
+            raise RuntimeError("SFT Stage1 requires exactly one visible BF16-capable CUDA GPU")
         torch.manual_seed(args.seed)
         random.seed(args.seed)
         policy, tokenizer = make_lora_backbone(
@@ -417,47 +239,22 @@ def main(argv=None):
     data_root = Path(args.train_file).resolve().parent
     if Path(args.val_file).resolve().parent != data_root:
         raise ValueError("Stage1 train/val must share one exported data directory")
-    from train_maestro.data.shared import MANIFEST, verify_shared
-    if (data_root / MANIFEST).exists():
-        verify_shared(data_root)
-    metadata = json.loads((data_root / "summary.json").read_text())
-    schema = metadata.get("schema")
-    if schema != SCHEMA or metadata.get("target_type") != TARGET_TYPE:
-        raise ValueError("training requires a verified current CER transition export")
-    if any(not math.isfinite(v) or v < 0 for v in (args.transition_weight, args.generation_weight)):
-        raise ValueError("invalid evidence transition loss weights")
+    metadata = verify_dataset(data_root)
+    schema = metadata["schema"]
+    if Path(args.train_file).resolve() != data_root / "train.jsonl" or Path(args.val_file).resolve() != data_root / "val.jsonl":
+        raise ValueError("Stage1 requires canonical train/val files")
     mapping = json.loads((data_root / "splits.json").read_text())["scene_to_split"]
     cache_dir = data_root / "token_cache"
-    evidence_train = CERDataset(args.train_file, tokenizer, args.max_length,
-                                ranking=args.cf_weight > 0, split="train", mapping=mapping,
-                                cache_dir=cache_dir)
-    val = CERDataset(args.val_file, tokenizer, args.max_length, ranking=True, split="val",
-                     mapping=mapping, cache_dir=cache_dir)
-    train = PairedDataset(evidence_train, seed=args.seed)
-    if not len(val) or val.overlong:
-        raise ValueError("empty or overlong validation data")
-    if args.cf_weight > 0 and not train.ranking_pairs:
-        raise ValueError("no verified counterfactual ranking pairs in train")
-    plans = []
-    for epoch in range(2):
-        train.set_epoch(epoch)
-        plans.append(train.statistics())
-    train.set_epoch(0)
-    print(json.dumps({"train": len(train), "val_pairs": len(val),
-                      "train_overlong": evidence_train.overlong, "val_overlong": val.overlong,
-                      "token_cache": {"train_hit": evidence_train.cache_hit, "val_hit": val.cache_hit},
-                      "train_ranking_pairs": train.ranking_pairs, "val_ranking_pairs": val.ranking_pairs,
-                      "train_epoch_plans": plans,
-                      "train_directional_ranking": evidence_train.directional_ranking,
-                      "val_directional_ranking": val.directional_ranking}), flush=True)
-    coverage = {"train": evidence_train.generation_coverage, "val": val.generation_coverage}
-    print(json.dumps({"generation_coverage": coverage, "weights": {"transition": args.transition_weight, "generation": args.generation_weight}}), flush=True)
-    if args.generation_weight > 0 and any(not count for group in coverage.values() for count in group.values()):
-        raise ValueError("Stage1 has no complete response supervision in at least one train/val direction")
-    if args.generation_weight > 0 and any(count < len(ds)/2 for ds in (evidence_train, val) for count in ds.generation_coverage.values()):
-        print("[MAESTRO/Stage1] WARNING: <50% complete response coverage; inspect audit before full training", flush=True)
+    datasets = {split: OrchestrationDataset(data_root / (split + ".jsonl"), tokenizer,
+                  args.max_length, split=split, mapping=mapping, cache_dir=cache_dir)
+                for split in ("train", "val", "test")}
+    train, val = datasets["train"], datasets["val"]
+    if any(len(ds) != metadata["counts"][split] for split, ds in datasets.items()):
+        raise ValueError("SFT sample count mismatch")
+    print(json.dumps({"datasets": {k:v.statistics() for k,v in datasets.items()},
+                      "weights": {"reasoning": args.reasoning_weight, "action": args.action_weight}}), flush=True)
     if args.check_only:
-        print("Thinking CER data/tokenizer preflight passed", flush=True)
+        print("Joint reasoning/action SFT data/tokenizer preflight passed", flush=True)
         return
     from transformers import TrainingArguments, Trainer, TrainerCallback
     params = [v for k,v in policy.named_parameters() if v.requires_grad]
@@ -465,9 +262,8 @@ def main(argv=None):
         raise RuntimeError("only LoRA may be trainable")
     if any(p.requires_grad for p in policy.get_base_model().lm_head.parameters()):
         raise RuntimeError("original LM head must be frozen")
-    kw = {"attention_backend": args.attention_backend, "cf_weight": args.cf_weight,
-          "temperature": args.temperature}
-    kw.update(transition_weight=args.transition_weight, generation_weight=args.generation_weight)
+    kw = {"attention_backend": args.attention_backend,
+          "reasoning_weight": args.reasoning_weight, "action_weight": args.action_weight}
     total = math.ceil(math.ceil(len(train)/args.batch_size)/args.grad_accum)*args.epochs
     if args.max_steps > 0:
         total = min(total, args.max_steps)
@@ -481,10 +277,10 @@ def main(argv=None):
                     "lora_alpha": args.lora_alpha, "lora_target_modules": args.lora_target_modules,
                     "steps": step, "validation": validation, "config": vars(args),
                     "train_samples": len(train), "val_samples": len(val),
-                    "objective": "paired_evidence_transition",
+                    "objective": "joint_reasoning_action_sft",
                     "unified_manifest_sha256": metadata["manifest_sha256"],
                     "target_type": metadata["target_type"],
-                    "train_epoch_plans": plans, "kind": kind,
+                    "split_sha256": metadata["file_sha256"]["splits.json"], "kind": kind,
                     "resume_signature": signature}
 
     class SaveCheckpoint(TrainerCallback):
@@ -500,24 +296,17 @@ def main(argv=None):
             print(f"[MAESTRO/Stage1] Saved resumable checkpoint: {directory}", flush=True)
             return control
 
-    class SelectDirection(TrainerCallback):
-        def on_epoch_begin(self, args, state, control, **kwargs):
-            epoch = int(state.epoch or 0)
-            train.set_epoch(epoch)
-            print(json.dumps({"stage1_epoch": epoch + 1, **train.statistics()}), flush=True)
-            return control
-
     class CheckGradient(TrainerCallback):
         checked = False
         def on_pre_optimizer_step(self, args, state, control, model=None, **kwargs):
             if not self.checked:
                 grads = [p.grad for n,p in model.named_parameters() if "lora_" in n and p.requires_grad and p.grad is not None]
                 if not grads or not all(torch.isfinite(g).all() for g in grads) or not any(g.detach().abs().sum() > 0 for g in grads):
-                    raise RuntimeError("CER failed to produce finite nonzero LoRA gradients")
+                    raise RuntimeError("SFT failed to produce finite nonzero LoRA gradients")
                 self.checked = True
             return control
 
-    class CERTrainer(Trainer):
+    class OrchestrationTrainer(Trainer):
         def __init__(self, **kwargs):
             super().__init__(**kwargs)
             self.model_accepts_loss_kwargs = False
@@ -525,17 +314,15 @@ def main(argv=None):
             self.component_count = 0
 
         def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
-            results = [compute_example_loss(model, item, **kw) for item in inputs["cer_items"]]
+            results = [compute_example_loss(model, item, **kw) for item in inputs["sft_items"]]
             loss = torch.stack([x[0] for x in results]).mean()
             if not torch.isfinite(loss):
-                raise RuntimeError("nonfinite CER loss")
+                raise RuntimeError("nonfinite SFT loss")
             if model.training:
                 self.component_count += len(results)
                 for x in results:
-                    self.components["prediction_nll"] += float(x[1].detach())
-                    self.components["cf_loss"] += float(x[2].detach())
-                    self.components["transition_nll"] += float(x[4].detach())
-                    self.components["generation_nll_per_row"] += float(x[5].detach())
+                    self.components["reasoning_nll"] += float(x[1].detach())
+                    self.components["action_nll"] += float(x[2].detach())
             return (loss, {"loss": loss}) if return_outputs else loss
 
         def log(self, logs, *args, **kwargs):
@@ -565,10 +352,10 @@ def main(argv=None):
         save_total_limit=args.save_total_limit, save_only_model=False,
         load_best_model_at_end=False, report_to="none",
         seed=args.seed, data_seed=args.seed, dataloader_num_workers=0)
-    trainer = CERTrainer(model=policy, args=training_args, train_dataset=train,
+    trainer = OrchestrationTrainer(model=policy, args=training_args, train_dataset=train,
                          eval_dataset=val, data_collator=collate, processing_class=tokenizer,
                          optimizers=(torch.optim.AdamW(params, lr=args.lr, weight_decay=.01), None),
-                         callbacks=[SelectDirection(), CheckGradient(), SaveCheckpoint()])
+                         callbacks=[CheckGradient(), SaveCheckpoint()])
     trainer.train(resume_from_checkpoint=str(resume[0]) if resume else None)
     step = trainer.state.global_step
     if not validation or validation[-1]["step"] != step:

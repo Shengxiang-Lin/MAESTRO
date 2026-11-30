@@ -55,7 +55,7 @@ def load_stage1_adapter(policy, adapter_directory, *,
     if not manifest_path.is_file() or not weights.is_file():
         raise FileNotFoundError("Stage1 manifest/PEFT adapter missing")
     config = json.loads(manifest_path.read_text(encoding="utf-8"))
-    if config.get("schema") not in {"maestro.stage1_cer_checkpoint.v7", "maestro.stage1_cer_checkpoint.v6", "maestro.stage1_cer_checkpoint.v5", "maestro.stage1_cer_checkpoint.v4", "maestro.stage1_cer_checkpoint.v3", "maestro.stage1_cer_checkpoint.v2"}:
+    if config.get("schema") != "maestro.stage1_orchestration_sft_checkpoint.v1":
         raise ValueError("Not a supported Stage1 LoRA checkpoint")
     if (config.get("lora_rank") != rank or config.get("lora_alpha") != alpha
             or Path(config.get("base_model", "")).expanduser().resolve()
@@ -76,3 +76,32 @@ def load_stage1_adapter(policy, adapter_directory, *,
         "stage1_steps": config.get("steps"),
         "stage1_validation": (config.get("validation") or [])[-1:]
     }
+
+
+def verify_stage1_alignment(adapter, train_file):
+    """Warm start must use the same frozen Scene split and Unified source."""
+    from environment.persistence import file_digest
+    adapter = Path(adapter).resolve()
+    path = adapter / "manifest.json"
+    if not path.is_file():
+        path = adapter.parent / "manifest.json"
+    m = json.loads(path.read_text())
+    root = Path(train_file).resolve().parent
+    d = json.loads((root / "summary.json").read_text())
+    if m.get("schema") != "maestro.stage1_orchestration_sft_checkpoint.v1":
+        raise ValueError("Expected current Stage1 SFT adapter")
+    if (not m.get("unified_manifest_sha256")
+            or m["unified_manifest_sha256"] != d.get("source_manifest_sha256")
+            or m.get("split_sha256") != file_digest(root / "splits.json")):
+        raise ValueError("Stage1 and Stage2 Unified source or Scene split mismatch")
+    return m
+
+
+if __name__ == "__main__":
+    import argparse
+    p = argparse.ArgumentParser(description="Check Stage1/Stage2 dataset alignment")
+    p.add_argument("--adapter", required=True)
+    p.add_argument("--train-file", required=True)
+    a = p.parse_args()
+    verify_stage1_alignment(a.adapter, a.train_file)
+    print("Stage1/Stage2 source and Scene split aligned")

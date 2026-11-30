@@ -2,7 +2,7 @@
 
 Two stages use the same configured base model and compatible LoRA projections:
 
-1. **Counterfactual Evidence Reasoning (CER)**: frozen base model and native LM head, train only LoRA using grounded paired evidence implications and validated direction-specific counterfactual likelihood ranking. Alternate Clean/Untrusted directions within original pairs. Use verbatim O1 prompts and deterministic public implications as partial native Thinking targets; no LLM teacher, auxiliary question, action imitation, closing Thinking marker or EOS. No state classes or auxiliary heads.
+1. **Evidence-aware Orchestration SFT**: train LoRA on each independently reviewed Decision, with native Thinking and complete reference Action JSON, using separately normalized Reasoning and Action token NLL. No counterfactual ranking, paired sampling, auxiliary heads or teacher API.
 2. **Global Recovery-aware GRPO**: initialize the same LoRA from Stage1, optimize one-round Orchestra-o1 actions using Unsloth + TRL GRPOTrainer + vLLM. The Global Judge alone sees the private evaluation context. This is a one-step reward, not executed trajectory return.
 
 See [Stage1](evidence/README.md) and [run instructions](run/README.md). The pure Global GRPO control is still available through the explicit Stage2-only commands with no Stage1 adapter. Old report-level Belief and RiskKV experiments are retired; retrieve historical code from Git history if needed.
@@ -11,7 +11,7 @@ Default Stage2 reward: 0.10 format + 0.15 task/tool + 0.35 evidence awareness + 
 
 Old hybrid, deterministic and DA reward routes are retired from this trainer; independent baselines and Environment audit code are unchanged.
 
-Stage2 train/val/test use only reviewed, scorable Untrusted next decisions. Trusted decisions provide the alternate paired Stage1 evidence Thinking supervision. Both stages share one CER pair pool and the original Scene split. Stage2 reads reviewed scorable Untrusted members joined to private reward metadata; `pipeline.sh dataset` prepares both stages once, without duplicating policy prompts into a separate Parquet. See shared_manifest.json for actual overlap. Default GPU topology is one vLLM server GPU (0) and three DDP trainer GPUs (1–3).
+Stage1 uses reviewed Clean and Untrusted decisions with valid Thinking and Action; Stage2 independently uses reviewed scorable Untrusted decisions, regardless of Stage1 exclusions. Both read the immutable Unified export and use the same Scene-level split. Run `pipeline.sh stage1-data` and `pipeline.sh stage2-data` independently. Stage1 outputs JSONL, Stage2 outputs Parquet plus evaluator-only private sidecars. Warm-start verifies matching Unified manifest and Scene split.
 
 
 ## Preferred Stage2 backend: verl V1 Separate Async + Hybrid Switching

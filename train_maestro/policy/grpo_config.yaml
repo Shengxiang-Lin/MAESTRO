@@ -4,8 +4,8 @@ version: 2
 
 paths:
   model: base_models/Qwen3-8B
-  train_parquet: workspace/maestro/final_500_10000/stage1_cer/train.jsonl  # shared dataset; legacy config key
-  output_dir: workspace/maestro/final_500_10000/checkpoints/stage2-global-grpo
+  train_parquet: workspace/maestro/production_50_250/stage2_grpo/train.parquet
+  output_dir: workspace/maestro/production_50_250/checkpoints/stage2-global-grpo
 
 judge:
   registry: config/model_config.yaml

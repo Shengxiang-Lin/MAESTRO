@@ -304,13 +304,10 @@ def probe_judge(cfg: dict, key: str) -> None:
 
 def load_dataset_rows(path: Path) -> list[dict]:
     path = Path(path)
-    if path.suffix == ".jsonl":
-        from train_maestro.data.shared import grpo_rows
-        rows = grpo_rows(path)
-    else:
-        # Archived GRPO-only datasets remain readable for reproducibility.
-        import pyarrow.parquet as pq
-        rows = pq.read_table(path).to_pylist()
+    if path.suffix != ".parquet":
+        raise ValueError("Stage2 requires independent GRPO Parquet; run stage2-data")
+    import pyarrow.parquet as pq
+    rows = pq.read_table(path).to_pylist()
     if not rows:
         raise ValueError("Empty MAESTRO Stage2 dataset")
     result = []
@@ -343,10 +340,8 @@ def verify_prepared_global_context(train_parquet: Path) -> dict:
     """Fail closed if prepared evaluator sidecars were replaced after conversion."""
     train_parquet = Path(train_parquet)
     base = train_parquet.parent
-    if train_parquet.suffix == ".jsonl":
-        from train_maestro.data.shared import verify_shared, CONTEXT_FILES
-        manifest = verify_shared(base)
-        return {name: manifest["file_sha256"][name] for name in CONTEXT_FILES}
+    if train_parquet.suffix != ".parquet":
+        raise ValueError("Stage2 requires independent GRPO Parquet")
     path = base / "summary.json"
     if not path.is_file():
         raise FileNotFoundError("Missing prepared GRPO summary: " + str(path))
