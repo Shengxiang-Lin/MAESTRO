@@ -1,4 +1,4 @@
-"""Read-only pilot audit of scheduling and supervision coverage.
+"""Read-only audit of scheduling and supervision coverage.
 
 This is diagnostic, not a semantic judge. No sampling, label mutation,
 new execution, or LLM calls are performed.

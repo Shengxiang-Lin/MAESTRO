@@ -199,14 +199,14 @@ class ScenarioSelectionTests(unittest.TestCase):
                 max_scenes=1, branches_per_scene=1,
                 atomic_fault_kinds=["no_result", "result_summary_conflict"],
                 max_candidates_per_round=2, max_distractors_per_fault=1,
-                target_main_turns=2, workers=1, no_progress=True,
+                target_main_turns=2, workers=1, no_progress=True, diagnostics=True,
             )
             self.assertEqual(summary["selection_strategy"], "scenario_first")
             # Never replace observable screening reasons with the legacy
             # multi-round "not_execution_recovered" label.
             selection = [
                 json.loads(line) for line in
-                (out / "private/candidate_selection.jsonl").read_text().splitlines()
+                (out / "private/diagnostics/candidate_selection.jsonl").read_text().splitlines()
             ]
             self.assertTrue(selection)
             self.assertEqual(

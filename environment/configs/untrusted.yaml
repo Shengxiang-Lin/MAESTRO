@@ -31,6 +31,7 @@ generation:
   max_parallel_tasks: 4
   workers: 10
   mode: llm
+  diagnostics: false  # optional per-candidate diagnostic projections
   report_max_revisions: 2
   main_max_revisions: 2
   sub_model: local-qwen3.5-9b

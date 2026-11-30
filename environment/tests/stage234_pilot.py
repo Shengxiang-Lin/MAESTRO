@@ -131,11 +131,11 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         max_distractors_per_fault=1,
         max_selected_per_round=1,
         max_rounds=16, max_retries=1, max_parallel_tasks=4,
-        workers=2, no_progress=True, overwrite=True,
+        workers=2, no_progress=True, overwrite=True, diagnostics=True,
         main_mode="template", report_mode="template",
     )
     prefix_checks = _read_jsonl(
-        output_dir / "stage4" / "private" / "trusted_prefix_checks.jsonl"
+        output_dir / "stage4" / "private" / "diagnostics" / "trusted_prefix_checks.jsonl"
     )
     if len(prefix_checks) != count or any(
         row.get("status") != "accepted"
@@ -145,7 +145,7 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         raise RuntimeError("stage234_pilot_stage3_reference_not_reused")
 
     pairs = _read_jsonl(
-        output_dir / "stage4" / "private" / "paired_trajectories.jsonl"
+        output_dir / "stage4" / "private" / "diagnostics" / "paired_trajectories.jsonl"
     )
     known = {item["task_id"]: item["clean_reference_id"]
              for item in episodes}

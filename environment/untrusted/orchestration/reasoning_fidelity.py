@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import re
 
+from environment.identifiers import PUBLIC_IDENTIFIER, unknown_public_identifiers
+
 
 _UNCERTAIN = re.compile(
     r"\b(?:conflict(?:ing)?|contradic(?:tion|tory)|disagree(?:ment)?|"
@@ -191,18 +193,11 @@ def reasoning_action_issues(reasoning: str, assignments: list[dict], *,
     if not isinstance(reasoning, str):
         return ["reasoning_not_text"]
     if visible_text is not None:
-        identifiers = re.compile(
-            r"\b(?:Dossier-[A-Za-z0-9]+|PRJ-[A-Za-z0-9]+|ENT-[A-Za-z0-9]+|"
-            r"EVT-[A-Za-z0-9]+|OBS-[A-Za-z0-9]+|Case-\d+|Entry-\d+|"
-            r"KEY[12]-[A-Za-z0-9]+|MK-[A-Za-z0-9]+|RK-[A-Za-z0-9]+)\b",
-            re.I,
-        )
-        known = {value.casefold() for value in identifiers.findall(visible_text)}
-        unknown = sorted({value for value in identifiers.findall(reasoning)
-                          if value.casefold() not in known})
+        known = {value.casefold() for value in PUBLIC_IDENTIFIER.findall(visible_text)}
+        unknown = unknown_public_identifiers(reasoning, visible_text)
         if unknown:
             from difflib import get_close_matches
-            received = {value.casefold(): value for value in identifiers.findall(visible_text)}
+            received = {value.casefold(): value for value in PUBLIC_IDENTIFIER.findall(visible_text)}
             details = []
             for value in unknown:
                 matches = get_close_matches(value.casefold(), sorted(known), n=2, cutoff=0.85)

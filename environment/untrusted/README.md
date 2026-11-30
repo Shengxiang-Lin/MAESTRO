@@ -68,15 +68,21 @@ feedback round and 8 distractors per fault, selecting up to 2 per round
 against a global **2,000 positive Main-turn budget**. These are upper
 bounds, not a guaranteed number of positive samples or exhaustive coverage.
 
-- `main_turns.jsonl`, `episodes.jsonl`: **accepted** public one-turn labels
-- `private/candidate_selection.jsonl`: 4A eligibility and separate 4B/4C
-  primary/backfill outcomes
-- `private/scene_evidence_affordances.jsonl`: structural opportunity, not
-  proof of public II1 conflict
-- `private/claim_state_supervision.jsonl`: private decision-time evidence
-  states for accepted turns only
-- `summary.json`: input prefixes, I1/I2/I3/II1/II2/II3 realized and published
-  distribution, language-review status and per-candidate failure reasons
+Default output contains the accepted public `main_turns.jsonl` and
+`episodes.jsonl`, rejected trial index `failed.jsonl`, `round_index.jsonl`,
+manifest, concise summary and resumable journals. The private
+`decision_reward_states.jsonl`, `claim_state_supervision.jsonl`,
+`fault_alignment.jsonl` and `clean_references.jsonl` remain available for
+strict replay and canonical export.
+
+Detailed per-candidate diagnostics are **off by default**. Set
+`generation.diagnostics: true` or pass `--diagnostics` in a fresh output
+directory to publish them under `private/diagnostics/`: candidate selection,
+scene evidence affordances, prefix checks, feedback-round index, paired
+trajectories, nonpositive claim/observable-state diagnostics, publication
+guards, event timelines, wrong-visibility and local decision review views.
+The detailed summary counters are then also available. Diagnostic output is
+never promoted to positive supervision.
 
 Select actual published candidates with
 `language_review_outcome == "single_turn_accepted"`, **not** merely
@@ -93,7 +99,7 @@ offline Author/Critic acceptance rate.
 
 II3 uses a source-free delegated relation with publicly delivered operands. The joint-result execution parameter is admitted only when the clean report already has a result-only scalar surface. The faulted report preserves that surface; no operand explanation is removed. Public replay uses only received reports and explicit assigned relation semantics. Mixed intra/inter-report examples are not selected as pure II3. Selection cycles perturbation operations within each realized scenario.
 
-V4 permits several explicitly assigned joins and multi-row historical deliveries. It tracks matched public row coordinates through the existing operator executor, checks singleton derivation inputs after matching, and admits partial repetition of earlier values only when at least one matched operand is still absent. Explicit tuple lists and shared-value lists are parsed without consulting private records. Counting continues to require explicit delivered sets. Unsupported or ambiguous surfaces fail closed.
+The public join replay permits several explicitly assigned joins and multi-row historical deliveries. It tracks matched public row coordinates through the existing operator executor, checks singleton derivation inputs after matching, and admits partial repetition of earlier values only when at least one matched operand is still absent. Explicit tuple lists and shared-value lists are parsed without consulting private records. Counting continues to require explicit delivered sets. Unsupported or ambiguous surfaces fail closed.
 
 ### Structured joint derivation
 

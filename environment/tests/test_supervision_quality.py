@@ -1,11 +1,11 @@
 import unittest
 
-from environment.data_export.pilot_quality import maximum_legal_width, summarize
+from environment.data_export.supervision_quality import maximum_legal_width, summarize
 from environment.decision_supervision import task_progress
 from environment.tests.test_decision_supervision import fixture
 
 
-class PilotQualityTests(unittest.TestCase):
+class SupervisionQualityTests(unittest.TestCase):
     def test_width(self):
         options = [{"task_id": "a", "descendants": ["b", "c"]},
                    {"task_id": "b", "descendants": []},
