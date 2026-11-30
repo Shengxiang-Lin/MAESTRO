@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections import Counter
 
 RELATIONS = {"contradicts", "visible_disagreement", "same_report_conflict",
-             "corroborates", "shared_source", "shared_origin"}
+             "corroborates", "dependent_duplicate", "supersedes"}
 RISK = {"disputed", "intra_report_conflict", "partial", "missing", "stale"}
 CLAIM_FIELDS = ("report_task_id", "observed_in_round", "source_id", "subject",
                 "attribute", "valid_scope", "value", "surface", "revision_seq")

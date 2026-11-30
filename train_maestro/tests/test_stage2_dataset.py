@@ -338,6 +338,11 @@ class Stage2CanonicalPreparationTests(unittest.TestCase):
             # Reject old mixed-source summaries and clean rows independently.
             summary_path = output / "summary.json"
             original_summary = summary_path.read_text(encoding="utf-8")
+            without_audit = {k: v for k, v in summary.items() if k != "workproduct_audit"}
+            summary_path.write_text(json.dumps(without_audit), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Missing new WorkProduct audit"):
+                verify_workproduct_audit(output / "train.parquet")
+            summary_path.write_text(original_summary, encoding="utf-8")
             old = {**summary, "schema": "maestro.stage2_grpo_prepared.v2"}
             summary_path.write_text(json.dumps(old), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "Untrusted-only v3"):
