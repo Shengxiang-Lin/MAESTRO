@@ -93,7 +93,7 @@ For all default settings, see [configs/README.md](configs/README.md).
 
 ## Final dataset target
 
-The default batch root is `environment/data/batches/final_500_10000/`. The question candidate budget is 500, Trusted consumes up to 500 accepted Scenes, and Untrusted targets exactly 10,000 accepted next decisions (not 10,000 full recovery trajectories). Check `main_training_turns` and `global_target_main_turns` before exporting. Each accepted fault Case stores the full clean reference in `clean` and the faulty prefix plus next action in `untrusted.episode`; the decision pair view links the same Scene and round. Several fault Cases may share one clean episode. Use a fresh batch root; numbered legacy generation paths are not resumed under the new layout.
+The default batch root is `environment/data/batches/final_500_10000/`. The question candidate budget is 500, Trusted consumes up to 500 accepted Scenes, and Untrusted targets exactly 10,000 accepted next decisions (not 10,000 full recovery trajectories). Check `main_training_turns` and `global_target_main_turns` before exporting. Each accepted fault Case links its clean Case by `clean_case_id` and stores the faulty prefix plus next action in `untrusted.episode`; the decision pair view links the same Scene and round. Several fault Cases may share one clean episode. Use a fresh batch root; numbered legacy generation paths are not resumed under the new layout.
 
 ## Production outputs and diagnostics
 

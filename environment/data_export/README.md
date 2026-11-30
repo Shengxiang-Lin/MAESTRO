@@ -248,7 +248,7 @@ Every canonical export freezes `private/trusted_evidence.jsonl` (reviewed typed 
 
 The canonical exporter deterministically replays each accepted Trusted history from its reviewed Sub-Agent reports, capturing all legal ready goals before each action, including verified Main-local completion. It also freezes Trusted visible claim snapshots for every decision after round one. Untrusted reward snapshots continue to come from the final feedback replay. Both use the same private reward state schema and scoring function. Trusted has no explicit batch cap; its current dependency-ready goals define the feasible width. Untrusted retains its configured parallel cap. Public prompts, reference actions, and existing case/decision identities are unchanged. The manifest reports `decision_reward_states_by_source` and missing-state counts across both sources. Re-export an existing matching batch into a new directory; no LLM regeneration is needed. All MAESTRO reward modes can use both sources with valid states.
 
-For the final batch, verify `accepted_fault_cases == paired_decisions == 10000` before training. Accepted fault Cases include the entire clean episode in `clean`, and the faulted prefix and reviewed next decision in `untrusted.episode`. The 10,000 pairs need not have 10,000 distinct clean episodes.
+For the final batch, verify `accepted_fault_cases == paired_decisions == 10000` before training. Accepted fault Cases contain `clean_case_id` and `clean_reference_id`, and the faulted prefix and reviewed next decision in `untrusted.episode`. The corresponding clean Case owns the full episode. The 10,000 pairs need not have 10,000 distinct clean episodes.
 
 ## Full-decision supervision (no pairing requirement)
 
@@ -339,3 +339,8 @@ on the public question and the already reviewed rationale. No LLM calls.
 Structured v3 ranks all anchored public claims and relations instead of excluding non-parent tasks. A bounded direct Result fallback retains literal singleton IDs, complete ID lists, or marked verbatim excerpts; it does not convert parser abstention into missing evidence. Historical witnesses are limited to explicit lookup-key use and recomputable same-round list overlap tied to a later explicit lookup. Thinking uses three sections (Evidence reasoning, Task progress, Orchestration plan); no full question copy, repeated tools, or generic remaining-goal template. The original reviewed rationale is still retained once in Thinking, and the native Action is unchanged. Diagnostics separately count global claims, direct results, historical links and historical joint witnesses. No LLM calls.
 
 The offline constructor displays audit and construction progress on stderr; the construction bar counts both constructed and requires_review rows. Pass `--no-progress` for quiet automation. JSON summary remains on stdout. Completion counts its explicit final synthesis status in task progress coverage.
+
+New exports declare `case_layout: clean_reference_links_v1` and validate all
+fault-to-clean links, including diagnostic cases. Use `index_clean_cases` and
+`with_clean_episode` from `environment.data_export.cases` to reconstruct the
+legacy-shaped record in memory. Historical inline cases remain readable.

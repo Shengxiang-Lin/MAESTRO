@@ -24,6 +24,7 @@ from .private_context import publish_private_context
 from .trusted_reward_replay import collect_trusted_rewards
 from environment.untrusted.rewards.decision_reward_state import SCHEMA as REWARD_SCHEMA
 from .pairing import annotate_and_pair, VIEW_FILES, PAIR_VIEW, PAIR_SCHEMA
+from .cases import CASE_LAYOUT
 
 CASE_SCHEMA = "maestro.paired_case.v1"
 DATASET_SCHEMA = "maestro.dataset.v1"
@@ -155,7 +156,7 @@ def _case_for_branch(
         "question": scene["question"],
         "clean_reference_id": clean["clean_reference_id"],
         "kind": "fault_injected",
-        "clean": deepcopy(clean),
+        "clean_case_id": "clean:" + scene["task_id"],
         "untrusted": {
             "episode": deepcopy(ep),
             "fork_round": entry["main_decision_round"],
@@ -381,6 +382,7 @@ def export_dataset(
     counts = Counter(row["source"] for row in decisions)
     result = {
         "schema": DATASET_SCHEMA,
+        "case_layout": CASE_LAYOUT,
         "source_sha256": {
             "scenes": digest(paths[0]),
             "untrusted_scenes": digest(stage4_scenes_path),

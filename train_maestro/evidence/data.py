@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 import json
 from pathlib import Path
 
+from environment.data_export.cases import index_clean_cases, with_clean_episode
 from environment.data_export.audit import audit_output
 from environment.data_export.private_context import verify_private_context
 from environment.data_export.evidence_context import verify as verify_evidence_context
@@ -67,7 +68,9 @@ def export_dataset(source, output, *, seed=17, split_map=None):
     pair_audit = []
     seen = set()
     from tqdm.auto import tqdm
-    for case in tqdm(read_jsonl(source / "cases.jsonl"), desc="Ground CER pairs", unit="case"):
+    cases = read_jsonl(source / "cases.jsonl")
+    clean_cases = index_clean_cases(cases)
+    for case in tqdm(cases, desc="Ground CER pairs", unit="case"):
         cid = case["case_id"]
         if cid not in pair_by_case:
             continue
@@ -106,7 +109,8 @@ def export_dataset(source, output, *, seed=17, split_map=None):
                         and (issue.get("task_id") == tid or any(x.get("task_id") == tid for x in refs))):
                     issues.append(issue)
         try:
-            sides = [bind_reports(scene, case, d) for d in (dc, du)]
+            bound_case = with_clean_episode(case, clean_cases)
+            sides = [bind_reports(scene, bound_case, d) for d in (dc, du)]
         except ValueError as exc:
             reject("grounding_rejected:" + str(exc)); continue
         if any(side["locations"].get(tid, (None,))[0] != rnd - 1 for side in sides):

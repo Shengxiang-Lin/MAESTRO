@@ -84,6 +84,8 @@ class SingleTurnCaseSemanticsTests(unittest.TestCase):
         }
         case = _case_for_branch(scene, clean, entry, journal, published=True)
         self.assertTrue(case["recovery"]["decision_accepted"])
+        self.assertEqual(case["clean_case_id"], "clean:scene-1")
+        self.assertNotIn("clean", case)
         self.assertIsNone(case["recovery"]["globally_recovered"])
         self.assertEqual(case["untrusted"]["publication_status"],
                          "single_turn_accepted")
@@ -303,3 +305,39 @@ class BatchCLIContractTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CompactCaseReferenceTests(unittest.TestCase):
+    def test_resolve_link_without_copy_and_reject_mismatch(self):
+        from environment.data_export.cases import (
+            CASE_LAYOUT, index_clean_cases, resolve_clean_episode,
+            validate_case_references, with_clean_episode,
+        )
+        owner = {"case_id": "clean:s", "scene_id": "s", "kind": "clean",
+                 "question": "Q", "clean_reference_id": "r",
+                 "clean": {"task_id": "s", "question": "Q",
+                           "clean_reference_id": "r", "trajectory": [{"attempt": 1}]}}
+        fault = {"case_id": "f", "kind": "fault_injected", "scene_id": "s",
+                 "question": "Q", "clean_reference_id": "r",
+                 "clean_case_id": "clean:s", "untrusted": {"episode": {}}}
+        cases = [owner, fault]
+        validate_case_references(cases, layout=CASE_LAYOUT)
+        index = index_clean_cases(cases)
+        resolved = with_clean_episode(fault, index)
+        self.assertIs(resolved["clean"], owner["clean"])
+        self.assertNotIn("clean", fault)
+        self.assertNotIn("clean_case_id", resolved)
+        self.assertIs(resolve_clean_episode(resolved, index), owner["clean"])
+        validate_case_references([owner, resolved])
+        with self.assertRaisesRegex(ValueError, "missing_clean_link"):
+            validate_case_references([owner, resolved], layout=CASE_LAYOUT)
+        for key, value in (("scene_id", "other"), ("clean_case_id", "clean:other"),
+                           ("clean_reference_id", "wrong"), ("question", "wrong")):
+            broken = {**fault, key: value}
+            with self.assertRaisesRegex(ValueError, "case_reference:"):
+                validate_case_references([owner, broken], layout=CASE_LAYOUT)
+        with self.assertRaisesRegex(ValueError, "missing_clean_case"):
+            validate_case_references([fault], layout=CASE_LAYOUT)
+        with self.assertRaisesRegex(ValueError, "invalid_clean_link"):
+            validate_case_references([owner, {**fault, "clean": owner["clean"]}],
+                                     layout=CASE_LAYOUT)
