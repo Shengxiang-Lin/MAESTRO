@@ -3,7 +3,7 @@ import unittest
 from copy import deepcopy
 
 from environment.decision_supervision import task_progress, author_context, action_surface_issues
-from environment.data_export.decision_supervision import build
+from environment.data_export.decision_supervision import build, compact_rows
 
 
 def fixture():
@@ -72,6 +72,13 @@ class DecisionSupervisionTests(unittest.TestCase):
         self.assertEqual(rows[1]["reference_action"], d2["reference_action"])
         self.assertNotIn("reward_state", rows[1])
         self.assertNotIn("gold_answer", rows[1])
+        compact = compact_rows(rows)
+        self.assertEqual(len(compact), 2)
+        for row, metadata in zip(rows, compact):
+            self.assertEqual(metadata, {k: v for k, v in row.items()
+                                       if k not in {"prompt", "reference_action"}})
+            self.assertNotIn("prompt", metadata)
+            self.assertNotIn("reference_action", metadata)
 
     def test_invalid_tool_and_extra_keys_flagged(self):
         scene, decision, label = fixture()

@@ -1,0 +1,78 @@
+"""Canonical clean references for compact paired Case storage.
+
+Only clean Cases own the complete trusted episode. Fault Cases reference it
+by case ID and clean-reference identity. Resolve locally for offline consumers;
+never add the resolved episode to a Main policy prompt.
+"""
+from __future__ import annotations
+
+CASE_LAYOUT = "clean_reference_links_v1"
+
+
+def index_clean_cases(cases):
+    result = {}
+    for case in cases:
+        if case.get("kind") != "clean":
+            continue
+        cid = case["case_id"]
+        if cid in result:
+            raise ValueError("case_reference:duplicate_clean_case:" + cid)
+        result[cid] = case
+    return result
+
+
+def resolve_clean_episode(case, clean_cases):
+    """Resolve a linked episode, or read a historical inline episode."""
+    if "clean_case_id" not in case:
+        episode = case.get("clean")
+        if not isinstance(episode, dict):
+            raise ValueError("case_reference:missing_inline_episode")
+        return episode
+    cid = case["clean_case_id"]
+    if (case.get("kind") != "fault_injected" or "clean" in case
+            or cid != "clean:" + case["scene_id"]):
+        raise ValueError("case_reference:invalid_clean_link")
+    owner = clean_cases.get(cid)
+    if owner is None:
+        raise ValueError("case_reference:missing_clean_case:" + cid)
+    episode = owner.get("clean")
+    reference = case.get("clean_reference_id")
+    if (owner.get("case_id") != cid or owner.get("kind") != "clean"
+            or owner.get("scene_id") != case["scene_id"]
+            or owner.get("question") != case.get("question")
+            or "clean_case_id" in owner
+            or not isinstance(reference, str) or not reference
+            or owner.get("clean_reference_id") != reference
+            or not isinstance(episode, dict)
+            or episode.get("clean_reference_id") != reference
+            or episode.get("task_id") != case["scene_id"]
+            or episode.get("question") != case.get("question")
+            or not isinstance(episode.get("trajectory"), list)
+            or not episode["trajectory"]):
+        raise ValueError("case_reference:clean_identity_mismatch:" + cid)
+    return episode
+
+
+def validate_case_references(cases, *, layout=None):
+    """Require links in compact manifests; preserve historical inline data."""
+    if layout not in (None, CASE_LAYOUT):
+        raise ValueError("case_reference:unknown_layout")
+    clean_cases = index_clean_cases(cases)
+    for case in cases:
+        linked = "clean_case_id" in case
+        if case.get("kind") == "clean" and linked:
+            raise ValueError("case_reference:linked_clean_owner")
+        if case.get("kind") == "fault_injected":
+            if layout == CASE_LAYOUT and not linked:
+                raise ValueError("case_reference:missing_clean_link")
+            if linked:
+                resolve_clean_episode(case, clean_cases)
+
+
+def with_clean_episode(case, clean_cases):
+    """Provide an in-memory legacy-shaped case without copying the episode."""
+    if "clean_case_id" not in case:
+        return case
+    episode = resolve_clean_episode(case, clean_cases)
+    return {**{k: v for k, v in case.items() if k != "clean_case_id"},
+            "clean": episode}

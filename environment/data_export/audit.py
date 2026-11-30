@@ -15,7 +15,8 @@ from statistics import median
 from tqdm.auto import tqdm
 
 from .source_io import digest, read_jsonl
-from .pairing import VIEW_FILES, verify_paired_views
+from .pairing import LEGACY_VIEW_FILES, verify_paired_views
+from .cases import validate_case_references
 
 SCHEMA = "maestro.base_quality.v1"
 
@@ -87,6 +88,7 @@ def audit_dataset(cases: list[dict], decisions: list[dict],
     _check(bool(scenes), "no_clean_scenes")
     _check(all(c["scene_id"] in scenes for c in cases),
            "fault_scene_missing_clean_pair")
+    validate_case_references(cases)
 
     teacher_by_id = {}
     for item in tqdm(labels, desc="Audit base labels", unit="label",
@@ -275,12 +277,13 @@ def audit_output(output_dir: Path, *, verify_manifest: bool = False,
     labels = read_jsonl(files["private/decision_labels.jsonl"],
                         progress=progress, desc="Read base labels")
     quality = audit_dataset(cases, decisions, labels, progress=progress)
+    if manifest and "case_layout" in manifest:
+        validate_case_references(cases, layout=manifest["case_layout"])
     if manifest and "thinking_supervision" in manifest:
         from environment.supervision.publication import verify_unified
         verify_unified(root, manifest, decisions)
-    present = [(root / name).is_file() for name in VIEW_FILES]
+    present = [(root / name).is_file() for name in LEGACY_VIEW_FILES]
     if any(present) or (manifest and "derived_file_sha256" in manifest):
-        _check(all(present), "incomplete_paired_views")
         verify_paired_views(root, cases, decisions, manifest=manifest,
                             verify_hashes=verify_manifest)
     return quality

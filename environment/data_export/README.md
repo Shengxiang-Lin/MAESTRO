@@ -45,8 +45,7 @@ and `baseline/da-grpo`. It additionally exposes *non-prompt metadata*:
 - `paired_clean_case_id`, `paired_clean_decision_id`, and
   `clean_reference_id` on Stage-4 decisions
 - an explicit `views/decision_pairs.jsonl` Stage4-to-Stage3 mapping
-- directly usable `views/trusted_decisions.jsonl` and
-  `views/untrusted_decisions.jsonl` for separate sampling/training
+- filter `decisions.jsonl` by `source` for separate sampling/training; no duplicate source views
 
 **These fields are exporter metadata, not text added to Main prompts.**
 The existing `source: "clean" | "untrusted"` and Case
@@ -74,8 +73,6 @@ final_500_10000/unified/
   cases.jsonl                         # all clean and reviewed fault Cases
   decisions.jsonl                     # Stage3+Stage4, trust-tagged
   views/
-    trusted_decisions.jsonl            # trusted only
-    untrusted_decisions.jsonl            # untrusted feedback, correct teacher action
     decision_pairs.jsonl              # same-Scene, same-round counterfactual links
   private/
     decision_labels.jsonl             # evaluator-only expert and reward state
@@ -120,7 +117,7 @@ The Trusted Main accepted-scene publication can be a **subset** of the original
 Stage-1 Scene bank. The exporter validates the Stage-4 manifest against
 `trusted/main/accepted_scenes.jsonl` when present, while preserving compatibility
 with older Stage-3 exports that only provide the original Stage-1 input.
-All three new view hashes are recorded in `manifest.json` and checked by
+The pair index hash is recorded in `manifest.json` and checked by
 `--verify-manifest`.
 
 
@@ -158,8 +155,6 @@ environment/data/unified/
   cases.jsonl
   decisions.jsonl
   views/
-    trusted_decisions.jsonl
-    untrusted_decisions.jsonl
     decision_pairs.jsonl
   private/
     decision_labels.jsonl
@@ -253,7 +248,7 @@ Every canonical export freezes `private/trusted_evidence.jsonl` (reviewed typed 
 
 The canonical exporter deterministically replays each accepted Trusted history from its reviewed Sub-Agent reports, capturing all legal ready goals before each action, including verified Main-local completion. It also freezes Trusted visible claim snapshots for every decision after round one. Untrusted reward snapshots continue to come from the final feedback replay. Both use the same private reward state schema and scoring function. Trusted has no explicit batch cap; its current dependency-ready goals define the feasible width. Untrusted retains its configured parallel cap. Public prompts, reference actions, and existing case/decision identities are unchanged. The manifest reports `decision_reward_states_by_source` and missing-state counts across both sources. Re-export an existing matching batch into a new directory; no LLM regeneration is needed. All MAESTRO reward modes can use both sources with valid states.
 
-For the final batch, verify `accepted_fault_cases == paired_decisions == 10000` before training. Accepted fault Cases include the entire clean episode in `clean`, and the faulted prefix and reviewed next decision in `untrusted.episode`. The 10,000 pairs need not have 10,000 distinct clean episodes.
+For the final batch, verify `accepted_fault_cases == paired_decisions == 10000` before training. Accepted fault Cases contain `clean_case_id` and `clean_reference_id`, and the faulted prefix and reviewed next decision in `untrusted.episode`. The corresponding clean Case owns the full episode. The 10,000 pairs need not have 10,000 distinct clean episodes.
 
 ## Full-decision supervision (no pairing requirement)
 
@@ -261,8 +256,11 @@ New unified exports add `views/orchestration_supervision.jsonl` and
 `decision_supervision_report.json`, SHA256-bound under
 `manifest.json.decision_supervision`. The view contains every accepted
 canonical decision exactly once, including initial planning, normal
-progression, all accepted untrusted next decisions and completion. It preserves
-the original O1 prompt and native reviewed reference action exactly.
+progression, all accepted untrusted next decisions and completion. New exports
+store only identity, eligibility, operations and other metadata in the view.
+Join by `decision_id` to `decisions.jsonl` for the unchanged O1 prompt and
+native reviewed reference action. The manifest records `layout: decision_metadata_v1`.
+Historical frozen full views remain strictly auditable.
 It does not construct a new reasoning trace from a scenario label, copy private
 state into policy inputs, choose a training split, or perform sampling.
 The native reference action reasoning is a reviewed decision explanation,
@@ -341,3 +339,8 @@ on the public question and the already reviewed rationale. No LLM calls.
 Structured v3 ranks all anchored public claims and relations instead of excluding non-parent tasks. A bounded direct Result fallback retains literal singleton IDs, complete ID lists, or marked verbatim excerpts; it does not convert parser abstention into missing evidence. Historical witnesses are limited to explicit lookup-key use and recomputable same-round list overlap tied to a later explicit lookup. Thinking uses three sections (Evidence reasoning, Task progress, Orchestration plan); no full question copy, repeated tools, or generic remaining-goal template. The original reviewed rationale is still retained once in Thinking, and the native Action is unchanged. Diagnostics separately count global claims, direct results, historical links and historical joint witnesses. No LLM calls.
 
 The offline constructor displays audit and construction progress on stderr; the construction bar counts both constructed and requires_review rows. Pass `--no-progress` for quiet automation. JSON summary remains on stdout. Completion counts its explicit final synthesis status in task progress coverage.
+
+New exports declare `case_layout: clean_reference_links_v1` and validate all
+fault-to-clean links, including diagnostic cases. Use `index_clean_cases` and
+`with_clean_episode` from `environment.data_export.cases` to reconstruct the
+legacy-shaped record in memory. Historical inline cases remain readable.

@@ -78,8 +78,8 @@ Both trusted internal steps retain their independent Author/Critic logs.
 Do not resume old code-signature journals after this refactor; use a fresh
 output directory.
 
-The canonical data exporter writes `views/trusted_decisions.jsonl`,
-`views/untrusted_decisions.jsonl` and `views/decision_pairs.jsonl`. Stable
+The canonical data exporter writes `views/decision_pairs.jsonl` and compact
+supervision metadata. Source subsets are filters on `decisions.jsonl`. Stable
 historical internal decision IDs and pair-field identifiers are unchanged
 for existing training adapters; output paths use functional names. Training/evaluation
 splits must be disjoint by Scene.
@@ -93,7 +93,7 @@ For all default settings, see [configs/README.md](configs/README.md).
 
 ## Final dataset target
 
-The default batch root is `environment/data/batches/final_500_10000/`. The question candidate budget is 500, Trusted consumes up to 500 accepted Scenes, and Untrusted targets exactly 10,000 accepted next decisions (not 10,000 full recovery trajectories). Check `main_training_turns` and `global_target_main_turns` before exporting. Each accepted fault Case stores the full clean reference in `clean` and the faulty prefix plus next action in `untrusted.episode`; the decision pair view links the same Scene and round. Several fault Cases may share one clean episode. Use a fresh batch root; numbered legacy generation paths are not resumed under the new layout.
+The default batch root is `environment/data/batches/final_500_10000/`. The question candidate budget is 500, Trusted consumes up to 500 accepted Scenes, and Untrusted targets exactly 10,000 accepted next decisions (not 10,000 full recovery trajectories). Check `main_training_turns` and `global_target_main_turns` before exporting. Each accepted fault Case links its clean Case by `clean_case_id` and stores the faulty prefix plus next action in `untrusted.episode`; the decision pair view links the same Scene and round. Several fault Cases may share one clean episode. Use a fresh batch root; numbered legacy generation paths are not resumed under the new layout.
 
 ## Production outputs and diagnostics
 

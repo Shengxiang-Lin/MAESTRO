@@ -203,11 +203,34 @@ def run_pilot(output_dir: Path, *, count: int = 4,
             or unified["decision_sources"].get("untrusted") != len(public)):
         raise RuntimeError("stage234_pilot_single_turn_export_mismatch")
 
+    from environment.data_export.cases import CASE_LAYOUT, index_clean_cases, with_clean_episode
+    exported_cases = _read_jsonl(output_dir / "unified" / "cases.jsonl")
+    clean_cases = index_clean_cases(exported_cases)
+    if unified.get("case_layout") != CASE_LAYOUT:
+        raise RuntimeError("paired_pilot_case_layout_missing")
+    saved_clean_bytes = 0
+    for case in exported_cases:
+        if case["kind"] == "fault_injected":
+            resolved = with_clean_episode(case, clean_cases)
+            if "clean" in case or resolved["clean"] != next(
+                    e for e in episodes if e["task_id"] == case["scene_id"]):
+                raise RuntimeError("paired_pilot_clean_reference_mismatch")
+            saved_clean_bytes += len(json.dumps(resolved["clean"], ensure_ascii=False).encode("utf-8"))
+    from environment.data_export.pairing import LEGACY_VIEW_FILES, PAIR_VIEW
+    from environment.data_export.decision_supervision import VIEW, COMPACT_LAYOUT
+    if set(unified["derived_file_sha256"]) != {PAIR_VIEW} or any(
+            (output_dir / "unified" / name).exists() for name in LEGACY_VIEW_FILES[:2]):
+        raise RuntimeError("paired_pilot_duplicate_source_views")
+    if unified["decision_supervision"].get("layout") != COMPACT_LAYOUT or any(
+            "prompt" in row or "reference_action" in row
+            for row in _read_jsonl(output_dir / "unified" / VIEW)):
+        raise RuntimeError("paired_pilot_noncompact_supervision")
     if sum(unified["thinking_supervision"]["status_counts"].values()) != unified["decision_count"]:
         raise RuntimeError("stage234_pilot_thinking_export_mismatch")
 
     summary = {
         "thinking_status_counts": unified["thinking_supervision"]["status_counts"],
+        "inline_clean_episode_bytes_avoided": saved_clean_bytes,
         "mode": "offline_deterministic_no_llm",
         "scene_count": len(scenes),
         "macro_count": len(reports),

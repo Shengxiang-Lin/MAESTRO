@@ -14,11 +14,13 @@ from .source_io import digest, read_jsonl
 
 PAIR_SCHEMA = "maestro.clean_fault_decision_pair.v1"
 
-VIEW_FILES = (
+LEGACY_VIEW_FILES = (
     "views/trusted_decisions.jsonl",
     "views/untrusted_decisions.jsonl",
     "views/decision_pairs.jsonl",
 )
+PAIR_VIEW = LEGACY_VIEW_FILES[2]
+VIEW_FILES = (PAIR_VIEW,)
 
 
 def _require(condition: bool, code: str) -> None:
@@ -127,18 +129,21 @@ def verify_paired_views(root: Path, cases: list[dict],
     expected_pairs = annotate_and_pair(cases, expected_decisions)
     _require(expected_decisions == decisions, "unverified_decision_metadata")
     expected = {
-        VIEW_FILES[0]: [d for d in decisions if d["source"] == "clean"],
-        VIEW_FILES[1]: [d for d in decisions if d["source"] == "untrusted"],
-        VIEW_FILES[2]: expected_pairs,
+        LEGACY_VIEW_FILES[0]: [d for d in decisions if d["source"] == "clean"],
+        LEGACY_VIEW_FILES[1]: [d for d in decisions if d["source"] == "untrusted"],
+        PAIR_VIEW: expected_pairs,
     }
-    for name, rows in expected.items():
-        _require(read_jsonl(root / name) == rows, "view_mismatch:" + name)
+    present = {name for name in LEGACY_VIEW_FILES if (root / name).is_file()}
+    allowed = (set(VIEW_FILES), set(LEGACY_VIEW_FILES))
+    _require(present in allowed, "incomplete_paired_views")
     if manifest is not None:
         declared = manifest.get("derived_file_sha256") or {}
-        _require(set(declared) == set(VIEW_FILES), "manifest_view_file_set")
+        _require(set(declared) in allowed and set(declared) == present,
+                 "manifest_view_file_set")
         _require(manifest.get("paired_decisions") == len(expected_pairs),
                  "manifest_pair_count")
-        if verify_hashes:
-            for name in VIEW_FILES:
-                _require(digest(root / name) == declared[name],
-                         "view_hash_changed:" + name)
+    for name in sorted(present):
+        _require(read_jsonl(root / name) == expected[name], "view_mismatch:" + name)
+        if manifest is not None and verify_hashes:
+            _require(digest(root / name) == declared[name],
+                     "view_hash_changed:" + name)

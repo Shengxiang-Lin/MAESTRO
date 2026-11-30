@@ -24,6 +24,7 @@ from .source_io import digest, read_jsonl
 SCHEMA = "maestro.orchestration_supervision.v1"
 VIEW = "views/orchestration_supervision.jsonl"
 REPORT = "decision_supervision_report.json"
+COMPACT_LAYOUT = "decision_metadata_v1"
 
 
 def _index(rows, key):
@@ -212,10 +213,16 @@ def _inputs(root):
             read_jsonl(root / "private/scenes.jsonl"))
 
 
+def compact_rows(rows):
+    """Persist eligibility/identity only; canonical decisions own Prompt and Action."""
+    return [{k: v for k, v in row.items() if k not in {"prompt", "reference_action"}}
+            for row in rows]
+
+
 def publish(root: Path, *, manifest: dict) -> dict:
     root = Path(root)
     rows, report = build(*_inputs(root))
-    for name, content in ((VIEW, rows), (REPORT, report)):
+    for name, content in ((VIEW, compact_rows(rows)), (REPORT, report)):
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(path.name + ".tmp")
@@ -228,7 +235,7 @@ def publish(root: Path, *, manifest: dict) -> dict:
                 handle.write("\n")
         tmp.replace(path)
     manifest["decision_supervision"] = {
-        "schema": SCHEMA, "decision_count": len(rows),
+        "schema": SCHEMA, "decision_count": len(rows), "layout": COMPACT_LAYOUT,
         "file_sha256": {name: digest(root / name) for name in (VIEW, REPORT)},
     }
     return report
@@ -243,7 +250,11 @@ def verify(root: Path, manifest: dict) -> None:
         if digest(root / name) != expected:
             raise ValueError("decision_supervision_checksum_changed:" + name)
     rows, report = build(*_inputs(root))
-    if (rows != read_jsonl(root / VIEW)
+    layout = meta.get("layout")
+    if layout not in (None, COMPACT_LAYOUT):
+        raise ValueError("decision_supervision_unknown_layout")
+    expected = compact_rows(rows) if layout == COMPACT_LAYOUT else rows
+    if (expected != read_jsonl(root / VIEW)
             or len(rows) != meta["decision_count"]
             or report != json.loads((root / REPORT).read_text(encoding="utf-8"))):
         raise ValueError("decision_supervision_view_drift")

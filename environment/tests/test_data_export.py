@@ -13,7 +13,7 @@ from environment.data_export.export import (
     _accepted_scene_input_path, main,
 )
 from environment.data_export.pairing import (
-    PAIR_SCHEMA, VIEW_FILES, annotate_and_pair, verify_paired_views,
+    PAIR_SCHEMA, LEGACY_VIEW_FILES, PAIR_VIEW, VIEW_FILES, annotate_and_pair, verify_paired_views,
 )
 from environment.data_export.splits import (
     load_splits, make_splits, verify_splits,
@@ -84,6 +84,8 @@ class SingleTurnCaseSemanticsTests(unittest.TestCase):
         }
         case = _case_for_branch(scene, clean, entry, journal, published=True)
         self.assertTrue(case["recovery"]["decision_accepted"])
+        self.assertEqual(case["clean_case_id"], "clean:scene-1")
+        self.assertNotIn("clean", case)
         self.assertIsNone(case["recovery"]["globally_recovered"])
         self.assertEqual(case["untrusted"]["publication_status"],
                          "single_turn_accepted")
@@ -194,15 +196,15 @@ class PairingTests(unittest.TestCase):
         with TemporaryDirectory() as folder:
             root = Path(folder)
             views = {
-                VIEW_FILES[0]: [rows[0]],
-                VIEW_FILES[1]: [rows[1]],
-                VIEW_FILES[2]: pairs,
+                LEGACY_VIEW_FILES[0]: [rows[0]],
+                LEGACY_VIEW_FILES[1]: [rows[1]],
+                LEGACY_VIEW_FILES[2]: pairs,
             }
             for filename, items in views.items():
                 _write(root / filename, items)
             manifest = {
                 "derived_file_sha256": {
-                    filename: digest(root / filename) for filename in VIEW_FILES
+                    filename: digest(root / filename) for filename in LEGACY_VIEW_FILES
                 },
                 "paired_decisions": 1,
             }
@@ -211,15 +213,33 @@ class PairingTests(unittest.TestCase):
             )
             modified = deepcopy(rows[1])
             modified["paired_clean_decision_id"] = "fake"
-            _write(root / VIEW_FILES[1], [modified])
+            _write(root / LEGACY_VIEW_FILES[1], [modified])
             with self.assertRaisesRegex(ValueError, "view_mismatch"):
                 verify_paired_views(root, cases, rows, manifest=manifest)
-            _write(root / VIEW_FILES[1], [rows[1]])
-            manifest["derived_file_sha256"][VIEW_FILES[2]] = "bad-hash"
+            _write(root / LEGACY_VIEW_FILES[1], [rows[1]])
+            manifest["derived_file_sha256"][LEGACY_VIEW_FILES[2]] = "bad-hash"
             with self.assertRaisesRegex(ValueError, "view_hash_changed"):
                 verify_paired_views(
                     root, cases, rows, manifest=manifest, verify_hashes=True,
                 )
+
+    def test_compact_pair_view_and_legacy_partial_rejected(self):
+        cases, rows = _fixtures()
+        pairs = annotate_and_pair(cases, rows)
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            _write(root / PAIR_VIEW, pairs)
+            manifest = {"derived_file_sha256": {PAIR_VIEW: digest(root / PAIR_VIEW)},
+                        "paired_decisions": len(pairs)}
+            self.assertEqual(VIEW_FILES, (PAIR_VIEW,))
+            verify_paired_views(root, cases, rows, manifest=manifest, verify_hashes=True)
+            _write(root / LEGACY_VIEW_FILES[0], [rows[0]])
+            with self.assertRaisesRegex(ValueError, "incomplete_paired_views"):
+                verify_paired_views(root, cases, rows, manifest=manifest)
+            (root / LEGACY_VIEW_FILES[0]).unlink()
+            _write(root / PAIR_VIEW, [])
+            with self.assertRaisesRegex(ValueError, "view_mismatch"):
+                verify_paired_views(root, cases, rows, manifest=manifest)
 
     def test_stage4_manifest_uses_published_stage3_scene_subset(self):
         with TemporaryDirectory() as folder:
@@ -282,6 +302,41 @@ class BatchCLIContractTests(unittest.TestCase):
                 "--batch-dir", "batch", "--scenes", "other.jsonl",
             ])
 
+
+class CompactCaseReferenceTests(unittest.TestCase):
+    def test_resolve_link_without_copy_and_reject_mismatch(self):
+        from environment.data_export.cases import (
+            CASE_LAYOUT, index_clean_cases, resolve_clean_episode,
+            validate_case_references, with_clean_episode,
+        )
+        owner = {"case_id": "clean:s", "scene_id": "s", "kind": "clean",
+                 "question": "Q", "clean_reference_id": "r",
+                 "clean": {"task_id": "s", "question": "Q",
+                           "clean_reference_id": "r", "trajectory": [{"attempt": 1}]}}
+        fault = {"case_id": "f", "kind": "fault_injected", "scene_id": "s",
+                 "question": "Q", "clean_reference_id": "r",
+                 "clean_case_id": "clean:s", "untrusted": {"episode": {}}}
+        cases = [owner, fault]
+        validate_case_references(cases, layout=CASE_LAYOUT)
+        index = index_clean_cases(cases)
+        resolved = with_clean_episode(fault, index)
+        self.assertIs(resolved["clean"], owner["clean"])
+        self.assertNotIn("clean", fault)
+        self.assertNotIn("clean_case_id", resolved)
+        self.assertIs(resolve_clean_episode(resolved, index), owner["clean"])
+        validate_case_references([owner, resolved])
+        with self.assertRaisesRegex(ValueError, "missing_clean_link"):
+            validate_case_references([owner, resolved], layout=CASE_LAYOUT)
+        for key, value in (("scene_id", "other"), ("clean_case_id", "clean:other"),
+                           ("clean_reference_id", "wrong"), ("question", "wrong")):
+            broken = {**fault, key: value}
+            with self.assertRaisesRegex(ValueError, "case_reference:"):
+                validate_case_references([owner, broken], layout=CASE_LAYOUT)
+        with self.assertRaisesRegex(ValueError, "missing_clean_case"):
+            validate_case_references([fault], layout=CASE_LAYOUT)
+        with self.assertRaisesRegex(ValueError, "invalid_clean_link"):
+            validate_case_references([owner, {**fault, "clean": owner["clean"]}],
+                                     layout=CASE_LAYOUT)
 
 if __name__ == "__main__":
     unittest.main()

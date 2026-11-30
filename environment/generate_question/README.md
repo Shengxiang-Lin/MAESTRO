@@ -112,3 +112,10 @@ Per-Scene audit fields remain in the frozen Scene records and strict aggregate
 quality report. The duplicate diagnostic projection is disabled by default;
 set `generation.diagnostics: true` or `--diagnostics` to publish
 `private/diagnostics/scene_audit.jsonl` in each Question substep.
+
+The default quality report is a compact production projection of the full strict
+audit. It retains acceptance, replay, graph contract issues, evidence and task
+coverage, and current grounding statistics. Use
+`python -m environment quality --scenes PATH --diagnostics` for the full
+historical/engineering report. Generation with `--diagnostics` also writes the
+full report. Neither mode changes the quality gates or Scene acceptance.
