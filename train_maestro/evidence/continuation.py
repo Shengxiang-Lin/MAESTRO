@@ -45,6 +45,7 @@ def validate_cached_response(item):
             or set(item) != {"ids", "start", "boundary", "decision_id", "source",
                              "scenario", "state_type", "action_type"}
             or not isinstance(item["ids"], list)
+            or not all(type(v) is int and v >= 0 for v in item["ids"])
             or type(item["start"]) is not int or type(item["boundary"]) is not int
             or not 0 < item["start"] < item["boundary"] < len(item["ids"])-1):
         raise ValueError("invalid_cached_sft_response")

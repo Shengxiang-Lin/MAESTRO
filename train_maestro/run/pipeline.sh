@@ -191,13 +191,13 @@ usage() {
 Usage: bash train_maestro/run/pipeline.sh COMMAND
   stage1-data      Build independent joint SFT dataset
   stage2-data      Build independent GRPO dataset
-  evidence-train   Evidence-to-action SFT + counterfactual ranking LoRA
+  evidence-train   Joint reasoning/action SFT LoRA
   evidence-smoke   Short Stage1 GPU pilot in its own output directory
   evidence-resume  Resume the latest complete full-training checkpoint
   Stage1 usage: COMMAND [qwen3-8b|qwen3.5-9b] [--background]
   Config: train_maestro/evidence/config.yaml (override with EVIDENCE_CONFIG)
   Named profiles own paths and training settings; unqualified commands accept custom env overrides.
-  evidence-check   Validate CER transition data and native tokenizer without model weights
+  evidence-check   Validate joint SFT data and native tokenizer without model weights
   all            Stage1 dataset/train -> Stage2 preflight/pilot/GRPO (warm-start)
   stage2         Warm-start GRPO from existing Stage1 checkpoint
   serve-vllm     Start dedicated rollout server in foreground (manual mode)
@@ -210,9 +210,9 @@ Usage: bash train_maestro/run/pipeline.sh COMMAND
   audit-pilot    Inspect recent rewards
   audit-context  Inspect raw/compact Judge context lengths without starting vLLM
   audit-judge    Summarize measured Judge API token usage
-  verl-stage2    Preferred Stage2: verl V1 separate_async from CER adapter
+  verl-stage2    Preferred Stage2: verl V1 separate_async from SFT adapter
   verl-grpo      Pure verl V1 GRPO control (base model)
-  verl-check     Validate shared data/tokenizer and native verl Hydra config
+  verl-check     Validate independent GRPO data/tokenizer and native verl Hydra config
   verl-pilot     Two-sync-iteration native verl smoke test
   async-check    Validate isolated stable TRL async profile
   async-pilot    Launch short native AsyncGRPO pilot (pass --help for flags)

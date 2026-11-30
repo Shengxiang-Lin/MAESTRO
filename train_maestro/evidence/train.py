@@ -12,7 +12,7 @@ import torch
 from torch.utils.data import Dataset
 from torch.utils.checkpoint import checkpoint
 
-from .data import SCHEMA, TARGET_TYPE, verify_dataset
+from .data import SCHEMA, verify_dataset
 from .continuation import tokenize_response
 from .objectives import sequence_span_scores
 from .token_cache import load_or_build
@@ -67,7 +67,7 @@ def make_lora_backbone(model_name: str, *, load_in_4bit: bool,
     policy = FastLanguageModel.get_peft_model(
         policy, r=rank, lora_alpha=alpha, lora_dropout=0.,
         target_modules=target_modules, bias="none",
-        # Candidate graphs are recomputed; avoid unverified activation-offload buffers.
+        # Response activations are recomputed; avoid unverified offload buffers.
         use_gradient_checkpointing=True, random_state=seed,
     )
     FastLanguageModel.for_training(policy, use_gradient_checkpointing=True)

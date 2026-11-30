@@ -32,6 +32,7 @@ def index(rows, key):
 def original_prompt(row):
     prompt = row["prompt"]
     if (not isinstance(prompt, list) or len(prompt) != 1
+            or not isinstance(prompt[0], dict)
             or set(prompt[0]) != {"role", "content"} or prompt[0]["role"] != "user"
             or not isinstance(prompt[0]["content"], str) or not prompt[0]["content"].strip()):
         raise ValueError("invalid_original_o1_prompt")
