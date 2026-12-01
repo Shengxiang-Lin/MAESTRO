@@ -136,6 +136,26 @@ distribution, primitive operators, source scopes and delivered fields per
 Macro, and contextual-field coverage. These are workload proxies, not
 measurements of model accuracy or semantic difficulty.
 
+## Measurement acquisition diversity
+
+New ungraded plans also freeze the `mixed_measurement_access` policy
+and a per-source `measurement_access` map. Grouped scalar measurements
+retain their independent browse-only media acquisition. For separate
+scalar measurements, each eligible source independently samples browse
+or keyed lookup with probability one half. A keyed source is an indexed
+text or table record, not an image/audio source pretending to accept a key.
+Its Macro depends on the resolved entity and the executable lookup returns
+only addressed rows. Browse retains independent roots and the final
+target-bound synthesis. The observation ledger stays keyed and separate.
+All original goal fields remain necessary; no optional OR routes or
+additional source calls are introduced.
+
+Replay reconstructs the acquisition map and checks actual source access
+contracts. Earlier frozen plans without the policy retain the original
+browse layout. Quality reporting counts actual scalar-source access modes
+and ordered access layouts. Sampled probabilities are not guaranteed
+accepted-corpus proportions. Use fresh batch directories.
+
 ## Compact claim projection
 
 New ungraded Scenes use a compact claim policy. The existing source record
