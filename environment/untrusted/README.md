@@ -159,6 +159,33 @@ deterministic and have not undergone LLM language review; these diagnostics
 are never automatically published as positive SFT or GRPO rows. Use the
 audit to measure feasibility before extending multi-round publication.
 
+### Optional reviewed continuation candidates
+
+For a bounded language-review pilot, use the same audit entrypoint with
+the existing untrusted model configuration:
+
+```bash
+python -m environment.maintenance.audit_recovery --batch-dir "$BATCH" \
+  --limit 12 --review-config environment/configs/untrusted.yaml
+```
+
+The review path executes a fresh isolated retry (or legal alternate
+peer recheck), independently reviews the new Sub-Agent deliveries,
+checks exact delivered records and citations against that execution, and
+reconstructs the next decision from the finalized public feedback.
+The existing Main Author/Critic, action-binding and public-surface guards
+are applied to the new decision. It produces a distinct recovery
+candidate identity and deterministic Thinking from the new received
+claim snapshot. The original decision and its reward remain untouched.
+The diagnostic budget limits the number of reviewed branches as well as
+the sampled episodes when `--limit` is supplied.
+
+These are explicitly separate reviewed candidates, not the same-round
+Clean/Untrusted pairs. They are not automatically admitted to Unified,
+SFT or GRPO. A failed review or unsupported next action is recorded as a
+rejection, rather than fabricating a recovery label. Alternate rechecks
+remain narrower than arbitrary OR evidence acquisition.
+
 ## Publication and diagnostics
 
 The 500-batch defaults bound candidate exploration to 48 variants per
