@@ -155,6 +155,9 @@ def execute_received_batch(received, batch, assignments, *, rnd, settings,
         "task_ids": list(batch),
         "returned": returned,
         "attempt_versions": {tid: [old_versions[tid], state.current[tid].version] for tid in batch},
+        **({"selected_acquisition_routes": {tid: state.current[tid].runtime["acquisition_route"]
+              for tid in batch if "acquisition_route" in state.current[tid].runtime}}
+           if any("acquisition_route" in state.current[tid].runtime for tid in batch) else {}),
         "added_cost": state.total_cost - received.total_cost,
         "invalidations": state.invalidations[len(received.invalidations):],
         "revalidations": state.revalidations[len(received.revalidations):],
