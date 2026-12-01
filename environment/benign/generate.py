@@ -12,6 +12,8 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import random
+from concurrent.futures import ThreadPoolExecutor
+from tqdm import tqdm
 
 from environment.persistence import read_jsonl, write_json_atomic, file_digest
 from environment.data_export.trusted_reward_replay import replay_trusted_decisions
@@ -204,7 +206,7 @@ def review_candidate(scene, episode, reports, turns, candidate, *,
 
 def generate_benign(canonical_dir, *, output_dir, target, model_alias, sub_model,
                           max_attempts, report_critic, author, critic,
-                          max_revisions=2, seed=17):
+                          max_revisions=2, seed=17, workers=16):
     """Bounded opt-in candidate review; no canonical files are rewritten."""
     root = Path(canonical_dir).resolve()
     if type(target) is not int or target < 1:
@@ -242,14 +244,20 @@ def generate_benign(canonical_dir, *, output_dir, target, model_alias, sub_model
             if available[key]:
                 pool.append(available[key].pop())
     counts = Counter(c["intervention"]["operation"] for _, c in pool)
-    records = []
     # Cap reviewed attempts (not guaranteed positive yield).
-    for sid, c in pool[:target]:
-        records.append(review_candidate(
-            scenes[sid], episodes[sid], reports[sid], turns[sid], c,
+    if type(workers) is not int or not 1 <= workers <= 64:
+        raise ValueError("benign_invalid_workers")
+    def review(item):
+        sid, candidate = item
+        return review_candidate(
+            scenes[sid], episodes[sid], reports[sid], turns[sid], candidate,
             model_alias=model_alias, sub_model=sub_model, max_attempts=max_attempts,
             report_critic=report_critic, author=author, critic=critic,
-            max_revisions=max_revisions))
+            max_revisions=max_revisions)
+    selected = pool[:target]
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        records = list(tqdm(executor.map(review, selected), total=len(selected),
+                            desc="Benign evidence interventions", unit="decision"))
     if {k: file_digest(p) for k,p in paths.items()} != hashes:
         raise ValueError("benign_canonical_inputs_changed")
     output_dir.mkdir(parents=True, exist_ok=True)
