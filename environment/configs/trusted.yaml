@@ -1,4 +1,4 @@
-# One trusted trajectory stage: Oracle -> reviewed Sub-Agent feedback -> reviewed Main episodes.
+# Canonical trajectory generation: Oracle -> reviewed Sub-Agent feedback -> reviewed Main episodes.
 # Author/Critic model backend is shared; each role has its own prose and Guard.
 input:
   scenes: environment/data/batches/final_500_10000/question/questions/scenes.jsonl
@@ -7,7 +7,6 @@ generation:
   output_dir: environment/data/batches/final_500_10000/trusted
   max_scenes: 500
   diagnostics: false  # optional per-Macro review projection
-  augmentation_target: 0  # opt-in cap on reviewed benign single-turn variants
   evidence_limit: 12
   max_attempts: 16
   sub_model: local-qwen3.5-9b
