@@ -70,10 +70,49 @@ class StructuredThinkingTests(unittest.TestCase):
         self.assertEqual(result["diagnostics"]["anchored_claims"], 0)
         self.assertNotIn("missing date", result["thinking"])
 
+    def test_nonblocking_omission_is_grounded_in_public_records_and_dispatch(self):
+        from environment.supervision.thinking_progress import nonblocking_omission_lines
+        from environment.untrusted.reporting.surface import (
+            COMPLETE_ROW_PARTIAL_FIELDS, render_records,
+        )
+        report = {"round": 1, "slot": 1, "status": "partial",
+                  "result": render_records([{"values": {"event_id": "EVT-123",
+                                                       "event_name": None}}]),
+                  "summary": COMPLETE_ROW_PARTIAL_FIELDS}
+        proof = {"basis": "public_complete_rows_unused_fields",
+                 "decision_effect": "invariance_allowed", "missing_fields": ["event_name"],
+                 "available_fields": ["event_id"], "task_id": "work_M1",
+                 "direct_consumers": [{"task_id": "work_M2",
+                                       "required_fields": ["event_id"]}]}
+        state = {"goal_impact": [proof]}
+        selected = [{"task_id": "work_M2", "operation": "retrieve_required_evidence"}]
+        tasks = [{"task_instruction": "Use event_id to retrieve the record.", "context": "EVT-123"}]
+        public = report["result"] + report["summary"] + tasks[0]["task_instruction"]
+        lines = nonblocking_omission_lines(state, [report], selected, tasks, public)
+        self.assertEqual(len(lines), 1)
+        self.assertIn("does not block that dispatch", lines[0])
+        self.assertNotIn("work_M", lines[0])
+        self.assertEqual(nonblocking_omission_lines(state, [report, dict(report)],
+                         selected, tasks, public), [])
+        for change in ("missing_marker", "unobserved_field", "wrong_dispatch", "repair"):
+            with self.subTest(change=change):
+                st, rep, sel, ts = deepcopy((state, report, selected, tasks))
+                if change == "missing_marker":
+                    rep["summary"] = ""
+                elif change == "unobserved_field":
+                    st["goal_impact"][0]["missing_fields"] = ["unseen_field"]
+                elif change == "wrong_dispatch":
+                    ts[0]["task_instruction"] = "Retrieve an unrelated record."
+                else:
+                    sel[0]["operation"] = "verify_conflicting_evidence"
+                self.assertEqual(nonblocking_omission_lines(st, [rep], sel, ts, public), [])
+
     def test_initial_and_completion(self):
         row, label, snap = example(1)
         result = construct(row, label, snap)
         self.assertIn("No Sub-Agent reports yet", result["thinking"])
+        self.assertNotIn("Task progress:", result["thinking"])
+        self.assertEqual(result["thinking"].count(row["reference_action"]["reasoning"]), 1)
         self.assertEqual(result["diagnostics"]["anchored_claims"], 0)
         row, label, snap = example()
         row["state_type"] = "completion"
