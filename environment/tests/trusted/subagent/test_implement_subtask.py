@@ -38,7 +38,7 @@ class Stage2ConfigTests(unittest.TestCase):
         self.assertEqual(cfg["evidence_limit"], 12)
         cmds = parser()._subparsers._group_actions[0].choices
         self.assertEqual(
-            set(cmds), {"generate-questions", "quality", "generate-trusted",
+            set(cmds), {"generate-questions", "quality", "generate-trusted", "generate-benign",
                         "generate-untrusted-turns"}
         )
 
