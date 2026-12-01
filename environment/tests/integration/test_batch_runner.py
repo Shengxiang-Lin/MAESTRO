@@ -52,10 +52,10 @@ class BatchRunnerTests(unittest.TestCase):
             self.assertEqual(calls[2][calls[2].index("--target") + 1], "50")
             self.assertEqual(calls[2][calls[2].index("--canonical-dir") + 1], str(batch / "canonical"))
             self.assertEqual(calls[2][calls[2].index("--output-dir") + 1], str(batch / "goal_preserving"))
-            self.assertEqual(calls[3][calls[3].index("--canonical-episodes") + 1], str(batch / "canonical/main/episodes.jsonl"))
+            self.assertEqual(calls[3][calls[3].index("--canonical-dir") + 1], str(batch / "canonical"))
             self.assertNotIn(str(batch / "goal_preserving"), calls[3])
             self.assertEqual(calls[3][calls[3].index("--target") + 1], "250")
-            self.assertEqual(calls[3][calls[3].index("--mode") + 1], "llm")
+            self.assertEqual(calls[2][3::2], calls[3][3::2])
             self.assertEqual(calls[4][calls[4].index("--batch-dir") + 1], str(batch))
             self.assertEqual(json.loads((batch / "acceptance.json").read_text()),
                              {"status": "fail"})

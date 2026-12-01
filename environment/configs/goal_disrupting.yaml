@@ -4,9 +4,7 @@
 # independently reviewed trusted Main Clean Reference and trusted Sub-Agent reports.
 
 input:
-  scenes: environment/data/batches/final_500_10000/canonical/main/accepted_scenes.jsonl
-  reports: environment/data/batches/final_500_10000/canonical/subagent/subtasks.jsonl
-  canonical_episodes: environment/data/batches/final_500_10000/canonical/main/episodes.jsonl
+  canonical_dir: environment/data/batches/final_500_10000/canonical
 
 generation:
   output_dir: environment/data/batches/final_500_10000/goal_disrupting

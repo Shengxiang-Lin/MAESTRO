@@ -83,7 +83,7 @@ difficulty buckets; the two YAGO hop bounds are independent.
 obligation sampling, not a quota on accepted Scenes. Use a fresh output
 directory for a new structural batch. The current Scene schema is required; retired generation YAML keys are rejected.
 
-For a custom batch root, `intervene-disrupting` accepts explicit `--scenes`, `--reports`, `--canonical-episodes` and `--output-dir`. All must match the same Trusted reference. For exploratory joint-candidate settings, override `joint_candidate_probability` in a copy of `task_construction.yaml` rather than maintaining a separate historical pilot config.
+Both intervention commands accept `--canonical-dir` and `--output-dir` for a custom batch root. Their YAMLs have identical schemas and independently configure model and sampling settings. All three input files are resolved from the same reviewed Canonical bank. For exploratory joint-candidate settings, override `joint_candidate_probability` in a copy of `task_construction.yaml` rather than maintaining a separate historical pilot config.
 
 Question, Trusted and Untrusted default to `generation.diagnostics: false`.
 Use `--diagnostics` on the corresponding generation command for detailed
@@ -132,10 +132,7 @@ python -m environment synthesize-trajectories \
 python -m environment intervene-preserving \
   --canonical-dir "$ROOT/canonical" --output-dir "$ROOT/goal_preserving" --target 250
 python -m environment intervene-disrupting \
-  --scenes "$ROOT/canonical/main/accepted_scenes.jsonl" \
-  --reports "$ROOT/canonical/subagent/subtasks.jsonl" \
-  --canonical-episodes "$ROOT/canonical/main/episodes.jsonl" \
-  --max-scenes 50 --target 250 --output-dir "$ROOT/goal_disrupting"
+  --canonical-dir "$ROOT/canonical" --target 250 --output-dir "$ROOT/goal_disrupting"
 python -m environment.data_export --batch-dir "$ROOT"
 python -m environment.data_export.audit --output-dir "$ROOT/unified" --require-production
 jq '{status,generated,rejected}' "$ROOT/tasks/summary.json"

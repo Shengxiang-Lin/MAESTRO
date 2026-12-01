@@ -42,9 +42,9 @@ class TrajectoryConfigurationTests(TestCase):
         self.assertEqual(cfg["api_base"], "http://127.0.0.1:8809/v1")
         from environment.task_construction.config import DEFAULT_CONFIG as QUESTIONS
         from environment.evidence_intervention.config import DEFAULT_CONFIG as UNTRUSTED
-        from environment.evidence_intervention.goal_preserving import DEFAULT_CONFIG as BENIGN, load_config as load_benign_config
+        from environment.evidence_intervention.config import PRESERVING_CONFIG as BENIGN, load_config as load_benign_config
         self.assertEqual(BENIGN.name, "goal_preserving.yaml")
-        self.assertEqual(load_benign_config()["workers"], 16)
+        self.assertEqual(load_benign_config(BENIGN)["workers"], 16)
         self.assertEqual(QUESTIONS.name, "task_construction.yaml")
         self.assertEqual(UNTRUSTED.name, "goal_disrupting.yaml")
         self.assertEqual({QUESTIONS.parent, UNTRUSTED.parent, BENIGN.parent,

@@ -318,9 +318,9 @@ class Stage3MandatoryTests(unittest.TestCase):
                 data = dict(source)
                 data["input"] = dict(source["input"])
                 if invalid == "omitted":
-                    data["input"].pop("canonical_episodes")
+                    data["input"].pop("canonical_dir")
                 else:
-                    data["input"]["canonical_episodes"] = None
+                    data["input"]["canonical_dir"] = None
                 config.write_text(yaml.safe_dump(data), encoding="utf-8")
                 with self.assertRaisesRegex(
                     ValueError, "untrusted_path_must_be_nonempty",

@@ -15,7 +15,7 @@ from environment.task_construction.config import (
 from environment.trajectory_synthesis.config import (
     DEFAULT_CONFIG as TRUSTED, load_config as load_trusted,
 )
-from environment.evidence_intervention.goal_preserving import DEFAULT_CONFIG as BENIGN, load_config as load_benign
+from environment.evidence_intervention.config import PRESERVING_CONFIG as BENIGN, load_config as load_benign
 from environment.evidence_intervention.config import (
     DEFAULT_CONFIG as UNTRUSTED, load_config as load_untrusted,
 )
@@ -46,6 +46,18 @@ class FixedConfigurationSurfaceTests(unittest.TestCase):
         for removed in ("subagent_reports.yaml", "main_orchestration.yaml",
                         "untrusted_orchestration.yaml"):
             self.assertFalse((TRUSTED.parent / removed).exists(), removed)
+
+    def test_intervention_configs_have_identical_schema(self):
+        a, b = (yaml.safe_load(p.read_text(encoding="utf-8")) for p in (BENIGN, UNTRUSTED))
+        self.assertEqual(set(a), set(b))
+        for section in a:
+            self.assertEqual(set(a[section]), set(b[section]), section)
+        self.assertEqual(a["generation"]["impact_partition"], "goal_preserving")
+        self.assertEqual(b["generation"]["impact_partition"], "goal_disrupting")
+        for command in ("intervene-preserving", "intervene-disrupting"):
+            for obsolete in ("--scenes", "--reports", "--canonical-episodes"):
+                with self.assertRaises(SystemExit):
+                    parser().parse_args([command, obsolete, "legacy.jsonl"])
 
     def test_legacy_benign_strategy_is_rejected(self):
         data = yaml.safe_load(BENIGN.read_text(encoding="utf-8"))

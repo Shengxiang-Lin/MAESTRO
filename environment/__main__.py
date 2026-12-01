@@ -11,9 +11,9 @@ from .task_construction.pipeline import construct_tasks, audit_questions
 from .trajectory_synthesis.config import DEFAULT_CONFIG as TRUSTED_CONFIG, load_config as load_trusted_config
 from .trajectory_synthesis.generate import generate_from_config as synthesize_trajectories_from_config
 from .evidence_intervention.config import (
-    DEFAULT_CONFIG as UNTRUSTED_CONFIG,
-    load_config as load_untrusted_config,
-    generate_from_config as generate_disrupting_from_config,
+    DEFAULT_CONFIG as DISRUPTING_CONFIG, PRESERVING_CONFIG,
+    load_config as load_intervention_config,
+    generate_from_config as generate_interventions_from_config,
 )
 
 
@@ -58,39 +58,25 @@ def parser() -> argparse.ArgumentParser:
     trusted.add_argument("--max-scenes", type=int)
     trusted.add_argument("--diagnostics", action=argparse.BooleanOptionalAction, default=None,
                          help="Publish optional detailed review projections")
-    from .evidence_intervention.goal_preserving import DEFAULT_CONFIG as BENIGN_CONFIG
-    benign = sub.add_parser("intervene-preserving", help="Independent goal-preserving atomic interventions on canonical feedback")
-    benign.add_argument("--config", type=Path, default=BENIGN_CONFIG)
-    benign.add_argument("--canonical-dir", type=Path)
-    benign.add_argument("--output-dir", type=Path)
-    benign.add_argument("--target", type=int, help="Target accepted goal-preserving decisions")
-    benign.add_argument("--workers", type=int)
-    benign.add_argument("--diagnostics", action=argparse.BooleanOptionalAction, default=None,
-                        help="Publish optional detailed diagnostic views and metrics")
-    benign.add_argument("--capacity-only", action="store_true", default=None,
-                        help="Simulate candidates without model review or publication")
-    untrusted = sub.add_parser(
-        "intervene-disrupting",
-        help="Intervene on canonical feedback and retain proven goal-disrupting decisions",
-    )
-    untrusted.add_argument("--config", type=Path, default=UNTRUSTED_CONFIG)
-    untrusted.add_argument("--scenes", type=Path)
-    untrusted.add_argument("--reports", type=Path)
-    untrusted.add_argument("--canonical-episodes", type=Path,
-                           help="Matching reviewed canonical Main episodes")
-    untrusted.add_argument("--output-dir", type=Path)
-    untrusted.add_argument("--max-scenes", type=int)
-    untrusted.add_argument("--branches-per-scene", type=int)
-    untrusted.add_argument("--workers", type=int)
-    untrusted.add_argument(
-        "--target", dest="target_main_turns", type=int,
-        help="Global budget of publishable Main decisions; evidence simulation remains exhaustive",
-    )
-    untrusted.add_argument("--mode", choices=("template", "llm"))
-    untrusted.add_argument("--capacity-only", action="store_true", default=None,
-                           help="Stop after deterministic candidate selection; no model calls")
-    untrusted.add_argument("--diagnostics", action=argparse.BooleanOptionalAction, default=None,
-                           help="Publish optional detailed diagnostic views and metrics")
+    for command, config, partition in (
+        ("intervene-preserving", PRESERVING_CONFIG, "goal_preserving"),
+        ("intervene-disrupting", DISRUPTING_CONFIG, "goal_disrupting"),
+    ):
+        intervention = sub.add_parser(command, help="Intervene on canonical feedback: " + partition)
+        intervention.set_defaults(impact_partition=partition)
+        intervention.add_argument("--config", type=Path, default=config)
+        intervention.add_argument("--canonical-dir", type=Path)
+        intervention.add_argument("--output-dir", type=Path)
+        intervention.add_argument("--max-scenes", type=int)
+        intervention.add_argument("--branches-per-scene", type=int)
+        intervention.add_argument("--workers", type=int)
+        intervention.add_argument("--target", dest="target_main_turns", type=int,
+                                  help="Target accepted next decisions")
+        intervention.add_argument("--mode", choices=("template", "llm"))
+        intervention.add_argument("--capacity-only", action="store_true", default=None,
+                                  help="Simulate candidates without model review or publication")
+        intervention.add_argument("--diagnostics", action=argparse.BooleanOptionalAction, default=None,
+                                  help="Publish optional detailed diagnostic views and metrics")
     return root
 
 
@@ -118,18 +104,6 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({k: v for k, v in result.items() if k not in {"by_scene", "macros"}},
                          ensure_ascii=False, indent=2))
         return 0
-    if cli.command == "intervene-preserving":
-        from .evidence_intervention.goal_preserving import generate_from_config, load_config as load_preserving_config
-        out = cli.output_dir or load_preserving_config(cli.config)["output_dir"]
-        phase = INTERVENTION + " / Goal-preserving"
-        announce(phase, config=cli.config, output=out, mode="capacity-only" if cli.capacity_only else "generation")
-        summary = generate_from_config(cli.config, **_cli_overrides(cli, (
-            ("canonical_dir", "canonical_dir"), ("output_dir", "output_dir"),
-            ("target", "target"), ("workers", "workers"), ("capacity_only", "capacity_only"),
-            ("diagnostics", "diagnostics"),
-        )))
-        summarize(phase, summary, Path(out) / "summary.json")
-        return 0 if summary["status"] in {"done", "partial"} else 1
     if cli.command == "synthesize-trajectories":
         overrides = _cli_overrides(cli, (
             ("scenes", "scenes_path"), ("output_dir", "output_dir"),
@@ -142,22 +116,21 @@ def main(argv: list[str] | None = None) -> int:
         summary = synthesize_trajectories_from_config(cli.config, **overrides)
         summarize(TRAJECTORY, summary, Path(out) / "summary.json")
         return 0 if summary["status"] in {"done", "partial"} else 1
-    if cli.command == "intervene-disrupting":
-        overrides = _cli_overrides(cli, (
-            ("scenes", "scenes_path"), ("reports", "reports_path"),
-            ("canonical_episodes", "canonical_episodes_path"),
-            ("output_dir", "output_dir"), ("max_scenes", "max_scenes"),
-            ("branches_per_scene", "branches_per_scene"),
-            ("workers", "workers"), ("mode", "mode"),
-            ("target_main_turns", "target_main_turns"), ("diagnostics", "diagnostics"),
-            ("capacity_only", "capacity_only"),
-        ))
-        out = overrides.get("output_dir") or load_untrusted_config(
-            cli.config
-        )["output_dir"]
-        phase = INTERVENTION + " / Goal-disrupting"
-        announce(phase, config=cli.config, output=out, mode="capacity-only" if cli.capacity_only else "generation")
-        summary = generate_disrupting_from_config(cli.config, **overrides)
+    if cli.command in {"intervene-preserving", "intervene-disrupting"}:
+        overrides = _cli_overrides(cli, tuple((key, key) for key in (
+            "canonical_dir", "output_dir", "max_scenes", "branches_per_scene",
+            "workers", "mode", "target_main_turns", "diagnostics", "capacity_only",
+        )))
+        cfg = load_intervention_config(cli.config)
+        if cfg["impact_partition"] != cli.impact_partition:
+            raise ValueError("intervention_config_partition_mismatch")
+        out = overrides.get("output_dir") or cfg["output_dir"]
+        phase = INTERVENTION + (" / Goal-preserving" if cli.impact_partition == "goal_preserving"
+                                else " / Goal-disrupting")
+        capacity = overrides.get("capacity_only", cfg["capacity_only"])
+        announce(phase, config=cli.config, output=out, mode="capacity-only" if capacity else "generation")
+        summary = generate_interventions_from_config(cli.config, expected_partition=cli.impact_partition,
+                                                     **overrides)
         summarize(phase, summary, Path(out) / "summary.json")
         return 0 if summary["status"] in {"done", "partial"} else 1
     config = load_config(cli.config)

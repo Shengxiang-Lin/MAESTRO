@@ -30,11 +30,7 @@ python -m environment synthesize-trajectories \
 python -m environment intervene-preserving \
   --canonical-dir "$BATCH/canonical" --target "$BENIGN" --output-dir "$BATCH/goal_preserving"
 python -m environment intervene-disrupting \
-  --scenes "$BATCH/canonical/main/accepted_scenes.jsonl" \
-  --reports "$BATCH/canonical/subagent/subtasks.jsonl" \
-  --canonical-episodes "$BATCH/canonical/main/episodes.jsonl" \
-  --max-scenes "$QUESTIONS" --target "$TARGET" \
-  --mode llm --output-dir "$BATCH/goal_disrupting"
+  --canonical-dir "$BATCH/canonical" --target "$TARGET" --output-dir "$BATCH/goal_disrupting"
 python -m environment.data_export --batch-dir "$BATCH"
 # The generation commands can finish with partial yield. Do not treat that
 # as success: the gate checks the exact target, coverage and frozen integrity.
