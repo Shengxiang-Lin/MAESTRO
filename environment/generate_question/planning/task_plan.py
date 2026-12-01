@@ -607,6 +607,9 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
         "clues": clues, "source_schemas": schemas,
         "world_binding": grounding,
     })
+    if difficulty is None:
+        from .contextual_evidence import contextual_evidence_plan
+        plan["contextual_evidence_plan"] = contextual_evidence_plan(plan)
     plan["goal"]["semantic"] = _semantic_goal(
         grounding["candidate_paths"][grounding["target_case"]],
         len(grounding["all_cases"]),
@@ -643,7 +646,7 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
         "task_id": f"question-tp-{ordinal:06d}-"+digest(
             seed, ordinal, plan["mode"], hops,
             *([relation_profile] if relation_profile != "mixed_access" else []),
-            *(["macro_budget_v1", list(macro_task_range), COMPACT_CLAIMS, RELATIONAL_DELIVERY, DIVERSE_ACQUISITION, ALTERNATIVE_POLICY] if difficulty is None else [])
+            *(["macro_budget_v1", list(macro_task_range), COMPACT_CLAIMS, RELATIONAL_DELIVERY, DIVERSE_ACQUISITION, ALTERNATIVE_POLICY, "relational_record_context"] if difficulty is None else [])
         )[:8],
         "scene_id": f"task-plan-{ordinal:06d}",
         "source_anchor": {
@@ -708,6 +711,10 @@ def validate_spec(spec: dict) -> list[str]:
                 (plan.get("macro_task_range") is None or plan["alternative_acquisition"] is None
                  or plan["alternative_acquisition"] != frozen_alternative(spec["seed"], spec["ordinal"]))):
             return ["task_plan_alternative_acquisition_not_frozen"]
+        if "contextual_evidence_plan" in plan:
+            from .contextual_evidence import contextual_evidence_plan
+            if plan["contextual_evidence_plan"] != contextual_evidence_plan(plan):
+                return ["task_plan_contextual_evidence_not_frozen"]
         claim_policy = plan.get("claim_policy")
         if claim_policy not in (None, COMPACT_CLAIMS) or (
                 claim_policy is not None and plan.get("macro_task_range") is None):

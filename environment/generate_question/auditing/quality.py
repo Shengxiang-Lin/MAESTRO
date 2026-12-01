@@ -63,6 +63,7 @@ def audit_scene(scene: dict, *, strict: bool = True) -> dict:
     if not isinstance(scene.get("public"), dict) or set(scene["public"]) & {
         "world", "gold_program", "gold_answer", "entities", "gold_trace",
         "evidence_ledger", "evidence_relation_audit", "realized_evidence_relations",
+        "contextual_evidence_plan", "contextual_records", "contextual_evidence_audit",
     }:
         issues.append("privileged_world_leaked_to_public")
     if scene["public"].get("question") != scene["question"]:
@@ -78,6 +79,7 @@ def audit_scene(scene: dict, *, strict: bool = True) -> dict:
     if scene["question_origin"] == "deterministic_frozen_problem_spec":
         issues.extend(guard_question(scene["question"], spec, scene.get("macro_graph")))
     evidence_relation_audit = None
+    context_audit = None
     try:
         execution = evaluate_program(program, sources=world["sources"])
         answer = answer_values(execution)
@@ -103,6 +105,11 @@ def audit_scene(scene: dict, *, strict: bool = True) -> dict:
             issues.append("macro_executor_answer_mismatch")
         if macro["task_feedback"] != scene["task_feedback"]:
             issues.append("task_feedback_replay_mismatch")
+        if spec["macro_plan"].get("contextual_evidence_plan") is not None:
+            from environment.generate_question.execution.contextual_evidence import audit_context_execution
+            context_audit = audit_context_execution(scene, execution, macro)
+            if not context_audit["passed"]:
+                issues.extend(context_audit["issues"] or ["contextual_evidence_audit_failed"])
         reference = oracle_schedule(scene)
         if reference["answer"] != answer:
             issues.append("orchestration_schedule_answer_mismatch")
@@ -222,6 +229,7 @@ def audit_scene(scene: dict, *, strict: bool = True) -> dict:
            if evidence_relation_audit is not None else {}),
         **({"realized_evidence_relations": realized_relations}
            if realized_relations is not None else {}),
+        **({"contextual_evidence_audit": context_audit} if context_audit is not None else {}),
         "replay_exact": True,
         "answer_provenance": macro["answer_with_provenance"],
         "limitations": [
