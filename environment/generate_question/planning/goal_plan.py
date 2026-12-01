@@ -34,6 +34,7 @@ DEFAULT_MACRO_TASK_RANGE = (5, MAX_MACRO_TASKS)
 CONTEXTUAL_DELIVERY = "source_context"
 GROUPED_DELIVERY = "grouped_source_context"
 RELATIONAL_DELIVERY = "relational_source_context"
+DIVERSE_ACQUISITION = "mixed_measurement_access"
 
 
 def contextual_output_fields(task: dict, policy: str | None, *, terminal: bool) -> dict:
@@ -324,10 +325,12 @@ def operation_subgraph_leq(smaller: dict, larger: dict) -> bool:
 def compose_goal_plan(*, seed: int, ordinal: int, difficulty: str | None = None,
                       hops: int, goal_keys: tuple[str, ...],
                       relation_profile: str = "mixed_access",
-                      macro_task_range=None, delivery_policy=None) -> dict:
+                      macro_task_range=None, delivery_policy=None, acquisition_policy=None) -> dict:
     from environment.generate_question.planning.evidence_plan import compose_evidence_plan
     if delivery_policy not in (None, CONTEXTUAL_DELIVERY, GROUPED_DELIVERY, RELATIONAL_DELIVERY):
         raise ValueError("unknown_evidence_delivery_policy")
+    if acquisition_policy not in (None, DIVERSE_ACQUISITION):
+        raise ValueError("unknown_measurement_acquisition_policy")
     output = sample_output(seed, ordinal)
     goal = _build_operation_dag(output)
     source_ids = list(goal["source_fields"])
@@ -343,6 +346,16 @@ def compose_goal_plan(*, seed: int, ordinal: int, difficulty: str | None = None,
         if paired and sid == "metric_b":
             continue
         source_groups.append(["metric_a", "metric_b"] if paired and sid == "metric_a" else [sid])
+    # Preserve grouped browse tasks. For separate scalar-source tasks,
+    # vary access independently, without changing what evidence is needed.
+    access = {sid: ("keyed_lookup" if sid == "observation_log" else "browse")
+              for sid in source_ids}
+    if acquisition_policy == DIVERSE_ACQUISITION and not paired:
+        for sid in source_ids:
+            if sid in {"metric_a", "metric_b"}:
+                rng = random.Random(int(digest(seed, ordinal, sid, "measurement-access")[:15], 16))
+                if rng.random() < 0.5:
+                    access[sid] = "keyed_lookup"
     # Reserve capacity for actual acquisition goals and final synthesis.
     budget = (validate_macro_task_range(macro_task_range if macro_task_range is not None else DEFAULT_MACRO_TASK_RANGE)
               if difficulty is None else (1, MAX_MACRO_TASKS))
@@ -366,6 +379,9 @@ def compose_goal_plan(*, seed: int, ordinal: int, difficulty: str | None = None,
         plan["macro_task_range"] = list(budget)
     plan["composer_policy"] = COMPOSER
     plan["goal_spec"] = goal
+    if acquisition_policy is not None:
+        plan["acquisition_policy"] = acquisition_policy
+        plan["measurement_access"] = access
     if source_ids:
         tasks = plan["macro_tasks"]
         terminal = tasks[-1]
@@ -384,7 +400,7 @@ def compose_goal_plan(*, seed: int, ordinal: int, difficulty: str | None = None,
             # require a resolved entity. Their entity-to-fact association
             # is made *later*, in synthesis. Keyed sources still need
             # the upstream resolved entity before they may be queried.
-            browse = all(sid in {"metric_a", "metric_b"} for sid in group)
+            browse = all(access[sid] == "browse" for sid in group)
             dependencies = [] if browse else [entity_mid]
             tasks.append({
                 "macro_id": mid,
