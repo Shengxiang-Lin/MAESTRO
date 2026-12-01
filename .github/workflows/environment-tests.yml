@@ -18,26 +18,6 @@ permissions:
   contents: read
 
 jobs:
-  semantic-layout-migration:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'environment/phase-layout'
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-      - name: Apply one-shot semantic migration
-        run: python environment/_semantic_layout_migration.py
-      - name: Commit only the migrated source on the migration branch
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -m "Align canonical and goal-impact bank paths, runner names, public flags and test packages"
-          git push origin HEAD:refs/heads/environment/phase-layout
-
   environment-unittest:
     runs-on: ubuntu-latest
     timeout-minutes: 12

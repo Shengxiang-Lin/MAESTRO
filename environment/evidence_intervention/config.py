@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = ROOT / "environment" / "configs" / "goal_disrupting.yaml"
 
 _REQUIRED = {
-    "input": {"scenes", "reports", "clean_episodes"},
+    "input": {"scenes", "reports", "canonical_episodes"},
     "generation": {
         "output_dir", "max_scenes", "branches_per_scene",
         "round_sampling_strategy", "seed",
@@ -57,7 +57,7 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> dict:
     config = {
         "scenes_path": _path(source.get("scenes")),
         "reports_path": _path(source.get("reports")),
-        "canonical_episodes_path": _path(source.get("clean_episodes")),
+        "canonical_episodes_path": _path(source.get("canonical_episodes")),
         "output_dir": _path(run.get("output_dir")),
         "max_scenes": run.get("max_scenes"),
         "branches_per_scene": run.get("branches_per_scene"),

@@ -494,7 +494,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--batch-dir", type=Path,
-        help="Four-stage batch root; derive tasks/canonical/goal_disrupting inputs and "
+        help="Three-phase batch root; derive tasks/canonical/goal_preserving/goal_disrupting inputs and "
              "default <batch-dir>/unified output.",
     )
     for name in ("scenes", "canonical-episodes", "canonical-turns",

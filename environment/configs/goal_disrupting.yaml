@@ -6,7 +6,7 @@
 input:
   scenes: environment/data/batches/final_500_10000/canonical/main/accepted_scenes.jsonl
   reports: environment/data/batches/final_500_10000/canonical/subagent/subtasks.jsonl
-  clean_episodes: environment/data/batches/final_500_10000/canonical/main/episodes.jsonl
+  canonical_episodes: environment/data/batches/final_500_10000/canonical/main/episodes.jsonl
 
 generation:
   output_dir: environment/data/batches/final_500_10000/goal_disrupting

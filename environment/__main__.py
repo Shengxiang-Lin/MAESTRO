@@ -50,7 +50,7 @@ def parser() -> argparse.ArgumentParser:
                        help="Default: <generation.output_dir>/quality_recheck.json")
     trusted = sub.add_parser(
         "synthesize-trajectories",
-        help="Trusted evidence execution, reviewed Sub-Agent feedback and Main trajectories",
+        help="Canonical evidence execution, reviewed Sub-Agent feedback and Main trajectories",
     )
     trusted.add_argument("--config", type=Path, default=TRUSTED_CONFIG)
     trusted.add_argument("--scenes", type=Path)
@@ -71,13 +71,13 @@ def parser() -> argparse.ArgumentParser:
                         help="Simulate candidates without model review or publication")
     untrusted = sub.add_parser(
         "intervene-disrupting",
-        help="Branch trusted Main history at a returned Sub-Agent batch and simulate evidence failures",
+        help="Intervene on canonical feedback and retain proven goal-disrupting decisions",
     )
     untrusted.add_argument("--config", type=Path, default=UNTRUSTED_CONFIG)
     untrusted.add_argument("--scenes", type=Path)
     untrusted.add_argument("--reports", type=Path)
     untrusted.add_argument("--canonical-episodes", type=Path,
-                           help="Matching reviewed Trusted Main episodes")
+                           help="Matching reviewed canonical Main episodes")
     untrusted.add_argument("--output-dir", type=Path)
     untrusted.add_argument("--max-scenes", type=int)
     untrusted.add_argument("--branches-per-scene", type=int)

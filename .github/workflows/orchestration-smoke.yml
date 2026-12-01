@@ -45,12 +45,12 @@ jobs:
           retention-days: 14
           path: |
             environment/data/orchestration_smoke_ci/orchestration_smoke_summary.json
-            environment/data/orchestration_smoke_ci/trusted/main/episodes.jsonl
-            environment/data/orchestration_smoke_ci/trusted/main/main_turns.jsonl
-            environment/data/orchestration_smoke_ci/untrusted/summary.json
-            environment/data/orchestration_smoke_ci/untrusted/round_index.jsonl
-            environment/data/orchestration_smoke_ci/untrusted/private/diagnostics/trusted_prefix_checks.jsonl
-            environment/data/orchestration_smoke_ci/untrusted/private/diagnostics/paired_trajectories.jsonl
-            environment/data/orchestration_smoke_ci/untrusted/private/diagnostics/candidate_selection.jsonl
-            environment/data/orchestration_smoke_ci/untrusted/episodes.jsonl
-            environment/data/orchestration_smoke_ci/untrusted/main_turns.jsonl
+            environment/data/orchestration_smoke_ci/canonical/main/episodes.jsonl
+            environment/data/orchestration_smoke_ci/canonical/main/main_turns.jsonl
+            environment/data/orchestration_smoke_ci/goal_disrupting/summary.json
+            environment/data/orchestration_smoke_ci/goal_disrupting/round_index.jsonl
+            environment/data/orchestration_smoke_ci/goal_disrupting/private/diagnostics/trusted_prefix_checks.jsonl
+            environment/data/orchestration_smoke_ci/goal_disrupting/private/diagnostics/paired_trajectories.jsonl
+            environment/data/orchestration_smoke_ci/goal_disrupting/private/diagnostics/candidate_selection.jsonl
+            environment/data/orchestration_smoke_ci/goal_disrupting/episodes.jsonl
+            environment/data/orchestration_smoke_ci/goal_disrupting/main_turns.jsonl
