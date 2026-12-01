@@ -17,7 +17,7 @@ _REQUIRED = {
         "sub_model", "model_alias",
         "perturbation_operations", "max_candidates_per_round",
         "max_distractors_per_fault", "max_selected_per_round",
-        "target_main_turns", "diagnostics", "impact_partition",
+        "target_main_turns", "diagnostics", "impact_partition", "capacity_only",
     },
     "model": {
         "author_api_base", "author_model", "critic_api_base",
@@ -76,6 +76,7 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> dict:
         ),
         "target_main_turns": run.get("target_main_turns"),
         "diagnostics": run.get("diagnostics", False),
+        "capacity_only": run.get("capacity_only", False),
         "impact_partition": run.get("impact_partition", "all"),
         "perturbation_operations": run.get("perturbation_operations", [
             "omission", "substitution", "misbinding", "misderivation", "distortion",
@@ -165,7 +166,9 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> dict:
     for key in ("sub_model", "model_alias"):
         if not isinstance(config[key], str) or not config[key].strip():
             raise ValueError("untrusted_missing_" + key)
-    main_mode = report_mode = config["mode"]
+    if type(config["capacity_only"]) is not bool:
+        raise ValueError("invalid_capacity_only")
+    main_mode = report_mode = "template" if config["capacity_only"] else config["mode"]
     for mode, keys in (
         (main_mode, ("author_api_base", "author_model")),
         (report_mode, ("report_author_api_base", "report_author_model")),
@@ -197,7 +200,7 @@ def generate_from_config(
     from environment.authoring.clients import review_clients
     from .generate_turns import generate_turns
 
-    main_mode = report_mode = cfg["mode"]
+    main_mode = report_mode = "template" if cfg["capacity_only"] else cfg["mode"]
     author = critic = report_author = report_critic = None
 
     if main_mode == "llm":

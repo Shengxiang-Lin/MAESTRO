@@ -4,8 +4,5 @@ input:
 generation:
   output_dir: environment/data/batches/final_500_10000/benign
   target: 500
-  strategy: goal_preserving
   seed: 17
   workers: 16
-review:
-  canonical_config: environment/configs/trusted.yaml

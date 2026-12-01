@@ -57,8 +57,12 @@ def parser() -> argparse.ArgumentParser:
     benign.add_argument("--config", type=Path, default=BENIGN_CONFIG)
     benign.add_argument("--canonical-dir", type=Path)
     benign.add_argument("--output-dir", type=Path)
-    benign.add_argument("--target", type=int, help="Target accepted goal-preserving decisions (truthful strategy uses a review budget)")
+    benign.add_argument("--target", type=int, help="Target accepted goal-preserving decisions")
     benign.add_argument("--workers", type=int)
+    benign.add_argument("--diagnostics", action=argparse.BooleanOptionalAction, default=None,
+                        help="Publish optional detailed diagnostic views and metrics")
+    benign.add_argument("--capacity-only", action="store_true", default=None,
+                        help="Simulate candidates without model review or publication")
     untrusted = sub.add_parser(
         "generate-untrusted-turns",
         help="Branch trusted Main history at a returned Sub-Agent batch and simulate evidence failures",
@@ -77,6 +81,8 @@ def parser() -> argparse.ArgumentParser:
         help="Global budget of publishable Main decisions; evidence simulation remains exhaustive",
     )
     untrusted.add_argument("--mode", choices=("template", "llm"))
+    untrusted.add_argument("--capacity-only", action="store_true", default=None,
+                           help="Stop after deterministic candidate selection; no model calls")
     untrusted.add_argument("--diagnostics", action=argparse.BooleanOptionalAction, default=None,
                            help="Publish optional detailed diagnostic views and metrics")
     return root
@@ -98,7 +104,8 @@ def main(argv: list[str] | None = None) -> int:
         from .benign.config import generate_from_config
         summary = generate_from_config(cli.config, **_cli_overrides(cli, (
             ("canonical_dir", "canonical_dir"), ("output_dir", "output_dir"),
-            ("target", "target"), ("workers", "workers"),
+            ("target", "target"), ("workers", "workers"), ("capacity_only", "capacity_only"),
+            ("diagnostics", "diagnostics"),
         )))
         print(json.dumps(summary, ensure_ascii=False, indent=2))
         return 0 if summary["status"] in {"done", "partial"} else 1
@@ -122,6 +129,7 @@ def main(argv: list[str] | None = None) -> int:
             ("branches_per_scene", "branches_per_scene"),
             ("workers", "workers"), ("mode", "mode"),
             ("target_main_turns", "target_main_turns"), ("diagnostics", "diagnostics"),
+            ("capacity_only", "capacity_only"),
         ))
         summary = generate_untrusted_from_config(cli.config, **overrides)
         out = overrides.get("output_dir") or load_untrusted_config(

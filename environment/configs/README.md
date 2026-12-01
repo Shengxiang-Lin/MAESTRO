@@ -57,7 +57,7 @@ There is one Trusted generation command and one current data contract.
 
 ## Benign pipeline
 
-Run `generate-benign --canonical-dir ROOT/trusted --output-dir ROOT/benign --target 250`. The default goal_preserving strategy uses the shared simulator and targets accepted next decisions with backfill; actual yield is reported in `benign/summary.json`. It keeps canonical files immutable. Only the explicit truthful strategy uses a review-attempt cap and `augmentation.json`. Stage 4 uses the same original canonical inputs, never benign variants. Unified replays each reviewed benign candidate before admission and labels all decisions with sample_type. SFT includes all three categories; GRPO includes Benign and Untrusted. The configured local teacher endpoint is 127.0.0.1:8809/v1 (local-qwen3.5-9b-1).
+Run `generate-benign --canonical-dir ROOT/trusted --output-dir ROOT/benign --target 250`. Benign uses the shared simulator and targets accepted next decisions with backfill; actual yield is reported in `benign/summary.json`. It keeps canonical files immutable. Use `--capacity-only` with a separate output directory for zero-model preflight. Stage 4 uses the same original canonical inputs, never benign variants. Unified replays each reviewed benign candidate before admission and labels all decisions with sample_type. SFT includes all three categories; GRPO includes Benign and Untrusted. The configured local teacher endpoint is 127.0.0.1:8809/v1 (local-qwen3.5-9b-1).
 
 ## Untrusted pipeline
 

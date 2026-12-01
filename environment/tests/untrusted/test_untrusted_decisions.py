@@ -438,7 +438,25 @@ class SingleTurnBranchTests(unittest.TestCase):
             config_path.write_text(
                 yaml.safe_dump(cfg), encoding="utf-8",
             )
+            # Capacity-only must not initialize model clients, run review,
+            # or publish training artifacts, even when the YAML uses LLM mode.
+            from unittest.mock import patch
+            with patch("environment.authoring.clients.review_clients", side_effect=AssertionError("model client used")):
+                probe = generate_from_config(config_path, mode="llm", capacity_only=True,
+                                             output_dir=root / "capacity", diagnostics=True)
+                repeated = generate_from_config(config_path, mode="llm", capacity_only=True,
+                                                output_dir=root / "capacity", diagnostics=True)
+            self.assertEqual(probe, repeated)
+            self.assertEqual(probe["mode"], "capacity_only")
+            self.assertEqual(probe["publication_status"], "not_published")
+            self.assertEqual(probe["language_review_attempts"], 0)
+            self.assertEqual(probe["main_training_turns"], 0)
+            self.assertEqual(probe["capacity"]["review_attempts"], 0)
+            self.assertEqual(json.loads((root / "capacity/capacity.json").read_text())["phase"], "before_review")
+            for name in ("main_turns.jsonl", "episodes.jsonl", "feedback", "journal"):
+                self.assertFalse((root / "capacity" / name).exists(), name)
             summary = generate_from_config(config_path)
+            self.assertEqual(probe["capacity"]["capped_capacity"], summary["capacity"]["capped_capacity"])
             self.assertEqual(summary["decision_unit"], "single_turn")
             self.assertEqual(summary["impact_partition"], "goal_disrupting")
             self.assertEqual(summary["candidate_strategy"], "goal_guided_enumeration")

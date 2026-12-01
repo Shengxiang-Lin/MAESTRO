@@ -232,6 +232,31 @@ class GoalPartitionTests(unittest.TestCase):
                     "goal_impact": [proof], "public_conflict_blocked_task_ids": []}]}
         return canonical, episode, audit
 
+    def test_complete_invariance_requires_independent_public_terminal_proof(self):
+        clean, branch, audit = self.fixture()
+        action = {"action": "complete", "attempt": 2, "params": {"answer": "2.75"}}
+        clean["trajectory"] = [deepcopy(action)]
+        branch["trajectory"] = [deepcopy(action)]
+        state = audit["decision_reward_states"][0]
+        state.update(can_complete=True, actionable=[], expected_completion_answer="2.75",
+                     blocked_task_ids=[], event_pending=False)
+        state.pop("goal_impact")
+        state["goal_assessment"] = {
+            "basis": "public_terminal_rederivation", "completion_supported": True,
+            "terminal_task_id": "p", "supporting_task_ids": ["a", "b"],
+            "public_operands": {"a": [{"value": 209}], "b": [{"value": 76}]},
+            "derived_answer": "2.75", "bypassed_repairs": ["p"]}
+        self.assertEqual(decision_impact(clean, branch, audit), "goal_preserving")
+        for key in ("public_operands", "bypassed_repairs", "completion_supported"):
+            bad = deepcopy(audit)
+            bad["decision_reward_states"][0]["goal_assessment"].pop(key)
+            self.assertEqual(decision_impact(clean, branch, bad), "unclassified")
+        bad = deepcopy(audit)
+        bad["observable_issue_snapshots"][0]["issues"][0]["task_id"] = "other"
+        self.assertEqual(decision_impact(clean, branch, bad), "unclassified")
+        branch["trajectory"][0]["params"]["answer"] = "3"
+        self.assertEqual(decision_impact(clean, branch, audit), "unclassified")
+
     def test_invariance_requires_actual_proof_and_same_dispatch(self):
         clean, branch, audit = self.fixture()
         self.assertEqual(decision_impact(clean, branch, audit), "goal_preserving")
