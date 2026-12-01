@@ -443,7 +443,12 @@ def contextual_filter_impact(state, task_id, finding):
     if not proof:
         return None
     current = state.current.get(task_id)
-    if (current is None or current.status != "done" or current.product is None
+    # Scheduling marks an otherwise complete attempt disputed before the
+    # repair focus and decision snapshot are captured. That private status
+    # transition must not invalidate the same public contradiction proof.
+    if (current is None or current.status not in {"done", "disputed"}
+            or state.public_status(task_id) != "done" or current.product is None
+            or (current.status == "disputed" and current.runtime.get("visible_issue") != issue_text(finding))
             or state._goal_visible_discrepancy(task_id) or state.active_public_conflicts()):
         return None
     actual = relation_rows(state.communicated_product(task_id))
