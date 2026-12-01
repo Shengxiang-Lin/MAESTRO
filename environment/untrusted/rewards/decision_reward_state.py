@@ -135,6 +135,8 @@ def capture_decision_state(
         from environment.trusted.main.trajectory_builder import _answer_text
         expected_completion = _answer_text(state.scene)
 
+    from ..inspection.goal_assessment import omission_impacts
+    impacts = omission_impacts(state, repairs)
     return {
         "schema": SCHEMA,
         "decision_round": round_number,
@@ -152,6 +154,7 @@ def capture_decision_state(
                                    if tid not in repair_set and tid not in bypassed),
         "eligible_task_count": len(actions),
         **({"goal_assessment": goal_assessment} if goal_assessment is not None else {}),
+        **({"goal_impact": impacts} if impacts else {}),
         "source": "pre_action_execution_state",
         "private_only": True,
     }
