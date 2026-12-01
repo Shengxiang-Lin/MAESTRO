@@ -24,7 +24,7 @@ from environment.trusted.main.prompt_renderer import o1_history, o1_prompt, sour
 from environment.trusted.main.reasoning_fidelity import (
     build_round_evidence_contract, check_reasoning_fidelity,
 )
-from environment.trusted.main.trajectory_builder import _hash, _history_item, _strict_reports
+from environment.trusted.main.trajectory_builder import _hash, _history_item
 from environment.trusted.subagent.realize import realize_scene
 from environment.untrusted.inspection.visible_claim_state import audit_visible_claim_states
 from environment.untrusted.inspection.publication_guard import review_turn_surface
@@ -203,6 +203,9 @@ def generate_augmentation(trusted_dir, *, target, model_alias, sub_model,
     root = Path(trusted_dir)
     if type(target) is not int or target < 1:
         raise ValueError("benign_target_must_be_positive")
+    output = root / "augmentation.json"
+    if output.exists():
+        raise FileExistsError(output)
     paths = {"scenes": root / "main/accepted_scenes.jsonl",
              "episodes": root / "main/episodes.jsonl",
              "turns": root / "main/main_turns.jsonl",
@@ -240,9 +243,6 @@ def generate_augmentation(trusted_dir, *, target, model_alias, sub_model,
             max_revisions=max_revisions))
     if {k: file_digest(p) for k,p in paths.items()} != hashes:
         raise ValueError("benign_canonical_inputs_changed")
-    output = root / "augmentation.json"
-    if output.exists():
-        raise FileExistsError(output)
     summary = {"target_review_attempts": target, "available_by_operation": dict(counts),
                "reviewed_attempts": len(records),
                "accepted": sum(r["status"] == "reviewed" for r in records),
