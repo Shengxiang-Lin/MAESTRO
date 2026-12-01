@@ -138,6 +138,7 @@ def build(decisions, labels, scenes):
         kind = ("completion" if action["action"] == "complete" else
                 "initial_planning" if decision["decision_round"] == 1 else
                 "untrusted_decision" if source == "untrusted" else
+                "benign_decision" if source == "benign" else
                 "normal_progression")
         eligible = not issues
         counters["source"][source] += 1
