@@ -117,10 +117,18 @@ class PublicConflictInspection:
                 + str(conflict["latest_value"])
                 + ". Recheck the cited report before relying on this value."
             )
-            current.status = "disputed"
-            history_messages.setdefault(target, []).append(message)
-            current.runtime["history_conflict_recheck_requested"] = True
+            from .goal_assessment import cross_report_impact
+            proof = (cross_report_impact(self, [old, target],
+                        {"subject": conflict["subject"], "attribute": conflict["attribute"],
+                         "valid_scope": conflict["valid_scope"]},
+                        [conflict["earlier_value"], conflict["latest_value"]])
+                     if conflict.get("comparison_kind", "same_claim") == "same_claim" else None)
+            if proof is None:
+                current.status = "disputed"
+                history_messages.setdefault(target, []).append(message)
+                current.runtime["history_conflict_recheck_requested"] = True
             self.detected_conflicts.append({
+                **({"goal_impact": proof} if proof else {}),
                 "kind": "cross_round_report_disagreement",
                 "comparison_kind": conflict.get("comparison_kind", "same_claim"),
                 "older_round": conflict["older_round"],
@@ -202,6 +210,8 @@ class PublicConflictInspection:
                     ]
                     if prior:
                         last = prior[-1]
+                        if last.get("goal_impact"):
+                            continue
                         checked = last["recheck_task_id"]
                         checked_attempt = self.current.get(checked)
                         if (checked_attempt is None or
@@ -241,10 +251,16 @@ class PublicConflictInspection:
                            ". Reconcile these cited reports before using "
                            "either conflicting claim downstream.")
                     )
-                    prev.status = "disputed"
-                    prev.runtime["visible_issue"] = message
-                    prev.runtime["cross_source_recheck_requested"] = True
+                    from .goal_assessment import cross_report_impact
+                    proof = cross_report_impact(self, [left, right],
+                        {"subject": subject, "attribute": field, "valid_scope": scope},
+                        [earlier["value"], later["value"]])
+                    if proof is None:
+                        prev.status = "disputed"
+                        prev.runtime["visible_issue"] = message
+                        prev.runtime["cross_source_recheck_requested"] = True
                     self.detected_conflicts.append({
+                        **({"goal_impact": proof} if proof else {}),
                         "kind": "explicit_independent_claim_disagreement",
                         # Independence is certified offline by source-origin metadata.
                         # The Main-visible conflict is only the cited value disagreement.
@@ -272,13 +288,14 @@ class PublicConflictInspection:
                         ),
                         "downstream_previously_executed": consumed,
                     })
-                    return
+                    if proof is None:
+                        return
 
-        # No independent-source disagreement was detected. Look for a
+        # No blocking independent-source disagreement was detected. Look for a
         # latest-vs-earlier contradiction, including same-source reports.
         self._detect_history_report_conflicts()
 
-    def active_public_conflicts(self) -> list[dict]:
+    def active_public_conflicts(self, *, include_nonblocking=False) -> list[dict]:
         """Re-evaluate received claims; old diagnostic flags are not evidence.
 
         The same witnesses govern scheduling and reward visibility. Neither
@@ -287,7 +304,7 @@ class PublicConflictInspection:
         if not self.cross_source_checks_enabled:
             return []
         if self._public_conflict_cache is not None:
-            return self._public_conflict_cache
+            return self._filter_conflicts(self._public_conflict_cache, include_nonblocking)
         from .history_reports import public_claims
         claims = public_claims(self)
         independent = self._explicit_report_claims()
@@ -314,9 +331,35 @@ class PublicConflictInspection:
             unresolved = (old not in values or recent not in values
                           or values[old] != values[recent])
             if unresolved:
+                # A changed or missing public value cannot inherit an older
+                # nonblocking proof. Retain the conflict as blocking.
+                observed = event.get("observed_values", [])
+                matches = (len(observed) == 2 and all(
+                    values.get(tid) == {(type(value).__name__, repr(value))}
+                    for tid, value in zip((old, recent), observed)))
+                if event.get("goal_impact") and not matches:
+                    event = {k: v for k, v in event.items() if k != "goal_impact"}
                 active.append(event)
         self._public_conflict_cache = active
-        return active
+        return self._filter_conflicts(active, include_nonblocking)
+
+    def _filter_conflicts(self, active, include_nonblocking):
+        if include_nonblocking:
+            return active
+        return [event for event in active if not self._nonblocking_conflict(event)]
+
+    def _nonblocking_conflict(self, event):
+        proof = event.get("goal_impact")
+        if not proof:
+            return False
+        from .goal_assessment import cross_report_impact
+        return proof == cross_report_impact(
+            self, event["compared_parent_tasks"], event["claim"],
+            event["observed_values"])
+
+    def nonblocking_public_conflicts(self):
+        return [event for event in self.active_public_conflicts(include_nonblocking=True)
+                if self._nonblocking_conflict(event)]
 
     def contested_dependents(self) -> set[str]:
         """Pause both public claims' consumers until their disagreement clears.
@@ -557,5 +600,23 @@ class PublicConflictInspection:
                 issues[-1]["relation_implied_values"] = joint["expected"]
                 if joint.get("cardinality"):
                     issues[-1]["count_threshold"] = joint["cardinality"]["threshold"]
+        # Nonblocking conflicts remain observable, not silently resolved.
+        for event in self.nonblocking_public_conflicts():
+            claim = event["claim"]
+            values = event["observed_values"]
+            tid = event["recheck_task_id"]
+            issues.append({
+                "task_id": tid, "kind": "cross_source_conflict" if
+                event["kind"] == "explicit_independent_claim_disagreement"
+                else "historical_report_conflict",
+                "evidence": "Received reports disagree about " + claim["attribute"]
+                    + " for " + claim["subject"] + ": " + str(values[0])
+                    + " versus " + str(values[1]) + ".",
+                "issue_type": "II1", "report_scope": "inter_report",
+                "report_refs": [{"task_id": key, "round": self.public_report_rounds.get(key)}
+                                for key in event["compared_parent_tasks"]],
+                "reported_round": event["latest_round"], "delivery_status": "done",
+                "goal_impact": event["goal_impact"],
+            })
         return issues
 
