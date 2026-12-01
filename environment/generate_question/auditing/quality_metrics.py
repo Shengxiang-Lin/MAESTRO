@@ -146,6 +146,7 @@ def summarize_decision_opportunities(scenes: list[dict]) -> dict:
             layouts["+".join(modes)] += 1
     return {
         "scenes": len(rows),
+        "alternative_archive_scenes": sum(bool(p.get("alternative_acquisition")) for p in plans),
         "measurement_acquisition": {
             "source_access_counts": dict(sorted(access_counts.items())),
             "scene_access_layouts": dict(sorted(layouts.items())),
