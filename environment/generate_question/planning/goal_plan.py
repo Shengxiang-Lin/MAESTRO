@@ -33,6 +33,22 @@ MAX_MACRO_TASKS = 12
 DEFAULT_MACRO_TASK_RANGE = (5, MAX_MACRO_TASKS)
 CONTEXTUAL_DELIVERY = "source_context"
 GROUPED_DELIVERY = "grouped_source_context"
+RELATIONAL_DELIVERY = "relational_source_context"
+
+
+def contextual_output_fields(task: dict, policy: str | None, *, terminal: bool) -> dict:
+    """Additional source-backed handoff fields, never extra Goal obligations."""
+    if policy not in {CONTEXTUAL_DELIVERY, GROUPED_DELIVERY, RELATIONAL_DELIVERY}:
+        return {}
+    descriptive = {"identify_project": {"project_name": "str"},
+                   "qualifying_event": {"event_name": "str"}}.get(task["operation"], {})
+    if (policy == RELATIONAL_DELIVERY and not terminal
+            and task["operation"] == "follow_yago"):
+        # Retain only already acquired intermediate objects. The final
+        # answer and source-access permissions remain unchanged.
+        return {"entity_" + sid.rsplit("_", 1)[-1]: "str"
+                for sid in task["source_scope"][:-1]}
+    return descriptive
 
 
 def validate_macro_task_range(value):
@@ -310,7 +326,7 @@ def compose_goal_plan(*, seed: int, ordinal: int, difficulty: str | None = None,
                       relation_profile: str = "mixed_access",
                       macro_task_range=None, delivery_policy=None) -> dict:
     from environment.generate_question.planning.evidence_plan import compose_evidence_plan
-    if delivery_policy not in (None, CONTEXTUAL_DELIVERY, GROUPED_DELIVERY):
+    if delivery_policy not in (None, CONTEXTUAL_DELIVERY, GROUPED_DELIVERY, RELATIONAL_DELIVERY):
         raise ValueError("unknown_evidence_delivery_policy")
     output = sample_output(seed, ordinal)
     goal = _build_operation_dag(output)
@@ -318,7 +334,7 @@ def compose_goal_plan(*, seed: int, ordinal: int, difficulty: str | None = None,
     # Scalar measurements of the same candidate population can form one
     # meaningful acquisition goal. Keep both separate and grouped layouts
     # in the corpus; never merge the one-to-many observation ledger.
-    paired = (delivery_policy == GROUPED_DELIVERY
+    paired = (delivery_policy in {GROUPED_DELIVERY, RELATIONAL_DELIVERY}
               and {"metric_a", "metric_b"} <= set(source_ids)
               and set(goal["source_fields"]["metric_a"]) & set(goal["source_fields"]["metric_b"]) == {"entity_final"}
               and random.Random(int(digest(seed, ordinal, "group-measurements")[:15], 16)).random() < 0.5)
@@ -430,14 +446,15 @@ def compose_goal_plan(*, seed: int, ordinal: int, difficulty: str | None = None,
             "dependent typed evidence operation graph"
         ),
     }
-    if delivery_policy in (CONTEXTUAL_DELIVERY, GROUPED_DELIVERY):
+    if delivery_policy in (CONTEXTUAL_DELIVERY, GROUPED_DELIVERY, RELATIONAL_DELIVERY):
         # Return source-grounded descriptive facts from the SAME acquisition.
         # They do not create additional tasks, query permissions or goal demands.
         plan["delivery_policy"] = delivery_policy
         outputs = {}
         for task in plan["macro_tasks"]:
-            context = {"identify_project": {"project_name": "str"},
-                       "qualifying_event": {"event_name": "str"}}.get(task["operation"], {})
+            context = contextual_output_fields(
+                task, delivery_policy, terminal=task["macro_id"] == plan["terminal_macro_id"],
+            )
             task["output_schema"].update(context)
             task["input_contract"] = {p: copy.deepcopy(outputs[p]) for p in task["depends_on"]}
             outputs[task["macro_id"]] = task["output_schema"]
