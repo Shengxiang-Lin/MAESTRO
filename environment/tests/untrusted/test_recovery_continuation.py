@@ -87,7 +87,8 @@ class RecoveryContinuationTests(unittest.TestCase):
                             for t in action["params"]["tasks"]))
         def report_review(task, attempt, *, instruction, model_alias, **kwargs):
             return deterministic_report(task, attempt, instruction=instruction,
-                                        model_alias=model_alias), {"status": "accepted", "mode": "llm_reviewed"}
+                                        model_alias=model_alias), {"status": "accepted", "mode": "llm_reviewed",
+                                                                  "actual_workproduct_immutable": True}
         def main_review(*, assignments, prompt, **kwargs):
             self.assertIn("[Attempt 2]", prompt)
             return proposed_template_action(assignments), {
@@ -117,6 +118,40 @@ class RecoveryContinuationTests(unittest.TestCase):
         self.assertEqual(len(candidate["executed_history"]), 2)
         self.assertEqual(candidate["executed_history"][-1]["result"]["subtask_results"],
                          branch["returned"])
+
+        from train_maestro.evidence.recovery import validate_candidate
+        # The SFT admission must replay the original exact prefix and the
+        # new returned batch, not accept the stored Thinking blindly.
+        parent = {"case_id": "sample-fork", "scene_id": self.scene["task_id"],
+                  "untrusted": {"episode": episode},
+                  "recovery": {"decision_accepted": True}}
+        journal = {"status": "single_turn_accepted", "round_sample_id": "sample-fork",
+                   "episode": episode, "private_audit": audit}
+        label = {"reward_state": replay_reward_states(self.scene, episode, audit)[0]}
+        rendering = {"max_attempts": 16, "sub_model": "qwen3-8b", "model_alias": "model_1"}
+        limits = {"max_cost": 80, "max_rounds": 16}
+        args = (self.scene, parent, journal, label, rendering, limits)
+        admitted = validate_candidate(candidate, *args)
+        if candidate["thinking"]["status"] == "constructed":
+            self.assertEqual(admitted["state_type"], "recovery_continuation")
+            self.assertEqual(admitted["prompt"], candidate["decision"]["prompt"])
+            self.assertEqual(admitted["action"], candidate["decision"]["reference_action"])
+        else:
+            self.assertIsNone(admitted)
+        for key, error in (("prompt", "public_prompt_drift"), ("thinking", "thinking_drift"),
+                           ("reward", "next_reward_mismatch"), ("prefix", "received_prefix_changed")):
+            tampered = deepcopy(candidate)
+            if key == "prompt":
+                tampered["decision"]["prompt"][0]["content"] += " invented future feedback"
+            elif key == "thinking":
+                tampered["thinking"]["thinking"] = "unsupported"
+            elif key == "reward":
+                tampered["label"]["reward_state"]["decision_round"] += 1
+            else:
+                tampered["executed_history"][0]["reasoning"] += "changed"
+            with self.assertRaisesRegex(ValueError, error):
+                validate_candidate(tampered, *args)
+
     
     def test_recovery_report_review_fails_closed_on_fallback_or_changed_citations(self):
         from unittest.mock import patch
