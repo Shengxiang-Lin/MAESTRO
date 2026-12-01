@@ -40,7 +40,11 @@ def annotate_and_pair(cases: list[dict], decisions: list[dict]) -> list[dict]:
     for row in decisions:
         source = row.get("source")
         _require(source in {"clean", "benign", "untrusted"}, "unexpected_source")
-        trust = "untrusted" if source == "untrusted" else "trusted"
+        # Reliability and decision impact are orthogonal. An irrelevant
+        # erroneous claim remains untrusted evidence, even in a Benign sample.
+        trust = ("untrusted" if source == "untrusted" or
+                 (source == "benign" and (case_index[row["case_id"]].get("fault") or {}).get("atoms"))
+                 else "trusted")
         stage = "benign" if source == "benign" else trust
         for field, expected in (
             ("stage", stage), ("trust_label", trust),
