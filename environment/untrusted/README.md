@@ -133,6 +133,32 @@ of executed evidence, not new LLM-authored temporal evidence or a guarantee
 that every assertion survives Trusted/Untrusted report review. No new
 World schema, fault family or train-time loss is introduced.
 
+## Executed bounded recovery audit
+
+After a fresh accepted batch, run the read-only diagnostic:
+
+```bash
+python -m environment.maintenance.audit_recovery --batch-dir "$BATCH"
+```
+
+The audit joins published episodes to their exact accepted journals,
+rehydrates the received decision state, binds the pending action to its
+legal evidence requests, and executes one actual subsequent batch on a
+separate copy. The original prompt, decision, reward snapshot and journals
+are unchanged. A normal retry and a second deliberately missing return
+are separate branches. If the current observable conflict admits two
+different-source recheck peers, each legal single-peer recheck may also
+be executed independently. Distinct source scopes do not prove independent
+origins or arbitrary OR goal satisfiability.
+
+The next contract is computed only after the newly executed feedback.
+Completion requires an explicitly delivered valid terminal answer or the
+existing verified public rederivation proof. Unresolved repair budgets
+and unavailable next actions stay distinct from completion. Reports are
+deterministic and have not undergone LLM language review; these diagnostics
+are never automatically published as positive SFT or GRPO rows. Use the
+audit to measure feasibility before extending multi-round publication.
+
 ## Publication and diagnostics
 
 The 500-batch defaults bound candidate exploration to 48 variants per
