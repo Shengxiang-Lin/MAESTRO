@@ -1,0 +1,24 @@
+name: One-shot semantic layout migration
+on:
+  push:
+    branches: [environment/phase-layout]
+    paths: ["environment/_semantic_layout_migration.py"]
+permissions:
+  contents: write
+jobs:
+  migrate:
+    if: github.repository == 'Shengxiang-Lin/MAESTRO' && github.ref == 'refs/heads/environment/phase-layout'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - run: python environment/_semantic_layout_migration.py
+      - name: Commit semantic naming on the migration branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Align canonical and goal-impact bank paths, runner names, public flags and test packages"
+          git push origin HEAD:refs/heads/environment/phase-layout
