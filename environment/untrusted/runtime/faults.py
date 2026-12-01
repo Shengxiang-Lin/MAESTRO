@@ -627,7 +627,9 @@ def run_attempt(
                                 and len(correct.rows) <= 1):
             raise FaultUnsupported("no_partial_deliverable_available")
         if len(correct.columns) > 1:
-            field = correct.columns[-1]
+            if fault.variant_index >= len(correct.columns):
+                raise FaultUnsupported("field_omission_variant_out_of_range")
+            field = correct.columns[-1 - fault.variant_index]
             rows = tuple({
                 "values": {**row["values"], field: None},
                 "support": tuple(row["support"]),
