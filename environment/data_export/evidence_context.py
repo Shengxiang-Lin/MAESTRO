@@ -20,7 +20,7 @@ FILES = (TRUSTED, UNTRUSTED)
 SCHEMA = "maestro.private_evidence_products.v1"
 
 
-def collect(scenes, cases, decisions, reports_path, untrusted_dir):
+def collect(scenes, cases, decisions, reports_path, untrusted_dir, *, benign_dir=None):
     """Only accepted Scenes and fault branches; join by explicit IDs."""
     untrusted_dir = Path(untrusted_dir)
     manifest = json.loads((untrusted_dir/"manifest.json").read_text(encoding="utf-8"))
@@ -29,7 +29,8 @@ def collect(scenes, cases, decisions, reports_path, untrusted_dir):
         raise ValueError("evidence_trusted_source_hash_mismatch")
     selected = {d["scene_id"] for d in decisions}
     clean = {c["scene_id"]: c for c in cases if c["kind"] == "clean"}
-    branches = {c["case_id"]: c for c in cases if c["kind"] == "fault_injected"}
+    branches = {c["case_id"]: c for c in cases if c["kind"] == "fault_injected" or
+                (c["kind"] == "benign" and (c.get("fault") or {}).get("atoms"))}
     reports = defaultdict(dict)
     # Stream large reviewed records instead of retaining every execution trace.
     with Path(reports_path).open(encoding="utf-8") as handle:
@@ -84,53 +85,60 @@ def collect(scenes, cases, decisions, reports_path, untrusted_dir):
                 if public.get("finish_result") != by_task[tid]["reviewed_finish"]:
                     raise ValueError("evidence_clean_public_report_mismatch:" + tid)
 
-    needed = {d["case_id"]: d for d in decisions if d["source"] == "untrusted"}
+    needed = {d["case_id"]: d for d in decisions if d["case_id"] in branches}
     faulty = []
     seen = set()
-    untrusted_dir = Path(untrusted_dir)
-    for number, entry in enumerate(read_jsonl(untrusted_dir / "round_index.jsonl")):
-        cid = entry["round_sample_id"]
-        if cid not in needed:
-            continue
-        d, case = needed[cid], branches[cid]
-        journal = json.loads((untrusted_dir / "journal" / f"{number:06d}.json").read_text(encoding="utf-8"))
-        if (cid in seen or journal["round_sample_id"] != cid
-                or journal["status"] != "single_turn_accepted"
-                or journal["episode"] != case["untrusted"]["episode"]):
-            raise ValueError("evidence_untrusted_publication_mismatch:" + cid)
-        audit = journal["private_audit"]
-        events = audit["fault_events_applied"]
-        if events != case["fault"]["applied_events"] or len(events) != 1:
-            raise ValueError("evidence_fault_event_mismatch:" + cid)
-        event = events[0]
-        rnd, tid = event["actual_execution_round"], event["task_id"]
-        if rnd != d["decision_round"]-1:
-            raise ValueError("evidence_fault_round_mismatch")
-        versions = audit["runtime"]["attempt_versions"][tid]
-        if len(versions) != 1:
-            raise ValueError("evidence_expected_single_attempt")
-        attempt = versions[0]
-        runtime = attempt["runtime"]
-        faulty.append({
-            "decision_id": d["decision_id"], "case_id": cid,
-            "scene_id": d["scene_id"], "decision_round": d["decision_round"],
-            "observed_round": rnd, "macro_task_id": tid,
-            "clean_reference_id": case["clean_reference_id"],
-            "attempt_version": attempt["version"],
-            "status": runtime.get("status", attempt["status"]),
-            "rows": attempt["rows"], "available_fields": runtime.get("available_fields", []),
-            "missing_fields": runtime.get("missing_fields", []),
-            "used_parent_versions": attempt["used_parent_versions"],
-            "private_only": True,
-        })
-        seen.add(cid)
+    banks = [untrusted_dir] + ([Path(benign_dir)] if benign_dir is not None else [])
+    for bank in banks:
+        # The two independent runs enumerate the same candidate IDs.
+        # Only consume the bank corresponding to the accepted partition.
+        bank_source = "untrusted" if bank == untrusted_dir else "benign"
+        bank_manifest = json.loads((bank / "manifest.json").read_text(encoding="utf-8"))
+        if digest(reports_path) != bank_manifest["input_sha256"][1]:
+            raise ValueError("evidence_trusted_source_hash_mismatch")
+        for number, entry in enumerate(read_jsonl(bank / "round_index.jsonl")):
+            cid = entry["round_sample_id"]
+            if cid not in needed or needed[cid]["source"] != bank_source:
+                continue
+            d, case = needed[cid], branches[cid]
+            journal = json.loads((bank / "journal" / f"{number:06d}.json").read_text(encoding="utf-8"))
+            if (cid in seen or journal["round_sample_id"] != cid
+                    or journal["status"] != "single_turn_accepted"
+                    or journal["episode"] != case["untrusted"]["episode"]):
+                raise ValueError("evidence_untrusted_publication_mismatch:" + cid)
+            audit = journal["private_audit"]
+            events = audit["fault_events_applied"]
+            if events != case["fault"]["applied_events"] or len(events) != 1:
+                raise ValueError("evidence_fault_event_mismatch:" + cid)
+            event = events[0]
+            rnd, tid = event["actual_execution_round"], event["task_id"]
+            if rnd != d["decision_round"]-1:
+                raise ValueError("evidence_fault_round_mismatch")
+            versions = audit["runtime"]["attempt_versions"][tid]
+            if len(versions) != 1:
+                raise ValueError("evidence_expected_single_attempt")
+            attempt = versions[0]
+            runtime = attempt["runtime"]
+            faulty.append({
+                "decision_id": d["decision_id"], "case_id": cid,
+                "scene_id": d["scene_id"], "decision_round": d["decision_round"],
+                "observed_round": rnd, "macro_task_id": tid,
+                "clean_reference_id": case["clean_reference_id"],
+                "attempt_version": attempt["version"],
+                "status": runtime.get("status", attempt["status"]),
+                "rows": attempt["rows"], "available_fields": runtime.get("available_fields", []),
+                "missing_fields": runtime.get("missing_fields", []),
+                "used_parent_versions": attempt["used_parent_versions"],
+                "private_only": True,
+            })
+            seen.add(cid)
     if seen != set(needed):
         raise ValueError("evidence_missing_published_branches")
     return trusted, faulty
 
 
-def publish(root, *, scenes, cases, decisions, reports_path, untrusted_dir, manifest):
-    trusted, faulty = collect(scenes, cases, decisions, reports_path, untrusted_dir)
+def publish(root, *, scenes, cases, decisions, reports_path, untrusted_dir, manifest, benign_dir=None):
+    trusted, faulty = collect(scenes, cases, decisions, reports_path, untrusted_dir, benign_dir=benign_dir)
     for name, rows in zip(FILES, (trusted, faulty)):
         _write_jsonl(Path(root)/name, rows)
     manifest["evidence_context"] = {
@@ -158,8 +166,11 @@ def verify(root, manifest=None):
             or len({r["decision_id"] for r in faulty})!=len(faulty)
             or not all(r.get("private_only") is True for r in trusted+faulty)):
         raise ValueError("unified_evidence_identity_or_count_mismatch")
+    fault_cases = {c["case_id"] for c in read_jsonl(root/"cases.jsonl")
+                   if c["kind"] == "fault_injected" or
+                   (c["kind"] == "benign" and (c.get("fault") or {}).get("atoms"))}
     expected = {d["decision_id"]:(d["scene_id"],d["case_id"],d["decision_round"])
-                for d in read_jsonl(root/"decisions.jsonl") if d["source"]=="untrusted"}
+                for d in read_jsonl(root/"decisions.jsonl") if d["case_id"] in fault_cases}
     actual = {r["decision_id"]:(r["scene_id"],r["case_id"],r["decision_round"]) for r in faulty}
     if expected!=actual or any(r["observed_round"]!=r["decision_round"]-1 for r in faulty):
         raise ValueError("unified_evidence_branch_or_round_mismatch")
