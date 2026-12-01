@@ -2,7 +2,7 @@
 import unittest
 from types import SimpleNamespace
 
-from environment.generate_question.execution.field_scope import field_scope, repair_scope
+from environment.task_construction.execution.field_scope import field_scope, repair_scope
 from environment.decision_supervision import task_progress
 
 

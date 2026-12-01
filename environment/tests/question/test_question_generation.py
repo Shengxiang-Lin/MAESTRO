@@ -6,7 +6,7 @@ import copy
 import json
 import unittest
 
-from environment.generate_question.planning.goal_plan import (
+from environment.task_construction.planning.goal_plan import (
     OUTPUT_KINDS, _build_operation_dag, build_measurements,
     evaluate_goal_value, goal_question, operation_subgraph_leq,
     sample_output, validate_operation_graph,
@@ -14,7 +14,7 @@ from environment.generate_question.planning.goal_plan import (
 
 
 def fixture():
-    from environment.generate_question.grounding.yago import Edge, KnowledgeGraph
+    from environment.task_construction.grounding.yago import Edge, KnowledgeGraph
     prefix = "http://schema.org/"
     return KnowledgeGraph(edges=[
         Edge("https://example.org/person", prefix+"birthPlace",
@@ -33,7 +33,7 @@ class Stage1GeneratorTests(unittest.TestCase):
         import tempfile
         import zipfile
         from pathlib import Path
-        from environment.generate_question.grounding.yago import load_yago
+        from environment.task_construction.grounding.yago import load_yago
 
         turtle = (
             "@prefix ex: <http://example.org/> .\n"
@@ -82,8 +82,8 @@ class Stage1GeneratorTests(unittest.TestCase):
         self.assertFalse(failures, failures)
 
     def test_single_supported_config_and_output_first_partial_order(self):
-        from environment.config import DEFAULT_CONFIG, args_from_config, load_config
-        self.assertEqual(DEFAULT_CONFIG.name, "questions.yaml")
+        from environment.task_construction.config import DEFAULT_CONFIG, args_from_config, load_config
+        self.assertEqual(DEFAULT_CONFIG.name, "task_construction.yaml")
         config = load_config(DEFAULT_CONFIG)
         args = args_from_config(config)
         self.assertEqual(args.macro_task_range, (5, 12))
@@ -129,7 +129,7 @@ class Stage1GeneratorTests(unittest.TestCase):
         self.assertFalse(operation_subgraph_leq(larger, smaller))
 
     def test_multifield_semantic_coherence(self):
-        from environment.generate_question.planning.goal_plan import (
+        from environment.task_construction.planning.goal_plan import (
             PAIRED_NEEDS, sample_output,
         )
         kinds = set()
@@ -148,7 +148,7 @@ class Stage1GeneratorTests(unittest.TestCase):
         self.assertEqual(kinds, set(OUTPUT_KINDS))
 
     def test_question_registry_legacy_override_and_missing_model(self):
-        from environment.config import DEFAULT_CONFIG, args_from_config, load_config
+        from environment.task_construction.config import DEFAULT_CONFIG, args_from_config, load_config
         values = load_config(DEFAULT_CONFIG)
         old = copy.deepcopy(values)
         old["question"].pop("registry")
@@ -187,7 +187,7 @@ class Stage1GeneratorTests(unittest.TestCase):
         self.assertEqual(registry_args.question_author_top_p, 0.9)
 
     def test_retired_config_keys_are_rejected(self):
-        from environment.config import load_config, DEFAULT_CONFIG
+        from environment.task_construction.config import load_config, DEFAULT_CONFIG
         from pathlib import Path
         from tempfile import TemporaryDirectory
         import yaml
@@ -210,9 +210,9 @@ class Stage1GeneratorTests(unittest.TestCase):
     def test_canonical_cli_construction_with_real_rdf_fixture(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
-        from environment.config import DEFAULT_CONFIG, load_config, args_from_config
-        from environment.generate_question.stages import construct_scenes
-        from environment.generate_question.authoring.question import reference_question
+        from environment.task_construction.config import DEFAULT_CONFIG, load_config, args_from_config
+        from environment.task_construction.stages import construct_scenes
+        from environment.task_construction.authoring.question import reference_question
         with TemporaryDirectory() as temp:
             root = Path(temp)
             rdf = root / "yago-4.6-facts.ttl"
@@ -242,7 +242,7 @@ class Stage1GeneratorTests(unittest.TestCase):
                 for line in (root / "generated" / "scenes.jsonl").read_text().splitlines()
             ]
             self.assertEqual(len(rows), 3)
-            from environment.generate_question.auditing.report import quality_report, production_report
+            from environment.task_construction.auditing.report import quality_report, production_report
             full_quality = quality_report(rows, no_progress=True)
             self.assertNotIn("macro_first_v2", full_quality)
             self.assertNotIn("evidence_graph", full_quality)
@@ -318,11 +318,11 @@ class Stage1GeneratorTests(unittest.TestCase):
 
     def test_twelve_macro_task_scene_passes_final_quality_audit(self):
         """Regression: final quality gate must match the planner's 12 cap."""
-        from environment.generate_question.planning.goal_plan import MAX_MACRO_TASKS
-        from environment.generate_question.auditing.quality import (
+        from environment.task_construction.planning.goal_plan import MAX_MACRO_TASKS
+        from environment.task_construction.auditing.quality import (
             audit_scene, compile_and_validate,
         )
-        from environment.generate_question.authoring.question import reference_question
+        from environment.task_construction.authoring.question import reference_question
         from environment.tests.question_fixtures import current_scene
 
         self.assertEqual(MAX_MACRO_TASKS, 12)
@@ -337,13 +337,13 @@ class Stage1GeneratorTests(unittest.TestCase):
                          MAX_MACRO_TASKS)
 
     def test_world_gold_replay_necessity_and_subagent(self):
-        from environment.generate_question.planning.task_plan import make_spec, validate_spec
-        from environment.generate_question.authoring.question import reference_question, guard_question
-        from environment.generate_question.auditing.quality import (
+        from environment.task_construction.planning.task_plan import make_spec, validate_spec
+        from environment.task_construction.authoring.question import reference_question, guard_question
+        from environment.task_construction.auditing.quality import (
             compile_and_validate, validate_replay,
         )
-        from environment.trusted.subagent.realize import realize_scene
-        from environment.generate_question.pipeline import quality_report
+        from environment.trajectory_synthesis.subagent.realize import realize_scene
+        from environment.task_construction.pipeline import quality_report
 
         selected = {}
         for ordinal in range(180):
@@ -390,10 +390,10 @@ class Stage1GeneratorTests(unittest.TestCase):
             "task_plan_keyed_source_contract_mismatches"], 0)
 
     def test_context_and_modality_annotations_are_value_faithful(self):
-        from environment.generate_question.planning.task_plan import make_spec
-        from environment.generate_question.auditing.quality import compile_and_validate
-        from environment.generate_question.authoring.question import reference_question
-        from environment.generate_question.auditing.quality_metrics import (
+        from environment.task_construction.planning.task_plan import make_spec
+        from environment.task_construction.auditing.quality import compile_and_validate
+        from environment.task_construction.authoring.question import reference_question
+        from environment.task_construction.auditing.quality_metrics import (
             audit_scene_grounding,
         )
         for ordinal in range(8):
@@ -411,12 +411,12 @@ class Stage1GeneratorTests(unittest.TestCase):
             )
 
     def test_source_first_media_dispatch_and_target_bound_synthesis(self):
-        from environment.generate_question.planning.task_plan import make_spec
-        from environment.generate_question.execution.task_plan_runtime import compile_macro_solvers
-        from environment.generate_question.auditing.quality import (
+        from environment.task_construction.planning.task_plan import make_spec
+        from environment.task_construction.execution.task_plan_runtime import compile_macro_solvers
+        from environment.task_construction.auditing.quality import (
             compile_and_validate, validate_replay,
         )
-        from environment.generate_question.authoring.question import reference_question
+        from environment.task_construction.authoring.question import reference_question
         observed_media_first = 0
         verification = 0
         for ordinal in range(40):
@@ -451,7 +451,7 @@ class Stage1GeneratorTests(unittest.TestCase):
         self.assertGreater(verification, 0)
 
     def test_partial_order_freedom_is_not_graph_signature_count(self):
-        from environment.generate_question.auditing.quality_metrics import (
+        from environment.task_construction.auditing.quality_metrics import (
             audit_decision_opportunities,
         )
         # A and B are genuinely independent, C needs both.
@@ -472,9 +472,9 @@ class Stage1GeneratorTests(unittest.TestCase):
         self.assertFalse(stats["conditional_feedback_dispatch"])
 
     def test_media_evidence_has_executable_source_affordances(self):
-        from environment.generate_question.planning.task_plan import make_spec
-        from environment.generate_question.execution.task_plan_runtime import compile_macro_solvers
-        from environment.generate_question.auditing.quality_metrics import (
+        from environment.task_construction.planning.task_plan import make_spec
+        from environment.task_construction.execution.task_plan_runtime import compile_macro_solvers
+        from environment.task_construction.auditing.quality_metrics import (
             audit_decision_opportunities,
         )
         seen = set()
@@ -510,8 +510,8 @@ class Stage1GeneratorTests(unittest.TestCase):
         self.assertIn("event", seen)
 
     def test_critic_receives_final_goal_and_exact_fields(self):
-        from environment.generate_question.planning.task_plan import make_spec
-        from environment.generate_question.authoring.question import naturalize_one
+        from environment.task_construction.planning.task_plan import make_spec
+        from environment.task_construction.authoring.question import naturalize_one
 
         class Author:
             def __init__(self, question):

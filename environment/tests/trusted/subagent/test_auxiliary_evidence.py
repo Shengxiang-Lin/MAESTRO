@@ -1,10 +1,10 @@
 import unittest
 from copy import deepcopy
 
-from environment.trusted.subagent.auxiliary_evidence import (
+from environment.trajectory_synthesis.subagent.auxiliary_evidence import (
     analyze_record_context, render_context_claim, visible_context_claims, validate_published_context,
 )
-from environment.untrusted.inspection.visible_claim_extraction import extract_visible_claims
+from environment.evidence_intervention.inspection.visible_claim_extraction import extract_visible_claims
 
 
 class AuxiliaryEvidenceTests(unittest.TestCase):
@@ -74,7 +74,7 @@ class AuxiliaryEvidenceTests(unittest.TestCase):
         from environment.__main__ import main
         from environment.persistence import write_jsonl_atomic, file_digest
         from environment.tests.question_fixtures import current_scene
-        from environment.trusted.subagent.realize import realize_scene
+        from environment.trajectory_synthesis.subagent.realize import realize_scene
         scene = current_scene(0)
         before = deepcopy(scene)
         teacher = realize_scene(scene)["macro_tasks"]

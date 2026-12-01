@@ -46,8 +46,8 @@ class BatchRunnerTests(unittest.TestCase):
                 ["-m", "environment.maintenance.validate_batch"],
             ])
             self.assertEqual([call[2] for call in calls[:4]],
-                             ["generate-questions", "generate-trusted",
-                              "generate-benign", "generate-untrusted-turns"])
+                             ["construct-tasks", "synthesize-trajectories",
+                              "intervene-preserving", "intervene-disrupting"])
             self.assertEqual(calls[0][calls[0].index("--target") + 1], "50")
             self.assertEqual(calls[2][calls[2].index("--target") + 1], "50")
             self.assertEqual(calls[2][calls[2].index("--canonical-dir") + 1], str(batch / "trusted"))

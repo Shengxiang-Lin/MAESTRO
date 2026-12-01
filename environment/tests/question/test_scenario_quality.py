@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import unittest
 
-from environment.generate_question.authoring.scenario_contracts import repair_scenario_fields
-from environment.generate_question.authoring.scenario import _narrative_issues
+from environment.task_construction.authoring.scenario_contracts import repair_scenario_fields
+from environment.task_construction.authoring.scenario import _narrative_issues
 
 
 class ScenarioFieldRepairTests(unittest.TestCase):
@@ -49,7 +49,7 @@ class ScenarioFieldRepairTests(unittest.TestCase):
 
 class TopicQualityTests(unittest.TestCase):
     def test_reject_placeholder_not_real_topic(self):
-        from environment.generate_question.authoring.scenario_contracts import topic_seed_issues
+        from environment.task_construction.authoring.scenario_contracts import topic_seed_issues
         self.assertIn(
             "topic_generated_placeholder",
             topic_seed_issues({

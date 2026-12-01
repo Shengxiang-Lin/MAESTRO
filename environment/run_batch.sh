@@ -22,14 +22,14 @@ fi
 mkdir -p "$(dirname "$BATCH")"
 mkdir "$BATCH"
 printf '[Environment] Batch=%s | Question candidates=%s | Benign decision target=%s | Untrusted target=%s\n' "$BATCH" "$QUESTIONS" "$BENIGN" "$TARGET"
-python -m environment generate-questions \
+python -m environment construct-tasks \
   --target "$QUESTIONS" --output-dir "$BATCH/question"
-python -m environment generate-trusted \
+python -m environment synthesize-trajectories \
   --scenes "$BATCH/question/questions/scenes.jsonl" \
   --max-scenes "$QUESTIONS" --output-dir "$BATCH/trusted"
-python -m environment generate-benign \
+python -m environment intervene-preserving \
   --canonical-dir "$BATCH/trusted" --target "$BENIGN" --output-dir "$BATCH/benign"
-python -m environment generate-untrusted-turns \
+python -m environment intervene-disrupting \
   --scenes "$BATCH/trusted/main/accepted_scenes.jsonl" \
   --reports "$BATCH/trusted/subagent/subtasks.jsonl" \
   --clean-episodes "$BATCH/trusted/main/episodes.jsonl" \

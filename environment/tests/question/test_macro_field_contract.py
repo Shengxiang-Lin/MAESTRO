@@ -2,7 +2,7 @@
 import unittest
 from copy import deepcopy
 
-from environment.generate_question.execution.field_contract import macro_field_contract, contextual_field_role
+from environment.task_construction.execution.field_contract import macro_field_contract, contextual_field_role
 from environment.typed_evidence import materialize_values
 
 

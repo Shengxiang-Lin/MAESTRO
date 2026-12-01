@@ -2,9 +2,9 @@
 import unittest, json
 from copy import deepcopy
 from urllib.error import HTTPError
-from environment.trusted.main.action_author import _trusted_main_compile_task_prose, _trusted_main_task_prose_issues, _TRUSTED_MAIN_IDENTIFIER, proposed_template_action, author_delegate_action
-from environment.trusted.main.task_contract import complete_main_request, critic_repair_guidance, public_identifier_join
-from environment.trusted.main.reasoning_fidelity import check_reasoning_fidelity
+from environment.trajectory_synthesis.main.action_author import _trusted_main_compile_task_prose, _trusted_main_task_prose_issues, _TRUSTED_MAIN_IDENTIFIER, proposed_template_action, author_delegate_action
+from environment.trajectory_synthesis.main.task_contract import complete_main_request, critic_repair_guidance, public_identifier_join
+from environment.trajectory_synthesis.main.reasoning_fidelity import check_reasoning_fidelity
 
 def assignment():
     return {'target_instruction': 'Inspect metric_a (Photographed measurement record). Read available records and return entity_final and date_a with supporting observations.', 'context': '', 'source_ids': ['metric_a'], 'output_fields': ['entity_final', 'date_a'], 'needs_upstream': False, 'model': 'model_1', 'tools': [], 'public_source_descriptions': [{'source_id': 'metric_a', 'title': 'Photographed measurement record'}], 'semantic_contract': {'filters': [], 'steps': []}}
@@ -159,7 +159,7 @@ class MainRegression(unittest.TestCase):
                 return {'verdict': 'fail', 'grounded': False, 'assignment_fidelity': False, 'reason': 'The intersection shares two identifiers.', 'issues': []}
         contract = {'public': {'observed_identifier_set_relations': []}, 'private_limits': {}}
         from unittest.mock import patch
-        with patch('environment.trusted.main.reasoning_fidelity.check_reasoning_fidelity', return_value=[]):
+        with patch('environment.trajectory_synthesis.main.reasoning_fidelity.check_reasoning_fidelity', return_value=[]):
             action, meta = author_delegate_action(assignments=[a], prompt=PROMPT, author=A(), critic=C(), max_revisions=0, freeze_assignment_prose=True, trusted_reasoning_only=True, naturalize_assignment_prose=True, round_evidence_contract=contract)
         self.assertIsNone(action)
         self.assertEqual(len(calls), 2)

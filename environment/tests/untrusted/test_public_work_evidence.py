@@ -4,19 +4,19 @@ from __future__ import annotations
 from copy import deepcopy
 import unittest
 
-from environment.generate_question.execution.program_ir import Relation
-from environment.untrusted.reporting.work_evidence import (
+from environment.task_construction.execution.program_ir import Relation
+from environment.evidence_intervention.reporting.work_evidence import (
     observed_work_checks, public_work_clauses, visible_work_discrepancy,
 )
-from environment.untrusted.reporting.author import (
+from environment.evidence_intervention.reporting.author import (
     naturalize_report,
 )
-from environment.untrusted.runtime.faults import Fault, FaultUnsupported
-from environment.untrusted.runtime.atomic_faults import (
+from environment.evidence_intervention.runtime.faults import Fault, FaultUnsupported
+from environment.evidence_intervention.runtime.atomic_faults import (
     AtomicFault, probe_atoms,
 )
-from environment.untrusted.trajectory_builder import build_faulted_decision
-from environment.untrusted.state_machine import (
+from environment.evidence_intervention.trajectory_builder import build_faulted_decision
+from environment.evidence_intervention.state_machine import (
     ExecutionState, deterministic_report,
 )
 from environment.tests.untrusted_fixtures import source_pair_scene

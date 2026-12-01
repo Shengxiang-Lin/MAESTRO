@@ -11,8 +11,8 @@ from pathlib import Path
 
 from .source_io import digest, read_jsonl
 from .private_context import _write_jsonl
-from environment.trusted.main.trajectory_builder import clean_reference_identity
-from environment.trusted.subagent.public_surface import reviewed_public_view
+from environment.trajectory_synthesis.main.trajectory_builder import clean_reference_identity
+from environment.trajectory_synthesis.subagent.public_surface import reviewed_public_view
 
 TRUSTED = "private/trusted_evidence.jsonl"
 UNTRUSTED = "private/untrusted_evidence.jsonl"

@@ -11,8 +11,8 @@ from unittest.mock import patch
 import yaml
 
 from environment.authoring.clients import review_clients
-from environment.trusted.config import DEFAULT_CONFIG, load_config
-from environment.trusted.generate import generate_from_config, generate_trusted
+from environment.trajectory_synthesis.config import DEFAULT_CONFIG, load_config
+from environment.trajectory_synthesis.generate import generate_from_config, generate_trusted
 
 
 class UnifiedTrustedStageTests(unittest.TestCase):
@@ -24,7 +24,7 @@ class UnifiedTrustedStageTests(unittest.TestCase):
 
     def test_single_config_and_separate_context_model_budgets(self):
         cfg = load_config()
-        self.assertEqual(DEFAULT_CONFIG.name, "trusted.yaml")
+        self.assertEqual(DEFAULT_CONFIG.name, "trajectory_synthesis.yaml")
         self.assertEqual(cfg["subagent_workers"], 16)
         self.assertEqual(cfg["main_workers"], 16)
         self.assertEqual(cfg["subagent_author_max_tokens"], 1100)
@@ -81,13 +81,13 @@ class UnifiedTrustedStageTests(unittest.TestCase):
                 return {"status": "done", "accepted_scenes": 1}
 
             with patch(
-                "environment.trusted.generate.generate_subagent_reports",
+                "environment.trajectory_synthesis.generate.generate_subagent_reports",
                 side_effect=report,
             ), patch(
-                "environment.trusted.generate.generate_turns",
+                "environment.trajectory_synthesis.generate.generate_turns",
                 side_effect=main,
             ), patch(
-                "environment.trusted.generate.publish_thinking",
+                "environment.trajectory_synthesis.generate.publish_thinking",
                 return_value={"constructed": 1},
             ) as thinking:
                 summary = generate_from_config(
@@ -111,10 +111,10 @@ class UnifiedTrustedStageTests(unittest.TestCase):
         with TemporaryDirectory() as temp:
             scenes, output = self._fixture(temp)
             with patch(
-                "environment.trusted.generate.generate_subagent_reports",
+                "environment.trajectory_synthesis.generate.generate_subagent_reports",
                 return_value={"status": "failed", "accepted_scenes": 0},
             ), patch(
-                "environment.trusted.generate.generate_turns"
+                "environment.trajectory_synthesis.generate.generate_turns"
             ) as main:
                 summary = generate_from_config(
                     scenes_path=scenes, output_dir=output,

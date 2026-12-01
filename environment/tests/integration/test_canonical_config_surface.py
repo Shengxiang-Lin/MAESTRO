@@ -8,15 +8,15 @@ import unittest
 import yaml
 
 from environment.__main__ import parser
-from environment.config import (
+from environment.task_construction.config import (
     load_config as load_questions, args_from_config,
     DEFAULT_CONFIG as QUESTIONS,
 )
-from environment.trusted.config import (
+from environment.trajectory_synthesis.config import (
     DEFAULT_CONFIG as TRUSTED, load_config as load_trusted,
 )
-from environment.benign.config import DEFAULT_CONFIG as BENIGN, load_config as load_benign
-from environment.untrusted.config import (
+from environment.evidence_intervention.goal_preserving import DEFAULT_CONFIG as BENIGN, load_config as load_benign
+from environment.evidence_intervention.config import (
     DEFAULT_CONFIG as UNTRUSTED, load_config as load_untrusted,
 )
 
@@ -81,11 +81,11 @@ class FixedConfigurationSurfaceTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 cli.parse_args([command])
         for command, flags in (
-            ("generate-questions", ("--no-progress", "--verbose-progress")),
+            ("construct-tasks", ("--no-progress", "--verbose-progress")),
             ("quality", ("--no-progress",)),
-            ("generate-trusted", ("--no-progress", "--overwrite",
+            ("synthesize-trajectories", ("--no-progress", "--overwrite",
                                   "--freeze-dispatch")),
-            ("generate-untrusted-turns", ("--no-progress", "--overwrite")),
+            ("intervene-disrupting", ("--no-progress", "--overwrite")),
         ):
             for flag in flags:
                 with self.subTest(command=command, flag=flag):

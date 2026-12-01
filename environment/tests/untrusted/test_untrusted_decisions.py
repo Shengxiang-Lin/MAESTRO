@@ -8,27 +8,27 @@ import json
 import unittest
 import yaml
 
-from environment.untrusted.runtime.faults import Fault
-from environment.untrusted.generate_turns import generate_turns
-from environment.untrusted.config import generate_from_config
-from environment.untrusted.trajectory_builder import build_faulted_decision
-from environment.untrusted.review_pipeline import (
+from environment.evidence_intervention.runtime.faults import Fault
+from environment.evidence_intervention.generate_turns import generate_turns
+from environment.evidence_intervention.config import generate_from_config
+from environment.evidence_intervention.trajectory_builder import build_faulted_decision
+from environment.evidence_intervention.review_pipeline import (
     author_branch_reports, author_branch_main,
 )
-from environment.untrusted.scenario.single_turn_selection import (
+from environment.evidence_intervention.scenario.single_turn_selection import (
     select_single_turn_candidates, coordination_pattern, evidence_relation,
 )
 from environment.tests.untrusted_fixtures import sample
-from environment.trusted.main.trajectory_builder import (
+from environment.trajectory_synthesis.main.trajectory_builder import (
     build_episode, clean_reference_identity, _strict_reports,
 )
-from environment.trusted.subagent.public_surface import reviewed_public_view
+from environment.trajectory_synthesis.subagent.public_surface import reviewed_public_view
 
 
 class SingleTurnBranchTests(unittest.TestCase):
     def test_independent_candidate_submission_is_bounded(self):
         from concurrent.futures import Future
-        from environment.untrusted.generate_turns import _run_bounded
+        from environment.evidence_intervention.generate_turns import _run_bounded
 
         submitted, completed = [], []
 
@@ -57,7 +57,7 @@ class SingleTurnBranchTests(unittest.TestCase):
 
     def test_bounded_candidate_failure_cancels_queued_work(self):
         from concurrent.futures import Future
-        from environment.untrusted.generate_turns import _run_bounded
+        from environment.evidence_intervention.generate_turns import _run_bounded
 
         futures = []
 
@@ -76,7 +76,7 @@ class SingleTurnBranchTests(unittest.TestCase):
         self.assertTrue(all(future.cancelled() for future in futures[1:]))
 
     def test_main_checkpoint_restoration_is_shared_and_isolated(self):
-        from environment.untrusted.review_pipeline import _restore_main_checkpoint
+        from environment.evidence_intervention.review_pipeline import _restore_main_checkpoint
 
         for kind, error in (("delegate", "dispatch"), ("complete", "completion")):
             with self.subTest(kind=kind):
@@ -209,7 +209,7 @@ class SingleTurnBranchTests(unittest.TestCase):
         )
 
     def test_trusted_scope_conflict_uses_public_explicit_binding(self):
-        from environment.untrusted.trusted_prefix import trusted_scope_conflict
+        from environment.evidence_intervention.trusted_prefix import trusted_scope_conflict
         assignment={"task_instruction":"Join with the previously returned project_id 'PRJ-81A5433087FF' using project_id = project_id."}
         report={"finish_result":{"summary":"Mapped this dossier to project PRJ-121970A2D243 via the event ledger."},
                 "trace_summary":"Identified a match linked to project PRJ-121970A2D243."}
@@ -223,14 +223,14 @@ class SingleTurnBranchTests(unittest.TestCase):
         # Build a genuine current Question scene with a scalar count goal,
         # then use the audited public ledger/assignment surface.
         from environment.tests.question_fixtures import current_scene
-        from environment.trusted.subagent.realize import realize_scene
-        from environment.untrusted.inspection.cardinality import cardinality_contract
-        from environment.untrusted.scenario.observable_scenarios import (
+        from environment.trajectory_synthesis.subagent.realize import realize_scene
+        from environment.evidence_intervention.inspection.cardinality import cardinality_contract
+        from environment.evidence_intervention.scenario.observable_scenarios import (
             feasible_fault_targets, classify_observable_scenario,
         )
-        from environment.untrusted.scenario.single_turn_selection import current_public_witness
-        from environment.untrusted.inspection.joint_evidence import joint_witness
-        from environment.untrusted.decision_reward_replay import replay_reward_states
+        from environment.evidence_intervention.scenario.single_turn_selection import current_public_witness
+        from environment.evidence_intervention.inspection.joint_evidence import joint_witness
+        from environment.evidence_intervention.decision_reward_replay import replay_reward_states
         for ordinal in range(120):
             scene = current_scene(ordinal)
             tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
@@ -414,7 +414,7 @@ class SingleTurnBranchTests(unittest.TestCase):
             clean.write_text(json.dumps(self.clean) + "\n", encoding="utf-8")
 
             canonical = (Path(__file__).resolve().parents[2] / "configs"
-                         / "untrusted.yaml")
+                         / "goal_disrupting.yaml")
             cfg = yaml.safe_load(canonical.read_text(encoding="utf-8"))
             cfg["input"].update({
                 "scenes": str(scenes),
@@ -522,7 +522,7 @@ class SingleTurnSelectionTests(unittest.TestCase):
         self.assertEqual(stats["capacity"]["structural_target_gap"], 1)
 
     def test_capacity_separates_round_limit_and_review_losses(self):
-        from environment.untrusted.scenario.single_turn_selection import capacity_report
+        from environment.evidence_intervention.scenario.single_turn_selection import capacity_report
         rows = [dict(candidate_index=i, candidate_rank=0, question_id="s",
                      feedback_round=2 if i < 3 else 3, realized_scenario="I1")
                 for i in range(5)]
@@ -560,7 +560,7 @@ class SingleTurnSelectionTests(unittest.TestCase):
         self.assertEqual(stats["recovered_cross_target_candidates"],{"I2->II1":1})
 
     def test_context_diagnostic_distinguishes_report_and_assignment_copies(self):
-        from environment.untrusted.scenario.single_turn_selection import joint_accessibility
+        from environment.evidence_intervention.scenario.single_turn_selection import joint_accessibility
         issues=[{"task_id":"A","issue_type":"II3","calculation_operands":[319,80]}]
         step={"action":"delegate_task","attempt":1,
               "params":{"tasks":[{"task_instruction":"Compute ratio","context":"319 and 80"}]},

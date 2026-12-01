@@ -6,13 +6,13 @@ from unittest.mock import patch
 
 from environment.tests.untrusted.test_joint_evidence import report, task
 from environment.tests.untrusted.test_untrusted_decisions import journal, trial
-from environment.untrusted.inspection.goal_assessment import (
+from environment.evidence_intervention.inspection.goal_assessment import (
     terminal_derivation, completion_template,
 )
-from environment.untrusted.inspection.joint_evidence import joint_witness
-from environment.untrusted.scenario.single_turn_selection import select_single_turn_candidates
-from environment.untrusted.rewards.decision_reward_state import capture_decision_state
-from environment.untrusted.decision_reward_replay import replay_reward_states
+from environment.evidence_intervention.inspection.joint_evidence import joint_witness
+from environment.evidence_intervention.scenario.single_turn_selection import select_single_turn_candidates
+from environment.evidence_intervention.rewards.decision_reward_state import capture_decision_state
+from environment.evidence_intervention.decision_reward_replay import replay_reward_states
 
 
 def fixture():
@@ -173,7 +173,7 @@ class GoalAssessmentTests(unittest.TestCase):
                    ]}
         audit = {"branch_round": 3, "decision_unit": "single_turn",
                  "decision_audit": [{"round": 3, "decision_kind": "complete", "task_ids": []}]}
-        module = "environment.untrusted.decision_reward_replay"
+        module = "environment.evidence_intervention.decision_reward_replay"
         with patch(module + ".ExecutionState", return_value=state), \
                 patch(module + "._rehydrate"), patch(module + ".source_catalog", return_value={}):
             witness = {}
@@ -191,8 +191,8 @@ class GoalAssessmentTests(unittest.TestCase):
 
 class FieldOmissionImpactTests(unittest.TestCase):
     def state(self, *, missing="description"):
-        from environment.untrusted.state_machine import ExecutionState, Attempt, deterministic_report
-        from environment.generate_question.execution.program_ir import Relation
+        from environment.evidence_intervention.state_machine import ExecutionState, Attempt, deterministic_report
+        from environment.task_construction.execution.program_ir import Relation
         parent = task("p", ["event_id", "description"])
         child = task("c", ["event_id"], ["p"], [
             {"id": "selected", "op": "project", "inputs": ["p_node"],
@@ -218,7 +218,7 @@ class FieldOmissionImpactTests(unittest.TestCase):
         return state
 
     def test_nonblocking_omission_remains_visible_and_ready(self):
-        from environment.untrusted.inspection.goal_assessment import field_omission_impact
+        from environment.evidence_intervention.inspection.goal_assessment import field_omission_impact
         state = self.state()
         before = deepcopy(state.public_reports)
         proof = field_omission_impact(state, "p")
@@ -234,8 +234,8 @@ class FieldOmissionImpactTests(unittest.TestCase):
         self.assertEqual(state.public_reports, before)
 
     def test_required_and_unproven_omissions_not_invariant(self):
-        from environment.untrusted.inspection.goal_assessment import field_omission_impact
-        from environment.untrusted.reporting.surface import COMPLETE_ROW_PARTIAL_FIELDS
+        from environment.evidence_intervention.inspection.goal_assessment import field_omission_impact
+        from environment.evidence_intervention.reporting.surface import COMPLETE_ROW_PARTIAL_FIELDS
         for case in ("required", "row_gap", "no_public_coverage", "sort_key",
                      "filter_key", "lookup_key", "rename", "unknown_operator",
                      "changed_public_value", "terminal", "conflict"):
@@ -264,8 +264,8 @@ class FieldOmissionImpactTests(unittest.TestCase):
                 self.assertIsNone(field_omission_impact(state, "p"))
 
     def test_fault_variants_omit_distinct_fields(self):
-        from environment.generate_question.execution.program_ir import Relation
-        from environment.untrusted.runtime.faults import Fault, FaultUnsupported, run_attempt
+        from environment.task_construction.execution.program_ir import Relation
+        from environment.evidence_intervention.runtime.faults import Fault, FaultUnsupported, run_attempt
         original = Relation(("event_id", "description"),
                             ({"values": {"event_id": "EVT-001", "description": "Concert"},
                               "support": ("src:F001",)},))

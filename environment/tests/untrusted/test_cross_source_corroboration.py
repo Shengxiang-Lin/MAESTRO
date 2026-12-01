@@ -5,15 +5,15 @@ from copy import deepcopy
 import unittest
 from unittest.mock import patch
 
-from environment.generate_question.planning.evidence_plan import (
+from environment.task_construction.planning.evidence_plan import (
     compose_evidence_plan,
 )
-from environment.generate_question.execution.program_ir import Relation
-from environment.untrusted.state_machine import (
+from environment.task_construction.execution.program_ir import Relation
+from environment.evidence_intervention.state_machine import (
     Attempt, ExecutionState,
 )
-from environment.untrusted.reporting.surface import render_records
-from environment.untrusted.scenario.observable_scenarios import (
+from environment.evidence_intervention.reporting.surface import render_records
+from environment.evidence_intervention.scenario.observable_scenarios import (
     classify_observable_scenario, comparable_incoming_tasks,
 )
 from environment.tests.untrusted_fixtures import sample
@@ -22,7 +22,7 @@ from environment.tests.untrusted_fixtures import sample
 class CorroborationPlanTests(unittest.TestCase):
     def test_shared_upstream_scope_does_not_hide_sibling_cross_check(self):
         from environment.tests.question_fixtures import current_scene
-        from environment.untrusted.inspection.evidence_affordances import (
+        from environment.evidence_intervention.inspection.evidence_affordances import (
             analyze_scene_evidence_affordances,
         )
         test_scene = current_scene(1, "hard")
@@ -57,7 +57,7 @@ class CorroborationPlanTests(unittest.TestCase):
             "sampling_attempts": 1,
         }
         with patch(
-            "environment.generate_question.planning.evidence_plan."
+            "environment.task_construction.planning.evidence_plan."
             "_plan_information_needs", return_value=needs,
         ):
             plan = compose_evidence_plan(
@@ -192,7 +192,7 @@ class PublicCorroborationTests(unittest.TestCase):
         self.assertEqual(success["next_main_turns"], 1)
 
     def test_route_fabrication_enumerates_all_rows_and_keeps_claim_key(self):
-        from environment.untrusted.runtime.faults import (
+        from environment.evidence_intervention.runtime.faults import (
             _report_fault_payload,
         )
         clean = Relation(("route_key", "entity_0"), (

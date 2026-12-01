@@ -1,12 +1,12 @@
 import unittest
 from copy import deepcopy
 
-from environment.untrusted.inspection.joint_evidence import (
+from environment.evidence_intervention.inspection.joint_evidence import (
     public_rows, joint_expected, joint_witness, result_only_surface,
 )
-from environment.untrusted.runtime.faults import run_attempt, Fault, Relation
-from environment.untrusted.state_machine import Attempt
-from environment.untrusted.reporting.joint_delivery import render_joint_delivery
+from environment.evidence_intervention.runtime.faults import run_attempt, Fault, Relation
+from environment.evidence_intervention.state_machine import Attempt
+from environment.evidence_intervention.reporting.joint_delivery import render_joint_delivery
 
 
 def report(result, instruction="", summary="The requested finding was returned."):
@@ -136,7 +136,7 @@ class PublicJointTests(unittest.TestCase):
         self.assertEqual(proof["expected"],[{"answer":{"difference":186,"higher_source":"first"}}])
         self.assertTrue(result_only_surface(reports["t"],proof))
         self.assertIsNone(joint_witness(t,tasks,reports))
-        from environment.untrusted.scenario.observable_scenarios import feasible_fault_targets
+        from environment.evidence_intervention.scenario.observable_scenarios import feasible_fault_targets
         waves=[["p","q","r"],["t"]]
         scene={"macro_graph":{"tasks":list(tasks.values()),"reference_waves":waves}}
         ep={"trajectory":[{"action":"delegate_task","attempt":i+1,
@@ -183,7 +183,7 @@ class PublicJointTests(unittest.TestCase):
         self.assertIsNone(joint_witness(t,tasks,reports))
 
     def test_audited_cardinality_scalar_and_structured_count(self):
-        from environment.untrusted.inspection.cardinality import closed_ledger, cardinality_contract
+        from environment.evidence_intervention.inspection.cardinality import closed_ledger, cardinality_contract
         # Two observed Stage-3 surfaces: Mycology and Lakehurst ledger.
         ledger_text=("Nine observation records match the entity 'Mycology': OBS-3B36E7E11AED (2021), "
             "OBS-B64B1D27DB9A (2023), OBS-C0A3DA5DD040 (2022), OBS-96A34D881831 (2025), "
@@ -343,7 +343,7 @@ class PublicJointTests(unittest.TestCase):
         full["finish_result"]["summary"]="For Northbridge Region, 319 divided by 80 gives 3.99."
         self.assertFalse(result_only_surface(full,proof))
         # Real candidate preflight must admit the actual frozen history.
-        from environment.untrusted.scenario.observable_scenarios import feasible_fault_targets
+        from environment.evidence_intervention.scenario.observable_scenarios import feasible_fault_targets
         waves=[[m8["task_id"],m9["task_id"],m10["task_id"]],[t["task_id"]]]
         scene={"macro_graph":{"tasks":list(tasks.values()),"reference_waves":waves}}
         ep={"trajectory":[{"action":"delegate_task","attempt":i+1,

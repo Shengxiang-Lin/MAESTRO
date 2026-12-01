@@ -2,11 +2,11 @@ import unittest
 from copy import deepcopy
 
 from environment.tests.question_fixtures import current_scene
-from environment.generate_question.auditing.quality import validate_replay
-from environment.generate_question.auditing.evidence_relations import audit_evidence_relations
-from environment.generate_question.planning.evidence_plan import JOINT_CANDIDATES_RULE
-from environment.trusted.main.prompt_renderer import o1_initial_instruction
-from environment.trusted.subagent.realize import realize_scene
+from environment.task_construction.auditing.quality import validate_replay
+from environment.task_construction.auditing.evidence_relations import audit_evidence_relations
+from environment.task_construction.planning.evidence_plan import JOINT_CANDIDATES_RULE
+from environment.trajectory_synthesis.main.prompt_renderer import o1_initial_instruction
+from environment.trajectory_synthesis.subagent.realize import realize_scene
 
 
 class JointCandidateProfileTests(unittest.TestCase):

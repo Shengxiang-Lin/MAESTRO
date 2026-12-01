@@ -11,25 +11,25 @@ import yaml
 from environment.tests.untrusted_fixtures import sample
 from environment.tests.question_fixtures import current_scene
 from environment.tests.question.test_question_pipeline import accepted_reports
-from environment.trusted.main.trajectory_builder import build_episode
-from environment.untrusted.generate_turns import (
+from environment.trajectory_synthesis.main.trajectory_builder import build_episode
+from environment.evidence_intervention.generate_turns import (
     generate_turns, _plan_fault_candidates,
 )
-from environment.untrusted.config import (
+from environment.evidence_intervention.config import (
     DEFAULT_CONFIG, load_config,
 )
-from environment.untrusted.trusted_prefix import (
+from environment.evidence_intervention.trusted_prefix import (
     compile_trusted_prefixes,
 )
-from environment.untrusted.reporting.surface import render_records
-from environment.untrusted.scenario.candidate_exploration import (
+from environment.evidence_intervention.reporting.surface import render_records
+from environment.evidence_intervention.scenario.candidate_exploration import (
     enumerate_round_candidates,
 )
-from environment.untrusted.scenario.observable_scenarios import (
+from environment.evidence_intervention.scenario.observable_scenarios import (
     TARGETS, classify_observable_scenario, comparable_incoming_tasks,
     feasible_fault_targets,
 )
-from environment.untrusted.scenario.single_turn_selection import (
+from environment.evidence_intervention.scenario.single_turn_selection import (
     select_single_turn_candidates,
 )
 
@@ -159,7 +159,7 @@ class ScenarioFeasibilityTests(unittest.TestCase):
 
 class GoalGuidedEnumerationTests(unittest.TestCase):
     def test_priority_preserves_identity_seed_and_exploration(self):
-        from environment.untrusted.scenario.candidate_exploration import _prioritize_slots
+        from environment.evidence_intervention.scenario.candidate_exploration import _prioritize_slots
         ordered = [("I1", "m", "incomplete_retrieval", i) for i in range(12)]
         hints = {item: ("critical_candidate" if i < 4 else
                         "unknown" if i < 8 else "noncritical_candidate")
@@ -178,7 +178,7 @@ class GoalGuidedEnumerationTests(unittest.TestCase):
 
     def test_sampling_hint_uses_actual_mutated_field_and_consumer_contract(self):
         from environment.tests.untrusted.test_goal_assessment import FieldOmissionImpactTests
-        from environment.untrusted.scenario.candidate_exploration import _field_sampling_hint
+        from environment.evidence_intervention.scenario.candidate_exploration import _field_sampling_hint
         state = FieldOmissionImpactTests().state()
         state.scene["question"] = "Find the event identifier."
         # The full structural contract requires the frozen source and node schemas.

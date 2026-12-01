@@ -8,14 +8,14 @@ from __future__ import annotations
 
 import unittest
 
-from environment.trusted.main.action_author import (
+from environment.trajectory_synthesis.main.action_author import (
     action_issues, author_delegate_action, completion_issues,
     proposed_template_action,
 )
-from environment.trusted.main.generation_meta import (
+from environment.trajectory_synthesis.main.generation_meta import (
     generation_process_leak,
 )
-from environment.untrusted.inspection.publication_guard import (
+from environment.evidence_intervention.inspection.publication_guard import (
     review_turn_surface,
 )
 

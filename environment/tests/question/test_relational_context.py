@@ -4,13 +4,13 @@ from copy import deepcopy
 
 from environment.schema import digest
 from environment.tests.question_fixtures import current_scene
-from environment.generate_question.planning.task_plan import SALT, validate_spec
-from environment.generate_question.planning.contextual_evidence import contextual_evidence_plan
-from environment.generate_question.execution.contextual_evidence import (
+from environment.task_construction.planning.task_plan import SALT, validate_spec
+from environment.task_construction.planning.contextual_evidence import contextual_evidence_plan
+from environment.task_construction.execution.contextual_evidence import (
     strip_context, acquired_context, audit_context_world,
 )
-from environment.generate_question.execution.program_ir import evaluate_program
-from environment.generate_question.auditing.quality import compile_and_validate, validate_replay
+from environment.task_construction.execution.program_ir import evaluate_program
+from environment.task_construction.auditing.quality import compile_and_validate, validate_replay
 
 
 class RelationalContextTests(unittest.TestCase):
@@ -44,7 +44,7 @@ class RelationalContextTests(unittest.TestCase):
         self.assertEqual(validate_replay(tampered)["status"], "invalid")
 
     def test_source_pairs_require_same_subject_and_exact_parent_reference(self):
-        from environment.generate_question.execution.contextual_evidence import materialize_context
+        from environment.task_construction.execution.contextual_evidence import materialize_context
         plan = {"source_schemas": {"entity_index": {"project_id": "str"},
                                    "project_ref": {"project_id": "str"}},
                 "macro_tasks": [{"macro_id": "M1", "source_scope": ["entity_index"], "depends_on": []},
@@ -78,7 +78,7 @@ class RelationalContextTests(unittest.TestCase):
 
 
     def test_typed_frozen_scene_preserves_native_values_and_execution(self):
-        from environment.generate_question.planning.contextual_evidence import typed_contextual_evidence_plan
+        from environment.task_construction.planning.contextual_evidence import typed_contextual_evidence_plan
         from environment import typed_evidence as typed
         old=current_scene(0)
         spec=deepcopy(old["problem_spec"])

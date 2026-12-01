@@ -8,30 +8,30 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from environment.generate_question.execution.program_ir import Relation
+from environment.task_construction.execution.program_ir import Relation
 from environment.tests.untrusted_fixtures import sample
-from environment.untrusted.reporting.surface import (
+from environment.evidence_intervention.reporting.surface import (
     sanitize_public_prose, sanitize_public_report,
 )
-from environment.untrusted.inspection.publication_guard import (
+from environment.evidence_intervention.inspection.publication_guard import (
     review_turn_surface,
 )
-from environment.untrusted.reporting.contract import (
+from environment.evidence_intervention.reporting.contract import (
     observed_handoff_discrepancies,
 )
-from environment.untrusted.reporting.author import (
+from environment.evidence_intervention.reporting.author import (
     _review_denies_witnessed_handoff, naturalize_report,
 )
-from environment.untrusted.reporting.contract import (
+from environment.evidence_intervention.reporting.contract import (
     build_report_contract, render_delivered_result,
 )
-from environment.untrusted.state_machine import Attempt
-from environment.untrusted.reporting.work_evidence import (
+from environment.evidence_intervention.state_machine import Attempt
+from environment.evidence_intervention.reporting.work_evidence import (
     observed_work_checks, public_work_clauses, visible_filter_discrepancy,
 )
 
 runner = importlib.import_module(
-    "environment.untrusted.generate_turns"
+    "environment.evidence_intervention.generate_turns"
 )
 
 
@@ -555,7 +555,7 @@ class StructuredFactSpineTests(unittest.TestCase):
         self.assertIn("incomplete delivered row set", result)
 
     def test_typed_fault_report_delivers_exact_cited_rows_to_main(self):
-        from environment.untrusted.inspection.visible_claim_extraction import (
+        from environment.evidence_intervention.inspection.visible_claim_extraction import (
             extract_visible_claims,
         )
         contract = {
@@ -603,7 +603,7 @@ class StructuredFactSpineTests(unittest.TestCase):
         self.assertNotIn("2003", result)
 
     def test_long_typed_result_is_not_rejected_by_prose_length_limit(self):
-        from environment.untrusted.reporting.validation import (
+        from environment.evidence_intervention.reporting.validation import (
             validate_report_draft,
         )
         task = {
@@ -643,7 +643,7 @@ class StructuredFactSpineTests(unittest.TestCase):
         )
 
     def test_natural_subagent_ids_do_not_infer_hidden_or_negated_claims(self):
-        from environment.untrusted.inspection.visible_claim_extraction import (
+        from environment.evidence_intervention.inspection.visible_claim_extraction import (
             extract_visible_claims,
         )
         def extract(result):

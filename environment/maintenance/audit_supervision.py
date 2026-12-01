@@ -16,7 +16,7 @@ from environment.data_export.source_io import digest, read_jsonl
 from environment.data_export.cases import validate_case_references
 from environment.data_export.decision_supervision import build
 from environment.supervision.thinking import _index, construct
-from environment.untrusted.inspection.visible_claim_state import audit_visible_claim_states
+from environment.evidence_intervention.inspection.visible_claim_state import audit_visible_claim_states
 
 
 def frozen_inputs(root):

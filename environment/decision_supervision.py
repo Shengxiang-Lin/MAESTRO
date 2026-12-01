@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 
-from environment.generate_question.execution.evidence_tools import (
+from environment.task_construction.execution.evidence_tools import (
     EXECUTION_TOOL_CONTRACT_VERSION, registered_o1_tool_names,
 )
 
@@ -50,7 +50,7 @@ def task_progress(scene: dict, delivered: dict, selected_ids: list[str],
         if tid not in tasks or tid not in selected_ids:
             raise ValueError("decision_progress_request_outside_dispatch")
         requested.setdefault(tid, []).append(req)
-    from environment.untrusted.inspection.visible_claim_extraction import extract_visible_claims
+    from environment.evidence_intervention.inspection.visible_claim_extraction import extract_visible_claims
     handoffs = []
     for tid, report in delivered.items():
         finish = report.get("finish_result") or {}

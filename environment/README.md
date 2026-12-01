@@ -1,13 +1,29 @@
-# MAESTRO evidence-generation environment
+# MAESTRO Environment
+
+Three functional phases:
+
+| Phase | Python package | CLI |
+|---|---|---|
+| Executable Task Construction | task_construction | construct-tasks |
+| Canonical Trajectory Synthesis | trajectory_synthesis | synthesize-trajectories |
+| Goal-aware Evidence Intervention | evidence_intervention | intervene-preserving / intervene-disrupting |
+
+The two intervention entry points share one simulator and differ only in the
+requested goal-impact partition. Data export and maintenance are supporting
+operations. Persisted batch directories (question, trusted, benign, untrusted)
+and schema/identity versions deliberately remain stable. Existing generated
+files are not moved; code-signature-bound incomplete journals must not be
+resumed across this source migration unless their existing checks permit it.
+
 
 The maintained data workflow has **four logical stages and four YAMLs**:
 
 | Stage | Command | Canonical YAML | Output |
 | --- | --- | --- | --- |
-| Question | `generate-questions` | `questions.yaml` | `question/` |
-| Canonical | `generate-trusted` | `trusted.yaml` | `trusted/` |
-| Benign | `generate-benign` | `benign.yaml` | `benign/` |
-| Untrusted | `generate-untrusted-turns` | `untrusted.yaml` | `untrusted/` |
+| Question | `construct-tasks` | `task_construction.yaml` | `question/` |
+| Canonical | `synthesize-trajectories` | `trajectory_synthesis.yaml` | `trusted/` |
+| Benign | `intervene-preserving` | `goal_preserving.yaml` | `benign/` |
+| Untrusted | `intervene-disrupting` | `goal_disrupting.yaml` | `untrusted/` |
 
 Question generation builds an executable Scene, World and Macro DAG. **One trusted
 stage** then runs the deterministic Macro Oracle, generates independently
@@ -31,11 +47,11 @@ From the repository root, with the YAGO corpus and the local
 `http://127.0.0.1:8809/v1` available:
 
 ```bash
-python -m environment generate-questions
+python -m environment construct-tasks
 python -m environment quality
-python -m environment generate-trusted
-python -m environment generate-benign
-python -m environment generate-untrusted-turns
+python -m environment synthesize-trajectories
+python -m environment intervene-preserving
+python -m environment intervene-disrupting
 python -m environment.data_export --batch-dir environment/data/batches/final_500_10000
 ```
 

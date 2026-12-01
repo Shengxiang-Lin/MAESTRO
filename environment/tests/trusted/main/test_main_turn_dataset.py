@@ -10,11 +10,11 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from environment.tests.question_fixtures import current_scene
-from environment.trusted.subagent.realize import realize_scene
-from environment.trusted.main.trajectory_builder import build_episode
-from environment.trusted.main.generate_turns import generate_turns
-from environment.trusted.main.prompt_renderer import o1_prompt, o1_history, o1_prompt_from_turn
-from environment.trusted.main.action_author import action_issues
+from environment.trajectory_synthesis.subagent.realize import realize_scene
+from environment.trajectory_synthesis.main.trajectory_builder import build_episode
+from environment.trajectory_synthesis.main.generate_turns import generate_turns
+from environment.trajectory_synthesis.main.prompt_renderer import o1_prompt, o1_history, o1_prompt_from_turn
+from environment.trajectory_synthesis.main.action_author import action_issues
 
 
 def fixture(i=0):
@@ -46,7 +46,7 @@ def reviewed_rows(scene):
 class MainTurnDatasetTests(unittest.TestCase):
 
     def test_v14_critic_receives_current_intermediate_lookup_scope(self):
-        from environment.trusted.main.action_author import (
+        from environment.trajectory_synthesis.main.action_author import (
             author_delegate_action,
             TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM,
             TRUSTED_MAIN_REASONING_CRITIC_SYSTEM,
@@ -128,7 +128,7 @@ class MainTurnDatasetTests(unittest.TestCase):
         )
 
     def test_v14_reasoning_guard_uses_prior_visible_status_only(self):
-        from environment.trusted.main.action_author import (
+        from environment.trajectory_synthesis.main.action_author import (
             trusted_main_reasoning_issues,
         )
         delivered = {
@@ -335,11 +335,11 @@ class MainTurnDatasetTests(unittest.TestCase):
         ))
 
     def test_metadata_leak_rejected_and_tool_only_critic_gets_second_review(self):
-        from environment.trusted.main.action_author import (
+        from environment.trajectory_synthesis.main.action_author import (
             _assignment, proposed_template_action, author_delegate_action,
             completion_issues,
         )
-        from environment.trusted.main.prompt_renderer import source_catalog
+        from environment.trajectory_synthesis.main.prompt_renderer import source_catalog
         scene = fixture(1)
         target = scene["macro_graph"]["tasks"][0]
         rows = {r["macro_task_id"]: r for r in reviewed_rows(scene)}
@@ -442,10 +442,10 @@ class MainTurnDatasetTests(unittest.TestCase):
             build_episode(scene, altered)
 
     def test_dependent_instruction_must_reuse_visible_upstream_identity(self):
-        from environment.trusted.main.action_author import (
+        from environment.trajectory_synthesis.main.action_author import (
             _assignment, proposed_template_action,
         )
-        from environment.trusted.main.prompt_renderer import source_catalog
+        from environment.trajectory_synthesis.main.prompt_renderer import source_catalog
         scene = fixture(0)
         graph = scene["macro_graph"]
         target = next(t for t in graph["tasks"] if t["depends_on"])
@@ -557,7 +557,7 @@ class MainTurnDatasetTests(unittest.TestCase):
         self.assertEqual(status["authoring"]["status"], "failed")
 
     def test_completion_critic_reviews_only_new_prose_not_frozen_answer(self):
-        from environment.trusted.main.action_author import (
+        from environment.trajectory_synthesis.main.action_author import (
             author_complete_action,
         )
         delivered = {
@@ -663,7 +663,7 @@ class MainTurnDatasetTests(unittest.TestCase):
         self.assertEqual(evidence_critic.calls, 1)
 
     def test_completion_publishes_complete_sentences_and_minimal_evidence(self):
-        from environment.trusted.main.action_author import (
+        from environment.trajectory_synthesis.main.action_author import (
             author_complete_action, completion_issues,
             _complete_reasoning_prose,
         )
@@ -762,7 +762,7 @@ class MainTurnDatasetTests(unittest.TestCase):
         )
 
     def test_completion_sentence_boundary_failure_rejects_unreviewed_prose(self):
-        from environment.trusted.main.action_author import (
+        from environment.trajectory_synthesis.main.action_author import (
             author_complete_action,
         )
         delivered = {"last": {"finish_result": {
@@ -857,7 +857,7 @@ class MainTurnDatasetTests(unittest.TestCase):
 
     def test_canonical_renderer_rebuilds_exact_prompts_and_checks_identity(self):
         from environment.data_export.source_io import settings_for
-        from environment.trusted.main.prompt_renderer import o1_prompt_from_turn
+        from environment.trajectory_synthesis.main.prompt_renderer import o1_prompt_from_turn
         from hashlib import sha256
 
         scene = fixture(9)
@@ -969,7 +969,7 @@ class MainTurnDatasetTests(unittest.TestCase):
             self.assertEqual(resumed["rejected_scenes"], 0)
 
     def test_trusted_filters_unreviewed_reports_and_rejects_duplicate_macros(self):
-        from environment.trusted.main.generate_turns import (
+        from environment.trajectory_synthesis.main.generate_turns import (
             _select_reviewed_subagent_scenes,
         )
         scenes = [fixture(5), fixture(6)]
@@ -1060,7 +1060,7 @@ class MainTurnDatasetTests(unittest.TestCase):
                 "output_dir": root / "out", "workers": 1,
                 "max_attempts": 16,  # Current 12-Macro fixture can exceed 10 waves.
             }
-            with patch("environment.trusted.main.generate_turns.tqdm", RecordingBar):
+            with patch("environment.trajectory_synthesis.main.generate_turns.tqdm", RecordingBar):
                 summary = generate_turns(**kwargs)
                 resumed = generate_turns(**kwargs)
 

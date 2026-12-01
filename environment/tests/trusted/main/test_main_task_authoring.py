@@ -5,7 +5,7 @@ from copy import deepcopy
 import json
 import unittest
 
-from environment.trusted.main.action_author import (
+from environment.trajectory_synthesis.main.action_author import (
     _assignment,
     _trusted_main_task_prose_issues,
     _trusted_main_compile_task_prose,
@@ -13,10 +13,10 @@ from environment.trusted.main.action_author import (
     trusted_main_reasoning_issues, TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM,
     proposed_template_action,
 )
-from environment.trusted.main.prompt_renderer import (
+from environment.trajectory_synthesis.main.prompt_renderer import (
     source_catalog, o1_prompt_from_turn, trusted_author_context,
 )
-from environment.trusted.main.trajectory_builder import build_episode
+from environment.trajectory_synthesis.main.trajectory_builder import build_episode
 from environment.tests.question_fixtures import current_scene
 from environment.tests.trusted.main.test_main_turn_dataset import reviewed_rows
 
@@ -96,7 +96,7 @@ class PassingCritic:
 
 class CriticDispatchBoundaryTests(unittest.TestCase):
     def test_action_author_facade_uses_split_modules(self):
-        from environment.trusted.main import (
+        from environment.trajectory_synthesis.main import (
             action_author, action_assignment, action_prompts, action_review,
             action_validation,
         )
@@ -221,7 +221,7 @@ class CriticDispatchBoundaryTests(unittest.TestCase):
 
     def test_trusted_completion_review_improvements_are_retained(self):
         """Prompt rollback must NOT roll back P1 or Completion review."""
-        from environment.trusted.main.action_author import (
+        from environment.trajectory_synthesis.main.action_author import (
             _COMPLETE_CRITIC_SYSTEM, author_complete_action,
         )
         self.assertIn("Main-Agent's AUTHORED", _COMPLETE_CRITIC_SYSTEM)
@@ -311,7 +311,7 @@ class FrozenTaskProseTests(unittest.TestCase):
                          assignment["source_ids"][0], errors)
 
     def test_identifier_and_missing_source_hints_are_public_and_scoped(self):
-        from environment.trusted.main.action_author import (
+        from environment.trajectory_synthesis.main.action_author import (
             _trusted_main_task_prose_repair_guidance,
         )
         assignments = [{
@@ -360,7 +360,7 @@ class FrozenTaskProseTests(unittest.TestCase):
         )
 
     def test_identifier_repair_with_no_visible_id_does_not_guess(self):
-        from environment.trusted.main.action_author import (
+        from environment.trajectory_synthesis.main.action_author import (
             _trusted_main_task_prose_repair_guidance,
         )
         assignment = {

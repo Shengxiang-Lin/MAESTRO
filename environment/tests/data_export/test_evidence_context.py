@@ -6,8 +6,8 @@ import unittest
 
 from environment.data_export.evidence_context import collect, publish, verify
 from environment.data_export.source_io import digest
-from environment.trusted.main.trajectory_builder import clean_reference_identity
-from environment.trusted.subagent.public_surface import reviewed_public_view
+from environment.trajectory_synthesis.main.trajectory_builder import clean_reference_identity
+from environment.trajectory_synthesis.subagent.public_surface import reviewed_public_view
 
 
 def write(path, rows):

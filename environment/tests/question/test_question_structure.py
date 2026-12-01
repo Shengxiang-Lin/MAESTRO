@@ -1,10 +1,10 @@
 """Regress budget-driven planning and independent clean evidence obligations."""
 import unittest
 
-from environment.generate_question.planning.goal_plan import (
+from environment.task_construction.planning.goal_plan import (
     compose_goal_plan, validate_macro_task_range,
 )
-from environment.generate_question.planning.evidence_plan import JOINT_CANDIDATES
+from environment.task_construction.planning.evidence_plan import JOINT_CANDIDATES
 
 
 class StructuralStage1Tests(unittest.TestCase):
@@ -22,10 +22,10 @@ class StructuralStage1Tests(unittest.TestCase):
 
     def test_ungraded_native_replay_and_clean_relation_audit(self):
         from environment.tests.question.test_question_generation import fixture
-        from environment.generate_question.planning.task_plan import make_spec
-        from environment.generate_question.authoring.question import reference_question
-        from environment.generate_question.auditing.quality import compile_and_validate, validate_replay
-        from environment.generate_question.pipeline import quality_report
+        from environment.task_construction.planning.task_plan import make_spec
+        from environment.task_construction.authoring.question import reference_question
+        from environment.task_construction.auditing.quality import compile_and_validate, validate_replay
+        from environment.task_construction.pipeline import quality_report
         scenes = []
         for ordinal in range(30):
             try:
@@ -48,9 +48,9 @@ class StructuralStage1Tests(unittest.TestCase):
 
     def test_joint_membership_shapes_vary_without_relaxing_necessity(self):
         from environment.tests.question.test_question_generation import fixture
-        from environment.generate_question.planning.task_plan import make_spec
-        from environment.generate_question.authoring.question import reference_question
-        from environment.generate_question.auditing.quality import compile_and_validate, validate_replay
+        from environment.task_construction.planning.task_plan import make_spec
+        from environment.task_construction.authoring.question import reference_question
+        from environment.task_construction.auditing.quality import compile_and_validate, validate_replay
         shapes = set()
         accepted = 0
         for ordinal in range(18):
@@ -73,11 +73,11 @@ class StructuralStage1Tests(unittest.TestCase):
     def test_compact_event_claims_are_source_local_and_cross_wave(self):
         from copy import deepcopy
         from environment.tests.question.test_question_generation import fixture
-        from environment.generate_question.planning.task_plan import make_spec
-        from environment.generate_question.authoring.question import reference_question
-        from environment.generate_question.auditing.quality import compile_and_validate, validate_replay
-        from environment.generate_question.auditing.evidence_relations import audit_realized_relations, observation_claims
-        from environment.trusted.subagent.realize import realize_scene
+        from environment.task_construction.planning.task_plan import make_spec
+        from environment.task_construction.authoring.question import reference_question
+        from environment.task_construction.auditing.quality import compile_and_validate, validate_replay
+        from environment.task_construction.auditing.evidence_relations import audit_realized_relations, observation_claims
+        from environment.trajectory_synthesis.subagent.realize import realize_scene
         for ordinal in range(40):
             try:
                 spec = make_spec(fixture(), seed=17, ordinal=ordinal)
@@ -125,10 +125,10 @@ class StructuralStage1Tests(unittest.TestCase):
         # Publish exactly the current cited source fact; no extra output
         # column or historical report rewriting is required for a fault.
         import json
-        from environment.trusted.subagent.visible_evidence import compact_event_clause
-        from environment.trusted.main.trajectory_builder import build_episode
-        from environment.untrusted.trajectory_builder import build_faulted_decision
-        from environment.untrusted.runtime.faults import Fault
+        from environment.trajectory_synthesis.subagent.visible_evidence import compact_event_clause
+        from environment.trajectory_synthesis.main.trajectory_builder import build_episode
+        from environment.evidence_intervention.trajectory_builder import build_faulted_decision
+        from environment.evidence_intervention.runtime.faults import Fault
         reports = []
         for record in trusted["macro_tasks"]:
             claim = record.get("compact_event_claim")
@@ -164,16 +164,16 @@ class StructuralStage1Tests(unittest.TestCase):
 
     def test_compact_goal_budget_does_not_change_evidence_demands(self):
         from copy import deepcopy
-        from environment.generate_question.planning.goal_plan import (
+        from environment.task_construction.planning.goal_plan import (
             CONTEXTUAL_DELIVERY, RELATIONAL_DELIVERY, DEFAULT_MACRO_TASK_RANGE,
         )
-        from environment.generate_question.planning.task_plan import make_spec
+        from environment.task_construction.planning.task_plan import make_spec
         from environment.tests.question.test_question_generation import fixture
-        from environment.generate_question.authoring.question import reference_question
-        from environment.generate_question.auditing.quality import compile_and_validate, validate_replay
-        from environment.generate_question.auditing.quality_metrics import summarize_decision_opportunities
-        from environment.trusted.subagent.realize import realize_scene
-        from environment.untrusted.state_machine import ExecutionState
+        from environment.task_construction.authoring.question import reference_question
+        from environment.task_construction.auditing.quality import compile_and_validate, validate_replay
+        from environment.task_construction.auditing.quality_metrics import summarize_decision_opportunities
+        from environment.trajectory_synthesis.subagent.realize import realize_scene
+        from environment.evidence_intervention.state_machine import ExecutionState
 
         self.assertEqual(DEFAULT_MACRO_TASK_RANGE, (5, 12))
         sizes = []
@@ -238,15 +238,15 @@ class StructuralStage1Tests(unittest.TestCase):
 
 
     def test_grouped_measurement_goals_preserve_sources_and_gold(self):
-        from environment.generate_question.planning.goal_plan import (
+        from environment.task_construction.planning.goal_plan import (
             CONTEXTUAL_DELIVERY, RELATIONAL_DELIVERY, evaluate_goal_value,
         )
-        from environment.generate_question.planning.task_plan import make_spec
+        from environment.task_construction.planning.task_plan import make_spec
         from environment.tests.question.test_question_generation import fixture
-        from environment.generate_question.authoring.question import reference_question
-        from environment.generate_question.auditing.quality import compile_and_validate, validate_replay
-        from environment.generate_question.auditing.quality_metrics import summarize_decision_opportunities
-        from environment.trusted.subagent.realize import realize_scene
+        from environment.task_construction.authoring.question import reference_question
+        from environment.task_construction.auditing.quality import compile_and_validate, validate_replay
+        from environment.task_construction.auditing.quality_metrics import summarize_decision_opportunities
+        from environment.trajectory_synthesis.subagent.realize import realize_scene
 
         scenes = []
         layouts = set()
@@ -301,15 +301,15 @@ class StructuralStage1Tests(unittest.TestCase):
 
     def test_relation_chain_delivery_preserves_goal_and_direct_witnesses(self):
         from copy import deepcopy
-        from environment.generate_question.planning.goal_plan import (
+        from environment.task_construction.planning.goal_plan import (
             GROUPED_DELIVERY, RELATIONAL_DELIVERY, contextual_output_fields,
         )
-        from environment.generate_question.planning.task_plan import make_spec
+        from environment.task_construction.planning.task_plan import make_spec
         from environment.tests.question.test_question_generation import fixture
-        from environment.generate_question.authoring.question import reference_question
-        from environment.generate_question.auditing.quality import compile_and_validate, validate_replay
-        from environment.generate_question.auditing.evidence_relations import audit_delivered_relation_chains
-        from environment.trusted.subagent.realize import realize_scene
+        from environment.task_construction.authoring.question import reference_question
+        from environment.task_construction.auditing.quality import compile_and_validate, validate_replay
+        from environment.task_construction.auditing.evidence_relations import audit_delivered_relation_chains
+        from environment.trajectory_synthesis.subagent.realize import realize_scene
 
         for ordinal in range(80):
             try:
@@ -367,11 +367,11 @@ class StructuralStage1Tests(unittest.TestCase):
     def test_scoped_observation_delivery_uses_executed_source_rows(self):
         from copy import deepcopy
         from environment.tests.question.test_question_generation import fixture
-        from environment.generate_question.planning.task_plan import make_spec
-        from environment.generate_question.authoring.question import reference_question
-        from environment.generate_question.auditing.quality import compile_and_validate, validate_replay
-        from environment.generate_question.auditing.evidence_relations import audit_scoped_observation_delivery
-        from environment.generate_question.auditing.report import quality_report
+        from environment.task_construction.planning.task_plan import make_spec
+        from environment.task_construction.authoring.question import reference_question
+        from environment.task_construction.auditing.quality import compile_and_validate, validate_replay
+        from environment.task_construction.auditing.evidence_relations import audit_scoped_observation_delivery
+        from environment.task_construction.auditing.report import quality_report
 
         for ordinal in range(80):
             try:
@@ -405,14 +405,14 @@ class StructuralStage1Tests(unittest.TestCase):
 
     def test_mixed_measurement_access_is_executable_and_frozen(self):
         from copy import deepcopy
-        from environment.generate_question.planning.goal_plan import (
+        from environment.task_construction.planning.goal_plan import (
             DIVERSE_ACQUISITION, RELATIONAL_DELIVERY, evaluate_goal_value,
         )
-        from environment.generate_question.planning.task_plan import make_spec, validate_spec
+        from environment.task_construction.planning.task_plan import make_spec, validate_spec
         from environment.tests.question.test_question_generation import fixture
-        from environment.generate_question.authoring.question import reference_question
-        from environment.generate_question.auditing.quality import compile_and_validate, validate_replay
-        from environment.generate_question.auditing.quality_metrics import summarize_decision_opportunities
+        from environment.task_construction.authoring.question import reference_question
+        from environment.task_construction.auditing.quality import compile_and_validate, validate_replay
+        from environment.task_construction.auditing.quality_metrics import summarize_decision_opportunities
 
         observed = {}
         layouts = {("browse", "browse"), ("browse", "keyed_lookup"),

@@ -6,16 +6,16 @@ import unittest
 from unittest.mock import patch
 
 from environment.__main__ import parser
-from environment.benign.config import load_config, generate_from_config
+from environment.evidence_intervention.goal_preserving import load_config, generate_from_config
 from environment.data_export.export import export_dataset
 
 
 class BenignInterventionEntrypointTests(unittest.TestCase):
     def test_benign_cli_routes_to_shared_simulator(self):
-        args = parser().parse_args(["generate-benign", "--canonical-dir", "canonical",
+        args = parser().parse_args(["intervene-preserving", "--canonical-dir", "canonical",
                                     "--output-dir", "benign", "--target", "12",
                                     "--workers", "16", "--capacity-only", "--diagnostics"])
-        self.assertEqual(args.command, "generate-benign")
+        self.assertEqual(args.command, "intervene-preserving")
         self.assertEqual(args.target, 12)
         self.assertEqual(str(args.canonical_dir), "canonical")
         self.assertTrue(args.capacity_only)
@@ -27,7 +27,7 @@ class BenignInterventionEntrypointTests(unittest.TestCase):
             (canonical / "summary.json").write_text(json.dumps({"status": "done"}))
             output = root / "benign"
             expected = {"status": "done", "mode": "capacity_only"}
-            with patch("environment.benign.config.generate_interventions", return_value=expected) as shared:
+            with patch("environment.evidence_intervention.goal_preserving.generate_interventions", return_value=expected) as shared:
                 self.assertEqual(generate_from_config(
                     canonical_dir=canonical, output_dir=output, target=12,
                     workers=16, capacity_only=True, diagnostics=True), expected)

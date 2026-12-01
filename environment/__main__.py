@@ -5,11 +5,12 @@ import argparse
 import json
 from pathlib import Path
 
-from .config import DEFAULT_CONFIG, args_from_config, load_config
-from .generate_question.pipeline import generate_questions, audit_questions
-from .trusted.config import DEFAULT_CONFIG as TRUSTED_CONFIG, load_config as load_trusted_config
-from .trusted.generate import generate_from_config as generate_trusted_from_config
-from .untrusted.config import (
+from .console import TASK, TRAJECTORY, INTERVENTION, announce, summarize
+from environment.task_construction.config import DEFAULT_CONFIG, args_from_config, load_config
+from .task_construction.pipeline import generate_questions, audit_questions
+from .trajectory_synthesis.config import DEFAULT_CONFIG as TRUSTED_CONFIG, load_config as load_trusted_config
+from .trajectory_synthesis.generate import generate_from_config as generate_trusted_from_config
+from .evidence_intervention.config import (
     DEFAULT_CONFIG as UNTRUSTED_CONFIG,
     load_config as load_untrusted_config,
     generate_from_config as generate_untrusted_from_config,
@@ -19,7 +20,7 @@ from .untrusted.config import (
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(
         prog="python -m environment",
-        description="MAESTRO Question, Canonical, Benign and Untrusted generation",
+        description="MAESTRO executable task construction, canonical trajectory synthesis and goal-aware evidence intervention",
     )
     sub = root.add_subparsers(dest="command", required=True)
     opportunity = sub.add_parser("audit-evidence-opportunities",
@@ -27,7 +28,7 @@ def parser() -> argparse.ArgumentParser:
     opportunity.add_argument("--scenes", type=Path, required=True)
     opportunity.add_argument("--reports", type=Path)
     opportunity.add_argument("--output", type=Path, required=True)
-    generate = sub.add_parser("generate-questions",
+    generate = sub.add_parser("construct-tasks",
                               help="Run the complete config-driven generation pipeline")
     generate.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     generate.add_argument("--output-dir", type=Path,
@@ -48,7 +49,7 @@ def parser() -> argparse.ArgumentParser:
     audit.add_argument("--output", type=Path,
                        help="Default: <generation.output_dir>/quality_recheck.json")
     trusted = sub.add_parser(
-        "generate-trusted",
+        "synthesize-trajectories",
         help="Trusted evidence execution, reviewed Sub-Agent feedback and Main trajectories",
     )
     trusted.add_argument("--config", type=Path, default=TRUSTED_CONFIG)
@@ -57,8 +58,8 @@ def parser() -> argparse.ArgumentParser:
     trusted.add_argument("--max-scenes", type=int)
     trusted.add_argument("--diagnostics", action=argparse.BooleanOptionalAction, default=None,
                          help="Publish optional detailed review projections")
-    from .benign.config import DEFAULT_CONFIG as BENIGN_CONFIG
-    benign = sub.add_parser("generate-benign", help="Independent goal-preserving atomic interventions on canonical feedback")
+    from .evidence_intervention.goal_preserving import DEFAULT_CONFIG as BENIGN_CONFIG
+    benign = sub.add_parser("intervene-preserving", help="Independent goal-preserving atomic interventions on canonical feedback")
     benign.add_argument("--config", type=Path, default=BENIGN_CONFIG)
     benign.add_argument("--canonical-dir", type=Path)
     benign.add_argument("--output-dir", type=Path)
@@ -69,7 +70,7 @@ def parser() -> argparse.ArgumentParser:
     benign.add_argument("--capacity-only", action="store_true", default=None,
                         help="Simulate candidates without model review or publication")
     untrusted = sub.add_parser(
-        "generate-untrusted-turns",
+        "intervene-disrupting",
         help="Branch trusted Main history at a returned Sub-Agent batch and simulate evidence failures",
     )
     untrusted.add_argument("--config", type=Path, default=UNTRUSTED_CONFIG)
@@ -117,28 +118,31 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({k: v for k, v in result.items() if k not in {"by_scene", "macros"}},
                          ensure_ascii=False, indent=2))
         return 0
-    if cli.command == "generate-benign":
-        from .benign.config import generate_from_config
+    if cli.command == "intervene-preserving":
+        from .evidence_intervention.goal_preserving import generate_from_config, load_config as load_preserving_config
+        out = cli.output_dir or load_preserving_config(cli.config)["output_dir"]
+        phase = INTERVENTION + " / Goal-preserving"
+        announce(phase, config=cli.config, output=out, mode="capacity-only" if cli.capacity_only else "generation")
         summary = generate_from_config(cli.config, **_cli_overrides(cli, (
             ("canonical_dir", "canonical_dir"), ("output_dir", "output_dir"),
             ("target", "target"), ("workers", "workers"), ("capacity_only", "capacity_only"),
             ("diagnostics", "diagnostics"),
         )))
-        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        summarize(phase, summary, Path(out) / "summary.json")
         return 0 if summary["status"] in {"done", "partial"} else 1
-    if cli.command == "generate-trusted":
+    if cli.command == "synthesize-trajectories":
         overrides = _cli_overrides(cli, (
             ("scenes", "scenes_path"), ("output_dir", "output_dir"),
             ("max_scenes", "max_scenes"), ("diagnostics", "diagnostics"),
         ))
-        summary = generate_trusted_from_config(cli.config, **overrides)
         out = overrides.get("output_dir") or load_trusted_config(
             cli.config
         )["output_dir"]
-        print(f"trusted trajectory: {summary['status']} | details: "
-              f"{out}/summary.json")
+        announce(TRAJECTORY, config=cli.config, output=out)
+        summary = generate_trusted_from_config(cli.config, **overrides)
+        summarize(TRAJECTORY, summary, Path(out) / "summary.json")
         return 0 if summary["status"] in {"done", "partial"} else 1
-    if cli.command == "generate-untrusted-turns":
+    if cli.command == "intervene-disrupting":
         overrides = _cli_overrides(cli, (
             ("scenes", "scenes_path"), ("reports", "reports_path"),
             ("clean_episodes", "clean_episodes_path"),
@@ -148,15 +152,16 @@ def main(argv: list[str] | None = None) -> int:
             ("target_main_turns", "target_main_turns"), ("diagnostics", "diagnostics"),
             ("capacity_only", "capacity_only"),
         ))
-        summary = generate_untrusted_from_config(cli.config, **overrides)
         out = overrides.get("output_dir") or load_untrusted_config(
             cli.config
         )["output_dir"]
-        print(f"untrusted orchestration: {summary['status']} | details: "
-              f"{out}/summary.json")
+        phase = INTERVENTION + " / Goal-disrupting"
+        announce(phase, config=cli.config, output=out, mode="capacity-only" if cli.capacity_only else "generation")
+        summary = generate_untrusted_from_config(cli.config, **overrides)
+        summarize(phase, summary, Path(out) / "summary.json")
         return 0 if summary["status"] in {"done", "partial"} else 1
     config = load_config(cli.config)
-    if cli.command == "generate-questions":
+    if cli.command == "construct-tasks":
         options = args_from_config(
             config, output_dir=cli.output_dir,
             target=cli.target,
@@ -165,6 +170,7 @@ def main(argv: list[str] | None = None) -> int:
             options.flush_every = cli.flush_every
         if cli.diagnostics is not None:
             options.diagnostics = cli.diagnostics
+        announce(TASK, config=cli.config, output=options.output_dir)
         result = generate_questions(options)
         report_location = options.output_dir / "summary.json"
     else:
@@ -193,7 +199,10 @@ def main(argv: list[str] | None = None) -> int:
             no_progress=False, diagnostics=cli.diagnostics,
         ))
         report_location = output
-    print(f"{cli.command}: {result['status']} | details: {report_location}")
+    if cli.command == "construct-tasks":
+        summarize(TASK, result, report_location)
+    else:
+        print(f"[MAESTRO | Task Audit] {result['status']} | summary: {report_location}")
     return 0 if result["status"] in {"done", "partial", "valid"} else 1
 
 

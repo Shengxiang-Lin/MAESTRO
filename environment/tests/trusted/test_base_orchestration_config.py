@@ -9,23 +9,23 @@ from unittest.mock import patch
 import yaml
 
 from environment.__main__ import parser
-from environment.trusted.config import (
+from environment.trajectory_synthesis.config import (
     DEFAULT_CONFIG, load_config,
 )
-from environment.trusted.generate import generate_from_config
-from environment.trusted.main.generate_turns import _rebuild_publication
+from environment.trajectory_synthesis.generate import generate_from_config
+from environment.trajectory_synthesis.main.generate_turns import _rebuild_publication
 
 
 class TrajectoryConfigurationTests(TestCase):
     def test_functional_package_and_one_trusted_yaml(self):
-        from environment.trusted import main, subagent
-        from environment.trusted.main.trajectory_builder import build_episode
-        from environment.trusted.main.generate_turns import generate_turns
+        from environment.trajectory_synthesis import main, subagent
+        from environment.trajectory_synthesis.main.trajectory_builder import build_episode
+        from environment.trajectory_synthesis.main.generate_turns import generate_turns
         self.assertIsNotNone(main)
         self.assertIsNotNone(subagent)
         self.assertTrue(callable(build_episode))
         self.assertTrue(callable(generate_turns))
-        self.assertEqual(DEFAULT_CONFIG.name, "trusted.yaml")
+        self.assertEqual(DEFAULT_CONFIG.name, "trajectory_synthesis.yaml")
         self.assertTrue(DEFAULT_CONFIG.is_file())
 
     def test_config_paths_and_four_stages(self):
@@ -40,23 +40,23 @@ class TrajectoryConfigurationTests(TestCase):
         self.assertEqual(cfg["main_workers"], 16)
         self.assertEqual(cfg["author_model"], "local-qwen3.5-9b-1")
         self.assertEqual(cfg["api_base"], "http://127.0.0.1:8809/v1")
-        from environment.config import DEFAULT_CONFIG as QUESTIONS
-        from environment.untrusted.config import DEFAULT_CONFIG as UNTRUSTED
-        from environment.benign.config import DEFAULT_CONFIG as BENIGN, load_config as load_benign_config
-        self.assertEqual(BENIGN.name, "benign.yaml")
+        from environment.task_construction.config import DEFAULT_CONFIG as QUESTIONS
+        from environment.evidence_intervention.config import DEFAULT_CONFIG as UNTRUSTED
+        from environment.evidence_intervention.goal_preserving import DEFAULT_CONFIG as BENIGN, load_config as load_benign_config
+        self.assertEqual(BENIGN.name, "goal_preserving.yaml")
         self.assertEqual(load_benign_config()["workers"], 16)
-        self.assertEqual(QUESTIONS.name, "questions.yaml")
-        self.assertEqual(UNTRUSTED.name, "untrusted.yaml")
+        self.assertEqual(QUESTIONS.name, "task_construction.yaml")
+        self.assertEqual(UNTRUSTED.name, "goal_disrupting.yaml")
         self.assertEqual({QUESTIONS.parent, UNTRUSTED.parent, BENIGN.parent,
                           DEFAULT_CONFIG.parent}, {DEFAULT_CONFIG.parent})
         self.assertEqual(set(parser()._subparsers._group_actions[0].choices), {
-            "generate-questions", "quality", "generate-trusted",
-            "generate-benign", "audit-evidence-opportunities", "generate-untrusted-turns",
+            "construct-tasks", "quality", "synthesize-trajectories",
+            "intervene-preserving", "audit-evidence-opportunities", "intervene-disrupting",
         })
 
     def test_runner_uses_single_yaml_values(self):
         with patch(
-            "environment.trusted.generate.generate_trusted",
+            "environment.trajectory_synthesis.generate.generate_trusted",
             return_value={"status": "done"},
         ) as runner:
             result = generate_from_config()
@@ -123,7 +123,7 @@ class TrajectoryConfigurationTests(TestCase):
 
     def test_unreviewed_template_mode_is_not_canonical_trusted_cli(self):
         with self.assertRaises(SystemExit):
-            parser().parse_args(["generate-trusted", "--mode", "template"])
+            parser().parse_args(["synthesize-trajectories", "--mode", "template"])
 
     def test_invalid_unknown_or_mismatched_settings_fail(self):
         with TemporaryDirectory() as folder:

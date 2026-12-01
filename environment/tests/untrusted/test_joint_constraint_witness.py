@@ -1,18 +1,18 @@
 import unittest
-from environment.untrusted.inspection.joint_constraints import (
+from environment.evidence_intervention.inspection.joint_constraints import (
     candidate_sets, constraint_witness, violation, member_variants,
 )
 from environment.tests.question_fixtures import current_scene
-from environment.untrusted.runtime.faults import run_attempt, relation_rows
-from environment.untrusted.runtime.atomic_faults import AtomicFault
-from environment.untrusted.reporting.surface import render_records
+from environment.evidence_intervention.runtime.faults import run_attempt, relation_rows
+from environment.evidence_intervention.runtime.atomic_faults import AtomicFault
+from environment.evidence_intervention.reporting.surface import render_records
 
 
 class JointConstraintTests(unittest.TestCase):
     def test_native_candidate_substitution_and_public_only_witness(self):
         scene = current_scene(0, relation_profile="joint_candidates")
         tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
-        from environment.untrusted.inspection.joint_constraints import candidate_group
+        from environment.evidence_intervention.inspection.joint_constraints import candidate_group
         group = candidate_group(scene, tasks)
         self.assertEqual(len(group), 3)
         reports, products, sources_by_task = {}, {}, {}

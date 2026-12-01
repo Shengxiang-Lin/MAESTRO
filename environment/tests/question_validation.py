@@ -12,9 +12,9 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from environment.config import DEFAULT_CONFIG, args_from_config, load_config
-from environment.generate_question.pipeline import quality_report
-from environment.generate_question.stages import construct_scenes
+from environment.task_construction.config import DEFAULT_CONFIG, args_from_config, load_config
+from environment.task_construction.pipeline import quality_report
+from environment.task_construction.stages import construct_scenes
 
 
 _FIXTURE_RDF = (

@@ -10,12 +10,12 @@ from collections import defaultdict
 import json
 import re
 
-from environment.untrusted.reporting.work_evidence import (
+from environment.evidence_intervention.reporting.work_evidence import (
     public_filter_values, visible_filter_discrepancy, visible_work_discrepancy,
 )
-from environment.untrusted.inspection.claim_comparison import public_report_conflicts
-from environment.untrusted.inspection.joint_evidence import public_rows, joint_witness
-from environment.untrusted.inspection.joint_constraints import candidate_sets, violation
+from environment.evidence_intervention.inspection.claim_comparison import public_report_conflicts
+from environment.evidence_intervention.inspection.joint_evidence import public_rows, joint_witness
+from environment.evidence_intervention.inspection.joint_constraints import candidate_sets, violation
 
 
 def _json(value):

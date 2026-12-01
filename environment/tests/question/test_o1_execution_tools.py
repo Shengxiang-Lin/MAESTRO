@@ -2,15 +2,15 @@
 from copy import deepcopy
 import unittest
 
-from environment.generate_question.execution.evidence_tools import (
+from environment.task_construction.execution.evidence_tools import (
     EXECUTION_TOOL_CONTRACT_VERSION, bind_source_tools,
     registered_o1_tool_names, computation_for_operator,
     tools_from_primitive_steps, validate_scene_evidence_tools,
 )
 from environment.tests.question_fixtures import current_scene
-from environment.trusted.main.action_author import _assignment
-from environment.trusted.main.prompt_renderer import source_catalog, o1_initial_instruction
-from environment.trusted.subagent.realize import realize_scene
+from environment.trajectory_synthesis.main.action_author import _assignment
+from environment.trajectory_synthesis.main.prompt_renderer import source_catalog, o1_initial_instruction
+from environment.trajectory_synthesis.subagent.realize import realize_scene
 
 class O1ExecutionToolTests(unittest.TestCase):
     def test_exact_registry_and_computation(self):

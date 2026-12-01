@@ -11,15 +11,15 @@ from collections import defaultdict
 import json
 from pathlib import Path
 
-from environment.trusted.main.prompt_renderer import o1_history, source_catalog
-from environment.trusted.main.trajectory_builder import (
+from environment.trajectory_synthesis.main.prompt_renderer import o1_history, source_catalog
+from environment.trajectory_synthesis.main.trajectory_builder import (
     _strict_reports, _history_item, _main_report, _answer_text,
     _can_derive_local_answer, _visible_terminal_answer, clean_reference_identity,
 )
-from environment.trusted.subagent.public_surface import reviewed_public_view
-from environment.untrusted.state_machine import ExecutionState
-from environment.untrusted.rewards.decision_reward_state import capture_decision_state
-from environment.untrusted.inspection.visible_claim_state import audit_visible_claim_states
+from environment.trajectory_synthesis.subagent.public_surface import reviewed_public_view
+from environment.evidence_intervention.state_machine import ExecutionState
+from environment.evidence_intervention.rewards.decision_reward_state import capture_decision_state
+from environment.evidence_intervention.inspection.visible_claim_state import audit_visible_claim_states
 
 
 def replay_trusted_decisions(scene, episode, turns, reports, *, model_alias):

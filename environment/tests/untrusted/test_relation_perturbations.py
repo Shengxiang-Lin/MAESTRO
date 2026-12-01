@@ -2,17 +2,17 @@
 import unittest
 from copy import deepcopy
 
-from environment.untrusted.perturbation import OPERATIONS, VARIANTS, variants_for
-from environment.untrusted.runtime.faults import _wrong_lookup, _wrong_filter, relation_rows
-from environment.generate_question.execution.program_ir import Relation
-from environment.untrusted.reporting.work_evidence import (
+from environment.evidence_intervention.perturbation import OPERATIONS, VARIANTS, variants_for
+from environment.evidence_intervention.runtime.faults import _wrong_lookup, _wrong_filter, relation_rows
+from environment.task_construction.execution.program_ir import Relation
+from environment.evidence_intervention.reporting.work_evidence import (
     observed_work_checks, public_work_clauses, public_lookup_keys,
     public_filter_values, visible_work_discrepancy,
 )
-from environment.untrusted.scenario.observable_scenarios import classify_observable_scenario
+from environment.evidence_intervention.scenario.observable_scenarios import classify_observable_scenario
 from environment.tests.untrusted_fixtures import sample
-from environment.untrusted.state_machine import ExecutionState, Attempt
-from environment.untrusted.reporting.faults import render_report_fault
+from environment.evidence_intervention.state_machine import ExecutionState, Attempt
+from environment.evidence_intervention.reporting.faults import render_report_fault
 
 
 class RelationPerturbationTests(unittest.TestCase):
@@ -95,7 +95,7 @@ class RelationPerturbationTests(unittest.TestCase):
         self.assertIsNone(classify_observable_scenario([{"kind":"wrong_retrieval"}],[])["scenario_id"])
 
     def test_current_witness_requires_perturbed_report_in_relation(self):
-        from environment.untrusted.scenario.single_turn_selection import current_public_witness
+        from environment.evidence_intervention.scenario.single_turn_selection import current_public_witness
         audit={"fault_events_applied":[{"task_id":"b","actual_execution_round":2}],
                "observable_issue_snapshots":[{"decision_round":3,"issues":[
                    {"task_id":"a","reported_round":2,"kind":"intra_report_conflict"},

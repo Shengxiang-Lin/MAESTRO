@@ -19,12 +19,12 @@ from tqdm.auto import tqdm
 from environment.persistence import write_json_atomic, write_jsonl_atomic
 
 from environment.supervision.decisions import _build_decisions, DECISION_SCHEMA, LABEL_SCHEMA
-from environment.trusted.main.trajectory_builder import _answer_text
+from environment.trajectory_synthesis.main.trajectory_builder import _answer_text
 from .source_io import digest, read_jsonl, settings_for
 from .audit import audit_dataset, audit_output
 from .private_context import publish_private_context
 from .trusted_reward_replay import collect_trusted_rewards
-from environment.untrusted.rewards.decision_reward_state import SCHEMA as REWARD_SCHEMA
+from environment.evidence_intervention.rewards.decision_reward_state import SCHEMA as REWARD_SCHEMA
 from .pairing import annotate_and_pair, VIEW_FILES, PAIR_VIEW, PAIR_SCHEMA
 from .cases import CASE_LAYOUT
 
@@ -136,8 +136,8 @@ def _case_for_branch(
         raise ValueError("untrusted_published_case_not_accepted")
     if published and audit.get("parallel_batches_verified") is not True:
         raise ValueError("untrusted_published_case_not_dependency_safe")
-    from environment.untrusted.scenario.single_turn_selection import current_public_witness
-    from environment.untrusted.scenario.observable_scenarios import classify_observable_scenario
+    from environment.evidence_intervention.scenario.single_turn_selection import current_public_witness
+    from environment.evidence_intervention.scenario.observable_scenarios import classify_observable_scenario
     issues, conflicts = current_public_witness(audit, entry["main_decision_round"])
     observable_scenario = classify_observable_scenario(issues, conflicts)
     invalidations = (audit.get("runtime") or {}).get("invalidations") or []

@@ -49,7 +49,7 @@ class BatchAcceptanceTests(unittest.TestCase):
         self.assertIn("decision_reward_missing", report["errors"])
 
         # Benign has an exact accepted-decision target and partition.
-        from environment.untrusted.output_layout import production_summary
+        from environment.evidence_intervention.output_layout import production_summary
         shared_args = deepcopy(args)
         shared_args[2]["impact_partition"] = "goal_disrupting"
         shared_args[2]["published_goal_partitions"] = {"goal_disrupting": 250}

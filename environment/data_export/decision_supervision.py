@@ -15,10 +15,10 @@ from pathlib import Path
 from environment.decision_supervision import (
     action_surface_issues, output_requirements, uses_task_aware_supervision,
 )
-from environment.generate_question.execution.evidence_tools import (
+from environment.task_construction.execution.evidence_tools import (
     registered_o1_tool_names, validate_scene_evidence_tools,
 )
-from environment.untrusted.orchestration.action_binding import bind_tasks
+from environment.evidence_intervention.orchestration.action_binding import bind_tasks
 from .source_io import digest, read_jsonl
 
 SCHEMA = "maestro.orchestration_supervision.v1"

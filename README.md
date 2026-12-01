@@ -23,10 +23,10 @@ Untrusted**. Stage 2 runs both reviewed Sub-Agent reports and reviewed clean
 Main-Agent episodes from a single YAML and command.
 
 ```bash
-python -m environment generate-questions
+python -m environment construct-tasks
 python -m environment quality
-python -m environment generate-trusted
-python -m environment generate-untrusted-turns
+python -m environment synthesize-trajectories
+python -m environment intervene-disrupting
 python -m environment.data_export --batch-dir environment/data/batches/candidate_500
 ```
 

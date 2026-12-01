@@ -20,7 +20,7 @@ def review_clients(*, api_base: str, author_model: str,
                    critic_temperature: float = 0.0,
                    author_top_p: float | None = None,
                    critic_top_p: float | None = None) -> tuple:
-    from environment.generate_question.authoring.backend import OpenAICompatibleBackend
+    from environment.task_construction.authoring.backend import OpenAICompatibleBackend
     if not api_base or not author_model:
         raise ValueError("review_clients_missing_api_base_or_model")
     key = os.getenv(api_key_env) if api_key_env else None

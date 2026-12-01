@@ -2,11 +2,11 @@
 import json
 import unittest
 
-from environment.trusted.main.action_author import (
+from environment.trajectory_synthesis.main.action_author import (
     author_delegate_action, _critic_future_plan_objection, _prior_context,
 )
-from environment.trusted.main.task_contract import compile_task_contract
-from environment.trusted.main.reasoning_fidelity import (
+from environment.trajectory_synthesis.main.task_contract import compile_task_contract
+from environment.trajectory_synthesis.main.reasoning_fidelity import (
     build_round_evidence_contract, check_reasoning_fidelity,
 )
 from environment.tests.trusted.main.test_main_task_contract import assignment
@@ -76,7 +76,7 @@ class MainProseRecoveryTests(unittest.TestCase):
         delivered = {k: {"finish_result": {"status":"done", "result":v, "summary":"Candidate list"}}
                      for k,v in zip("abc", ["Dossier-A, Dossier-X", "Dossier-B, Dossier-X", "Dossier-C, Dossier-X"])}
         self.assertIn("Earlier returned group 2", _prior_context(target, delivered))
-        from environment.trusted.main.task_contract import public_identifier_join
+        from environment.trajectory_synthesis.main.task_contract import public_identifier_join
         contract["observed_identifier_join"] = public_identifier_join(target, delivered)
         item = {"target_instruction":contract["reference_instruction"], "context":"",
                 "source_ids":[], "output_fields":["case_id"], "needs_upstream":True,

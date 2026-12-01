@@ -5,7 +5,7 @@ from collections import defaultdict
 import re
 
 from environment.identifiers import PUBLIC_IDENTIFIER
-from environment.untrusted.orchestration.action_binding import _mentions, mentions_field
+from environment.evidence_intervention.orchestration.action_binding import _mentions, mentions_field
 
 from .thinking_context import REPAIR, _by_task, _report_key, _report_name, _safe
 
@@ -168,7 +168,7 @@ def nonblocking_omission_lines(state, reports, selected, tasks, public):
     A private impact proof validates the relationship; it cannot invent a
     report or a field. Explain a selected consumer, not a hidden future DAG.
     """
-    from environment.untrusted.reporting.surface import (
+    from environment.evidence_intervention.reporting.surface import (
         COMPLETE_ROW_PARTIAL_FIELDS, delivered_records,
     )
     lines = []

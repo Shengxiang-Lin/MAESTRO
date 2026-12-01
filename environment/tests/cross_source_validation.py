@@ -12,15 +12,15 @@ import json
 from pathlib import Path
 
 from environment.tests.question_fixtures import current_scene
-from environment.trusted.subagent.realize import realize_scene
-from environment.trusted.subagent.reporting import code_owned_result
-from environment.trusted.main.trajectory_builder import build_episode
-from environment.untrusted.runtime.faults import Fault
-from environment.untrusted.trajectory_builder import build_faulted_decision
-from environment.untrusted.scenario.single_turn_selection import (
+from environment.trajectory_synthesis.subagent.realize import realize_scene
+from environment.trajectory_synthesis.subagent.reporting import code_owned_result
+from environment.trajectory_synthesis.main.trajectory_builder import build_episode
+from environment.evidence_intervention.runtime.faults import Fault
+from environment.evidence_intervention.trajectory_builder import build_faulted_decision
+from environment.evidence_intervention.scenario.single_turn_selection import (
     current_public_witness,
 )
-from environment.untrusted.scenario.observable_scenarios import (
+from environment.evidence_intervention.scenario.observable_scenarios import (
     classify_observable_scenario, comparable_incoming_tasks,
 )
 

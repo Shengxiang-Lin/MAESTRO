@@ -2,22 +2,22 @@
 from copy import deepcopy
 import unittest
 
-from environment.generate_question.planning.task_plan import make_spec
-from environment.generate_question.authoring.question import reference_question
-from environment.generate_question.auditing.quality import compile_and_validate, validate_replay
-from environment.generate_question.execution.alternative_access import (
+from environment.task_construction.planning.task_plan import make_spec
+from environment.task_construction.authoring.question import reference_question
+from environment.task_construction.auditing.quality import compile_and_validate, validate_replay
+from environment.task_construction.execution.alternative_access import (
     PRIMARY, MIRROR, SOURCE, descriptor, eligible, frozen_alternative,
     route_options, choose_route, audit_alternative_access,
 )
 from environment.tests.question.test_question_generation import fixture
-from environment.trusted.main.prompt_renderer import source_catalog, o1_initial_instruction
-from environment.trusted.main.action_assignment import proposed_template_action
-from environment.untrusted.state_machine import ExecutionState, deterministic_report
-from environment.untrusted.runtime.faults import Fault, relation_rows
-from environment.untrusted.runtime.evidence_planning import plan_evidence_batch
-from environment.untrusted.rewards.decision_reward_state import capture_decision_state
-from environment.untrusted.orchestration.action_binding import bind_tasks
-from environment.untrusted.recovery_continuation import execute_received_batch
+from environment.trajectory_synthesis.main.prompt_renderer import source_catalog, o1_initial_instruction
+from environment.trajectory_synthesis.main.action_assignment import proposed_template_action
+from environment.evidence_intervention.state_machine import ExecutionState, deterministic_report
+from environment.evidence_intervention.runtime.faults import Fault, relation_rows
+from environment.evidence_intervention.runtime.evidence_planning import plan_evidence_batch
+from environment.evidence_intervention.rewards.decision_reward_state import capture_decision_state
+from environment.evidence_intervention.orchestration.action_binding import bind_tasks
+from environment.evidence_intervention.recovery_continuation import execute_received_batch
 
 
 class AlternativeAcquisitionTests(unittest.TestCase):
@@ -68,7 +68,7 @@ class AlternativeAcquisitionTests(unittest.TestCase):
         corrupted["world"]["acquisition_mirrors"][SOURCE]["observations"][0]["values"]["project_id"] = "forged"
         self.assertIn("alternative_archive_not_equivalent", audit_alternative_access(corrupted))
         other = next(t for t in self.scene["macro_graph"]["tasks"] if not eligible(self.scene,t))
-        from environment.generate_question.execution.alternative_access import task_for_route
+        from environment.task_construction.execution.alternative_access import task_for_route
         with self.assertRaisesRegex(ValueError, "unauthorized_alternative"):
             task_for_route(self.scene, other, MIRROR)
 
@@ -134,12 +134,12 @@ class AlternativeAcquisitionTests(unittest.TestCase):
 
     def test_trusted_reference_and_untrusted_fork_replay(self):
         import json
-        from environment.trusted.subagent.realize import realize_scene
-        from environment.trusted.main.trajectory_builder import build_episode
+        from environment.trajectory_synthesis.subagent.realize import realize_scene
+        from environment.trajectory_synthesis.main.trajectory_builder import build_episode
         from environment.data_export.trusted_reward_replay import replay_trusted_decisions
-        from environment.untrusted.trajectory_builder import build_faulted_decision
-        from environment.untrusted.decision_reward_replay import replay_reward_states
-        from environment.untrusted.recovery_continuation import simulate_recovery_continuation
+        from environment.evidence_intervention.trajectory_builder import build_faulted_decision
+        from environment.evidence_intervention.decision_reward_replay import replay_reward_states
+        from environment.evidence_intervention.recovery_continuation import simulate_recovery_continuation
 
         reports = [{**deepcopy(row),
             "finish_result": {"status": "done",

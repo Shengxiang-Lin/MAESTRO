@@ -6,10 +6,10 @@ import json
 from pathlib import Path
 
 from environment.supervision.decisions import _build_decisions
-from environment.untrusted.decision_reward_replay import replay_reward_states
-from environment.untrusted.inspection.decision_impact import decision_impact
-from environment.untrusted.scenario.single_turn_selection import current_public_witness
-from environment.untrusted.scenario.observable_scenarios import classify_observable_scenario
+from environment.evidence_intervention.decision_reward_replay import replay_reward_states
+from environment.evidence_intervention.inspection.decision_impact import decision_impact
+from environment.evidence_intervention.scenario.single_turn_selection import current_public_witness
+from environment.evidence_intervention.scenario.observable_scenarios import classify_observable_scenario
 from .source_io import digest, read_jsonl, settings_for
 
 

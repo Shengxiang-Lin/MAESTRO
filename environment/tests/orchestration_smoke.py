@@ -13,10 +13,10 @@ import json
 from pathlib import Path
 
 from environment.tests.question_fixtures import current_scene
-from environment.trusted.subagent.realize import realize_scene
-from environment.trusted.subagent.reporting import code_owned_result
-from environment.trusted.main.trajectory_builder import build_episode
-from environment.untrusted.generate_turns import generate_turns
+from environment.trajectory_synthesis.subagent.realize import realize_scene
+from environment.trajectory_synthesis.subagent.reporting import code_owned_result
+from environment.trajectory_synthesis.main.trajectory_builder import build_episode
+from environment.evidence_intervention.generate_turns import generate_turns
 from environment.data_export.export import export_dataset
 from environment.data_export.source_io import digest
 
@@ -107,7 +107,7 @@ def run_pilot(output_dir: Path, *, count: int = 4,
             "scenes_sha256": digest(output_dir / "scenes.jsonl"),
             "code_sha256": {
                 "prompt_renderer.py": digest(Path(__file__).resolve().parents[1]
-                                       / "trusted/main/prompt_renderer.py"),
+                                       / "trajectory_synthesis/main/prompt_renderer.py"),
             },
             "max_attempts": 16,
             "sub_model": "qwen3-8b",
@@ -169,8 +169,8 @@ def run_pilot(output_dir: Path, *, count: int = 4,
             ) != len(public)):
         raise RuntimeError("orchestration_smoke_single_turn_contract_failed")
 
-    from environment.trusted.main.thinking import publish_thinking as publish_trusted_thinking
-    from environment.untrusted.orchestration.thinking import publish_thinking as publish_untrusted_thinking
+    from environment.trajectory_synthesis.main.thinking import publish_thinking as publish_trusted_thinking
+    from environment.evidence_intervention.orchestration.thinking import publish_thinking as publish_untrusted_thinking
     trusted_thinking = publish_trusted_thinking(
         output_dir / "scenes.jsonl", output_dir / "trusted" / "subagent" / "subtasks.jsonl",
         output_dir / "trusted" / "main", progress=False,

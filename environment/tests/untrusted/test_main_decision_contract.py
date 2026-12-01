@@ -4,20 +4,20 @@ from __future__ import annotations
 import json
 import unittest
 
-from environment.trusted.main.action_author import (
+from environment.trajectory_synthesis.main.action_author import (
     author_delegate_action, proposed_template_action,
 )
-from environment.untrusted.orchestration.main_decision_contract import (
+from environment.evidence_intervention.orchestration.main_decision_contract import (
     build_main_decision_contract, critic_denies_confirmed_conflict,
 )
-from environment.untrusted.orchestration.reasoning_fidelity import (
+from environment.evidence_intervention.orchestration.reasoning_fidelity import (
     reasoning_evidence_issues,
 )
-from environment.untrusted.inspection.publication_guard import (
+from environment.evidence_intervention.inspection.publication_guard import (
     review_turn_surface,
 )
-from environment.untrusted.trajectory_builder import _history_batch
-from environment.untrusted.state_machine import public_history_item
+from environment.evidence_intervention.trajectory_builder import _history_batch
+from environment.evidence_intervention.state_machine import public_history_item
 
 
 

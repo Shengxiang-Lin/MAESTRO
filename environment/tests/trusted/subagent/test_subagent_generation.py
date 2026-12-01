@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from environment.__main__ import main, parser
 from environment.tests.question_fixtures import current_scene
-from environment.trusted.subagent.combined import generate_subagent_reports
+from environment.trajectory_synthesis.subagent.combined import generate_subagent_reports
 
 
 def _scene(i):
@@ -128,7 +128,7 @@ class CombinedStage2Tests(unittest.TestCase):
                 self.assertEqual(before["trace_summary"]["steps"],
                                  after["trace_summary"]["steps"])
                 self.assertEqual(after["finish_result"]["status"], "done")
-                from environment.trusted.subagent.reporting import (
+                from environment.trajectory_synthesis.subagent.reporting import (
                     code_owned_result, _o1_answer_issues,
                     _o1_answer_requirements,
                 )
@@ -159,7 +159,7 @@ class CombinedStage2Tests(unittest.TestCase):
                 )
 
     def test_oracle_rebuilt_after_report_interruption(self):
-        from environment.trusted.subagent.pipeline import materialize_subtasks
+        from environment.trajectory_synthesis.subagent.pipeline import materialize_subtasks
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             source = self._inputs(root, count=1)
@@ -169,7 +169,7 @@ class CombinedStage2Tests(unittest.TestCase):
                 "clients": (Author(), Critic()), "no_progress": True,
             }
             with patch(
-                "environment.trusted.subagent.combined.naturalize_subtasks",
+                "environment.trajectory_synthesis.subagent.combined.naturalize_subtasks",
                 side_effect=RuntimeError("report interrupted"),
             ):
                 with self.assertRaisesRegex(RuntimeError, "report interrupted"):
@@ -177,7 +177,7 @@ class CombinedStage2Tests(unittest.TestCase):
             self.assertFalse((root / "reports/oracle/manifest.json").exists())
             # Re-entry must recompile Oracle, not trust a previous manifest.
             with patch(
-                "environment.trusted.subagent.combined.materialize_subtasks",
+                "environment.trajectory_synthesis.subagent.combined.materialize_subtasks",
                 wraps=materialize_subtasks,
             ) as materialize:
                 resumed = generate_subagent_reports(**kwargs)
@@ -197,7 +197,7 @@ class CombinedStage2Tests(unittest.TestCase):
             }
             # Avoid creating a completed LLM report bank; test Oracle only.
             with patch(
-                "environment.trusted.subagent.combined.naturalize_subtasks",
+                "environment.trajectory_synthesis.subagent.combined.naturalize_subtasks",
                 return_value={"status": "done"},
             ):
                 first = generate_subagent_reports(**kwargs)
@@ -242,9 +242,9 @@ class CombinedStage2Tests(unittest.TestCase):
             self.assertTrue(all("stale" not in item for item in actual))
 
     def test_cli_dispatches_single_trusted_stage(self):
-        from environment.trusted.config import DEFAULT_CONFIG, load_config
+        from environment.trajectory_synthesis.config import DEFAULT_CONFIG, load_config
         parsed = parser().parse_args([
-            "generate-trusted", "--config", str(DEFAULT_CONFIG),
+            "synthesize-trajectories", "--config", str(DEFAULT_CONFIG),
             "--scenes", "environment/data/example/questions/scenes.jsonl",
             "--output-dir", "environment/data/out",
         ])
@@ -254,7 +254,7 @@ class CombinedStage2Tests(unittest.TestCase):
             return_value={"status": "done"},
         ) as called:
             self.assertEqual(main([
-                "generate-trusted",
+                "synthesize-trajectories",
                 "--config", str(DEFAULT_CONFIG),
                 "--scenes", "environment/data/example/questions/scenes.jsonl",
                 "--output-dir", "environment/data/out",
@@ -267,7 +267,7 @@ class CombinedStage2Tests(unittest.TestCase):
             return_value={"status": "partial"},
         ) as called:
             self.assertEqual(main([
-                "generate-trusted", "--config", str(DEFAULT_CONFIG),
+                "synthesize-trajectories", "--config", str(DEFAULT_CONFIG),
             ]), 0)
             called.assert_called_once()
             self.assertTrue(load_config(DEFAULT_CONFIG)["scenes_path"].is_absolute())

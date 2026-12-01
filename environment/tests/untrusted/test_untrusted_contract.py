@@ -1,7 +1,7 @@
 """Targeted tests for versioned Untrusted contracts."""
 import unittest
-from environment.untrusted.runtime.evidence_planning import evidence_handoff_context, _IDENT
-from environment.untrusted.orchestration.reasoning_fidelity import reasoning_evidence_issues, reasoning_action_issues
+from environment.evidence_intervention.runtime.evidence_planning import evidence_handoff_context, _IDENT
+from environment.evidence_intervention.orchestration.reasoning_fidelity import reasoning_evidence_issues, reasoning_action_issues
 from environment.identifiers import unknown_public_identifiers
 
 

@@ -35,7 +35,7 @@ def settings_for(turns_path: Path, scenes_path: Path, stage: str) -> dict:
         expected = recorded[0] if recorded else None
         cfg = manifest.get("settings") or {}
         code_hash = (manifest.get("source_code_sha256") or {}).get(
-            "../trusted/main/prompt_renderer.py"
+            "../trajectory_synthesis/main/prompt_renderer.py"
         )
     else:
         raise ValueError("unknown_generation_stage")
@@ -43,7 +43,7 @@ def settings_for(turns_path: Path, scenes_path: Path, stage: str) -> dict:
         raise ValueError(f"{stage}_scene_manifest_hash_mismatch")
     verify_renderer_hash(
         code_hash,
-        ROOT / "environment/trusted/main/prompt_renderer.py",
+        ROOT / "environment/trajectory_synthesis/main/prompt_renderer.py",
         stage,
     )
     max_attempts = cfg.get("max_attempts", cfg.get("max_rounds"))

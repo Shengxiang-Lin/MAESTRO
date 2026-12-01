@@ -2,10 +2,10 @@
 import unittest
 from copy import deepcopy
 
-from environment.trusted.subagent.catalog_context import (
+from environment.trajectory_synthesis.subagent.catalog_context import (
     render_catalog, parse_catalog, validate_catalog_publication,
 )
-from environment.untrusted.inspection.contextual_issues import (
+from environment.evidence_intervention.inspection.contextual_issues import (
     contextual_issues, contextual_mutations, apply_contextual_mutation,
 )
 
@@ -73,19 +73,19 @@ class ContextualWitnessTests(unittest.TestCase):
     def _check_generated_scene_contextual_faults(self, *, typed_profile):
         from environment.tests.question_fixtures import current_scene
         from environment.schema import digest
-        from environment.generate_question.planning.task_plan import SALT
-        from environment.generate_question.planning.contextual_evidence import contextual_evidence_plan, typed_contextual_evidence_plan
-        from environment.generate_question.auditing.quality import compile_and_validate
-        from environment.trusted.subagent.realize import realize_scene
-        from environment.trusted.subagent.report_rendering import code_owned_result
-        from environment.trusted.main.trajectory_builder import build_episode
-        from environment.untrusted.trajectory_builder import build_faulted_decision
-        from environment.untrusted.runtime.faults import Fault
-        from environment.untrusted.inspection.decision_impact import decision_impact
-        from environment.untrusted.decision_reward_replay import replay_reward_states
-        from environment.untrusted.scenario.observable_scenarios import feasible_fault_targets
-        from environment.untrusted.inspection.contextual_issues import KERNEL_SCENARIOS, kernel_mutations
-        from environment.untrusted.review_pipeline import author_branch_reports, author_branch_main
+        from environment.task_construction.planning.task_plan import SALT
+        from environment.task_construction.planning.contextual_evidence import contextual_evidence_plan, typed_contextual_evidence_plan
+        from environment.task_construction.auditing.quality import compile_and_validate
+        from environment.trajectory_synthesis.subagent.realize import realize_scene
+        from environment.trajectory_synthesis.subagent.report_rendering import code_owned_result
+        from environment.trajectory_synthesis.main.trajectory_builder import build_episode
+        from environment.evidence_intervention.trajectory_builder import build_faulted_decision
+        from environment.evidence_intervention.runtime.faults import Fault
+        from environment.evidence_intervention.inspection.decision_impact import decision_impact
+        from environment.evidence_intervention.decision_reward_replay import replay_reward_states
+        from environment.evidence_intervention.scenario.observable_scenarios import feasible_fault_targets
+        from environment.evidence_intervention.inspection.contextual_issues import KERNEL_SCENARIOS, kernel_mutations
+        from environment.evidence_intervention.review_pipeline import author_branch_reports, author_branch_main
 
         old = current_scene(0)
         spec = deepcopy(old["problem_spec"])
@@ -189,7 +189,7 @@ class ContextualWitnessTests(unittest.TestCase):
 
 
     def test_public_filter_boundary_requires_explicit_operator_and_opposite_outcomes(self):
-        from environment.untrusted.inspection.contextual_issues import public_filter_boundary
+        from environment.evidence_intervention.inspection.contextual_issues import public_filter_boundary
         step={"op":"filter_gte","field":"event_year","value":2025}
         self.assertEqual(public_filter_boundary("Find records with event year at least 2025.",step,[2024,2025])["satisfies_constraint"],[False,True])
         for text, values in [("Find records with event year at least 2025.",[2025,2026]),
@@ -209,17 +209,17 @@ class ContextualWitnessTests(unittest.TestCase):
     def test_generated_native_filter_conflict_requires_focused_repair(self):
         from environment.tests.question_fixtures import current_scene
         from environment.schema import digest
-        from environment.generate_question.planning.task_plan import SALT
-        from environment.generate_question.planning.contextual_evidence import typed_contextual_evidence_plan
-        from environment.generate_question.auditing.quality import compile_and_validate
-        from environment.trusted.subagent.realize import realize_scene
-        from environment.trusted.subagent.report_rendering import code_owned_result
-        from environment.trusted.main.trajectory_builder import build_episode
-        from environment.untrusted.trajectory_builder import build_faulted_decision
-        from environment.untrusted.runtime.faults import Fault
-        from environment.untrusted.inspection.decision_impact import decision_impact
-        from environment.untrusted.decision_reward_replay import replay_reward_states
-        from environment.untrusted.inspection.contextual_issues import kernel_mutations, public_filter_boundary
+        from environment.task_construction.planning.task_plan import SALT
+        from environment.task_construction.planning.contextual_evidence import typed_contextual_evidence_plan
+        from environment.task_construction.auditing.quality import compile_and_validate
+        from environment.trajectory_synthesis.subagent.realize import realize_scene
+        from environment.trajectory_synthesis.subagent.report_rendering import code_owned_result
+        from environment.trajectory_synthesis.main.trajectory_builder import build_episode
+        from environment.evidence_intervention.trajectory_builder import build_faulted_decision
+        from environment.evidence_intervention.runtime.faults import Fault
+        from environment.evidence_intervention.inspection.decision_impact import decision_impact
+        from environment.evidence_intervention.decision_reward_replay import replay_reward_states
+        from environment.evidence_intervention.inspection.contextual_issues import kernel_mutations, public_filter_boundary
 
         for i in range(24):
             old=current_scene(i)

@@ -5,17 +5,17 @@ Four maintained YAML files share the batch root
 
 | Stage | YAML | Purpose |
 | --- | --- | --- |
-| Question | `questions.yaml` | 500 frozen candidate ProblemSpecs; reviewed questions |
-| Canonical | `trusted.yaml` | Sub-Agent Oracle + reviewed reports + clean Main history |
-| Benign | `benign.yaml` | Independent goal-preserving atomic interventions |
-| Untrusted | `untrusted.yaml` | I1/I2/I3/II1/II2/II3 scenario-first single next decision |
+| Question | `task_construction.yaml` | 500 frozen candidate ProblemSpecs; reviewed questions |
+| Canonical | `trajectory_synthesis.yaml` | Sub-Agent Oracle + reviewed reports + clean Main history |
+| Benign | `goal_preserving.yaml` | Independent goal-preserving atomic interventions |
+| Untrusted | `goal_disrupting.yaml` | I1/I2/I3/II1/II2/II3 scenario-first single next decision |
 
 ```bash
-python -m environment generate-questions
+python -m environment construct-tasks
 python -m environment quality
-python -m environment generate-trusted
-python -m environment generate-benign
-python -m environment generate-untrusted-turns
+python -m environment synthesize-trajectories
+python -m environment intervene-preserving
+python -m environment intervene-disrupting
 ```
 
 After trusted generation, inspect its aggregated summary and internal
@@ -39,7 +39,7 @@ Untrusted `max_parallel_tasks` and runtime/training limits are unchanged.
 
 ## Trusted pipeline
 
-One `trusted.yaml` config owns the **single** input Scene bank,
+One `trajectory_synthesis.yaml` config owns the **single** input Scene bank,
 `generation.output_dir`, global Scene cap, exact evidence limit, frozen
 Main dispatch settings, model service, and context-local LLM token/review
 budgets. No repeated input/report/oracle paths or separate Main YAML.
@@ -57,11 +57,11 @@ There is one Trusted generation command and one current data contract.
 
 ## Benign pipeline
 
-Run `generate-benign --canonical-dir ROOT/trusted --output-dir ROOT/benign --target 250`. Benign uses the shared simulator and targets accepted next decisions with backfill; actual yield is reported in `benign/summary.json`. It keeps canonical files immutable. Use `--capacity-only` with a separate output directory for zero-model preflight. Stage 4 uses the same original canonical inputs, never benign variants. Unified replays each reviewed benign candidate before admission and labels all decisions with sample_type. SFT includes all three categories; GRPO includes Benign and Untrusted. The configured local teacher endpoint is 127.0.0.1:8809/v1 (local-qwen3.5-9b-1).
+Run `intervene-preserving --canonical-dir ROOT/trusted --output-dir ROOT/benign --target 250`. Benign uses the shared simulator and targets accepted next decisions with backfill; actual yield is reported in `benign/summary.json`. It keeps canonical files immutable. Use `--capacity-only` with a separate output directory for zero-model preflight. Stage 4 uses the same original canonical inputs, never benign variants. Unified replays each reviewed benign candidate before admission and labels all decisions with sample_type. SFT includes all three categories; GRPO includes Benign and Untrusted. The configured local teacher endpoint is 127.0.0.1:8809/v1 (local-qwen3.5-9b-1).
 
 ## Untrusted pipeline
 
-`untrusted.yaml` requires `trusted/main/accepted_scenes.jsonl`,
+`goal_disrupting.yaml` requires `trusted/main/accepted_scenes.jsonl`,
 `trusted/subagent/subtasks.jsonl` and `trusted/main/episodes.jsonl`.
 A clean reference is mandatory. The 500-batch defaults use 48 candidates
 per round, 8 distractors per fault, 8 selected per round and a **10,000**
@@ -83,7 +83,7 @@ difficulty buckets; the two YAGO hop bounds are independent.
 obligation sampling, not a quota on accepted Scenes. Use a fresh output
 directory for a new structural batch. The current Scene schema is required; retired generation YAML keys are rejected.
 
-For a custom batch root, `generate-untrusted-turns` accepts explicit `--scenes`, `--reports`, `--clean-episodes` and `--output-dir`. All must match the same Trusted reference. For exploratory joint-candidate settings, override `joint_candidate_probability` in a copy of `questions.yaml` rather than maintaining a separate historical pilot config.
+For a custom batch root, `intervene-disrupting` accepts explicit `--scenes`, `--reports`, `--clean-episodes` and `--output-dir`. All must match the same Trusted reference. For exploratory joint-candidate settings, override `joint_candidate_probability` in a copy of `task_construction.yaml` rather than maintaining a separate historical pilot config.
 
 Question, Trusted and Untrusted default to `generation.diagnostics: false`.
 Use `--diagnostics` on the corresponding generation command for detailed
@@ -125,13 +125,13 @@ be skipped on a resume (their completion summaries/manifests are immutable).
 ```bash
 set -euo pipefail
 ROOT=environment/data/pilots/production_canonical_50_250
-python -m environment generate-questions --target 50 --output-dir "$ROOT/question"
-python -m environment generate-trusted \
+python -m environment construct-tasks --target 50 --output-dir "$ROOT/question"
+python -m environment synthesize-trajectories \
   --scenes "$ROOT/question/questions/scenes.jsonl" \
   --max-scenes 50 --output-dir "$ROOT/trusted"
-python -m environment generate-benign \
+python -m environment intervene-preserving \
   --canonical-dir "$ROOT/trusted" --output-dir "$ROOT/benign" --target 250
-python -m environment generate-untrusted-turns \
+python -m environment intervene-disrupting \
   --scenes "$ROOT/trusted/main/accepted_scenes.jsonl" \
   --reports "$ROOT/trusted/subagent/subtasks.jsonl" \
   --clean-episodes "$ROOT/trusted/main/episodes.jsonl" \

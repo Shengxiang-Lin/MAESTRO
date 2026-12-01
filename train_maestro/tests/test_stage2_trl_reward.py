@@ -10,7 +10,7 @@ from train_maestro.policy.trl_reward_adapter import (
     load_private_states, make_stage2_reward_function, normalize_action,
     private_sample_id, prompt_lookup, select_scorable_rows,
 )
-from environment.untrusted.rewards.decision_reward_state import SCHEMA
+from environment.evidence_intervention.rewards.decision_reward_state import SCHEMA
 
 def action():
     return json.dumps({

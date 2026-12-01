@@ -3,10 +3,10 @@ from copy import deepcopy
 import unittest
 
 from environment.tests.untrusted import test_goal_assessment
-from environment.untrusted.inspection.goal_assessment import ancillary_conflict_impact
-from environment.untrusted.inspection.decision_impact import decision_impact
-from environment.untrusted.reporting.surface import render_records
-from environment.generate_question.execution.program_ir import Relation
+from environment.evidence_intervention.inspection.goal_assessment import ancillary_conflict_impact
+from environment.evidence_intervention.inspection.decision_impact import decision_impact
+from environment.evidence_intervention.reporting.surface import render_records
+from environment.task_construction.execution.program_ir import Relation
 
 
 class GoalPartitionTests(unittest.TestCase):
@@ -44,9 +44,9 @@ class GoalPartitionTests(unittest.TestCase):
         self.assertEqual(state.scheduling_state()["repair"], ["p"])
 
     def test_cross_report_conflict_is_visible_but_nonblocking_only_when_unused(self):
-        from environment.untrusted.inspection.goal_assessment import cross_report_impact
-        from environment.untrusted.state_machine import Attempt
-        from environment.untrusted.inspection.history_reports import public_claims
+        from environment.evidence_intervention.inspection.goal_assessment import cross_report_impact
+        from environment.evidence_intervention.state_machine import Attempt
+        from environment.evidence_intervention.inspection.history_reports import public_claims
         state = test_goal_assessment.FieldOmissionImpactTests().state()
         state.scene["question"] = "Identify the event identifier."
         state.tasks["q"] = deepcopy(state.tasks["p"])
@@ -92,9 +92,9 @@ class GoalPartitionTests(unittest.TestCase):
 
     def test_projection_replay_distinguishes_nonblocking_i3_ii2_ii3(self):
         from environment.tests.untrusted.test_joint_evidence import task, report
-        from environment.untrusted.state_machine import ExecutionState, Attempt
-        from environment.untrusted.inspection.joint_evidence import public_projection_witness
-        from environment.untrusted.inspection.goal_assessment import projection_impact
+        from environment.evidence_intervention.state_machine import ExecutionState, Attempt
+        from environment.evidence_intervention.inspection.joint_evidence import public_projection_witness
+        from environment.evidence_intervention.inspection.goal_assessment import projection_impact
         for scenario in ("I3", "II2", "II3"):
             with self.subTest(scenario=scenario):
                 field = {"I3": "event_year", "II2": "marker_code", "II3": "description"}[scenario]
@@ -153,7 +153,7 @@ class GoalPartitionTests(unittest.TestCase):
                 self.assertIn("t", state.scheduling_state()["repair"])
 
     def test_parent_grounded_report_fault_preserves_actual_executor_result(self):
-        from environment.untrusted.runtime.faults import _parent_report_fault_payload
+        from environment.evidence_intervention.runtime.faults import _parent_report_fault_payload
         clean_values = {"event_id": "EVT-001", "description": "Concert"}
         clean = Relation(tuple(clean_values), ({"values": clean_values, "support": ("src:F001",)},))
         parent = Relation(clean.columns, (
@@ -170,11 +170,11 @@ class GoalPartitionTests(unittest.TestCase):
         # Exercise the actual executor and public report renderer, not
         # merely a hand-constructed payload.
         from environment.tests.untrusted.test_joint_evidence import task, report
-        from environment.untrusted.runtime.faults import run_attempt, Fault
-        from environment.untrusted.reporting.faults import render_report_fault
-        from environment.untrusted.reporting.surface import delivered_records
-        from environment.untrusted.state_machine import Attempt, ExecutionState
-        from environment.untrusted.inspection.goal_assessment import projection_impact
+        from environment.evidence_intervention.runtime.faults import run_attempt, Fault
+        from environment.evidence_intervention.reporting.faults import render_report_fault
+        from environment.evidence_intervention.reporting.surface import delivered_records
+        from environment.evidence_intervention.state_machine import Attempt, ExecutionState
+        from environment.evidence_intervention.inspection.goal_assessment import projection_impact
         p = task("p", list(clean.columns))
         t = task("t", list(clean.columns), ["p"], [
             {"id": "filtered", "op": "filter_eq", "inputs": ["p_node"],

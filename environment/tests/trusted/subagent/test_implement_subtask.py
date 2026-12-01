@@ -9,11 +9,11 @@ from pathlib import Path
 
 from environment.__main__ import parser
 from environment.tests.question_fixtures import current_scene
-from environment.trusted.config import (
+from environment.trajectory_synthesis.config import (
     DEFAULT_CONFIG, load_config,
 )
-from environment.trusted.subagent.realize import realize_scene
-from environment.trusted.subagent.pipeline import materialize_subtasks
+from environment.trajectory_synthesis.subagent.realize import realize_scene
+from environment.trajectory_synthesis.subagent.pipeline import materialize_subtasks
 
 
 def _scene(index: int, difficulty: str = "medium") -> dict:
@@ -38,8 +38,8 @@ class Stage2ConfigTests(unittest.TestCase):
         self.assertEqual(cfg["evidence_limit"], 12)
         cmds = parser()._subparsers._group_actions[0].choices
         self.assertEqual(
-            set(cmds), {"generate-questions", "quality", "generate-trusted", "generate-benign", "audit-evidence-opportunities",
-                        "generate-untrusted-turns"}
+            set(cmds), {"construct-tasks", "quality", "synthesize-trajectories", "intervene-preserving", "audit-evidence-opportunities",
+                        "intervene-disrupting"}
         )
 
     def test_invalid_config_fails(self):
@@ -214,7 +214,7 @@ class Stage2OutputTests(unittest.TestCase):
             ))
 
     def test_empty_oracle_writes_real_summary_with_failure_causes(self):
-        from environment.trusted.subagent.combined import (
+        from environment.trajectory_synthesis.subagent.combined import (
             generate_subagent_reports,
         )
 

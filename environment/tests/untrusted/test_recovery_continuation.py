@@ -4,10 +4,10 @@ from types import SimpleNamespace
 import unittest
 
 from environment.tests.untrusted_fixtures import sample
-from environment.untrusted.runtime.faults import Fault
-from environment.untrusted.trajectory_builder import build_faulted_decision
-from environment.untrusted.decision_reward_replay import replay_reward_states
-from environment.untrusted.recovery_continuation import (
+from environment.evidence_intervention.runtime.faults import Fault
+from environment.evidence_intervention.trajectory_builder import build_faulted_decision
+from environment.evidence_intervention.decision_reward_replay import replay_reward_states
+from environment.evidence_intervention.recovery_continuation import (
     simulate_recovery_continuation, alternative_recheck_batches,
 )
 
@@ -69,9 +69,9 @@ class RecoveryContinuationTests(unittest.TestCase):
 
     def test_native_next_contract_and_reviewed_candidate(self):
         from unittest.mock import patch
-        from environment.untrusted.recovery_review import review_recovery_continuation
-        from environment.untrusted.state_machine import deterministic_report
-        from environment.trusted.main.action_assignment import proposed_template_action
+        from environment.evidence_intervention.recovery_review import review_recovery_continuation
+        from environment.evidence_intervention.state_machine import deterministic_report
+        from environment.trajectory_synthesis.main.action_assignment import proposed_template_action
 
         tid = self.scene["macro_graph"]["reference_waves"][0][0]
         episode, _, audit = build_faulted_decision(
@@ -93,7 +93,7 @@ class RecoveryContinuationTests(unittest.TestCase):
             self.assertIn("[Attempt 2]", prompt)
             return proposed_template_action(assignments), {
                 "status": "accepted", "mode": "llm_reviewed_contract_frozen"}
-        module = "environment.untrusted.recovery_review"
+        module = "environment.evidence_intervention.recovery_review"
         # Mock the external review boundary, not execution, history rendering,
         # reward binding or the deterministic Thinking constructor.
         with (
@@ -155,10 +155,10 @@ class RecoveryContinuationTests(unittest.TestCase):
     
     def test_recovery_report_review_fails_closed_on_fallback_or_changed_citations(self):
         from unittest.mock import patch
-        from environment.untrusted.recovery_review import _reviewed_report
-        from environment.untrusted.state_machine import ExecutionState, deterministic_report
-        from environment.untrusted.reporting.surface import render_records
-        from environment.untrusted.runtime.faults import relation_rows
+        from environment.evidence_intervention.recovery_review import _reviewed_report
+        from environment.evidence_intervention.state_machine import ExecutionState, deterministic_report
+        from environment.evidence_intervention.reporting.surface import render_records
+        from environment.evidence_intervention.runtime.faults import relation_rows
 
         tid = self.scene["macro_graph"]["reference_waves"][0][0]
         state = ExecutionState(self.scene, {})
@@ -168,7 +168,7 @@ class RecoveryContinuationTests(unittest.TestCase):
                                       model_alias="model_1")
         kwargs = dict(instruction="Read assigned records.", model_alias="model_1",
                       author=object(), critic=object(), max_revisions=0)
-        module = "environment.untrusted.recovery_review.naturalize_report"
+        module = "environment.evidence_intervention.recovery_review.naturalize_report"
         with patch(module, return_value=(report, {"status": "fallback", "mode": "grounded_template_fallback"})):
             with self.assertRaisesRegex(ValueError, "feedback_not_reviewed"):
                 _reviewed_report(task, attempt, **kwargs)

@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 import random
 
-from environment.untrusted.recovery_continuation import simulate_recovery_continuation
+from environment.evidence_intervention.recovery_continuation import simulate_recovery_continuation
 
 
 def _rows(path):
@@ -63,7 +63,7 @@ def run(root, *, limit=None, seed=17, max_cost=80, max_rounds=16, review_config=
                            else branch["status"])
                 branch_counts[key][outcome] += 1
             if review_kwargs is not None and result["status"] == "simulated":
-                from environment.untrusted.recovery_review import review_recovery_continuation
+                from environment.evidence_intervention.recovery_review import review_recovery_continuation
                 for branch in result["branches"]:
                     if branch not in {"reference", "missing_retry"} and not branch.startswith("alternate_recheck_"):
                         continue
@@ -111,7 +111,7 @@ def run(root, *, limit=None, seed=17, max_cost=80, max_rounds=16, review_config=
 
 def _review_settings(root, config_path, max_rounds):
     """Reuse the existing model endpoints and exact original prompt settings."""
-    from environment.untrusted.config import load_config
+    from environment.evidence_intervention.config import load_config
     from environment.authoring.clients import review_clients
     from environment.data_export.source_io import settings_for
     cfg = load_config(config_path)
