@@ -7,7 +7,9 @@ from environment.supervision.publication import publish_stage
 from environment.supervision.thinking import _index
 
 
-def publish_thinking(scenes_path, output_dir, *, progress=True):
+def publish_thinking(scenes_path, output_dir, *, progress=True, source="untrusted"):
+    if source not in {"untrusted", "benign"}:
+        raise ValueError("invalid_intervention_thinking_source")
     root = Path(output_dir)
     turns_path = root / "main_turns.jsonl"
     settings = settings_for(turns_path, scenes_path, "untrusted")
@@ -19,6 +21,6 @@ def publish_thinking(scenes_path, output_dir, *, progress=True):
     states = {key: row["state"] for key, row in _index(
         state_rows, lambda x: (x["round_sample_id"], x["decision_round"])).items()}
     snapshots = read_jsonl(root / "private/claim_state_supervision.jsonl")
-    decisions, labels = _build_decisions([("untrusted", turns, settings)], scenes, set(episodes), states)
+    decisions, labels = _build_decisions([(source, turns, settings)], scenes, set(episodes), states)
     return publish_stage(root, decisions, labels, snapshots, list(scenes.values()),
-                         source="untrusted", progress=progress)
+                         source=source, progress=progress)
