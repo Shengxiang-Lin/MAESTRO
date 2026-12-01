@@ -34,30 +34,36 @@ class BatchRunnerTests(unittest.TestCase):
             batch = root / "pilot with spaces"
             env = {**os.environ, "PATH": str(binary) + os.pathsep + os.environ["PATH"],
                    "TEST_LOG": str(log)}
-            cmd = ["bash", str(RUNNER), str(batch), "50", "250"]
+            cmd = ["bash", str(RUNNER), str(batch), "50", "50", "250"]
             result = subprocess.run(cmd, env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
             calls = [json.loads(line) for line in log.read_text().splitlines()]
-            self.assertEqual(len(calls), 5)
+            self.assertEqual(len(calls), 6)
             self.assertEqual([call[:2] for call in calls], [
                 ["-m", "environment"], ["-m", "environment"],
-                ["-m", "environment"], ["-m", "environment.data_export"],
+                ["-m", "environment"], ["-m", "environment"],
+                ["-m", "environment.data_export"],
                 ["-m", "environment.maintenance.validate_batch"],
             ])
-            self.assertEqual([call[2] for call in calls[:3]],
+            self.assertEqual([call[2] for call in calls[:4]],
                              ["generate-questions", "generate-trusted",
-                              "generate-untrusted-turns"])
+                              "generate-benign", "generate-untrusted-turns"])
             self.assertEqual(calls[0][calls[0].index("--target") + 1], "50")
-            self.assertEqual(calls[2][calls[2].index("--target-main-turns") + 1], "250")
-            self.assertEqual(calls[2][calls[2].index("--mode") + 1], "llm")
-            self.assertEqual(calls[3][calls[3].index("--batch-dir") + 1], str(batch))
+            self.assertEqual(calls[2][calls[2].index("--target") + 1], "50")
+            self.assertEqual(calls[2][calls[2].index("--canonical-dir") + 1], str(batch / "trusted"))
+            self.assertEqual(calls[2][calls[2].index("--output-dir") + 1], str(batch / "benign"))
+            self.assertEqual(calls[3][calls[3].index("--clean-episodes") + 1], str(batch / "trusted/main/episodes.jsonl"))
+            self.assertNotIn(str(batch / "benign"), calls[3])
+            self.assertEqual(calls[3][calls[3].index("--target-main-turns") + 1], "250")
+            self.assertEqual(calls[3][calls[3].index("--mode") + 1], "llm")
+            self.assertEqual(calls[4][calls[4].index("--batch-dir") + 1], str(batch))
             self.assertEqual(json.loads((batch / "acceptance.json").read_text()),
                              {"status": "fail"})
             previous = log.read_text()
             retry = subprocess.run(cmd, env=env, capture_output=True, text=True)
             self.assertEqual(retry.returncode, 2)
             self.assertEqual(log.read_text(), previous)
-            invalid = subprocess.run(["bash", str(RUNNER), str(root / "invalid"), "0", "250"],
+            invalid = subprocess.run(["bash", str(RUNNER), str(root / "invalid"), "0", "50", "250"],
                                      env=env, capture_output=True, text=True)
             self.assertEqual(invalid.returncode, 2)
             self.assertFalse((root / "invalid").exists())
