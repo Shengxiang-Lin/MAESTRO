@@ -20,6 +20,7 @@ from .runtime.faults import Fault
 from .state_machine import deterministic_report
 from .trajectory_builder import source_catalog, batch_has_independent_dependencies
 from environment.trusted.main.trajectory_builder import _answer_text
+from environment.trusted.main.action_assignment import proposed_template_action
 
 
 def alternative_recheck_batches(state, snapshot, chosen):
@@ -70,7 +71,14 @@ def _next_contract(state, *, rnd, max_parallel_tasks, max_retries, model_alias, 
         return {"status": "unresolved_repair_budget", "action": None,
                 "remaining_repairs": sorted(scheduling["repair"])}
     if public_answer is not None:
+        snapshot = capture_decision_state(
+            state, round_number=rnd, repairs=[], ready=[], blocked=[],
+            max_parallel_tasks=max_parallel_tasks, catalog=source_catalog(state.scene),
+            model_alias=model_alias, event_pending=False, can_complete=True,
+            goal_assessment=goal,
+        )
         return {"status": "completion_supported",
+                "reward_state": snapshot,
                 "action": {"action": "complete", "params": {"answer": public_answer}},
                 "remaining_repairs": sorted(scheduling["repair"])}
     catalog = source_catalog(state.scene)
@@ -95,15 +103,16 @@ def _next_contract(state, *, rnd, max_parallel_tasks, max_retries, model_alias, 
     return {
         "status": ("repair_required" if eligible_repairs else "normal_progression")
                   if batch else "no_supported_next_action",
-        "action": {"action": "delegate_task", "params": {"tasks": assignments}} if batch else None,
+        "action": proposed_template_action(assignments) if batch else None,
         "remaining_repairs": sorted(scheduling["repair"]),
         "next_task_ids": batch,
         "reward_state": snapshot,
     }
 
 
-def _execute_branch(received, batch, assignments, *, rnd, settings,
-                    max_cost, repeat_missing=None):
+def execute_received_batch(received, batch, assignments, *, rnd, settings,
+                           max_cost, repeat_missing=None, report_renderer=None):
+    """Return isolated executed state and audit; never mutate the received prefix."""
     state = deepcopy(received)
     if not batch or len(batch) != len(assignments) or len(set(batch)) != len(batch):
         raise ValueError("invalid_continuation_batch")
@@ -113,8 +122,8 @@ def _execute_branch(received, batch, assignments, *, rnd, settings,
         raise ValueError("continuation_parallel_cap")
     cost = sum(1 + 2 * len(state.tasks[tid]["source_ids"]) for tid in batch)
     if state.total_cost + cost > max_cost:
-        return {"status": "execution_budget_exhausted", "task_ids": list(batch),
-                "returned": [], "next": None}
+        return None, {"status": "execution_budget_exhausted", "task_ids": list(batch),
+                      "returned": [], "next": None}
     returned = []
     old_versions = {tid: state.current[tid].version if tid in state.current else 0
                     for tid in batch}
@@ -123,7 +132,8 @@ def _execute_branch(received, batch, assignments, *, rnd, settings,
         # assumed future report. No fault is added to other batch members.
         fault = Fault(tid, "missing") if tid == repeat_missing else None
         attempt = state.register(tid, fault=fault)
-        report = deterministic_report(
+        renderer = report_renderer or deterministic_report
+        report = renderer(
             state.tasks[tid], attempt, instruction=assignment["task_instruction"],
             model_alias=assignment["model"],
         )
@@ -132,7 +142,7 @@ def _execute_branch(received, batch, assignments, *, rnd, settings,
         state.set_public_report(tid, report, round_number=rnd)
         returned.append(report)
     next_contract = _next_contract(state, rnd=rnd + 1, max_cost=max_cost, **settings)
-    return {
+    return state, {
         "status": "executed",
         "task_ids": list(batch),
         "returned": returned,
@@ -142,6 +152,10 @@ def _execute_branch(received, batch, assignments, *, rnd, settings,
         "revalidations": state.revalidations[len(received.revalidations):],
         "next": next_contract,
     }
+
+
+def _execute_branch(*args, **kwargs):
+    return execute_received_batch(*args, **kwargs)[1]
 
 
 def simulate_recovery_continuation(scene, episode, audit, *, max_rounds=16, max_cost=80,
@@ -187,6 +201,7 @@ def simulate_recovery_continuation(scene, episode, audit, *, max_rounds=16, max_
             for item in alternative:
                 item.pop("grouped_request_ids")
             result["branches"][f"alternate_recheck_{i}"] = _execute_branch(
-                state, batch, alternative, rnd=rnd, settings=settings,
+                state, batch, proposed_template_action(alternative)["params"]["tasks"],
+                rnd=rnd, settings=settings,
                 max_cost=max_cost)
     return result
