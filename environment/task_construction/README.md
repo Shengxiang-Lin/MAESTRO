@@ -1,4 +1,4 @@
-# Stage 1 — executable Question and evidence-scene generation
+# Executable Task Construction
 
 The **only maintained** Question entrypoint is:
 
@@ -37,7 +37,7 @@ task dependencies.
 
 `question/constructed/scenes.jsonl` is the deterministic frozen corpus.
 `question/questions/scenes.jsonl` contains **only accepted LLM-reviewed**
-questions. Downstream Stages 2–4 must consume the latter. Check
+questions. Canonical trajectory synthesis must consume the latter. Check
 `question/summary.json` and `question/quality_report.json` for acceptance,
 rejection reasons, replay correctness and structural diversity.
 

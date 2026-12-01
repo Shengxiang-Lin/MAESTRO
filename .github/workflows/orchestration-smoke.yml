@@ -1,13 +1,12 @@
-name: MAESTRO Trusted / Untrusted orchestration smoke
+name: MAESTRO canonical and intervention orchestration smoke
 
 on:
   pull_request:
     paths:
       - "environment/tests/orchestration_smoke.py"
       - ".github/workflows/orchestration-smoke.yml"
-      - "environment/trusted/subagent/**"
-      - "environment/trusted/main/**"
-      - "environment/untrusted/**"
+      - "environment/trajectory_synthesis/**"
+      - "environment/evidence_intervention/**"
       - "environment/data_export/**"
       - "environment/persistence.py"
       - "environment/streaming.py"
@@ -16,7 +15,7 @@ on:
       - "environment/decision_supervision.py"
       - "environment/input_validation.py"
       - "environment/identifiers.py"
-      - "environment/generate_question/authoring/backend.py"
+      - "environment/task_construction/**"
   workflow_dispatch:
 
 permissions:

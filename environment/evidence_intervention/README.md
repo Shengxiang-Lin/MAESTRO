@@ -1,11 +1,11 @@
-# Untrusted Stage — Main-observable unreliable feedback (single-turn)
+# Goal-aware Evidence Intervention (single-turn)
 
 ```bash
 python -m environment intervene-disrupting \
   --config environment/configs/goal_disrupting.yaml
 ```
 
-The untrusted stage **requires** `trusted/main/accepted_scenes.jsonl`, reviewed
+Both partitions independently require a reviewed canonical bank. Goal-preserving generation uses `intervene-preserving --canonical-dir ROOT/trusted`; see [goal_preserving.md](goal_preserving.md). Goal-disrupting generation **requires** `trusted/main/accepted_scenes.jsonl`, reviewed
 `trusted/subagent/subtasks.jsonl` and matching reviewed `trusted/main/episodes.jsonl`.
 For a custom batch root, pass `--scenes`, `--reports`, `--clean-episodes` and
 `--output-dir` together; all three inputs must belong to the same Trusted run.

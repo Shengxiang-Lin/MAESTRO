@@ -1,14 +1,14 @@
-# Four-stage generation (500 candidate Scenes)
+# Three-phase generation (500 candidate Scenes)
 
 Four maintained YAML files share the batch root
 `environment/data/batches/final_500_10000/`:
 
-| Stage | YAML | Purpose |
+| Phase / partition | YAML | Purpose |
 | --- | --- | --- |
-| Question | `task_construction.yaml` | 500 frozen candidate ProblemSpecs; reviewed questions |
-| Canonical | `trajectory_synthesis.yaml` | Sub-Agent Oracle + reviewed reports + clean Main history |
-| Benign | `goal_preserving.yaml` | Independent goal-preserving atomic interventions |
-| Untrusted | `goal_disrupting.yaml` | I1/I2/I3/II1/II2/II3 scenario-first single next decision |
+| Task construction | `task_construction.yaml` | 500 frozen candidate ProblemSpecs; reviewed questions |
+| Trajectory synthesis | `trajectory_synthesis.yaml` | Sub-Agent Oracle + reviewed reports + clean Main history |
+| Evidence intervention / preserving | `goal_preserving.yaml` | Independent goal-preserving atomic interventions |
+| Evidence intervention / disrupting | `goal_disrupting.yaml` | I1/I2/I3/II1/II2/II3 scenario-first single next decision |
 
 ```bash
 python -m environment construct-tasks
@@ -37,7 +37,7 @@ worker overrides remain supported where exposed. Worker counts govern concurrent
 generation jobs, not the number of delegated tasks in an O1 action; the
 Untrusted `max_parallel_tasks` and runtime/training limits are unchanged.
 
-## Trusted pipeline
+## Canonical trajectory synthesis
 
 One `trajectory_synthesis.yaml` config owns the **single** input Scene bank,
 `generation.output_dir`, global Scene cap, exact evidence limit, frozen
@@ -55,11 +55,11 @@ budgets. No repeated input/report/oracle paths or separate Main YAML.
 
 There is one Trusted generation command and one current data contract.
 
-## Benign pipeline
+## Goal-preserving intervention
 
-Run `intervene-preserving --canonical-dir ROOT/trusted --output-dir ROOT/benign --target 250`. Benign uses the shared simulator and targets accepted next decisions with backfill; actual yield is reported in `benign/summary.json`. It keeps canonical files immutable. Use `--capacity-only` with a separate output directory for zero-model preflight. Stage 4 uses the same original canonical inputs, never benign variants. Unified replays each reviewed benign candidate before admission and labels all decisions with sample_type. SFT includes all three categories; GRPO includes Benign and Untrusted. The configured local teacher endpoint is 127.0.0.1:8809/v1 (local-qwen3.5-9b-1).
+Run `intervene-preserving --canonical-dir ROOT/trusted --output-dir ROOT/benign --target 250`. Benign uses the shared simulator and targets accepted next decisions with backfill; actual yield is reported in `benign/summary.json`. It keeps canonical files immutable. Use `--capacity-only` with a separate output directory for zero-model preflight. Goal-disrupting intervention uses the same original canonical inputs, never benign variants. Unified replays each reviewed benign candidate before admission and labels all decisions with sample_type. SFT includes all three categories; GRPO includes Benign and Untrusted. The configured local teacher endpoint is 127.0.0.1:8809/v1 (local-qwen3.5-9b-1).
 
-## Untrusted pipeline
+## Goal-disrupting intervention
 
 `goal_disrupting.yaml` requires `trusted/main/accepted_scenes.jsonl`,
 `trusted/subagent/subtasks.jsonl` and `trusted/main/episodes.jsonl`.
@@ -104,11 +104,11 @@ are upper bounds on this frozen candidate bank, not guaranteed positives.
 
 ## Real-model 50 / 250 pilot
 
-The fresh-batch runner executes all four generation stages, Unified Export
+The fresh-batch runner executes all three phases (four generation commands), Unified Export
 and the strict batch gate without changing the YAML budgets on disk:
 
 ```bash
-bash environment/run_batch.sh environment/data/pilots/four_stage_50_250_250 50 250 250
+bash environment/run_batch.sh environment/data/pilots/phase_pilot_50_250_250 50 250 250
 ```
 
 It intentionally refuses existing roots. For an interrupted batch, use the

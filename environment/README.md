@@ -16,14 +16,14 @@ files are not moved; code-signature-bound incomplete journals must not be
 resumed across this source migration unless their existing checks permit it.
 
 
-The maintained data workflow has **four logical stages and four YAMLs**:
+The maintained data workflow has **three functional phases and four YAMLs**:
 
-| Stage | Command | Canonical YAML | Output |
+| Phase / partition | Command | Canonical YAML | Output |
 | --- | --- | --- | --- |
-| Question | `construct-tasks` | `task_construction.yaml` | `question/` |
-| Canonical | `synthesize-trajectories` | `trajectory_synthesis.yaml` | `trusted/` |
-| Benign | `intervene-preserving` | `goal_preserving.yaml` | `benign/` |
-| Untrusted | `intervene-disrupting` | `goal_disrupting.yaml` | `untrusted/` |
+| Task construction | `construct-tasks` | `task_construction.yaml` | `question/` |
+| Trajectory synthesis | `synthesize-trajectories` | `trajectory_synthesis.yaml` | `trusted/` |
+| Evidence intervention / preserving | `intervene-preserving` | `goal_preserving.yaml` | `benign/` |
+| Evidence intervention / disrupting | `intervene-disrupting` | `goal_disrupting.yaml` | `untrusted/` |
 
 Question generation builds an executable Scene, World and Macro DAG. **One trusted
 stage** then runs the deterministic Macro Oracle, generates independently
@@ -35,7 +35,7 @@ Main trajectories. Benign and Untrusted independently use the same atomic interv
 First run the real-model pilot on a fresh root:
 
 ```bash
-bash environment/run_batch.sh environment/data/pilots/four_stage_50_250_250 50 250 250
+bash environment/run_batch.sh environment/data/pilots/phase_pilot_50_250_250 50 250 250
 ```
 
 The runner ends with the strict production acceptance gate. Review the output
@@ -65,14 +65,25 @@ decision budget, not a promise of eventual global recovery.
 
 ```text
 environment/
-  generate_question/    # Task/World/MacroGraph authoring and verification
-  trusted/
-    config.py            # sole trusted YAML schema
-    generate.py          # one-command trusted Stage orchestration
-    subagent/            # Oracle and reviewed Sub-Agent reports
-    main/                # frozen dispatch, reviewed clean Main Episodes
-  benign/                # goal-preserving atomic intervention entry point
-  untrusted/             # shared atomic simulator, review and impact assessment
+  task_construction/     # Goal, World, MacroGraph, execution and quality
+  trajectory_synthesis/  # Canonical evidence and Main trajectories
+    config.py
+    generate.py
+    subagent/
+    main/
+  evidence_intervention/ # Shared simulator, goal impact and decision review
+    goal_preserving.py   # Goal-preserving configuration adapter
+    config.py            # Goal-disrupting configuration and shared runner
+    runtime/
+    scenario/
+    inspection/
+    reporting/
+    orchestration/
+    rewards/
+  configs/
+  maintenance/
+  tests/
+  console.py             # Common CLI status and summary
   authoring/clients.py   # shared LLM Author/Critic client construction
   persistence.py         # strict JSONL reader, file hashes, atomic publication
   streaming.py           # durable ordered generation journals
@@ -80,8 +91,8 @@ environment/
   data_export/           # clean/fault decision views + same-round pairs
 ```
 
-`trusted/subagent/` and `trusted/main/` are **internal steps of the same
-trusted stage**, not separately configured public workflow stages. Their
+`trajectory_synthesis/subagent/` and `trajectory_synthesis/main/` are **internal steps of the same
+canonical trajectory synthesis phase**, not separately configured public workflow stages. Their
 private journals stay separate for checkpoint/resume and strict rejection
 diagnostics. Under `final_500_10000/trusted/` they publish
 `subagent/subtasks.jsonl` and `main/{episodes,main_turns,accepted_scenes}.jsonl`.
@@ -135,7 +146,7 @@ files. Use `python -m environment.data_export.supervision_quality` for
 read-only supervision statistics; the temporary Pilot retry CLI is retired.
 Only the current dataset contract is supported. Use a fresh batch root.
 
-## Stage-owned Thinking supervision
+## Phase-owned reasoning supervision
 
 Trusted Main, Benign and Untrusted each publish a compact Thinking sidecar after reviewed decisions. Unified Export joins them by decision ID and verifies exact prompt/action hashes. Stage 1/Stage 2 sample selection belongs in train_maestro. The 10,000 target is a reviewed next-decision budget, not guaranteed yield; inspect the published gap and scenario coverage before training.
 
@@ -178,7 +189,7 @@ python -m environment.maintenance.audit_supervision --input-dir "$ROOT/unified"
 python -m environment.maintenance.validate_batch --batch-dir "$ROOT" --questions 500 --target 10000
 ```
 
-The Environment has four generation stages. Default Benign candidates are separately audited in benign/manifest.json and the intervention journal and admitted to Unified only after deterministic replay of the modified prefix, legal decision state, review contract and Thinking. Every decision carries sample_type (canonical, benign, untrusted), while the original clean/fault pair view remains unchanged. The acceptance gate reports the benign accepted-decision target gap and rejects an empty or inconsistent admitted bank. Unified Export and
+The Environment has three functional generation phases; evidence intervention has two independently sampled goal-impact partitions. Default Benign candidates are separately audited in benign/manifest.json and the intervention journal and admitted to Unified only after deterministic replay of the modified prefix, legal decision state, review contract and Thinking. Every decision carries sample_type (canonical, benign, untrusted), while the original clean/fault pair view remains unchanged. The acceptance gate reports the benign accepted-decision target gap and rejects an empty or inconsistent admitted bank. Unified Export and
 validation are not additional stages. Previous data formats and generation
 checkpoints are not supported; preserve them separately and regenerate in a
 fresh directory. Code symbols and serialized identifiers use functional names.

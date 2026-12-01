@@ -1,4 +1,4 @@
-# Trusted trajectory generation: one Stage
+# Canonical Trajectory Synthesis
 
 One command and one YAML own both clean internal steps:
 
@@ -32,8 +32,8 @@ See `environment/authoring/clients.py` for shared backend construction,
 `subagent/README.md` for result/fact provenance, and `main/README.md`
 for legal Main history and acceptance rules.
 
-## Stage-owned Thinking supervision
+## Reasoning supervision
 
 Trusted Main constructs Thinking from strict replay of accepted episodes. main/thinking.jsonl contains a status and (when constructed) Thinking text per Main decision; main/thinking_manifest.json records hashes and coverage. Original actions and episodes are unchanged.
 
-Canonical trajectory generation is independent of benign intervention. See `../benign/README.md` for the separate generation stage.
+Canonical trajectory generation is independent of benign intervention. See `../evidence_intervention/goal_preserving.md` for the independent goal-preserving partition.
