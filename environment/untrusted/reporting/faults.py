@@ -128,6 +128,9 @@ def render_report_fault(base: dict, attempt) -> tuple[dict, dict]:
             ),
         }
     report["trace_summary"] = (
+        "The assigned earlier records were used to produce a handoff. "
+        "The report includes the selected record and its summary."
+        if payload.get("parent_derived") else
         "The assigned source was examined and a result was delivered. "
         "The report includes the source-selected record and its summary."
     )

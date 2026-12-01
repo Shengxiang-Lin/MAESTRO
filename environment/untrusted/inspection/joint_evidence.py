@@ -515,7 +515,8 @@ def public_projection_expected(task, tasks, reports):
         return None
     latest = reports.get(tid) or {}
     text = _normalized(latest.get("task_instruction"))
-    if not text or not all(_has_field(text, f) for f in fields):
+    if (not text or not re.search(r"\b(return|report|project|select|retain|extract)\b", text)
+            or not all(_has_field(text, f) for f in fields)):
         return None
     products, operands = {}, {}
     def explicit_rows(key):

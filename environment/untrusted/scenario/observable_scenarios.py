@@ -29,7 +29,7 @@ TARGETS = {
     "II2": ("inter_report", "dependency_inconsistency", (
         "lookup_key_binding", "wrong_retrieval", "fabricated_claim",
     )),
-    "II3": ("inter_report", "joint_incompatibility", ("joint_derivation", "candidate_membership_substitution", "wrong_entity_binding")),
+    "II3": ("inter_report", "joint_incompatibility", ("joint_derivation", "candidate_membership_substitution", "wrong_entity_binding", "fabricated_claim")),
 }
 CONSTRUCTION_ORDER = ("II1", "II2", "II3", "I3", "I1", "I2")
 # An overlap between candidate IDs returned by separate clue searches is
@@ -260,7 +260,7 @@ def feasible_fault_targets(
                              and closed_sets is not None and tid in closed_sets
                              and len(set.intersection(*closed_sets.values())) == 1)
                 projection = (public_projection_expected(task, tasks, reports)
-                              if "wrong_entity_binding" in allowed and "join" in operations else None)
+                              if allowed & {"wrong_entity_binding", "fabricated_claim"} and "join" in operations else None)
                 projection_ok = bool(projection and projection["expected"] == projection["returned"])
                 if not scalar_ok and not member_ok and not projection_ok:
                     continue
@@ -272,7 +272,7 @@ def feasible_fault_targets(
                 if scenario == "II3" and (
                     (atom == "joint_derivation" and not scalar_ok) or
                     (atom == "candidate_membership_substitution" and not member_ok) or
-                    (atom == "wrong_entity_binding" and not projection_ok)
+                    (atom in {"wrong_entity_binding", "fabricated_claim"} and not projection_ok)
                 ):
                     continue
                 if atom == "wrong_entity_binding" and "join" not in operations:

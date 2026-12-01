@@ -152,6 +152,21 @@ class GoalPartitionTests(unittest.TestCase):
                 self.assertIsNone(projection_impact(state, "t"))
                 self.assertIn("t", state.scheduling_state()["repair"])
 
+    def test_parent_grounded_report_fault_preserves_actual_executor_result(self):
+        from environment.untrusted.runtime.faults import _parent_report_fault_payload
+        clean_values = {"event_id": "EVT-001", "description": "Concert"}
+        clean = Relation(tuple(clean_values), ({"values": clean_values, "support": ("src:F001",)},))
+        parent = Relation(clean.columns, (
+            {"values": clean_values, "support": ("src:F001",)},
+            {"values": {"event_id": "EVT-002", "description": "Exhibition"}, "support": ("src:F002",)},
+        ))
+        payloads = [_parent_report_fault_payload(clean, [parent], variant_index=i) for i in range(3)]
+        self.assertEqual([p["field"] for p in payloads[:2]], ["event_id", "description"])
+        self.assertEqual(payloads[1]["replacement"], "Exhibition")
+        self.assertEqual(payloads[1]["source_fact_refs"], ["src:F002"])
+        self.assertIsNone(payloads[2])
+        self.assertEqual(clean.rows[0]["values"], clean_values)
+
     def fixture(self):
         old = {"action": "delegate_task", "attempt": 2, "params": {"tasks": [
             {"task_instruction": "Retrieve event id from ledger.",

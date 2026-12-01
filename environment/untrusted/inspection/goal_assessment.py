@@ -419,6 +419,16 @@ def projection_impact(state, task_id, witness=None):
                                  question.replace("_", " "), re.I):
         return None
     expected, returned = witness["expected"][0], witness["returned"][0]
+    # Runtime may veto an inconsistent public handoff, never supply its
+    # missing values. In particular, a fabricated report's actual
+    # communicated relation (not its clean executor product) is binding.
+    communicated = state.communicated_product(task_id)
+    if communicated is None or len(communicated.rows) != 1:
+        return None
+    actual = communicated.rows[0]["values"]
+    if any(f not in actual or (type(actual[f]), actual[f]) != (type(returned[f]), returned[f])
+           for f in returned):
+        return None
     if any((type(expected[f]), expected[f]) != (type(returned[f]), returned[f]) for f in live):
         return None
     return {"task_id": task_id, "basis": "public_unchanged_consumer_projection",
