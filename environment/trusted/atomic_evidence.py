@@ -100,6 +100,11 @@ def event_interventions(scene, task, oracle, report, previous):
         # A different observation or just the same scalar is not enough.
         witnesses = []
         for tid, earlier in previous.items():
+            upstream = next((t for t in scene["macro_graph"]["tasks"]
+                             if t["task_id"] == tid), {})
+            if (upstream.get("source_ids") != ["event_ledger"]
+                    or (earlier.get("finish_result") or {}).get("status") != "done"):
+                continue
             for claim in visible_event_claims(
                     (earlier.get("finish_result") or {}).get("summary"), "event_ledger"):
                 if _key(claim) != key:
