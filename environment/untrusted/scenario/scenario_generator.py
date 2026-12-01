@@ -31,7 +31,7 @@ def make_scenario(scene: dict, plan: dict) -> dict:
         "evidence_events": [],
         "acceptance": {
             "no_future_evidence": True,
-            "real_source_distractors_only": True,
+            "real_source_distractors_only": not any((fault.atom_kind or "").startswith("contextual_") for fault in faults),
             "no_implicit_new_macro": True,
         },
     }

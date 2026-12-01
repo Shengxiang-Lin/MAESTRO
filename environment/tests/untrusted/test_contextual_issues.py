@@ -1,0 +1,130 @@
+"""Exact public contextual records and single-attribute witness regressions."""
+import unittest
+from copy import deepcopy
+
+from environment.trusted.subagent.catalog_context import (
+    render_catalog, parse_catalog, validate_catalog_publication,
+)
+from environment.untrusted.inspection.contextual_issues import (
+    contextual_issues, contextual_mutations, apply_contextual_mutation,
+)
+
+
+class ContextualWitnessTests(unittest.TestCase):
+    def fixture(self):
+        p = {"subject_field": "project_id", "subject": "P1", "source_fact_ref": "entity_index:F1",
+             "values": {"catalog_section": "General catalog", "catalog_revision": 3,
+                        "document_pages": 20, "indexed_pages": 12}, "reference_relations": []}
+        c = {"subject_field": "project_id", "subject": "P1", "source_fact_ref": "project_ref:F1",
+             "values": {"catalog_section": "General catalog", "catalog_revision": 6,
+                        "document_pages": 15, "indexed_pages": 8},
+             "reference_relations": [{"parent_source": "entity_index", "parent_fact_ref": "entity_index:F1",
+                                     "referenced_revision": 3, "combined_indexed_pages": 20}]}
+        def report(tid, row):
+            return {"macro_task_id": tid, "finish_result": {"status": "done", "result": "unchanged goal result",
+                        "summary": "Returned the requested identifier.\n" + render_catalog([row])},
+                    "catalog_records": [row], "report_authoring": {"catalog_records_published": 1}}
+        return {"p": report("p", p), "c": report("c", c)}, {"p": {"depends_on": []}, "c": {"depends_on": ["p"]}}
+
+    def test_all_six_are_observable_and_do_not_modify_handoff(self):
+        reports, tasks = self.fixture()
+        self.assertEqual(contextual_issues(reports, tasks, "c"), [])
+        variants = contextual_mutations(reports["c"])
+        self.assertEqual({m["scenario"] for m in variants}, {"I1", "I2", "I3", "II1", "II2", "II3"})
+        before = deepcopy(reports)
+        for mutation in variants:
+            changed = apply_contextual_mutation(reports["c"], mutation)
+            self.assertEqual(changed["finish_result"]["result"], reports["c"]["finish_result"]["result"])
+            self.assertEqual(changed["finish_result"]["status"], "done")
+            branch = {**reports, "c": changed}
+            issues = contextual_issues(branch, tasks, "c")
+            self.assertEqual([x["issue_type"] for x in issues], [mutation["scenario"]])
+            if mutation["scenario"].startswith("II"):
+                self.assertEqual(contextual_issues({"c": changed}, tasks, "c"), [])
+                self.assertEqual(issues[0]["parent_task_ids"], ["p"])
+        self.assertEqual(reports, before)
+
+    def test_publication_detects_missing_or_forged_context(self):
+        reports, _ = self.fixture()
+        c = reports["c"]
+        validate_catalog_publication(c, c["catalog_records"])
+        self.assertEqual(parse_catalog(c["finish_result"]["summary"])["records"], c["catalog_records"])
+        bad = apply_contextual_mutation(c, contextual_mutations(c)[0])
+        with self.assertRaisesRegex(ValueError, "catalog_context_drift"):
+            validate_catalog_publication(bad, c["catalog_records"])
+        bad["finish_result"]["summary"] = "Returned."
+        with self.assertRaisesRegex(ValueError, "catalog_context_drift"):
+            validate_catalog_publication(bad, c["catalog_records"])
+
+    def test_reference_comparison_requires_same_scope_and_received_parent(self):
+        reports, tasks = self.fixture()
+        mutation = next(m for m in contextual_mutations(reports["c"]) if m["scenario"] == "II3")
+        reports["c"] = apply_contextual_mutation(reports["c"], mutation)
+        reports["p"]["finish_result"]["summary"] = reports["p"]["finish_result"]["summary"].replace('"subject":"P1"', '"subject":"P2"')
+        self.assertEqual(contextual_issues(reports, tasks, "c"), [])
+
+
+    def test_generated_scene_contextual_fault_replays_through_shared_decision(self):
+        from environment.tests.question_fixtures import current_scene
+        from environment.schema import digest
+        from environment.generate_question.planning.task_plan import SALT
+        from environment.generate_question.planning.contextual_evidence import contextual_evidence_plan
+        from environment.generate_question.auditing.quality import compile_and_validate
+        from environment.trusted.subagent.realize import realize_scene
+        from environment.trusted.subagent.report_rendering import code_owned_result
+        from environment.trusted.main.trajectory_builder import build_episode
+        from environment.untrusted.trajectory_builder import build_faulted_decision
+        from environment.untrusted.runtime.faults import Fault
+        from environment.untrusted.inspection.decision_impact import decision_impact
+        from environment.untrusted.decision_reward_replay import replay_reward_states
+        from environment.untrusted.scenario.observable_scenarios import feasible_fault_targets
+        from environment.untrusted.inspection.contextual_issues import KERNEL_SCENARIOS, kernel_mutations
+        from environment.untrusted.review_pipeline import author_branch_reports, author_branch_main
+
+        old = current_scene(0)
+        spec = deepcopy(old["problem_spec"])
+        spec["macro_plan"]["contextual_evidence_plan"] = contextual_evidence_plan(spec["macro_plan"])
+        spec["knowledge_contract_hash"] = digest(spec["macro_plan"], spec["knowledge_witness"],
+                                                 spec["seed"], spec["ordinal"], SALT)
+        scene = compile_and_validate(spec, old["question"])
+        reports = []
+        for row in realize_scene(scene)["macro_tasks"]:
+            catalog = row.get("catalog_records", [])
+            finish = {"status": "done", "result": code_owned_result(row),
+                      "summary": "Returned the requested source records."}
+            if catalog:
+                finish["summary"] += "\n" + render_catalog(catalog)
+            reports.append({**row, "finish_result": finish, "report_authoring": {
+                "status": "accepted", **({"catalog_records_published": len(catalog)} if catalog else {})}})
+        clean, _, _, status = build_episode(scene, reports)
+        self.assertEqual(status["status"], "accepted", status)
+        waves = scene["macro_graph"]["reference_waves"]
+        paired = [r for r in reports if any(c["reference_relations"] for c in r.get("catalog_records", []))]
+        self.assertTrue(paired)
+        # Check the actual earlier-parent pair, not a synthetic isolated report.
+        report = paired[0]
+        tid = report["macro_task_id"]
+        wave = next(i for i, w in enumerate(waves) if tid in w)
+        branch_round = wave + 2
+        feasible = feasible_fault_targets(scene, {"branch_round": branch_round,
+             "incoming_task_ids": waves[wave]}, kinds=list(KERNEL_SCENARIOS), base_episode=clean)
+        self.assertEqual({scenario for scenario, t, _ in feasible if t == tid}, set(KERNEL_SCENARIOS.values()))
+        for kind, scenario in KERNEL_SCENARIOS.items():
+            with self.subTest(scenario=scenario):
+                variants = kernel_mutations(report, kind)
+                # For inter-report variants choose a record with an actual parent reference.
+                index = next(i for i, m in enumerate(variants)
+                             if not scenario.startswith("II") or report["catalog_records"][m["record_index"]]["reference_relations"])
+                episode, _, audit = build_faulted_decision(scene, reports, clean,
+                    branch_round=branch_round, faults=[Fault(tid, "report", atom_kind=kind, variant_index=index)])
+                self.assertEqual(audit["outcome"], "single_turn_planned", audit.get("stopped_reason"))
+                self.assertEqual(decision_impact(clean, episode, audit), "goal_preserving")
+                witness = audit["observable_issue_snapshots"][0]["issues"]
+                self.assertTrue(any(x["issue_type"] == scenario and x.get("goal_impact", {}).get("basis")
+                                    == "public_disjoint_catalog_context" for x in witness))
+                self.assertEqual(replay_reward_states(scene, episode, audit), audit["decision_reward_states"])
+                reviewed, revised = author_branch_reports(scene, reports, episode, audit)
+                final, turns, final_audit = author_branch_main(scene, reviewed, revised)
+                self.assertEqual(final_audit["outcome"], "single_turn_accepted")
+                self.assertEqual(len(turns), 1)
+                self.assertEqual(decision_impact(clean, final, final_audit), "goal_preserving")

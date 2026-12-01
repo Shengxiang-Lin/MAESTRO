@@ -623,6 +623,30 @@ class PublicConflictInspection:
                 issues[-1]["relation_implied_values"] = joint["expected"]
                 if joint.get("cardinality"):
                     issues[-1]["count_threshold"] = joint["cardinality"]["threshold"]
+        # Contextual comparisons are separate from required goal fields,
+        # yet remain genuine public issues even when no repair is necessary.
+        from .contextual_issues import contextual_issues, contextual_report_impact, issue_text
+        for tid in sorted(self.public_reports):
+            if tid not in self.current or tid not in self.tasks:
+                continue
+            proof = contextual_report_impact(self, tid)
+            for finding in contextual_issues(self.public_reports, self.tasks, tid):
+                scenario = finding["issue_type"]
+                row = {"task_id": tid, "kind": {
+                    "I1": "partial_delivery", "I2": "intra_report_conflict", "I3": "scope_constraint_mismatch",
+                    "II1": "cross_source_conflict", "II2": "derived_identifier_disagreement",
+                    "II3": "arithmetic_inconsistency"}[scenario],
+                    "issue_type": scenario, "evidence": issue_text(finding),
+                    "report_scope": "inter_report" if scenario.startswith("II") else "intra_report",
+                    "report_refs": [{"task_id": k, "round": self.public_report_rounds.get(k)}
+                                    for k in [tid, *finding["parent_task_ids"]]],
+                    "reported_round": self.public_report_rounds.get(tid), "delivery_status": self.public_status(tid),
+                    "contextual_issue": finding}
+                if scenario == "II3":
+                    row["joint_relation"] = "catalog_indexed_page_sum"
+                if proof and proof["contextual_issue"] == finding:
+                    row["goal_impact"] = proof
+                issues.append(row)
         # Nonblocking conflicts remain observable, not silently resolved.
         for event in self.nonblocking_public_conflicts():
             claim = event["claim"]

@@ -267,6 +267,8 @@ def realize_scene(scene: dict, *, evidence_limit: int = 12,
     memo = {}
     records = []
     verified_claims_by_macro = {}
+    from .catalog_context import selected_public_context
+    catalog = selected_public_context(scene, execution)
     for wave in graph["reference_waves"]:
         for macro_id in wave:
             macro = tasks[macro_id]
@@ -357,6 +359,7 @@ def realize_scene(scene: dict, *, evidence_limit: int = 12,
             context = analyze_record_context(scene, macro, answer_with_provenance, evidence_steps, facts)
             records.append({
                 "scene_task_id": scene["task_id"],
+                **({"catalog_records": catalog[macro_id]} if macro_id in catalog else {}),
                 **({"record_context_claims": context["public_context_claims"]}
                    if context["public_context_claims"] else {}),
                 **({"evidence_trust_version":

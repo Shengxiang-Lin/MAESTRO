@@ -381,6 +381,14 @@ class PublicEvidenceInspection:
         )
 
     def visible_discrepancy(self, task_id: str) -> str | None:
+        primary = self._goal_visible_discrepancy(task_id)
+        if primary:
+            return primary
+        from .contextual_issues import contextual_issues, issue_text
+        issues = contextual_issues(self.public_reports, self.tasks, task_id)
+        return issue_text(issues[0]) if issues else None
+
+    def _goal_visible_discrepancy(self, task_id: str) -> str | None:
         """Find a contradiction using only facts *reported* to Main.
 
         No Gold, hidden fault flag, unreported source observations, or

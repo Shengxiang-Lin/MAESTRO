@@ -254,6 +254,8 @@ class ExecutionState(PublicEvidenceInspection, PublicConflictInspection):
         product, metadata = run_attempt(
             selected_task, parents=parents, sources=sources, fault=fault,
             evidence_index=self.fact_index,
+            **({"contextual_report": self.reports.get(task_id)}
+               if fault is not None and (fault.atom_kind or "").startswith("contextual_") else {}),
         )
         if acquisition_route == MIRROR:
             metadata["acquisition_route"] = MIRROR

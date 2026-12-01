@@ -499,6 +499,7 @@ def run_attempt(
     task: dict, *, parents: list[Relation], sources: dict,
     fault: Fault | None = None,
     evidence_index: dict | None = None,
+    contextual_report: dict | None = None,
 ) -> tuple[Relation | None, dict]:
     """Execute the Macro and return the delivered product AND actual trace.
 
@@ -569,6 +570,20 @@ def run_attempt(
         kind = fault.atom_kind
         if kind is None:
             raise FaultUnsupported("report_atom_requires_kind")
+        from ..inspection.contextual_issues import KERNEL_SCENARIOS, kernel_mutations, validate_context_acquisition
+        if kind in KERNEL_SCENARIOS:
+            variants = kernel_mutations(contextual_report or {}, kind)
+            observed = trace(clean_steps, prefix)
+            if (fault.variant_index >= len(variants) or not validate_context_acquisition(
+                    task, contextual_report or {}, relation_rows(correct), observed, sources)):
+                raise FaultUnsupported("contextual_fault_requires_acquired_cited_catalog")
+            return correct, {
+                "status": "done", "available_fields": list(correct.columns), "primitive": None,
+                "observed_operator_steps": observed,
+                "source_fact_refs": sorted({ref for row in correct.rows for ref in row["support"]}),
+                "report_fault_kind": kind,
+                "report_fault_payload": variants[fault.variant_index], "communicated_rows": None,
+            }
         if kind == "certainty_inflation" and (
             len(grants) != 1 or parents or not correct.rows
             or not any(step["op"] == "scan" for step, _ in clean_steps)
