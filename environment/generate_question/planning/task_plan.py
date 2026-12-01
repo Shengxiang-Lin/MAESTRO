@@ -533,7 +533,7 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
     if not 2 <= min_hops <= max_hops <= 3:
         raise ValueError("task_plan_invalid_hops")
     from environment.generate_question.grounding.world_motifs import motif_features, compose_relation_goal
-    from environment.generate_question.planning.goal_plan import sample_output, compose_goal_plan
+    from environment.generate_question.planning.goal_plan import sample_output, compose_goal_plan, CONTEXTUAL_DELIVERY
     if difficulty is None:
         macro_task_range = validate_macro_task_range(
             macro_task_range if macro_task_range is not None else DEFAULT_MACRO_TASK_RANGE)
@@ -570,6 +570,7 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
         seed=seed, ordinal=ordinal, difficulty=difficulty,
         hops=hops, goal_keys=goal_recipe[0], relation_profile=relation_profile,
         macro_task_range=macro_task_range,
+        delivery_policy=CONTEXTUAL_DELIVERY if difficulty is None else None,
     )
     if difficulty is None:
         plan["claim_policy"] = COMPACT_CLAIMS
@@ -636,7 +637,7 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
         "task_id": f"question-tp-{ordinal:06d}-"+digest(
             seed, ordinal, plan["mode"], hops,
             *([relation_profile] if relation_profile != "mixed_access" else []),
-            *(["macro_budget_v1", list(macro_task_range), COMPACT_CLAIMS] if difficulty is None else [])
+            *(["macro_budget_v1", list(macro_task_range), COMPACT_CLAIMS, CONTEXTUAL_DELIVERY] if difficulty is None else [])
         )[:8],
         "scene_id": f"task-plan-{ordinal:06d}",
         "source_anchor": {
@@ -921,6 +922,7 @@ def validate_spec(spec: dict) -> list[str]:
             goal_keys=tuple(plan["goal_recipe_keys"]),
             relation_profile=plan["relation_profile"],
             macro_task_range=budget,
+            delivery_policy=plan.get("delivery_policy"),
         )
         if (plan["goal_recipe_keys"] != [
                 _predicate_key(fact["predicate"])
