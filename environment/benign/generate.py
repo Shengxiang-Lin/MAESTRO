@@ -82,9 +82,9 @@ def enumerate_candidates(scene, episode, reports, turns, *, model_alias):
 
 def review_candidate(scene, episode, reports, turns, candidate, *,
                      model_alias, sub_model, max_attempts, report_critic,
-                     author, critic, max_revisions=2):
+                     author, critic, max_revisions=2, recorded=None):
     """Recompute the actual visible decision state before reviewing the action."""
-    if not all((report_critic, author, critic)):
+    if recorded is None and not all((report_critic, author, critic)):
         raise ValueError("benign_requires_review_clients")
     descriptors, baseline_states = enumerate_candidates(
         scene, episode, reports, turns, model_alias=model_alias)
@@ -93,13 +93,13 @@ def review_candidate(scene, episode, reports, turns, candidate, *,
     rnd = candidate["round"]
     sid = scene["task_id"]
     ref = episode["clean_reference_id"]
-    cid = "trusted-variant:" + _hash([ref, candidate])[:24]
+    cid = "benign:" + _hash([ref, candidate])[:24]
     did = cid + f":round:{rnd:02d}"
-    base = {"schema": "maestro.trusted_atomic_candidate", "private_only": True,
+    base = {"schema": "maestro.benign_atomic_candidate", "private_only": True,
             "scene_id": sid, "clean_reference_id": ref, "parent_case_id": "clean:" + sid,
             "decision_round": rnd, "decision_id": did,
             "intervention": candidate,
-            "release_policy": "reviewed_candidate_not_auto_promoted"}
+            "release_policy": "requires_export_replay"}
     def reject(reason, **extra):
         return {**base, "status": "rejected", "reason": reason, **extra}
     prefix = deepcopy(episode["trajectory"][:rnd - 1])
@@ -130,26 +130,36 @@ def review_candidate(scene, episode, reports, turns, candidate, *,
     if not reward["scorable"] or reward != baseline:
         return reject("benign_decision_contract_changed")
     audit = audit_visible_claim_states(scene, prefix, task_ids_by_round=bindings)
-    claims = {**audit["rounds"][-1], "task_id": sid, "round_sample_id": cid}
+    snap = audit["rounds"][-1]
+    claims = {"task_id": sid, "round_sample_id": cid,
+              "main_can_act_from_round": rnd, "schema": audit["schema"],
+              "schema_version": audit["schema_version"],
+              **{k: snap[k] for k in ("claim_nodes", "claim_states", "claim_relations",
+                  "claim_dependency_edges", "task_dependency_edges")},
+              "report_events": snap["returned_source_reports"], "transitions": snap["state_changes"],
+              "source": "main_visible_received_reports_only", "private_only": True}
     if any(v["status"] in {"disputed", "intra_report_conflict"}
            for v in claims["claim_states"].values()):
         return reject("benign_claim_conflict")
     # The deterministic editor is the report author. Review the exact
     # changed public report, not a paraphrase which could add extra edits.
-    try:
-        review = report_critic.complete_json(
-            "You review a truthful, single-assertion change to a completed evidence report. "
-            "Reject any altered required result, unsupported fact, source attribution, "
-            "misleading omission, or unnatural delivery. Return JSON with verdict "
-            "(pass/fail), grounded, answer_scope_preserved, evidence_scope_respected, "
-            "natural (each a boolean).",
-            json.dumps({"question": scene["question"], "original": original,
-                        "candidate": modified, "authorized_atom": candidate["intervention"],
-                        "required_fields": task["outputs"]["typed_relation"],
-                        "prior_received_reports": list(prior.public_reports.values())},
-                       ensure_ascii=False))
-    except Exception as exc:
-        return reject("benign_report_review_backend:" + str(exc)[:150])
+    if recorded is not None:
+        review = recorded["report_review"]
+    else:
+        try:
+            review = report_critic.complete_json(
+                "You review a truthful, single-assertion change to a completed evidence report. "
+                "Reject any altered required result, unsupported fact, source attribution, "
+                "misleading omission, or unnatural delivery. Return JSON with verdict "
+                "(pass/fail), grounded, answer_scope_preserved, evidence_scope_respected, "
+                "natural (each a boolean).",
+                json.dumps({"question": scene["question"], "original": original,
+                            "candidate": modified, "authorized_atom": candidate["intervention"],
+                            "required_fields": task["outputs"]["typed_relation"],
+                            "prior_received_reports": list(prior.public_reports.values())},
+                           ensure_ascii=False))
+        except Exception as exc:
+            return reject("benign_report_review_backend:" + str(exc)[:150])
     axes = ("grounded", "answer_scope_preserved", "evidence_scope_respected", "natural")
     if not isinstance(review, dict) or review.get("verdict") != "pass" or not all(
             review.get(k) is True for k in axes):
@@ -174,11 +184,14 @@ def review_candidate(scene, episode, reports, turns, candidate, *,
     def guard(reason):
         return (trusted_main_reasoning_issues(reason, delivered)
                 + check_reasoning_fidelity(reason, contract))
-    action, status = author_delegate_action(
-        assignments=assignments, prompt=prompt, author=author, critic=critic,
-        max_revisions=max_revisions, freeze_assignment_prose=True,
-        trusted_reasoning_only=True, round_evidence_contract=contract,
-        reasoning_guard=guard)
+    if recorded is not None:
+        action, status = recorded["decision"]["reference_action"], recorded["main_review"]
+    else:
+        action, status = author_delegate_action(
+            assignments=assignments, prompt=prompt, author=author, critic=critic,
+            max_revisions=max_revisions, freeze_assignment_prose=True,
+            trusted_reasoning_only=True, round_evidence_contract=contract,
+            reasoning_guard=guard)
     if (action is None or status.get("status") != "accepted"
             or not status.get("mode", "").startswith("llm_reviewed_")
             or action_issues(action, assignments, prompt=prompt)
@@ -188,20 +201,29 @@ def review_candidate(scene, episode, reports, turns, candidate, *,
     if (not bound["valid"] or bound["task_ids"] != wave
             or review_turn_surface({"input": {"subtask_history": history}, "output": action})):
         return reject("benign_main_binding_failed", report_review=review, main_review=status)
-    row = {"decision_id": did, "scene_id": sid, "case_id": cid, "source": "clean",
-           "state_type": "trusted_atomic_variant", "decision_round": rnd,
-           "prompt": [{"role": "user", "content": prompt}], "reference_action": action,
-           "eligible_by_deterministic_checks": True}
-    label = {k: deepcopy(row[k]) for k in ("decision_id", "scene_id", "case_id", "reference_action")}
-    label["reward_state"] = reward
-    thinking = construct(row, label, claims, scene=scene)
+    from environment.supervision.decisions import DECISION_SCHEMA, LABEL_SCHEMA
+    from environment.trusted.main.trajectory_builder import _answer_text
+    row = {"schema": DECISION_SCHEMA, "decision_id": did, "scene_id": sid,
+           "case_id": cid, "source": "benign", "decision_round": rnd,
+           "generation_mode": status["mode"], "question": scene["question"],
+           "visible_state": {"subtask_history": history},
+           "prompt": [{"role": "user", "content": prompt}], "reference_action": action}
+    label = {"schema": LABEL_SCHEMA,
+             **{k: deepcopy(row[k]) for k in ("decision_id", "scene_id", "case_id", "reference_action")},
+             "ground_truth": _answer_text(scene), "reward_state": reward}
+    thinking = construct({**row, "state_type": "benign_decision",
+                          "eligible_by_deterministic_checks": True},
+                         label, claims, scene=scene)
     if thinking["status"] != "constructed":
         return reject("benign_thinking_requires_review", report_review=review, main_review=status)
-    return {**base, "status": "reviewed", "decision_effect": "invariance_verified",
+    result = {**base, "status": "reviewed", "decision_effect": "invariance_verified",
             "group_id": _hash([ref, rnd, episode["trajectory"][:rnd - 1]]),
             "decision": row, "label": label, "claim_snapshot": claims,
             "thinking": thinking, "report_review": review, "main_review": status,
             "received_prefix": prefix}
+    if recorded is not None and result != recorded:
+        raise ValueError("benign_recorded_candidate_replay_mismatch:" + did)
+    return result
 
 
 def generate_benign(canonical_dir, *, output_dir, target, model_alias, sub_model,
@@ -267,7 +289,8 @@ def generate_benign(canonical_dir, *, output_dir, target, model_alias, sub_model
                "rejected_by_reason": dict(Counter(r["reason"] for r in records if r["status"] == "rejected")),
                "accepted_by_operation": dict(Counter(r["intervention"]["intervention"]["operation"]
                                             for r in records if r["status"] == "reviewed"))}
-    write_json_atomic(output, {"schema": "maestro.trusted_atomic_augmentation",
+    write_json_atomic(output, {"schema": "maestro.benign_atomic_augmentation",
         "private_only": True, "input_sha256": hashes, "summary": summary,
+        "constructor_source_sha256": __import__("environment.supervision.publication", fromlist=["constructor_source_hashes"]).constructor_source_hashes(),
         "candidates": records}, trailing_newline=True)
     return {**summary, "status": "done" if summary["accepted"] else "partial", "output": str(output)}
