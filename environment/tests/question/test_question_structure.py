@@ -332,7 +332,8 @@ class StructuralStage1Tests(unittest.TestCase):
             goal_keys=tuple(plan["goal_recipe_keys"]),
             relation_profile=plan["relation_profile"],
             macro_task_range=plan["macro_task_range"],
-            delivery_policy=GROUPED_DELIVERY)
+            delivery_policy=GROUPED_DELIVERY,
+            acquisition_policy=plan.get("acquisition_policy"))
         self.assertEqual(previous["goal_spec"], plan["goal_spec"])
         self.assertEqual(previous["information_requirements"], plan["information_requirements"])
         self.assertEqual(len(previous["macro_tasks"]), len(plan["macro_tasks"]))
@@ -400,3 +401,79 @@ class StructuralStage1Tests(unittest.TestCase):
         delivery = next(r for r in scene["task_feedback"] if r["task_id"] == tid)
         delivery["workproduct"][0]["values"]["observation_year"] += 1
         self.assertFalse(audit_scoped_observation_delivery(scene)["passed"])
+
+
+    def test_mixed_measurement_access_is_executable_and_frozen(self):
+        from copy import deepcopy
+        from environment.generate_question.planning.goal_plan import (
+            DIVERSE_ACQUISITION, RELATIONAL_DELIVERY, evaluate_goal_value,
+        )
+        from environment.generate_question.planning.task_plan import make_spec, validate_spec
+        from environment.tests.question.test_question_generation import fixture
+        from environment.generate_question.authoring.question import reference_question
+        from environment.generate_question.auditing.quality import compile_and_validate, validate_replay
+        from environment.generate_question.auditing.quality_metrics import summarize_decision_opportunities
+
+        observed = {}
+        layouts = {("browse", "browse"), ("browse", "keyed_lookup"),
+                   ("keyed_lookup", "browse"), ("keyed_lookup", "keyed_lookup")}
+        for ordinal in range(160):
+            try:
+                spec = make_spec(fixture(), seed=17, ordinal=ordinal)
+            except ValueError:
+                continue
+            plan = spec["macro_plan"]
+            self.assertEqual(plan["acquisition_policy"], DIVERSE_ACQUISITION)
+            access = plan["measurement_access"]
+            if not {"metric_a", "metric_b"} <= set(access):
+                continue
+            pattern = (access["metric_a"], access["metric_b"])
+            if pattern in observed:
+                continue
+            scene = compile_and_validate(spec, reference_question(spec))
+            self.assertEqual(validate_replay(scene)["status"], "valid")
+            previous = compose_goal_plan(
+                seed=17, ordinal=ordinal, hops=plan["hops"],
+                goal_keys=tuple(plan["goal_recipe_keys"]),
+                relation_profile=plan["relation_profile"],
+                macro_task_range=plan["macro_task_range"],
+                delivery_policy=RELATIONAL_DELIVERY,
+            )
+            self.assertEqual(previous["goal_spec"], plan["goal_spec"])
+            self.assertEqual(len(previous["macro_tasks"]), len(plan["macro_tasks"]))
+            binding = plan["world_binding"]
+            row = binding["world_model"]["goal_measurements"]["by_case"][binding["target_case"]]
+            self.assertEqual(scene["gold_answer"][0]["answer"],
+                             evaluate_goal_value(row, plan["goal_spec"]))
+            catalog = {s["source_id"]: s for s in spec["sources"]}
+            graph = scene["macro_graph"]["tasks"]
+            entity_mid = next(t["task_id"] for t in graph if
+                              "entity_final" in t["outputs"]["typed_relation"]
+                              and any(s.startswith("relation_") for s in t["source_ids"]))
+            products = {r["task_id"]: r for r in scene["task_feedback"]}
+            for sid in ("metric_a", "metric_b"):
+                task = next(t for t in graph if sid in t["source_ids"])
+                ops = [n["op"] for n in task["operator_chain"] if n.get("source_id") == sid]
+                mode = access[sid]
+                self.assertEqual(catalog[sid]["access_mode"], mode)
+                if mode == "keyed_lookup":
+                    self.assertEqual(ops, ["lookup_by_key"])
+                    self.assertEqual(task["depends_on"], [entity_mid])
+                    self.assertIn(catalog[sid]["modality"], {"text", "table"})
+                    self.assertEqual(catalog[sid]["key_field"], "entity_final")
+                    self.assertEqual({r["values"]["entity_final"] for r in
+                                      products[task["task_id"]]["workproduct"]}, {row["entity_final"]})
+                else:
+                    self.assertEqual(ops, ["scan"])
+                    self.assertFalse(task["depends_on"])
+            tampered = deepcopy(spec)
+            tampered["macro_plan"]["measurement_access"]["metric_a"] = (
+                "browse" if pattern[0] == "keyed_lookup" else "keyed_lookup")
+            self.assertIn("task_plan_frozen_hash_mismatch", validate_spec(tampered))
+            observed[pattern] = scene
+            if set(observed) == layouts:
+                break
+        self.assertEqual(set(observed), layouts)
+        stats = summarize_decision_opportunities(list(observed.values()))["measurement_acquisition"]
+        self.assertEqual(stats["source_access_counts"], {"browse": 4, "keyed_lookup": 4})
+        self.assertEqual(len(stats["scene_access_layouts"]), 4)
