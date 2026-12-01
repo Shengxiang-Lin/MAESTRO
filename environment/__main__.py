@@ -19,7 +19,7 @@ from .untrusted.config import (
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(
         prog="python -m environment",
-        description="MAESTRO maintained question, trusted and untrusted generation",
+        description="MAESTRO Question, Canonical, Benign and Untrusted generation",
     )
     sub = root.add_subparsers(dest="command", required=True)
     generate = sub.add_parser("generate-questions",
@@ -52,6 +52,13 @@ def parser() -> argparse.ArgumentParser:
     trusted.add_argument("--max-scenes", type=int)
     trusted.add_argument("--diagnostics", action=argparse.BooleanOptionalAction, default=None,
                          help="Publish optional detailed review projections")
+    from .benign.config import DEFAULT_CONFIG as BENIGN_CONFIG
+    benign = sub.add_parser("generate-benign", help="Independent truthful atomic variants of canonical feedback")
+    benign.add_argument("--config", type=Path, default=BENIGN_CONFIG)
+    benign.add_argument("--canonical-dir", type=Path)
+    benign.add_argument("--output-dir", type=Path)
+    benign.add_argument("--target", type=int, help="Bound on reviewed candidate attempts")
+    benign.add_argument("--workers", type=int)
     untrusted = sub.add_parser(
         "generate-untrusted-turns",
         help="Branch trusted Main history at a returned Sub-Agent batch and simulate evidence failures",
@@ -87,6 +94,14 @@ def _cli_overrides(cli: argparse.Namespace, names: tuple[tuple[str, str], ...]) 
 def main(argv: list[str] | None = None) -> int:
     p = parser()
     cli = p.parse_args(argv)
+    if cli.command == "generate-benign":
+        from .benign.config import generate_from_config
+        summary = generate_from_config(cli.config, **_cli_overrides(cli, (
+            ("canonical_dir", "canonical_dir"), ("output_dir", "output_dir"),
+            ("target", "target"), ("workers", "workers"),
+        )))
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        return 0 if summary["status"] in {"done", "partial"} else 1
     if cli.command == "generate-trusted":
         overrides = _cli_overrides(cli, (
             ("scenes", "scenes_path"), ("output_dir", "output_dir"),
