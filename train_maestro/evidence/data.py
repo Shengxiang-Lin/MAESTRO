@@ -119,7 +119,7 @@ def build_rows(decisions, thinking, supervision, labels, cases, mapping):
     return rows, rejected
 
 
-def export_dataset(source, output, *, seed=17, split_map=None):
+def export_dataset(source, output, *, seed=17, split_map=None, recovery_audit=None, recovery_batch_dir=None):
     source, output = Path(source).resolve(), Path(output).resolve()
     if output == source or source in output.parents or output in source.parents:
         raise ValueError("output_must_not_overlap_unified")
@@ -128,10 +128,21 @@ def export_dataset(source, output, *, seed=17, split_map=None):
     cases = read_jsonl(source / "cases.jsonl")
     scenes = [c["scene_id"] for c in cases if c["kind"] == "clean"]
     split = load_splits(Path(split_map), scenes) if split_map else make_splits(scenes, seed=seed)
+    labels = read_jsonl(source / "private/decision_labels.jsonl")
     rows, rejected = build_rows(read_jsonl(source / "decisions.jsonl"),
         read_jsonl(source / "views/thinking.jsonl"),
         read_jsonl(source / "views/orchestration_supervision.jsonl"),
-        read_jsonl(source / "private/decision_labels.jsonl"), cases, split["scene_to_split"])
+        labels, cases, split["scene_to_split"])
+    recovery = None
+    if recovery_audit is not None:
+        from .recovery import augment
+        if recovery_batch_dir is None:
+            recovery_batch_dir = source.parent
+        recovery, extra_rejections = augment(source, recovery_audit, recovery_batch_dir,
+                                             rows, split["scene_to_split"], cases, labels)
+        rejected.extend(extra_rejections)
+    elif recovery_batch_dir is not None:
+        raise ValueError("recovery_batch_dir_requires_recovery_audit")
     if any(not rows[s] for s in SPLITS):
         raise ValueError("empty_sft_split")
     if file_digest(source / "manifest.json") != source_hash:
@@ -158,6 +169,8 @@ def export_dataset(source, output, *, seed=17, split_map=None):
                             | {"action": dict(Counter(r["action"]["action"] for r in rows[s]))}
                             for s in SPLITS},
                "file_sha256": {name: file_digest(output / name) for name in DATA_FILES}}
+    if recovery is not None:
+        summary["recovery_augmentation"] = recovery
     write_json_atomic(output / "summary.json", summary, trailing_newline=True)
     return summary
 
@@ -174,14 +187,15 @@ def verify_dataset(root):
     return summary
 
 
-def prepare_dataset(source, output, *, seed=17, split_map=None):
+def prepare_dataset(source, output, *, seed=17, split_map=None, recovery_audit=None, recovery_batch_dir=None):
     source, output = Path(source).resolve(), Path(output).resolve()
     if output == source or source in output.parents or output in source.parents:
         raise ValueError("output_must_not_overlap_unified")
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".sft-", dir=output.parent) as directory:
         candidate = Path(directory) / "dataset"
-        summary = export_dataset(source, candidate, seed=seed, split_map=split_map)
+        summary = export_dataset(source, candidate, seed=seed, split_map=split_map,
+                                 recovery_audit=recovery_audit, recovery_batch_dir=recovery_batch_dir)
         if output.exists():
             previous = verify_dataset(output)
             if previous != summary:
@@ -196,10 +210,15 @@ def main(argv=None):
     p.add_argument("--source-dir", type=Path, default=DEFAULT_SOURCE)
     p.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT)
     p.add_argument("--split-map")
+    p.add_argument("--recovery-audit", type=Path,
+                   help="Explicitly admit replay-validated reviewed recovery candidates")
+    p.add_argument("--recovery-batch-dir", type=Path,
+                   help="Matching original generation batch (default: parent of Unified)")
     p.add_argument("--seed", type=int, default=17)
     args = p.parse_args(argv)
     print(json.dumps(prepare_dataset(args.source_dir, args.output_dir, seed=args.seed,
-                                    split_map=args.split_map), ensure_ascii=False, indent=2))
+                                    split_map=args.split_map, recovery_audit=args.recovery_audit,
+                                    recovery_batch_dir=args.recovery_batch_dir), ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

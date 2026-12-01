@@ -65,16 +65,18 @@ def run(root, *, limit=None, seed=17, max_cost=80, max_rounds=16, review_config=
             if review_kwargs is not None and result["status"] == "simulated":
                 from environment.untrusted.recovery_review import review_recovery_continuation
                 for branch in result["branches"]:
-                    if branch != "reference" and not branch.startswith("alternate_recheck_"):
+                    if branch not in {"reference", "missing_retry"} and not branch.startswith("alternate_recheck_"):
                         continue
                     if sum(review_counts.values()) >= review_limit:
                         break
-                    if result["branches"][branch].get("status") != "executed":
+                    execution = result["branches"][branch]
+                    if execution.get("status") != "executed" or not (execution.get("next") or {}).get("action"):
                         continue
-                    alternate = int(branch.rsplit("_", 1)[1]) - 1 if branch != "reference" else None
+                    alternate = int(branch.rsplit("_", 1)[1]) - 1 if branch.startswith("alternate_recheck_") else None
                     candidate = review_recovery_continuation(
                         scenes[episode["task_id"]], episode, data["private_audit"],
                         parent_case_id=sid, max_cost=max_cost, alternate_index=alternate,
+                        repeat_missing=branch == "missing_retry",
                         **review_kwargs,
                     )
                     review_counts[candidate["status"]] += 1
@@ -94,6 +96,7 @@ def run(root, *, limit=None, seed=17, max_cost=80, max_rounds=16, review_config=
     return {
         "status": "pass" if not errors else "fail",
         "private_only": True, "release_policy": "diagnostic_only",
+        "execution_limits": {"max_cost": max_cost, "max_rounds": max_rounds},
         "published_episodes": len(published), "sampled_episodes": len(ids),
         "case_statuses": dict(status_counts),
         "branch_next_statuses": {k: dict(v) for k, v in sorted(branch_counts.items())},

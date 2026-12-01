@@ -50,6 +50,14 @@ def _reviewed_report(task, attempt, *, instruction, model_alias, author, critic,
             or not status.get("actual_workproduct_immutable")):
         raise ValueError("continuation_feedback_not_reviewed")
     report = _as_public(sanitize_public_report(report))
+    validate_recovery_delivery(task, attempt, report, instruction=instruction, model_alias=model_alias)
+    return report, status
+
+
+def validate_recovery_delivery(task, attempt, report, *, instruction, model_alias):
+    """Recheck exact public delivery against a new execution, without model calls."""
+    if report.get("task_instruction") != instruction or report.get("model") != model_alias:
+        raise ValueError("continuation_feedback_assignment_drift")
     if attempt.status == "missing":
         if report.get("finish_result") is not None:
             raise ValueError("continuation_missing_feedback_drift")
@@ -61,13 +69,12 @@ def _reviewed_report(task, attempt, *, instruction, model_alias, author, critic,
                 or public_rows(report, task["outputs"]["typed_relation"])
                    != [row["values"] for row in expected]):
             raise ValueError("continuation_feedback_value_drift")
-    return report, status
 
 
 def review_recovery_continuation(scene, episode, audit, *, parent_case_id,
                                  author, critic, report_author, report_critic,
                                  sub_model, max_rounds=16, max_cost=80,
-                                 max_revisions=2, alternate_index=None):
+                                 max_revisions=2, alternate_index=None, repeat_missing=False):
     """Review one actual retry or a legal alternate source recheck.
 
     An alternate branch begins with a separately compiled legal action;
@@ -95,6 +102,10 @@ def review_recovery_continuation(scene, episode, audit, *, parent_case_id,
         return reject("pending_action_not_bound_recovery")
     executed_action = {key: deepcopy(last[key]) for key in ("action", "reasoning", "params")}
     branch = "reference"
+    if repeat_missing and alternate_index is not None:
+        return reject("conflicting_continuation_interventions")
+    if repeat_missing:
+        branch = "missing_retry"
     if alternate_index is not None:
         alternatives = alternative_recheck_batches(state, snapshot, chosen)
         if type(alternate_index) is not int or not 0 <= alternate_index < len(alternatives):
@@ -111,6 +122,8 @@ def review_recovery_continuation(scene, episode, audit, *, parent_case_id,
         if not alternative_binding["valid"] or alternative_binding["task_ids"] != chosen:
             return reject("alternate_action_binding_failed")
     base["branch"] = branch
+    failed_tid = next((tid for tid in chosen if any(
+        opt["task_id"] == tid and opt["kind"] == "repair" for opt in snapshot["actionable"])), None) if repeat_missing else None
     reviews = []
     def render(task, attempt, *, instruction, model_alias):
         report, status = _reviewed_report(
@@ -122,7 +135,8 @@ def review_recovery_continuation(scene, episode, audit, *, parent_case_id,
     try:
         received, execution = execute_received_batch(
             state, chosen, executed_action["params"]["tasks"], rnd=rnd,
-            settings=settings, max_cost=max_cost, report_renderer=render)
+            settings=settings, max_cost=max_cost, report_renderer=render,
+            repeat_missing=failed_tid)
     except ValueError as exc:
         return reject(str(exc), report_reviews=reviews)
     if received is None:
@@ -223,4 +237,5 @@ def review_recovery_continuation(scene, episode, audit, *, parent_case_id,
             "decision": row, "label": label, "claim_snapshot": claims,
             "thinking": thinking, "report_reviews": reviews, "main_review": status,
             "executed_history": trajectory,
+            "executed_task_ids": chosen,
             "continuation_status": contract["status"]}
