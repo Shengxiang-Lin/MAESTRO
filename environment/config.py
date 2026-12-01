@@ -128,8 +128,11 @@ def args_from_config(config: dict, *, output_dir=None,
     if (type(chosen_target) is not int or chosen_target < 1 or
             type(max_records) is not int or max_records < chosen_target):
         raise ValueError("target_must_be_positive_and_at_most_max_records")
-    from environment.generate_question.planning.goal_plan import validate_macro_task_range
-    macro_task_range = validate_macro_task_range(generation.get("macro_task_range", [9, 12]))
+    from environment.generate_question.planning.goal_plan import (
+        DEFAULT_MACRO_TASK_RANGE, validate_macro_task_range,
+    )
+    macro_task_range = validate_macro_task_range(
+        generation.get("macro_task_range", DEFAULT_MACRO_TASK_RANGE))
     if type(generation.get("seed")) is not int:
         raise ValueError("seed_must_be_an_integer")
     flush = generation.get("flush_every", 1)
