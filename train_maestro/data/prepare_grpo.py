@@ -17,6 +17,7 @@ import shutil
 from tqdm.auto import tqdm
 
 from train_maestro.data.contracts import REVIEWED_MODES
+from train_maestro.data.sampling import select_training_rows
 from train_maestro.data.workproduct_audit import audit_workproducts
 from environment.data_export.audit import audit_output
 from environment.data_export.source_io import digest, read_jsonl
@@ -111,7 +112,8 @@ def sample_id(decision: dict) -> str:
 
 def convert(decisions: list[dict], teachers: dict[str, dict],
             splits: dict[str, str], *, reward_mode: str = "global",
-            include_fallback: bool = False, progress: bool = False):
+            include_fallback: bool = False, progress: bool = False,
+            train_fraction: float = 1.0, sampling_seed: int = 29):
     """Export reviewed, scorable Benign and Untrusted decisions for all Stage2 splits."""
     if reward_mode not in REWARD_MODES:
         raise ValueError("Invalid Stage2 reward mode")
@@ -126,7 +128,7 @@ def convert(decisions: list[dict], teachers: dict[str, dict],
         did = decision["decision_id"]
         source = decision["source"]
         if source == "clean":
-            skipped["clean_stage1_only"] += 1
+            skipped["canonical_reference_only"] += 1
             continue
         if source not in DECISION_SOURCES:
             raise ValueError("Unknown canonical Main decision source: " + str(source))
@@ -211,6 +213,29 @@ def convert(decisions: list[dict], teachers: dict[str, dict],
     leaked = [key for key, group in prompt_groups.items() if len(group["splits"]) > 1]
     if leaked:
         raise ValueError("Cross-split identical model prompts: " + ",".join(leaked[:3]))
+    result, sampling = select_training_rows(result, fraction=train_fraction, seed=sampling_seed,
+                                             identity=lambda r: r["extra_info"]["decision_id"],
+                                             source=lambda r: r["extra_info"]["sample_type"])
+    retained = {r["extra_info"]["decision_id"] for items in result.values() for r in items}
+    keys = {(r["extra_info"]["case_id"], r["extra_info"]["step_index"])
+            for items in result.values() for r in items}
+    private_states = [r for r in private_states if (r["round_sample_id"], r["decision_round"]) in keys]
+    if len(private_states) != len(retained):
+        raise ValueError("sampled_reward_state_alignment_mismatch")
+    # Recompute selected-pool diagnostics (leakage was checked on the full pool).
+    sources = Counter(r["extra_info"]["sample_type"] for items in result.values() for r in items)
+    prompt_groups.clear()
+    exact.clear()
+    for d in decisions:
+        if d["decision_id"] not in retained:
+            continue
+        ph = sha256(d["prompt"][0]["content"].encode("utf-8")).hexdigest()
+        ah = sha256(json.dumps(d["reference_action"],sort_keys=True,ensure_ascii=False).encode("utf-8")).hexdigest()
+        prompt_groups[ph]["actions"].add(ah)
+        prompt_groups[ph]["ids"].append(d["decision_id"])
+        exact[(ph,ah)] += 1
+    if sampling["excluded_train_count"]:
+        skipped["random_training_subset"] += sampling["excluded_train_count"]
     if not result["train"]:
         raise ValueError(
             "No reward-compatible training decisions; excluded=" +
@@ -218,6 +243,7 @@ def convert(decisions: list[dict], teachers: dict[str, dict],
         )
     conflicts = [g for g in prompt_groups.values() if len(g["actions"]) > 1]
     quality = {
+        "sampling": sampling,
         "selected_by_source": dict(sorted(sources.items())),
         "selected_counts": {split: len(result[split]) for split in SPLITS},
         "excluded": dict(sorted(skipped.items())),
@@ -255,6 +281,7 @@ def prepare(*, source_dir: Path = DEFAULT_SOURCE,
             reward_mode: str = "global",
             seed: int = 17, train_ratio: float = 0.8, val_ratio: float = 0.1,
             split_map: Path | None = None,
+            train_fraction: float = 1.0, sampling_seed: int = 29,
             include_fallback: bool = False, strict_conflicts: bool = False,
             tokenizer: str | None = None, max_prompt_tokens: int | None = None,
             dry_run: bool = False, overwrite: bool = False,
@@ -278,7 +305,7 @@ def prepare(*, source_dir: Path = DEFAULT_SOURCE,
     rows, private, quality = convert(
         decisions, teachers, splits["scene_to_split"],
         reward_mode=reward_mode, include_fallback=include_fallback,
-        progress=progress,
+        progress=progress, train_fraction=train_fraction, sampling_seed=sampling_seed,
     )
     if reward_mode == "global":
         validate_selected_claims(source, rows)
@@ -377,6 +404,8 @@ def main(argv=None):
     p.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT)
     p.add_argument("--reward-mode", choices=REWARD_MODES, default="global")
     p.add_argument("--seed", type=int, default=17)
+    p.add_argument("--train-fraction", type=float, default=1.0)
+    p.add_argument("--sampling-seed", type=int, default=29)
     p.add_argument("--train-ratio", type=float, default=0.8)
     p.add_argument("--val-ratio", type=float, default=0.1)
     p.add_argument("--split-map", type=Path)
@@ -398,7 +427,8 @@ def main(argv=None):
         source_dir=args.source_dir, output_dir=args.output_dir,
         reward_mode=args.reward_mode, seed=args.seed,
         train_ratio=args.train_ratio, val_ratio=args.val_ratio,
-        split_map=args.split_map, include_fallback=args.include_fallback,
+        split_map=args.split_map, train_fraction=args.train_fraction, sampling_seed=args.sampling_seed,
+        include_fallback=args.include_fallback,
         strict_conflicts=args.strict_conflicts, tokenizer=args.tokenizer,
         max_prompt_tokens=args.max_prompt_tokens,
         dry_run=args.dry_run, overwrite=args.overwrite,

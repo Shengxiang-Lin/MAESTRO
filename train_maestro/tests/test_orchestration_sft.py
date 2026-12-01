@@ -19,12 +19,12 @@ def fixture():
     for i, split in enumerate(("train", "val", "test")):
         sid = f"scene-{i}"
         mapping[sid] = split
-        for source in ("clean", "untrusted"):
+        for source in ("clean", "benign", "untrusted"):
             did, cid = f"{source}-{i}", f"case-{source}-{i}"
             ref = {"action":"delegate_task", "reasoning":"Check the evidence",
                    "params":{"tasks":[{"task_instruction":"Return record", "context":"Known source",
                                        "model":"model_1", "tools":["GoogleSearchAction"]}]}}
-            if source == "clean":
+            if source in ("clean", "benign"):
                 ref = {"action":"complete", "reasoning":"Evidence is sufficient", "params":{"answer":"record"}}
             common = {"decision_id":did, "scene_id":sid, "source":source}
             mode = "llm_reviewed_completion" if source == "clean" else "llm_reviewed_contract_frozen"
@@ -64,16 +64,17 @@ class OrchestrationSFTTests(unittest.TestCase):
     def test_decision_join_preserves_complete_and_delegate(self):
         args = fixture()
         rows, rejected = build_rows(*args)
-        self.assertEqual(rejected, [])
+        self.assertEqual(len(rejected), 3)
+        self.assertTrue(all(r["reason"] == "canonical_reference_only" for r in rejected))
         self.assertEqual({k:len(v) for k,v in rows.items()}, {"train":2,"val":2,"test":2})
-        self.assertEqual(rows["train"][0]["prompt"], args[0][0]["prompt"])
-        self.assertEqual(rows["train"][1]["action"], args[0][1]["reference_action"])
+        self.assertEqual(rows["train"][0]["prompt"], args[0][1]["prompt"])
+        self.assertEqual(rows["train"][1]["action"], args[0][2]["reference_action"])
         self.assertNotIn("SECRET", json.dumps(rows))
         self.assertEqual(rows["train"][1]["scenario"], "II1")
-        args[1][1]["status"] = "requires_review"
+        args[1][2]["status"] = "requires_review"
         rows, rejected = build_rows(*args)
         self.assertEqual(len(rows["train"]), 1)
-        self.assertEqual(rejected[0]["reason"], "thinking_requires_review")
+        self.assertIn("thinking_requires_review", {r["reason"] for r in rejected})
         args[3][0]["reference_action"] = {}
         with self.assertRaisesRegex(ValueError, "identity_mismatch"):
             build_rows(*args)
@@ -133,6 +134,10 @@ class OrchestrationSFTTests(unittest.TestCase):
             with patch("train_maestro.evidence.data.audit_output") as audit:
                 report=prepare_dataset(source,output)
                 self.assertEqual(sum(report["counts"].values()),6)
+                self.assertEqual(report["rejections"]["canonical_reference_only"],3)
+                self.assertTrue(all("clean" not in counts for counts in report["sampling"]["selected_by_split_and_source"].values()))
+                for split in ("train","val","test"):
+                    self.assertEqual({json.loads(line)["source"] for line in (output/(split+".jsonl")).read_text().splitlines()}, {"benign","untrusted"})
                 self.assertEqual(verify_dataset(output),report)
                 self.assertEqual(prepare_dataset(source,output),report)
                 self.assertTrue(all(call.kwargs["require_production"] for call in audit.call_args_list))

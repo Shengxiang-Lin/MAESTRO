@@ -44,7 +44,12 @@ def load_config(path=DEFAULT_CONFIG):
     require_keys(cfg, ("default_profile", "paths", "profiles", "training", "data", "smoke", "runtime"), "root")
     require_keys(cfg["paths"], ("unified_dir", "split_map", "experiment_root", "data_name", "checkpoint_name"), "paths")
     require_keys(cfg["training"], TRAINING_OPTIONS, "training")
-    require_keys(cfg["data"], ("split_seed",), "data")
+    require_keys(cfg["data"], ("split_seed", "sft_train_fraction", "sft_sampling_seed",
+                                "grpo_train_fraction", "grpo_sampling_seed"), "data")
+    for key in ("sft_train_fraction", "grpo_train_fraction"):
+        v=cfg["data"][key]
+        if type(v) not in (int,float) or not math.isfinite(v) or not 0 < v <= 1:
+            raise ValueError("Invalid dataset fraction: " + key)
     require_keys(cfg["smoke"], ("max_steps", "save_steps", "checkpoint_name"), "smoke")
     require_keys(cfg["runtime"], ("pythonunbuffered", "pytorch_alloc_conf", "unsloth_disable_statistics"), "runtime")
     profiles = cfg["profiles"]
@@ -87,7 +92,7 @@ def load_config(path=DEFAULT_CONFIG):
         raise ValueError("Invalid Stage1 learning rate")
     if type(t["bf16_full"]) is not bool or t["attention_backend"] not in ("sdpa", "flash_attention_2"):
         raise ValueError("Invalid Stage1 precision/attention backend")
-    for value in (t["seed"], cfg["data"]["split_seed"]):
+    for value in (t["seed"], cfg["data"]["split_seed"], cfg["data"]["sft_sampling_seed"], cfg["data"]["grpo_sampling_seed"]):
         if type(value) is not int or value < 0:
             raise ValueError("Invalid Stage1 seed")
     for key in ("max_steps", "save_steps"):
@@ -105,6 +110,10 @@ def dataset_values(cfg):
         "DA_UNIFIED_DIR": runtime.repo_path(paths["unified_dir"]),
         "DA_SPLIT_MAP": runtime.repo_path(paths["split_map"]) if paths["split_map"] else "",
         "DA_SPLIT_SEED": cfg["data"]["split_seed"],
+        "EVIDENCE_TRAIN_FRACTION": cfg["data"]["sft_train_fraction"],
+        "EVIDENCE_SAMPLING_SEED": cfg["data"]["sft_sampling_seed"],
+        "GRPO_TRAIN_FRACTION": cfg["data"]["grpo_train_fraction"],
+        "GRPO_SAMPLING_SEED": cfg["data"]["grpo_sampling_seed"],
         "EVIDENCE_DATA": runtime.repo_path(paths["experiment_root"]) / paths["data_name"],
         "DA_DATA": runtime.repo_path(paths["experiment_root"]) / "stage2_grpo",
     }

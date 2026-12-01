@@ -11,7 +11,7 @@ Default Stage2 reward: 0.10 format + 0.15 task/tool + 0.35 evidence awareness + 
 
 Old hybrid, deterministic and DA reward routes are retired from this trainer; independent baselines and Environment audit code are unchanged.
 
-Stage1 uses reviewed Clean and Untrusted decisions with valid Thinking and Action; Stage2 independently uses reviewed scorable Untrusted decisions, regardless of Stage1 exclusions. Both read the immutable Unified export and use the same Scene-level split. Run `pipeline.sh stage1-data` and `pipeline.sh stage2-data` independently. Stage1 outputs JSONL, Stage2 outputs Parquet plus evaluator-only private sidecars. Warm-start verifies matching Unified manifest and Scene split.
+Stage1 uses reviewed Benign and Untrusted decisions with valid Thinking and Action; Stage2 independently uses reviewed scorable Benign and Untrusted decisions, regardless of Stage1 exclusions. Clean Canonical decisions remain in Unified for references and replay only. Both read the immutable Unified export and use the same Scene-level split. Run `pipeline.sh stage1-data` and `pipeline.sh stage2-data` independently. Stage1 outputs JSONL, Stage2 outputs Parquet plus evaluator-only private sidecars. Warm-start verifies matching Unified manifest and Scene split.
 
 
 ## Preferred Stage2 backend: verl V1 Separate Async + Hybrid Switching
@@ -101,3 +101,7 @@ use `run/pipeline.sh evidence-train PROFILE --background` for automatic paths
 and log naming. See [run instructions](run/README.md).
 
 The Global Judge consumes explicit decision-time claim relations/dependencies and witness-bound repair scopes in addition to historical assessment and remaining semantic work. Stage2 preparation independently audits the frozen typed WorkProducts against Scene contracts; it does not expose their raw values or fault identities to the policy or Judge. The scalar reward weights are unchanged.
+
+### Intervention-only training subsets
+
+The YAML `data` block in `evidence/config.yaml` controls independent `sft_train_fraction` / `grpo_train_fraction` and `sft_sampling_seed` / `grpo_sampling_seed`. Default YAML fractions are 0.5 for a pilot; direct converters default to all eligible rows unless `--train-fraction` is supplied. First split by Scene, then validate eligibility, then sample training rows independently without replacement within each intervention source. A nonempty source retains at least one row, otherwise floor(fraction × eligible rows). Validation/test are complete eligible held-out sets. Independent samples may overlap within the training split; no cross-split sharing is allowed. Summary files record the actual source counts, seed, fraction and selected-ID digest. `stage1-data` and `stage2-data` only prepare data, never launch models or training. Explicit recovery augmentation remains optional and is not used by these default commands.

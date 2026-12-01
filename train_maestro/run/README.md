@@ -96,3 +96,14 @@ bash train_maestro/run/pipeline.sh pilot
 bash train_maestro/run/pipeline.sh audit-judge
 ```
 Audit-context requires no API/model loading. It reports actual serialized request sizes excluding candidate, typed issue family counts, unlocalized concerns, and issues with/without explicit witnesses. Counts are issue records, not distinct injected faults or recall estimates. API usage is measured separately.
+
+### Data-only subset export
+
+Set `data.sft_train_fraction`, `data.grpo_train_fraction` and their independent sampling seeds in `train_maestro/evidence/config.yaml` (use a copied YAML with `EVIDENCE_CONFIG` for a new batch). Then run:
+
+```bash
+bash train_maestro/run/pipeline.sh stage1-data
+bash train_maestro/run/pipeline.sh stage2-data
+```
+
+Both use the same Scene split; only reviewed Benign/Untrusted rows are eligible. Fractions apply within each source in train only, never val/test. These commands do not launch training. For direct invocation, both Python converters accept `--train-fraction` and `--sampling-seed`.

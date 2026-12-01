@@ -40,6 +40,11 @@ training:
 
 data:
   split_seed: 17
+  # Independent source-stratified training subset; validation/test stay complete.
+  sft_train_fraction: 0.5
+  sft_sampling_seed: 17
+  grpo_train_fraction: 0.5
+  grpo_sampling_seed: 29
 
 smoke:
   max_steps: 20
