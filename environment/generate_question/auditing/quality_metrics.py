@@ -125,12 +125,14 @@ def summarize_decision_opportunities(scenes: list[dict]) -> dict:
     rows = [audit_decision_opportunities(scene["problem_spec"])
             for scene in scenes]
     macros = [task for scene in scenes for task in scene["macro_graph"]["tasks"]]
+    from environment.generate_question.planning.goal_plan import contextual_output_fields
+    plans = [scene["problem_spec"]["macro_plan"] for scene in scenes]
     context_counts = Counter(
-        field for scene in scenes
-        if scene["problem_spec"]["macro_plan"].get("delivery_policy") in {"source_context", "grouped_source_context"}
-        for task in scene["problem_spec"]["macro_plan"]["macro_tasks"]
-        for field in {"identify_project": ("project_name",),
-                      "qualifying_event": ("event_name",)}.get(task["operation"], ())
+        field for plan in plans for task in plan["macro_tasks"]
+        for field in contextual_output_fields(
+            task, plan.get("delivery_policy"),
+            terminal=task["macro_id"] == plan["terminal_macro_id"],
+        )
         if field in task["output_schema"]
     )
     return {
