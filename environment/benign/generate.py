@@ -18,6 +18,7 @@ from tqdm import tqdm
 from environment.persistence import read_jsonl, write_json_atomic, file_digest
 from environment.data_export.trusted_reward_replay import replay_trusted_decisions
 from environment.supervision.thinking import construct
+from environment.supervision.publication import constructor_source_hashes
 from environment.trusted.main.action_author import (
     author_delegate_action, action_issues, trusted_main_reasoning_issues,
 )
@@ -93,8 +94,8 @@ def review_candidate(scene, episode, reports, turns, candidate, *,
     rnd = candidate["round"]
     sid = scene["task_id"]
     ref = episode["clean_reference_id"]
-    cid = "benign:" + _hash([ref, candidate])[:24]
-    did = cid + f":round:{rnd:02d}"
+    cid = sid + "-benign-" + _hash([ref, candidate])[:24]
+    did = f"benign:{cid}:round:{rnd:02d}"
     base = {"schema": "maestro.benign_atomic_candidate", "private_only": True,
             "scene_id": sid, "clean_reference_id": ref, "parent_case_id": "clean:" + sid,
             "decision_round": rnd, "decision_id": did,
@@ -291,6 +292,6 @@ def generate_benign(canonical_dir, *, output_dir, target, model_alias, sub_model
                                             for r in records if r["status"] == "reviewed"))}
     write_json_atomic(output, {"schema": "maestro.benign_atomic_augmentation",
         "private_only": True, "input_sha256": hashes, "summary": summary,
-        "constructor_source_sha256": __import__("environment.supervision.publication", fromlist=["constructor_source_hashes"]).constructor_source_hashes(),
+        "constructor_source_sha256": constructor_source_hashes(),
         "candidates": records}, trailing_newline=True)
     return {**summary, "status": "done" if summary["accepted"] else "partial", "output": str(output)}
