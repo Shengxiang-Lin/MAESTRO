@@ -1,4 +1,4 @@
-"""Single trusted stage: executable Macro Oracle, reviewed reports, clean Main.
+"""Canonical trajectory stage: executable Macro Oracle, reviewed reports, clean Main.
 
 Internal subtasks remain separate audit/checkpoint domains, but only one
 configuration and one maintained command own the complete trusted trajectory.
@@ -41,9 +41,8 @@ def generate_trusted(*, scenes_path: Path, output_dir: Path,
                      main_critic_max_tokens: int,
                      subagent_clients: tuple | None = None,
                      main_clients: tuple | None = None,
-                     diagnostics: bool = False,
-                     augmentation_target: int = 0) -> dict:
-    """Execute the *only* maintained trusted Stage: evidence -> reports -> Main.
+                     diagnostics: bool = False) -> dict:
+    """Execute the canonical trajectory workflow: evidence -> reports -> Main.
 
     Rejects missing/incomplete teacher reports from the Main reference. All
     downstream accepted-scene filtering remains in the existing Main builder.
@@ -140,13 +139,6 @@ def generate_trusted(*, scenes_path: Path, output_dir: Path,
     }
     if clean.get("accepted_scenes", 0):
         result["thinking"] = publish_thinking(scenes_path, report_dir / "subtasks.jsonl", main_dir)
-        if augmentation_target:
-            from .augmentation import generate_augmentation
-            result["augmentation"] = generate_augmentation(
-                output_dir, target=augmentation_target, model_alias=model_alias,
-                sub_model=sub_model, max_attempts=max_attempts,
-                report_critic=subagent_clients[1], author=main_clients[0],
-                critic=main_clients[1], max_revisions=main_max_revisions)
     _summary(output_dir / "summary.json", result)
     return result
 
