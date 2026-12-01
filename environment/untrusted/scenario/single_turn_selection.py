@@ -259,7 +259,7 @@ def capacity_report(rows, *, target, per_round_cap, attempted=(), accepted=()):
 def select_single_turn_candidates(
     planned: list[dict], journals: Iterable[dict | None], *,
     target_main_turns: int | None, max_selected_per_round: int | None,
-    seed: int,
+    seed: int, canonical_episodes=None, impact_partition="all",
 ) -> tuple[set[int], list[dict], dict]:
     """Select one-step labels, balancing independent feedback rounds and faults.
 
@@ -268,6 +268,9 @@ def select_single_turn_candidates(
     legality are the necessary conditions, not eventual Gold equality.
     """
     from ..perturbation import describe
+    from ..inspection.decision_impact import decision_impact, PARTITIONS
+    if impact_partition not in PARTITIONS or (impact_partition != "all" and canonical_episodes is None):
+        raise ValueError("invalid_impact_partition")
     rows = []
     unique = set()
     pools: dict[tuple, list[dict]] = defaultdict(list)
@@ -337,7 +340,11 @@ def select_single_turn_candidates(
                   for d in step.get("evidence_requests", [])),
             focus, pattern, dispatch_size,
         )
-        novel = valid and signature not in unique
+        impact = (decision_impact(canonical_episodes.get(plan["task_id"]),
+                                  (data or {}).get("episode"), audit)
+                  if valid and canonical_episodes is not None else "unclassified")
+        partition_match = impact_partition == "all" or impact == impact_partition
+        novel = valid and partition_match and signature not in unique
         if novel:
             unique.add(signature)
         row = {
@@ -359,8 +366,10 @@ def select_single_turn_candidates(
             "evidence_relation": relation,
             "coordination_pattern": pattern,
             "decision_action": action.get("action"),
-            "decision_effect": ("invariance_allowed" if snapshot.get("scorable")
-                                and snapshot.get("goal_impact") else "unclassified"),
+            "goal_partition": impact,
+            "decision_effect": ("invariance_allowed" if impact == "goal_preserving" or
+                                (canonical_episodes is None and snapshot.get("scorable") and snapshot.get("goal_impact"))
+                                else "adaptation_required" if impact == "goal_disrupting" else "unclassified"),
             "dispatch_operations": list(operations),
             "parallel_task_count": dispatch_size,
             "max_legal_parallelism": legal_width,
@@ -383,6 +392,7 @@ def select_single_turn_candidates(
                     target_scenario and not scene_matched
                 ) else
                 "no_legal_current_decision_or_no_visible_issue" if not valid else
+                "goal_partition_excluded" if not partition_match else
                 "duplicate_public_issue_and_action"
             ),
         }
