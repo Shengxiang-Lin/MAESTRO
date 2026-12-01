@@ -36,6 +36,26 @@ Git history. Stage2 has its own builder (pipeline.sh stage2-data) and
 independent sample selection; both use the same Scene split and Unified
 manifest. Warm-start verifies those identities.
 
+## Phase pilot 50 / 250 / 250
+
+Use the dedicated `phase_pilot_50.yaml` for the reviewed Unified export at
+`environment/data/pilots/phase_pilot_50/unified`. This profile preserves the
+independent 50% train sampling (seed 17 for SFT, 29 for GRPO), complete held-out
+splits and equal reasoning/action weights. It trains for three epochs, with
+separate model-specific checkpoints and a separate 20-step smoke run.
+
+```bash
+export EVIDENCE_CONFIG=train_maestro/evidence/phase_pilot_50.yaml
+bash train_maestro/run/pipeline.sh stage1-data
+bash train_maestro/run/pipeline.sh evidence-check qwen3-8b
+CUDA_VISIBLE_DEVICES=1 bash train_maestro/run/pipeline.sh evidence-smoke qwen3-8b --background
+CUDA_VISIBLE_DEVICES=1 bash train_maestro/run/pipeline.sh evidence-train qwen3-8b --background
+```
+
+Run the smoke and full training sequentially on a free GPU. The dataset is
+shared across model profiles; the Qwen3.5-9B profile retains its Stage1
+runtime workaround. Do not reuse previous experiment directories.
+
 ## Optional reviewed recovery augmentation
 
 After generating a fresh batch and running the bounded recovery audit with
