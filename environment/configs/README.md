@@ -57,7 +57,7 @@ There is one Trusted generation command and one current data contract.
 
 ## Benign pipeline
 
-Run `generate-benign --canonical-dir ROOT/trusted --output-dir ROOT/benign --target 50`. The target is a review-attempt cap, not a positive quota. It verifies the canonical renderer settings and keeps canonical files immutable. `benign/augmentation.json` contains counts, rejections and separately reviewed candidates. Stage 4 uses the same original canonical inputs, never benign variants. Benign remains separate from Unified until validated training admission is implemented.
+Run `generate-benign --canonical-dir ROOT/trusted --output-dir ROOT/benign --target 250`. The target is a review-attempt cap, not a positive quota. It verifies the canonical renderer settings and keeps canonical files immutable. `benign/augmentation.json` contains counts, rejections and separately reviewed candidates. Stage 4 uses the same original canonical inputs, never benign variants. Unified replays each reviewed benign candidate before admission and labels all decisions with sample_type. SFT includes all three categories; GRPO includes Benign and Untrusted. The configured local teacher endpoint is 127.0.0.1:8809/v1 (local-qwen3.5-9b-1).
 
 ## Untrusted pipeline
 
@@ -108,7 +108,7 @@ The fresh-batch runner executes all four generation stages, Unified Export
 and the strict batch gate without changing the YAML budgets on disk:
 
 ```bash
-bash environment/run_batch.sh environment/data/pilots/four_stage_50_50_250 50 50 250
+bash environment/run_batch.sh environment/data/pilots/four_stage_50_250_250 50 250 250
 ```
 
 It intentionally refuses existing roots. For an interrupted batch, use the
@@ -130,7 +130,7 @@ python -m environment generate-trusted \
   --scenes "$ROOT/question/questions/scenes.jsonl" \
   --max-scenes 50 --output-dir "$ROOT/trusted"
 python -m environment generate-benign \
-  --canonical-dir "$ROOT/trusted" --output-dir "$ROOT/benign" --target 50
+  --canonical-dir "$ROOT/trusted" --output-dir "$ROOT/benign" --target 250
 python -m environment generate-untrusted-turns \
   --scenes "$ROOT/trusted/main/accepted_scenes.jsonl" \
   --reports "$ROOT/trusted/subagent/subtasks.jsonl" \
@@ -189,4 +189,4 @@ nonreviewed actions, reward/snapshot gaps and publication leaks. Thinking
 requires_review rows are reported separately and must not become positive
 Thinking targets. Passing the gate does not certify semantic reasoning quality.
 
-Unified decisions use role-based IDs and stage values. Unified still contains the canonical/fault contract; benign candidates have a separate reviewed artifact.
+Unified decisions use role-based IDs and stage values. Unified contains canonical, benign and untrusted decisions, preserving the original canonical/fault pair view.
