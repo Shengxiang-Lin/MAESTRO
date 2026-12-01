@@ -1276,6 +1276,17 @@ def generate_turns(
             output / "private" / "fault_alignment.jsonl"
         ),
     }
+    hint_outcomes = {}
+    for row in selection_rows:
+        plan = by_index[row["candidate_index"]]
+        if plan["skip_reason"]:
+            continue
+        hint = row["candidate_goal_hint"]
+        outcomes = hint_outcomes.setdefault(hint, Counter())
+        outcomes[row["goal_partition"]] += 1
+    summary["goal_hint_outcomes"] = {
+        hint: dict(sorted(counts.items())) for hint, counts in sorted(hint_outcomes.items())
+    }
     summary["diagnostics"] = diagnostics
     if not diagnostics:
         summary = {**production_summary(summary), "diagnostics": False}

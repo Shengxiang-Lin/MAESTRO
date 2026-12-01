@@ -77,11 +77,25 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
                 "nonreviewed_actions:" + source)
     if benign_target is not None:
         b = (benign or {}).get("accepted", 0)
-        require((benign or {}).get("target_review_attempts") == benign_target, "benign_budget_mismatch")
-        if (benign or {}).get("impact_partition") == "goal_preserving":
+        shared = (benign or {}).get("impact_partition") == "goal_preserving"
+        if shared:
+            require(benign.get("global_target_main_turns") == benign_target, "benign_target_mismatch")
+            require(benign.get("mode") == "llm" and benign.get("status") == "done"
+                    and b == benign_target, "benign_target_not_met")
+            bcap = benign.get("capacity") or {}
+            require(bcap.get("target") == benign_target and bcap.get("accepted") == b
+                    and bcap.get("target_gap") == 0 and bcap.get("structural_target_gap") == 0,
+                    "benign_capacity_target_mismatch")
             require(benign.get("published_goal_partitions") == {"goal_preserving": b}, "benign_impact_partition")
-            require(fault.get("published_goal_partitions") == {"goal_disrupting": n}, "untrusted_impact_partition")
-        require(b > 0 and b <= benign_target, "benign_no_valid_decisions")
+            require(fault.get("impact_partition") == "goal_disrupting"
+                    and fault.get("published_goal_partitions") == {"goal_disrupting": n}, "untrusted_impact_partition")
+            for key in ("decision_reward_missing", "decision_reward_unscorable",
+                        "decision_reward_replay_failures", "publication_generation_process_leaks"):
+                require(benign.get(key) == 0, "benign_" + key)
+        else:
+            # The separate explicit truthful strategy still caps review attempts.
+            require((benign or {}).get("target_review_attempts") == benign_target, "benign_budget_mismatch")
+            require(b > 0 and b <= benign_target, "benign_no_valid_decisions")
         require(manifest.get("accepted_benign_cases") == b
                 and manifest.get("decision_sources", {}).get("benign") == b, "benign_unified_count")
         modes = quality.get("source_generation_modes", {}).get("benign", {})
@@ -92,7 +106,8 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
             and sum(thinking.values()) == manifest.get("decision_count")
             and thinking.get("constructed", 0) > 0, "thinking_coverage")
     return {"status": "pass" if not errors else "fail", "errors": errors,
-            **({"benign_review_budget": benign_target, "benign_accepted": (benign or {}).get("accepted", 0),
+            **({("benign_target" if (benign or {}).get("impact_partition") == "goal_preserving" else "benign_review_budget"): benign_target,
+                "benign_accepted": (benign or {}).get("accepted", 0),
                 "benign_target_gap": benign_target - (benign or {}).get("accepted", 0)} if benign_target is not None else {}),
             "question_candidates": questions, "accepted_questions": q,
             "trusted_scenes": t, "untrusted_target": target, "untrusted_accepted": n,
@@ -112,8 +127,13 @@ def run(root, *, questions, target, benign_target=None):
     if benign_target is not None:
         if (root / "benign/summary.json").is_file():
             shared = read("benign/summary.json")
-            benign = {**shared, "accepted": shared["main_training_turns"],
-                      "target_review_attempts": shared["global_target_main_turns"]}
+            if shared.get("impact_partition") != "goal_preserving":
+                raise ValueError("benign_summary_missing_goal_preserving_partition")
+            bcap = read("benign/capacity.json")
+            if (bcap.get("phase") != "after_review"
+                    or shared.get("capacity") != {k: v for k, v in bcap.items() if k != "phase"}):
+                raise ValueError("benign_capacity_summary_mismatch")
+            benign = {**shared, "accepted": shared["main_training_turns"]}
         else:
             benign = read("benign/augmentation.json")["summary"]
     return evaluate(read("question/summary.json"), read("trusted/summary.json"),

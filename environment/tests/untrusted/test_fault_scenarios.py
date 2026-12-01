@@ -137,6 +137,18 @@ class ScenarioFeasibilityTests(unittest.TestCase):
             seed=17, base_episode=clean,
         )
         self.assertTrue(candidates)
+        # Both partitions must identify the exact same candidates from the
+        # same uncapped universe regardless of the different ranking.
+        common = dict(atomic_fault_kinds=kinds, max_distractors=2, seed=17, base_episode=clean)
+        baseline = enumerate_round_candidates(scene, rounds[0], **common)
+        reference = {row["sample_id"]: row["faults"] for row in baseline}
+        for partition in ("goal_preserving", "goal_disrupting"):
+            guided = enumerate_round_candidates(scene, rounds[0], impact_partition=partition, **common)
+            self.assertEqual({row["sample_id"]: row["faults"] for row in guided}, reference)
+            capped = enumerate_round_candidates(scene, rounds[0], max_candidates=2,
+                                                impact_partition=partition, **common)
+            self.assertLessEqual(len(capped), 2)
+            self.assertTrue(all(reference[row["sample_id"]] == row["faults"] for row in capped))
         for item in candidates:
             self.assertIn(item["target_scenario"], TARGETS)
             self.assertEqual(len(item["faults"]), 1)

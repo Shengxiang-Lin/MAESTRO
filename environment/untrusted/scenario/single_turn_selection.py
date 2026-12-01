@@ -349,6 +349,7 @@ def select_single_turn_candidates(
             unique.add(signature)
         row = {
             "candidate_index": plan["index"],
+            "candidate_goal_hint": plan.get("candidate_goal_hint", "unknown"),
             "question_id": plan["task_id"],
             "feedback_round": plan["branch_round"],
             "atom_kind": kind,

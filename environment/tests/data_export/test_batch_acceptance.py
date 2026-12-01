@@ -48,6 +48,36 @@ class BatchAcceptanceTests(unittest.TestCase):
         self.assertIn("untrusted_target_not_met", report["errors"])
         self.assertIn("decision_reward_missing", report["errors"])
 
+        # Default Benign now has an accepted-decision target, unlike the
+        # explicitly selected historical truthful review-attempt strategy.
+        from environment.untrusted.output_layout import production_summary
+        shared_args = deepcopy(args)
+        shared_args[2]["impact_partition"] = "goal_disrupting"
+        shared_args[2]["published_goal_partitions"] = {"goal_disrupting": 250}
+        src = {**sources, "benign": 250}
+        shared_args[4].update(decision_sources=src, decision_reward_states_by_source=src,
+                              accepted_benign_cases=250, decision_count=845,
+                              sample_types={"canonical": 345, "benign": 250, "untrusted": 250})
+        shared_args[4]["thinking_supervision"]["status_counts"]["constructed"] = 843
+        shared_args[5]["source_counts"] = src
+        shared_args[5]["source_generation_modes"]["benign"] = {"llm_reviewed_contract_frozen": 250}
+        benign = production_summary({**shared_args[2], "impact_partition": "goal_preserving",
+            "published_goal_partitions": {"goal_preserving": 250}, "global_target_main_turns": 250,
+            "candidate_goal_hints": {"noncritical_candidate": 300},
+            "goal_hint_outcomes": {"noncritical_candidate": {"goal_preserving": 250, "unclassified": 50}},
+            "simulated_goal_partitions": {"goal_preserving": 250, "unclassified": 50}})
+        benign["accepted"] = 250
+        self.assertEqual(benign["candidate_goal_hints"], {"noncritical_candidate": 300})
+        self.assertIn("goal_hint_outcomes", benign)
+        self.assertEqual(evaluate(*shared_args, questions=50, target=250,
+                                  benign=benign, benign_target=250)["status"], "pass")
+        short = {**benign, "accepted": 249, "status": "partial"}
+        self.assertIn("benign_target_not_met", evaluate(*shared_args, questions=50, target=250,
+            benign=short, benign_target=250)["errors"])
+        tampered = {**benign, "published_goal_partitions": {"goal_disrupting": 250}}
+        self.assertIn("benign_impact_partition", evaluate(*shared_args, questions=50, target=250,
+            benign=tampered, benign_target=250)["errors"])
+
         obsolete = deepcopy(args)
         obsolete[4]["schema"] = "obsolete_dataset"
         obsolete[4].pop("evidence_context")
