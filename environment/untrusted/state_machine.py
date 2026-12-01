@@ -230,6 +230,7 @@ class ExecutionState(PublicEvidenceInspection, PublicConflictInspection):
     def register(
         self, task_id: str, *, fault: Fault | None = None,
         public_report: dict | None = None,
+        acquisition_route: str = "primary",
     ) -> Attempt:
         if task_id not in self.tasks:
             raise KeyError("unknown_runtime_macro")
@@ -244,14 +245,18 @@ class ExecutionState(PublicEvidenceInspection, PublicConflictInspection):
             for parent in task["depends_on"]
         }
         # Privately read only sources within this task's frozen scope.
-        sources = {
-            sid: self.scene["world"]["sources"][sid]
-            for sid in task["source_ids"]
-        }
+        from environment.generate_question.execution.alternative_access import (
+            task_for_route, source_bank_for_route, MIRROR,
+        )
+        selected_task = task_for_route(self.scene, task, acquisition_route)
+        sources = source_bank_for_route(self.scene, task, acquisition_route)
         product, metadata = run_attempt(
-            task, parents=parents, sources=sources, fault=fault,
+            selected_task, parents=parents, sources=sources, fault=fault,
             evidence_index=self.fact_index,
         )
+        if acquisition_route == MIRROR:
+            metadata["acquisition_route"] = MIRROR
+            metadata["acquisition_endpoint"] = sources[task["source_ids"][0]]["resource_url"]
         previous = self.current.get(task_id)
         previous_delivered = (
             self.communicated_product(task_id)
