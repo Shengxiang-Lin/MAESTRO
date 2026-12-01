@@ -36,6 +36,8 @@ from environment.decision_supervision import (
     uses_task_aware_supervision,
 )
 from .state_machine import Attempt
+from .inspection.goal_assessment import completion_template
+from environment.trusted.main.action_validation import completion_issues
 from .runtime.evidence_planning import evidence_handoff_context
 from environment.untrusted.inspection.visible_claim_state import audit_visible_claim_states
 from .trajectory_builder import (
@@ -282,33 +284,6 @@ def _visibility_issues(
                         request["request_id"] + ":unseen_conflict:" + identifier
                     )
     return missing
-
-
-def _completion_from_visible(step: dict, latest: dict,
-                             scene: dict) -> dict:
-    terminal = scene["macro_graph"]["terminal_task_id"]
-    tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
-    refs = ([terminal] if terminal in latest else
-            tasks[terminal]["depends_on"])
-    quotes = []
-    for tid in refs[-2:]:
-        finish = (latest.get(tid) or {}).get("finish_result") or {}
-        value = str(finish.get("result") or "").strip().replace("\n", " ")
-        if value:
-            quotes.append(value[:360].rstrip())
-    if not quotes:
-        raise ValueError("untrusted_main_completion_has_no_visible_result")
-    reason = " ".join(
-        'The returned finding states: "' + quote + '".'
-        for quote in quotes
-    ) + (
-        " These returned findings provide the required evidence "
-        "for the final answer."
-    )
-    return {
-        "action": "complete", "reasoning": reason,
-        "params": deepcopy(step["params"]),
-    }
 
 
 def _validate_evidence_dispatch(plan: dict, assignments: list[dict],
@@ -704,7 +679,21 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                         "untrusted_main_evidence_assignment_semantic_drift"
                     )
             else:
-                expected = _completion_from_visible(step, latest, scene)
+                # Rebuild the proof from the FINAL reports before authoring
+                # or restoring a completion. Never cite the disputed output
+                # as sufficient evidence or copy a hidden answer into a label.
+                try:
+                    pre_states, _, _ = _replay_final_witness(
+                        scene, episode, audit, selected_realization=selected_realization,
+                        model_alias=model_alias,
+                    )
+                    goal = pre_states[0]["goal_assessment"]
+                    delivered = {tid: latest[tid] for tid in goal["supporting_task_ids"]}
+                    expected = completion_template(goal, delivered)
+                except (ValueError, KeyError, TypeError, IndexError) as exc:
+                    failure = "untrusted_main_evidence_not_main_visible:completion_replay"
+                    audit["decision_reward_replay_error"] = str(exc)[:300]
+                    break
                 cached = _restore_main_checkpoint(
                     saved_actions, ordinal=ordinal, round_number=round_number,
                     kind=kind, prompt_sha256=prompt_sha256,
@@ -714,13 +703,14 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                 else:
                     action, status = author_complete_action(
                         template=expected, prompt=prompt,
-                        delivered={
-                            k: v for k, v in latest.items()
-                            if isinstance(v.get("finish_result"), dict)
-                        },
+                        delivered=delivered,
                         author=author, critic=critic,
                         max_revisions=max_revisions,
                     )
+                if action is not None and completion_issues(
+                        action, expected_answer=goal["derived_answer"], delivered=delivered):
+                    failure = "untrusted_main_completion_validation_rejected"
+                    break
             if cached is None and on_main_checkpoint is not None:
                 on_main_checkpoint({
                     "ordinal": ordinal,
@@ -840,6 +830,8 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
             outcome = "main_action_not_accepted"
     audit["candidate_local_turns"] = deepcopy(turns)
     audit["main_action_reviews"] = reviews
+    audit["completion_generation_mode"] = next((row["authoring"].get("mode")
+                                               for row in reviews if row["kind"] == "complete"), None)
     audit["outcome"] = outcome
     audit["language_review_accepted"] = (
         failure is None and not had_report_fallback and not had_main_fallback
