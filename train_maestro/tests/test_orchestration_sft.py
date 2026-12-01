@@ -98,6 +98,40 @@ class OrchestrationSFTTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"overlong"):
                 OrchestrationDataset(p,tok,8,split="train",mapping={"scene-0":"train"})
 
+    def test_skip_overlong_keeps_complete_rows_and_records_selection(self):
+        rows, _ = build_rows(*fixture())
+        tok = TinyTokenizer()
+        short, long = rows["train"]
+        long = {**long, "prompt": [{"role": "user", "content": "x" * 2000}]}
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "train.jsonl"
+            path.write_text("".join(json.dumps(r) + "\n" for r in (short, long)))
+            mapping = {"scene-0": "train"}
+            items = [tokenize_response(tok, r) for r in (short, long)]
+            maximum = len(items[0]["ids"])
+            self.assertGreater(len(items[1]["ids"]), maximum)
+            with patch("train_maestro.evidence.train.load_or_build", return_value=(items, True)):
+                ds = OrchestrationDataset(path, tok, maximum, split="train", mapping=mapping,
+                                          skip_overlong=True)
+                self.assertEqual(ds.rows, [items[0]])
+                self.assertEqual(len(items), 2)
+                info = ds.selection()
+                self.assertEqual(info["original_samples"], 2)
+                self.assertEqual(info["retained_samples"], 1)
+                self.assertEqual(info["excluded"][0]["decision_id"], long["decision_id"])
+                self.assertEqual(info["excluded"][0]["tokens"], len(items[1]["ids"]))
+                self.assertEqual(info["missing_groups"]["source"], ["untrusted"])
+                self.assertEqual(ds.statistics()["samples"], 1)
+                restored = OrchestrationDataset(path, tok, len(items[1]["ids"]), split="train",
+                                                mapping=mapping, skip_overlong=True)
+                self.assertEqual(restored.rows, items)
+                self.assertNotEqual(info["selected_ids_sha256"], restored.selection()["selected_ids_sha256"])
+                with self.assertRaisesRegex(ValueError, "empty SFT"):
+                    OrchestrationDataset(path, tok, 1, split="train", mapping=mapping,
+                                         skip_overlong=True)
+                with self.assertRaisesRegex(ValueError, "overlong"):
+                    OrchestrationDataset(path, tok, maximum, split="train", mapping=mapping)
+
     def test_both_segment_losses_have_lora_gradients(self):
         from transformers import LlamaConfig, LlamaForCausalLM
         from peft import LoraConfig, get_peft_model

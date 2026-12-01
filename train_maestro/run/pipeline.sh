@@ -220,7 +220,7 @@ Usage: bash train_maestro/run/pipeline.sh COMMAND
   async-pilot    Launch short native AsyncGRPO pilot (pass --help for flags)
   async-grpo     Launch native AsyncGRPO training
   status         Show checkpoints
-Stage1: EVIDENCE_DATA, EVIDENCE_CKPT, EVIDENCE_MAX_LENGTH, EVIDENCE_LR,
+Stage1: EVIDENCE_DATA, EVIDENCE_CKPT, EVIDENCE_MAX_LENGTH, EVIDENCE_SKIP_OVERLONG, EVIDENCE_LR,
         EVIDENCE_EPOCHS, EVIDENCE_MAX_STEPS, EVIDENCE_GRAD_ACCUM, EVIDENCE_ATTN_BACKEND,
         EVIDENCE_BATCH_SIZE, EVIDENCE_REASONING_WEIGHT, EVIDENCE_ACTION_WEIGHT,
         EVIDENCE_SAVE_STEPS,
@@ -239,6 +239,11 @@ evidence_train() {
     extra+=(--resume_from_checkpoint "$EVIDENCE_RESUME_FROM")
   fi
   if [[ "$EVIDENCE_BF16_FULL" == "1" ]]; then extra+=(--bf16_full); else extra+=(--load_in_4bit); fi
+  case "$EVIDENCE_SKIP_OVERLONG" in
+    1) extra+=(--skip_overlong) ;;
+    0) extra+=(--no_skip_overlong) ;;
+    *) die "EVIDENCE_SKIP_OVERLONG must be 0 or 1" ;;
+  esac
   extra+=(--reasoning_weight "$EVIDENCE_REASONING_WEIGHT" --action_weight "$EVIDENCE_ACTION_WEIGHT")
   local stage1_env=()
   if [[ -n "${EVIDENCE_UNSLOTH_BLOCK_COMPILE:-}" ]]; then

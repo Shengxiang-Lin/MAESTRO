@@ -28,6 +28,7 @@ training:
   epochs: 1
   max_steps: -1
   max_length: 12288
+  skip_overlong: false  # exclude whole overlong rows, never truncate
   lr: 0.00001
   reasoning_weight: 1.0
   action_weight: 1.0

@@ -1,8 +1,9 @@
 """Stage 1: joint evidence reasoning and orchestration action SFT."""
 from __future__ import annotations
 import argparse
-from collections import defaultdict
+from collections import Counter, defaultdict
 from contextlib import nullcontext
+import hashlib
 import json
 import math
 import os
@@ -19,6 +20,7 @@ from .token_cache import load_or_build
 from .checkpoints import (publish_checkpoint, resume_signature, select_resume,
                           verify_resume, write_manifest)
 from .config import load_config as load_evidence_config
+from environment.persistence import write_json_atomic
 
 from train_maestro.policy import grpo_runtime as runtime
 
@@ -107,14 +109,51 @@ def tokenize_rows(lines, tokenizer, *, split, mapping):
 
 class OrchestrationDataset(Dataset):
     """Each independently reviewed Decision is trained exactly once per epoch."""
-    def __init__(self, path, tokenizer, max_length, *, split, mapping, cache_dir=None):
+    def __init__(self, path, tokenizer, max_length, *, split, mapping, cache_dir=None,
+                 skip_overlong=False):
         self.rows, self.cache_hit = load_or_build(
             path, tokenizer=tokenizer, schema=SCHEMA, split=split, mapping=mapping,
             directory=cache_dir,
             build=lambda lines: tokenize_rows(lines, tokenizer, split=split, mapping=mapping))
-        overlong = [(r["decision_id"], len(r["ids"])) for r in self.rows if len(r["ids"]) > max_length]
-        if not self.rows or overlong:
-            raise ValueError(f"empty or overlong SFT {split}: {len(overlong)} examples={overlong[:5]}; no silent truncation")
+        self.original_count = len(self.rows)
+        self.max_length = max_length
+        self.skip_overlong = skip_overlong
+        self.before_coverage = self.coverage(self.rows)
+        self.excluded = [
+            {**{k: r[k] for k in ("decision_id", "source", "scenario", "action_type")},
+             "tokens": len(r["ids"])}
+            for r in self.rows if len(r["ids"]) > max_length
+        ]
+        if self.excluded and not skip_overlong:
+            examples = [(r["decision_id"], r["tokens"]) for r in self.excluded[:5]]
+            raise ValueError(f"empty or overlong SFT {split}: {len(self.excluded)} examples={examples}; no silent truncation")
+        if skip_overlong:
+            self.rows = [r for r in self.rows if len(r["ids"]) <= max_length]
+        if not self.rows:
+            raise ValueError(f"empty SFT {split} after length filtering: {self.original_count} input samples")
+        print(f"[MAESTRO/Stage1] Length filter {split}: {self.original_count} -> {len(self.rows)}"
+              f" | skipped={len(self.excluded)} | max_length={max_length}", flush=True)
+
+    @staticmethod
+    def coverage(rows):
+        return {key: dict(sorted(Counter(r[key] for r in rows).items()))
+                for key in ("source", "scenario", "action_type")}
+
+    def selection(self):
+        # Ordered IDs bind the effective training/evaluation sequence, not only its size.
+        selected = [r["decision_id"] for r in self.rows]
+        after = self.coverage(self.rows)
+        return {
+            "original_samples": self.original_count, "retained_samples": len(self.rows),
+            "skipped_samples": len(self.excluded),
+            "skipped_fraction": len(self.excluded) / self.original_count,
+            "selected_ids_sha256": hashlib.sha256(json.dumps(selected, ensure_ascii=False,
+                separators=(",", ":")).encode()).hexdigest(),
+            "coverage_before": self.before_coverage, "coverage_after": after,
+            "missing_groups": {k: sorted(set(self.before_coverage[k]) - set(after[k]))
+                               for k in after},
+            "excluded": self.excluded,
+        }
 
     def __len__(self):
         return len(self.rows)
@@ -198,6 +237,10 @@ def main(argv=None):
     p.add_argument("--val_file", required=True)
     p.add_argument("--output_dir", required=True)
     p.add_argument("--max_length", type=int, default=defaults["max_length"])
+    length_policy = p.add_mutually_exclusive_group()
+    length_policy.add_argument("--skip_overlong", action="store_true", default=defaults["skip_overlong"],
+                               help="Exclude whole overlong examples in every split; never truncate")
+    length_policy.add_argument("--no_skip_overlong", dest="skip_overlong", action="store_false")
     p.add_argument("--attention_backend", choices=["sdpa", "flash_attention_2"], default=defaults["attention_backend"])
     p.add_argument("--epochs", type=int, default=defaults["epochs"])
     p.add_argument("--max_steps", type=int, default=defaults["max_steps"])
@@ -246,12 +289,27 @@ def main(argv=None):
     mapping = json.loads((data_root / "splits.json").read_text())["scene_to_split"]
     cache_dir = data_root / "token_cache"
     datasets = {split: OrchestrationDataset(data_root / (split + ".jsonl"), tokenizer,
-                  args.max_length, split=split, mapping=mapping, cache_dir=cache_dir)
+                  args.max_length, split=split, mapping=mapping, cache_dir=cache_dir,
+                  skip_overlong=args.skip_overlong)
                 for split in ("train", "val", "test")}
     train, val = datasets["train"], datasets["val"]
-    if any(len(ds) != metadata["counts"][split] for split, ds in datasets.items()):
-        raise ValueError("SFT sample count mismatch")
+    if any(ds.original_count != metadata["counts"][split] for split, ds in datasets.items()):
+        raise ValueError("SFT source sample count mismatch")
+    selection = {"max_length": args.max_length, "skip_overlong": args.skip_overlong,
+                 "splits": {k: v.selection() for k, v in datasets.items()}}
+    selection_digest = hashlib.sha256(json.dumps(selection, sort_keys=True,
+        ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+    report = cache_dir / f"length_filter-{selection_digest}.json"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    write_json_atomic(report, selection, trailing_newline=True)
+    for split, info in selection["splits"].items():
+        missing = {k: v for k, v in info["missing_groups"].items() if v}
+        if missing:
+            print(f"[MAESTRO/Stage1] WARNING {split} lost coverage groups: {missing}", flush=True)
     print(json.dumps({"datasets": {k:v.statistics() for k,v in datasets.items()},
+                      "length_filter": {"report": str(report), "sha256": selection_digest,
+                          "splits": {k: {n: v for n, v in info.items() if n != "excluded"}
+                                     for k, info in selection["splits"].items()}},
                       "weights": {"reasoning": args.reasoning_weight, "action": args.action_weight}}), flush=True)
     if args.check_only:
         print("Joint reasoning/action SFT data/tokenizer preflight passed", flush=True)
@@ -268,7 +326,7 @@ def main(argv=None):
     if args.max_steps > 0:
         total = min(total, args.max_steps)
     output.mkdir(parents=True, exist_ok=True)
-    signature = resume_signature(args, tokenizer, total)
+    signature = resume_signature(args, tokenizer, total, selection_digest=selection_digest)
     validation = verify_resume(resume, signature)
 
     def checkpoint_manifest(step, kind):
@@ -277,6 +335,7 @@ def main(argv=None):
                     "lora_alpha": args.lora_alpha, "lora_target_modules": args.lora_target_modules,
                     "steps": step, "validation": validation, "config": vars(args),
                     "train_samples": len(train), "val_samples": len(val),
+                    "length_filter": selection, "length_filter_sha256": selection_digest,
                     "objective": "joint_reasoning_action_sft",
                     "unified_manifest_sha256": metadata["manifest_sha256"],
                     "target_type": metadata["target_type"],

@@ -18,6 +18,7 @@ TRAINING_OPTIONS = {
     "epochs": "EVIDENCE_EPOCHS",
     "max_steps": "EVIDENCE_MAX_STEPS",
     "max_length": "EVIDENCE_MAX_LENGTH",
+    "skip_overlong": "EVIDENCE_SKIP_OVERLONG",
     "lr": "EVIDENCE_LR",
     "reasoning_weight": "EVIDENCE_REASONING_WEIGHT",
     "action_weight": "EVIDENCE_ACTION_WEIGHT",
@@ -43,6 +44,9 @@ def load_config(path=DEFAULT_CONFIG):
     cfg = yaml.safe_load(Path(path).expanduser().read_text(encoding="utf-8"))
     require_keys(cfg, ("default_profile", "paths", "profiles", "training", "data", "smoke", "runtime"), "root")
     require_keys(cfg["paths"], ("unified_dir", "split_map", "experiment_root", "data_name", "checkpoint_name"), "paths")
+    # Existing custom profiles without the new optional switch stay strict.
+    if isinstance(cfg["training"], dict):
+        cfg["training"].setdefault("skip_overlong", False)
     require_keys(cfg["training"], TRAINING_OPTIONS, "training")
     require_keys(cfg["data"], ("split_seed", "sft_train_fraction", "sft_sampling_seed",
                                 "grpo_train_fraction", "grpo_sampling_seed"), "data")
@@ -90,6 +94,8 @@ def load_config(path=DEFAULT_CONFIG):
         raise ValueError("At least one Stage1 supervision weight must be positive")
     if type(t["lr"]) not in (float, int) or not math.isfinite(t["lr"]) or t["lr"] <= 0:
         raise ValueError("Invalid Stage1 learning rate")
+    if type(t["skip_overlong"]) is not bool:
+        raise ValueError("Invalid Stage1 training.skip_overlong")
     if type(t["bf16_full"]) is not bool or t["attention_backend"] not in ("sdpa", "flash_attention_2"):
         raise ValueError("Invalid Stage1 precision/attention backend")
     for value in (t["seed"], cfg["data"]["split_seed"], cfg["data"]["sft_sampling_seed"], cfg["data"]["grpo_sampling_seed"]):

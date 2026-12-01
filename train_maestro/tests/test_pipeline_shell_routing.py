@@ -22,6 +22,7 @@ class PipelineShellRoutingTests(unittest.TestCase):
         self.assertEqual(values["DA_UNIFIED_DIR"], ROOT / "environment/data/pilots/phase_pilot_50/unified")
         self.assertEqual(values["EVIDENCE_DATA"], ROOT / "workspace/maestro/phase_pilot_50/stage1_sft")
         self.assertEqual(values["EVIDENCE_EPOCHS"], 3)
+        self.assertEqual(values["EVIDENCE_SKIP_OVERLONG"], 1)
         self.assertEqual(values["EVIDENCE_TRAIN_FRACTION"], 0.5)
         self.assertEqual(values["EVIDENCE_SAMPLING_SEED"], 17)
         self.assertEqual(values["GRPO_TRAIN_FRACTION"], 0.5)
@@ -39,6 +40,7 @@ class PipelineShellRoutingTests(unittest.TestCase):
         self.assertEqual(a["EVIDENCE_DATA"], b["EVIDENCE_DATA"])
         self.assertNotEqual(a["EVIDENCE_CKPT"], b["EVIDENCE_CKPT"])
         self.assertEqual(a["EVIDENCE_EPOCHS"], 1)
+        self.assertEqual(a["EVIDENCE_SKIP_OVERLONG"], 0)
         self.assertEqual(a["EVIDENCE_REASONING_WEIGHT"], 1.0)
         self.assertEqual(a["EVIDENCE_ACTION_WEIGHT"], 1.0)
         self.assertIn("production_50_250", str(a["EVIDENCE_DATA"]))
@@ -62,6 +64,7 @@ class PipelineShellRoutingTests(unittest.TestCase):
                 model.mkdir()
                 cfg["profiles"][name]["model"] = str(model)
             cfg["training"]["lr"] = 0.00002
+            cfg["training"]["skip_overlong"] = True
             config = base/"custom.yaml"
             config.write_text(yaml.safe_dump(cfg))
             data = base/"experiment"/"stage1_sft"
@@ -120,6 +123,7 @@ class PipelineShellRoutingTests(unittest.TestCase):
                 self.assertNotIn("/stale/",result.stdout)
                 self.assertIn(f"--model {base/'qwen3.5-9b'}",result.stdout)
                 self.assertIn("--epochs 1",result.stdout)
+                self.assertIn("--skip_overlong",result.stdout)
                 self.assertIn("--lr 2e-05",result.stdout)
                 self.assertIn("--lora_rank 32",result.stdout)
                 self.assertIn("ENV 1 expandable_segments:True",result.stdout)
