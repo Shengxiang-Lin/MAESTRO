@@ -27,7 +27,8 @@ prepare_stage1_data() {
   printf '[MAESTRO/Stage1 data] Source: %s\nOutput: %s\n' "$DA_UNIFIED_DIR" "$EVIDENCE_DATA"
   python -m train_maestro.evidence.data \
     --source-dir "$DA_UNIFIED_DIR" --output-dir "$EVIDENCE_DATA" \
-    --seed "$DA_SPLIT_SEED" "${extra[@]}"
+    --seed "$DA_SPLIT_SEED" --train-fraction "$EVIDENCE_TRAIN_FRACTION" \
+    --sampling-seed "$EVIDENCE_SAMPLING_SEED" "${extra[@]}"
 }
 
 prepare_stage2_data() {
@@ -36,7 +37,8 @@ prepare_stage2_data() {
   printf '[MAESTRO/Stage2 data] Source: %s\nOutput: %s\n' "$DA_UNIFIED_DIR" "$DA_DATA"
   python -m train_maestro.data.prepare_grpo \
     --source-dir "$DA_UNIFIED_DIR" --output-dir "$DA_DATA" \
-    --seed "$DA_SPLIT_SEED" --reuse-if-unchanged "${extra[@]}"
+    --seed "$DA_SPLIT_SEED" --train-fraction "$GRPO_TRAIN_FRACTION" \
+    --sampling-seed "$GRPO_SAMPLING_SEED" --reuse-if-unchanged "${extra[@]}"
 }
 
 # Independent dataset construction: neither builder loads a base model.

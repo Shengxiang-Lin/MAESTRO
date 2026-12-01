@@ -71,3 +71,5 @@ owns selection, Scene-level splits, formatting and rewards. Clean and
 faulty decisions from the same Scene must not cross splits. Native Action
 format is unchanged; no fallback may be silently promoted to an LLM-reviewed
 positive. Use fresh output directories after code or schema changes.
+
+Canonical decisions remain in Unified as replay/reference artifacts. MAESTRO's SFT and GRPO converters consume only reviewed goal-preserving and goal-disrupting decisions. Split by Scene before training-only source-stratified random sampling; do not subsample this immutable publication itself.

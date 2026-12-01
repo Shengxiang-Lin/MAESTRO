@@ -65,7 +65,7 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
         self.assertEqual(quality["selected_counts"], {
             "train": 1, "val": 0, "test": 1,
         })
-        self.assertEqual(quality["excluded"]["clean_stage1_only"], 1)
+        self.assertEqual(quality["excluded"]["canonical_reference_only"], 1)
         self.assertEqual(quality["excluded"]["non_reviewed:contract_frozen"], 1)
         row = rows["train"][0]
         self.assertEqual(row["prompt"], self.fault["prompt"])
@@ -93,7 +93,7 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
             decisions, teachers, self.splits, include_fallback=True,
         )
         self.assertEqual(quality["selected_by_source"], {"untrusted": 3})
-        self.assertEqual(quality["excluded"]["clean_stage1_only"], 3)
+        self.assertEqual(quality["excluded"]["canonical_reference_only"], 3)
         self.assertEqual(quality["selected_counts"], {"train": 1, "val": 1, "test": 1})
         self.assertEqual(len(private), 3)
         self.assertTrue(all(row["data_source"] == "maestro_untrusted"

@@ -10,6 +10,7 @@ from environment.data_export.audit import audit_output
 from environment.data_export.splits import make_splits, load_splits
 from environment.persistence import read_jsonl, file_digest, write_json_atomic, write_jsonl_atomic
 from train_maestro.data.contracts import REVIEWED_MODES
+from train_maestro.data.sampling import SOURCES, select_training_rows
 
 SCHEMA = "maestro.orchestration_sft"
 TARGET_TYPE = "structured_thinking_and_reference_action"
@@ -88,6 +89,11 @@ def build_rows(decisions, thinking, supervision, labels, cases, mapping):
                 or l.get("reference_action") != d["reference_action"]
                 or cs[cid].get("scene_id") != sid):
             raise ValueError("sft_decision_identity_mismatch:" + did)
+        if d["source"] == "clean":
+            rejected.append({"decision_id": did, "scene_id": sid, "reason": "canonical_reference_only"})
+            continue
+        if d["source"] not in SOURCES:
+            raise ValueError("unknown_sft_decision_source:" + str(d["source"]))
         state = l.get("reward_state") or {}
         reason = None
         if t["status"] != "constructed":
@@ -120,7 +126,8 @@ def build_rows(decisions, thinking, supervision, labels, cases, mapping):
     return rows, rejected
 
 
-def export_dataset(source, output, *, seed=17, split_map=None, recovery_audit=None, recovery_batch_dir=None):
+def export_dataset(source, output, *, seed=17, split_map=None, train_fraction=1.0, sampling_seed=17,
+                   recovery_audit=None, recovery_batch_dir=None):
     source, output = Path(source).resolve(), Path(output).resolve()
     if output == source or source in output.parents or output in source.parents:
         raise ValueError("output_must_not_overlap_unified")
@@ -144,6 +151,8 @@ def export_dataset(source, output, *, seed=17, split_map=None, recovery_audit=No
         rejected.extend(extra_rejections)
     elif recovery_batch_dir is not None:
         raise ValueError("recovery_batch_dir_requires_recovery_audit")
+    rows, sampling = select_training_rows(rows, fraction=train_fraction, seed=sampling_seed,
+                                          identity=lambda r: r["decision_id"], source=lambda r: r["source"])
     if any(not rows[s] for s in SPLITS):
         raise ValueError("empty_sft_split")
     if file_digest(source / "manifest.json") != source_hash:
@@ -165,6 +174,7 @@ def export_dataset(source, output, *, seed=17, split_map=None, recovery_audit=No
     summary = {"schema": SCHEMA, "target_type": TARGET_TYPE, "source": str(source),
                "manifest_sha256": source_hash, "counts": {s: len(rows[s]) for s in SPLITS},
                "rejections": dict(Counter(r["reason"] for r in rejected)),
+               "sampling": sampling,
                "coverage": {s: {k: dict(Counter(r[k] or "none" for r in rows[s]))
                                 for k in ("source", "state_type", "scenario")}
                             | {"action": dict(Counter(r["action"]["action"] for r in rows[s]))}
@@ -188,7 +198,8 @@ def verify_dataset(root):
     return summary
 
 
-def prepare_dataset(source, output, *, seed=17, split_map=None, recovery_audit=None, recovery_batch_dir=None):
+def prepare_dataset(source, output, *, seed=17, split_map=None, train_fraction=1.0, sampling_seed=17,
+                    recovery_audit=None, recovery_batch_dir=None):
     source, output = Path(source).resolve(), Path(output).resolve()
     if output == source or source in output.parents or output in source.parents:
         raise ValueError("output_must_not_overlap_unified")
@@ -196,6 +207,7 @@ def prepare_dataset(source, output, *, seed=17, split_map=None, recovery_audit=N
     with TemporaryDirectory(prefix=".sft-", dir=output.parent) as directory:
         candidate = Path(directory) / "dataset"
         summary = export_dataset(source, candidate, seed=seed, split_map=split_map,
+                                 train_fraction=train_fraction, sampling_seed=sampling_seed,
                                  recovery_audit=recovery_audit, recovery_batch_dir=recovery_batch_dir)
         if output.exists():
             previous = verify_dataset(output)
@@ -216,9 +228,12 @@ def main(argv=None):
     p.add_argument("--recovery-batch-dir", type=Path,
                    help="Matching original generation batch (default: parent of Unified)")
     p.add_argument("--seed", type=int, default=17)
+    p.add_argument("--train-fraction", type=float, default=1.0)
+    p.add_argument("--sampling-seed", type=int, default=17)
     args = p.parse_args(argv)
     print(json.dumps(prepare_dataset(args.source_dir, args.output_dir, seed=args.seed,
-                                    split_map=args.split_map, recovery_audit=args.recovery_audit,
+                                    split_map=args.split_map, train_fraction=args.train_fraction,
+                                    sampling_seed=args.sampling_seed, recovery_audit=args.recovery_audit,
                                     recovery_batch_dir=args.recovery_batch_dir), ensure_ascii=False, indent=2))
 
 
