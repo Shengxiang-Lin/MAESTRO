@@ -434,9 +434,12 @@ def generate_world(spec: dict) -> dict:
                     "source_series": src["title"],
                     "context_scope": "source_local_only",
                 }
+    from .alternative_access import materialize_mirror
+    mirrors = materialize_mirror(spec, bank)
     return {
         "version": WORLD_VERSION, "simulated_only": True,
         "sources": bank,
+        **({"acquisition_mirrors": mirrors} if mirrors else {}),
         "entities": [{
             "entity_id": pid, "entity_type": "fictional_project",
             "display_name": "Project " + case.split("-")[-1].upper(),
