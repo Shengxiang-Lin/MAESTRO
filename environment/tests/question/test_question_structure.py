@@ -165,7 +165,7 @@ class StructuralStage1Tests(unittest.TestCase):
     def test_compact_goal_budget_does_not_change_evidence_demands(self):
         from copy import deepcopy
         from environment.generate_question.planning.goal_plan import (
-            CONTEXTUAL_DELIVERY, GROUPED_DELIVERY, DEFAULT_MACRO_TASK_RANGE,
+            CONTEXTUAL_DELIVERY, RELATIONAL_DELIVERY, DEFAULT_MACRO_TASK_RANGE,
         )
         from environment.generate_question.planning.task_plan import make_spec
         from environment.tests.question.test_question_generation import fixture
@@ -204,7 +204,7 @@ class StructuralStage1Tests(unittest.TestCase):
             except ValueError:
                 continue
             plan = spec["macro_plan"]
-            self.assertEqual(plan["delivery_policy"], GROUPED_DELIVERY)
+            self.assertEqual(plan["delivery_policy"], RELATIONAL_DELIVERY)
             self.assertEqual(validate_replay(scene)["status"], "valid")
             graph = scene["macro_graph"]
             products = {r["task_id"]: r for r in scene["task_feedback"]}
@@ -239,7 +239,7 @@ class StructuralStage1Tests(unittest.TestCase):
 
     def test_grouped_measurement_goals_preserve_sources_and_gold(self):
         from environment.generate_question.planning.goal_plan import (
-            CONTEXTUAL_DELIVERY, GROUPED_DELIVERY, evaluate_goal_value,
+            CONTEXTUAL_DELIVERY, RELATIONAL_DELIVERY, evaluate_goal_value,
         )
         from environment.generate_question.planning.task_plan import make_spec
         from environment.tests.question.test_question_generation import fixture
@@ -259,7 +259,7 @@ class StructuralStage1Tests(unittest.TestCase):
                 scene = compile_and_validate(spec, reference_question(spec))
             except ValueError:
                 continue
-            self.assertEqual(plan["delivery_policy"], GROUPED_DELIVERY)
+            self.assertEqual(plan["delivery_policy"], RELATIONAL_DELIVERY)
             previous = compose_goal_plan(seed=17, ordinal=ordinal, hops=plan["hops"],
                 goal_keys=tuple(plan["goal_recipe_keys"]), relation_profile=plan["relation_profile"],
                 macro_task_range=plan["macro_task_range"], delivery_policy=CONTEXTUAL_DELIVERY)
@@ -297,3 +297,67 @@ class StructuralStage1Tests(unittest.TestCase):
         self.assertEqual(layouts, {True, False})
         self.assertGreater(summarize_decision_opportunities(scenes)["macro_granularity"]
                            ["grouped_measurement_macros"], 0)
+
+
+    def test_relation_chain_delivery_preserves_goal_and_direct_witnesses(self):
+        from copy import deepcopy
+        from environment.generate_question.planning.goal_plan import (
+            GROUPED_DELIVERY, RELATIONAL_DELIVERY, contextual_output_fields,
+        )
+        from environment.generate_question.planning.task_plan import make_spec
+        from environment.tests.question.test_question_generation import fixture
+        from environment.generate_question.authoring.question import reference_question
+        from environment.generate_question.auditing.quality import compile_and_validate, validate_replay
+        from environment.generate_question.auditing.evidence_relations import audit_delivered_relation_chains
+        from environment.trusted.subagent.realize import realize_scene
+
+        for ordinal in range(80):
+            try:
+                spec = make_spec(fixture(), seed=17, ordinal=ordinal)
+                plan = spec["macro_plan"]
+                retained = [(t, contextual_output_fields(t, RELATIONAL_DELIVERY,
+                    terminal=t["macro_id"] == plan["terminal_macro_id"]))
+                    for t in plan["macro_tasks"] if t["operation"] == "follow_yago"]
+                retained = [(t, fields) for t, fields in retained if fields]
+                if not retained:
+                    continue
+                scene = compile_and_validate(spec, reference_question(spec))
+            except ValueError:
+                continue
+            break
+        else:
+            self.fail("No nonterminal multi-hop delivery compiled")
+        previous = compose_goal_plan(
+            seed=17, ordinal=ordinal, hops=plan["hops"],
+            goal_keys=tuple(plan["goal_recipe_keys"]),
+            relation_profile=plan["relation_profile"],
+            macro_task_range=plan["macro_task_range"],
+            delivery_policy=GROUPED_DELIVERY)
+        self.assertEqual(previous["goal_spec"], plan["goal_spec"])
+        self.assertEqual(previous["information_requirements"], plan["information_requirements"])
+        self.assertEqual(len(previous["macro_tasks"]), len(plan["macro_tasks"]))
+        for a, b in zip(previous["macro_tasks"], plan["macro_tasks"]):
+            for key in ("macro_id", "operation", "depends_on", "source_scope"):
+                self.assertEqual(a[key], b[key])
+        self.assertEqual(plan["macro_tasks"][-1]["output_schema"],
+                         previous["macro_tasks"][-1]["output_schema"])
+        self.assertEqual(validate_replay(scene)["status"], "valid")
+        audit = audit_delivered_relation_chains(scene)
+        self.assertTrue(audit["passed"])
+        self.assertGreater(audit["verified_dependency_links"], 0)
+        task, fields = retained[0]
+        tid = "work_" + task["macro_id"]
+        report = next(r for r in realize_scene(scene)["macro_tasks"]
+                      if r["macro_task_id"] == tid)
+        self.assertTrue(set(fields) <= set(report["output_schema"]))
+        changed = deepcopy(scene)
+        feedback = next(r for r in changed["task_feedback"] if r["task_id"] == tid)
+        feedback["workproduct"][0]["values"][next(iter(fields))] = "unobserved_object"
+        self.assertFalse(audit_delivered_relation_chains(changed)["passed"])
+        changed = deepcopy(scene)
+        feedback = next(r for r in changed["task_feedback"] if r["task_id"] == tid)
+        sid = task["source_scope"][0]
+        row = feedback["workproduct"][0]
+        row["source_fact_refs"] = [ref for ref in row["source_fact_refs"]
+                                   if not ref.startswith(sid + ":")]
+        self.assertFalse(audit_delivered_relation_chains(changed)["passed"])

@@ -854,6 +854,17 @@ def quality_report(scenes: list[dict], *, no_progress: bool = False) -> dict:
                     p["claim_attribute"] for a in compact_audits
                     for p in a["claim_overlap_pairs"] if p["independent_agreements"])),
             })
+        chains = [a["relation_chain_delivery"] for a in relation_audits
+                  if "relation_chain_delivery" in a]
+        if chains:
+            data["realized_evidence_relations"]["relation_chain_delivery"] = {
+                "audited_scenes": len(chains),
+                "passed": sum(a["passed"] for a in chains),
+                "scenes_with_retained_chains": sum(a["retained_relation_macros"] > 0 for a in chains),
+                "retained_relation_macros": sum(a["retained_relation_macros"] for a in chains),
+                "checked_rows": sum(a["checked_rows"] for a in chains),
+                "verified_dependency_links": sum(a["verified_dependency_links"] for a in chains),
+            }
         if len(relation_audits) == len(scenes):
             data.pop("difficulty_distribution", None)
             data.get("answer_value_diversity", {}).pop("by_difficulty", None)
