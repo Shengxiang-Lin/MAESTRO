@@ -2,8 +2,8 @@
 
 Use the existing public cited-claim grammar, not unconstrained report
 rewriting. A change to an optional assertion is not a delivery fault.
-No result fields, source access, execution trace or historical dispatch
-are changed. The canonical compact-claim report remains immutable.
+No result fields, source access, executed operator trace or historical
+dispatch are changed; a verbatim duplicate Summary display is synchronized. The canonical compact-claim report remains immutable.
 """
 from __future__ import annotations
 
@@ -140,6 +140,20 @@ def apply_intervention(scene, task, oracle, report, previous, intervention):
         finish["summary"] = (summary[:start].rstrip() + " " + summary[end:].lstrip()).strip()
     if not finish["summary"]:
         raise ValueError("benign_intervention_empty_summary")
+    # O1 renders Trace Summary as well. If that surface was a verbatim
+    # fallback copy of Summary, update the duplicate presentation of the
+    # same atom too; never edit independent trace content.
+    trace = report.get("trace_summary")
+    if trace == summary:
+        revised["trace_summary"] = finish["summary"]
+    elif intervention["operation"] == "remove_redundant_support" and isinstance(trace, str):
+        atom = intervention["atom"]
+        # Reject a retained explicit assertion on another public surface.
+        # A free-form trace that mentions both the field/value and event
+        # may repeat the same support; abstain conservatively.
+        if (clause in trace or
+                (atom["subject"] in trace and str(atom["value"]) in trace)):
+            raise ValueError("benign_support_retained_in_trace")
     before, after = _atoms(report, task), _atoms(revised, task)
     removed, added = before - after, after - before
     expected = (0, 1) if intervention["operation"] == "add_context_claim" else (1, 0)
