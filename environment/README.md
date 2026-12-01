@@ -9,7 +9,9 @@ Three functional phases:
 | Goal-aware Evidence Intervention | evidence_intervention | intervene-preserving / intervene-disrupting |
 
 The two intervention entry points share one simulator and differ only in the
-requested goal-impact partition. Data export and maintenance are supporting
+requested goal-impact partition. Both commands accept the same CLI options and
+independent YAMLs with identical schemas, including `input.canonical_dir`.
+Data export and maintenance are supporting
 operations. New batch directories are tasks, canonical, goal_preserving and goal_disrupting. Serialized sample labels and identity/schema versions remain stable for replay. Existing generated
 files are not moved; code-signature-bound incomplete journals must not be
 resumed across this source migration unless their existing checks permit it.
@@ -71,8 +73,7 @@ environment/
     subagent/
     main/
   evidence_intervention/ # Shared simulator, goal impact and decision review
-    goal_preserving.py   # Goal-preserving configuration adapter
-    config.py            # Goal-disrupting configuration and shared runner
+    config.py            # Shared configuration and runner for both partitions
     runtime/
     scenario/
     inspection/

@@ -1,14 +1,16 @@
-"""Strict, root-relative YAML configuration for untrusted round branches."""
+"""Shared root-relative configuration for both goal-impact intervention partitions."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = ROOT / "environment" / "configs" / "goal_disrupting.yaml"
+PRESERVING_CONFIG = DEFAULT_CONFIG.with_name("goal_preserving.yaml")
 
 _REQUIRED = {
-    "input": {"scenes", "reports", "canonical_episodes"},
+    "input": {"canonical_dir"},
     "generation": {
         "output_dir", "max_scenes", "branches_per_scene",
         "round_sampling_strategy", "seed",
@@ -39,6 +41,14 @@ def _path(value: str | Path) -> Path:
     return path if path.is_absolute() else ROOT / path
 
 
+def _canonical_paths(root: Path) -> dict:
+    return {
+        "scenes_path": root / "main/accepted_scenes.jsonl",
+        "reports_path": root / "subagent/subtasks.jsonl",
+        "canonical_episodes_path": root / "main/episodes.jsonl",
+    }
+
+
 def load_config(path: Path | str = DEFAULT_CONFIG) -> dict:
     config_file = Path(path).expanduser().resolve()
     if not config_file.is_file():
@@ -54,10 +64,10 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> dict:
             raise ValueError("untrusted_unknown_config_key:" + section)
     source, run, model = data["input"], data["generation"], data["model"]
     report_model = data["subagent_model"]
+    root = _path(source.get("canonical_dir"))
     config = {
-        "scenes_path": _path(source.get("scenes")),
-        "reports_path": _path(source.get("reports")),
-        "canonical_episodes_path": _path(source.get("canonical_episodes")),
+        "canonical_dir": root,
+        **_canonical_paths(root),
         "output_dir": _path(run.get("output_dir")),
         "max_scenes": run.get("max_scenes"),
         "branches_per_scene": run.get("branches_per_scene"),
@@ -108,6 +118,11 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> dict:
         "report_critic_max_tokens": report_model.get("critic_max_tokens", 1200),
         "report_api_key_env": report_model.get("api_key_env", "OPENAI_API_KEY"),
     }
+    _validate_config(config)
+    return config
+
+
+def _validate_config(config: dict) -> None:
     # None means every accepted Main feedback round in every Question.
     # An omitted limit selects all accepted feedback rounds.
     if config["branches_per_scene"] is not None and (
@@ -177,20 +192,34 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> dict:
             for key in keys:
                 if not isinstance(config[key], str) or not config[key].strip():
                     raise ValueError("untrusted_missing_" + key)
-    return config
 
 
 def generate_from_config(
-    path: str | Path = DEFAULT_CONFIG, **overrides,
+    path: str | Path = DEFAULT_CONFIG, *, expected_partition: str | None = None,
+    **overrides,
 ) -> dict:
     cfg = load_config(path)
+    # Input files are always derived together from one reviewed Canonical bank.
+    allowed = {"canonical_dir", "output_dir", "max_scenes", "branches_per_scene",
+               "workers", "mode", "target_main_turns", "diagnostics", "capacity_only"}
     for key, value in overrides.items():
-        if key not in cfg:
-            raise ValueError("unknown_untrusted_override:" + key)
+        if key not in allowed:
+            raise ValueError("unknown_intervention_override:" + key)
         if value is not None:
             cfg[key] = value
-    for key in ("scenes_path", "reports_path", "canonical_episodes_path", "output_dir"):
-        cfg[key] = _path(cfg[key])
+    if expected_partition is not None and cfg["impact_partition"] != expected_partition:
+        raise ValueError("intervention_config_partition_mismatch")
+    root = _path(cfg.pop("canonical_dir"))
+    output = _path(cfg["output_dir"])
+    if (output.resolve() == root.resolve() or root.resolve() in output.resolve().parents
+            or output.resolve() in root.resolve().parents):
+        raise ValueError("intervention_output_overlaps_canonical")
+    canonical = json.loads((root / "summary.json").read_text(encoding="utf-8"))
+    if canonical.get("status") not in {"done", "partial"}:
+        raise ValueError("intervention_requires_accepted_canonical")
+    cfg.update(_canonical_paths(root))
+    cfg["output_dir"] = output
+    _validate_config(cfg)
 
     from environment.input_validation import require_input_files
     require_input_files("untrusted", trusted_scenes=cfg["scenes_path"],

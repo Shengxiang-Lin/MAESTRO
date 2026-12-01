@@ -7,8 +7,10 @@ python -m environment intervene-disrupting \
 
 Both partitions independently require a reviewed canonical bank. Goal-preserving generation uses `intervene-preserving --canonical-dir ROOT/canonical`; see [goal_preserving.md](goal_preserving.md). Goal-disrupting generation **requires** `canonical/main/accepted_scenes.jsonl`, reviewed
 `canonical/subagent/subtasks.jsonl` and matching reviewed `canonical/main/episodes.jsonl`.
-For a custom batch root, pass `--scenes`, `--reports`, `--canonical-episodes` and
-`--output-dir` together; all three inputs must belong to the same Trusted run.
+For a custom batch root, both commands take `--canonical-dir ROOT/canonical`
+and `--output-dir`. The shared configuration resolves all three files from that bank.
+Both YAMLs use the same schema and default to LLM review. `--capacity-only`
+uses the same public interface without model calls or publication.
 The code still independently recompiles Question and Trusted Sub-Agent execution to **validate**
 the supplied Trusted Main dispatch waves and returned evidence; this is not a
 replacement or alternate source of Main history.

@@ -6,44 +6,61 @@ import unittest
 from unittest.mock import patch
 
 from environment.__main__ import parser
-from environment.evidence_intervention.goal_preserving import load_config, generate_from_config
+from environment.evidence_intervention.config import (
+    DEFAULT_CONFIG, PRESERVING_CONFIG, load_config, generate_from_config,
+)
 from environment.data_export.export import export_dataset
 
 
 class BenignInterventionEntrypointTests(unittest.TestCase):
-    def test_benign_cli_routes_to_shared_simulator(self):
-        args = parser().parse_args(["intervene-preserving", "--canonical-dir", "canonical",
-                                    "--output-dir", "benign", "--target", "12",
-                                    "--workers", "16", "--capacity-only", "--diagnostics"])
-        self.assertEqual(args.command, "intervene-preserving")
-        self.assertEqual(args.target, 12)
-        self.assertEqual(str(args.canonical_dir), "canonical")
-        self.assertTrue(args.capacity_only)
-        self.assertEqual(load_config()["workers"], 16)
-        with TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            canonical = root / "canonical"
-            canonical.mkdir()
-            (canonical / "summary.json").write_text(json.dumps({"status": "done"}))
-            output = root / "goal_preserving"
-            expected = {"status": "done", "mode": "capacity_only"}
-            with patch("environment.evidence_intervention.goal_preserving.generate_interventions", return_value=expected) as shared:
-                self.assertEqual(generate_from_config(
-                    canonical_dir=canonical, output_dir=output, target=12,
-                    workers=16, capacity_only=True, diagnostics=True), expected)
-                shared.assert_called_once()
-                kwargs = shared.call_args.kwargs
-                self.assertEqual(kwargs["impact_partition"], "goal_preserving")
-                self.assertEqual(kwargs["scenes_path"], canonical / "main/accepted_scenes.jsonl")
-                self.assertEqual(kwargs["reports_path"], canonical / "subagent/subtasks.jsonl")
-                self.assertEqual(kwargs["canonical_episodes_path"], canonical / "main/episodes.jsonl")
-                self.assertEqual(kwargs["output_dir"], output)
-                self.assertEqual(kwargs["target_main_turns"], 12)
-                self.assertTrue(kwargs["capacity_only"])
-                self.assertTrue(kwargs["diagnostics"])
-                with self.assertRaisesRegex(ValueError, "benign_output_overlaps_canonical"):
-                    generate_from_config(canonical_dir=canonical, output_dir=canonical / "goal_preserving")
-                self.assertEqual(shared.call_count, 1)
+    def test_both_cli_partitions_route_to_shared_simulator(self):
+        for command, config, partition in (
+            ("intervene-preserving", PRESERVING_CONFIG, "goal_preserving"),
+            ("intervene-disrupting", DEFAULT_CONFIG, "goal_disrupting"),
+        ):
+            with self.subTest(partition=partition), TemporaryDirectory() as tmp:
+                args = parser().parse_args([command, "--canonical-dir", "canonical",
+                                            "--output-dir", partition, "--target", "12",
+                                            "--max-scenes", "5", "--workers", "16",
+                                            "--capacity-only", "--diagnostics"])
+                self.assertEqual(args.target_main_turns, 12)
+                self.assertEqual(str(args.canonical_dir), "canonical")
+                self.assertTrue(args.capacity_only)
+                self.assertEqual(args.config, config)
+                self.assertEqual(load_config(config)["workers"], 16)
+                root = Path(tmp)
+                canonical = root / "canonical"
+                (canonical / "main").mkdir(parents=True)
+                (canonical / "subagent").mkdir()
+                (canonical / "summary.json").write_text(json.dumps({"status": "partial"}))
+                for name in ("main/accepted_scenes.jsonl", "subagent/subtasks.jsonl", "main/episodes.jsonl"):
+                    (canonical / name).touch()
+                output = root / partition
+                expected = {"status": "done", "mode": "capacity_only"}
+                with patch("environment.evidence_intervention.generate_interventions.generate_interventions",
+                           return_value=expected) as shared, patch(
+                    "environment.authoring.clients.review_clients", side_effect=AssertionError("model client used")
+                ):
+                    self.assertEqual(generate_from_config(
+                        config, canonical_dir=canonical, output_dir=output,
+                        target_main_turns=12, max_scenes=5, workers=16,
+                        capacity_only=True, diagnostics=True, expected_partition=partition), expected)
+                    kwargs = shared.call_args.kwargs
+                    self.assertEqual(kwargs["impact_partition"], partition)
+                    self.assertEqual(kwargs["scenes_path"], canonical / "main/accepted_scenes.jsonl")
+                    self.assertEqual(kwargs["reports_path"], canonical / "subagent/subtasks.jsonl")
+                    self.assertEqual(kwargs["canonical_episodes_path"], canonical / "main/episodes.jsonl")
+                    self.assertEqual(kwargs["output_dir"], output)
+                    self.assertEqual(kwargs["target_main_turns"], 12)
+                    self.assertEqual(kwargs["max_scenes"], 5)
+                    self.assertTrue(kwargs["capacity_only"])
+                    self.assertTrue(kwargs["diagnostics"])
+                    with self.assertRaisesRegex(ValueError, "intervention_output_overlaps_canonical"):
+                        generate_from_config(config, canonical_dir=canonical, output_dir=canonical / partition)
+                    with self.assertRaisesRegex(ValueError, "intervention_config_partition_mismatch"):
+                        generate_from_config(config, canonical_dir=canonical, output_dir=output,
+                                             expected_partition="wrong")
+                    self.assertEqual(shared.call_count, 1)
 
     def test_capacity_banks_and_legacy_augmentation_cannot_be_exported(self):
         with TemporaryDirectory() as tmp:

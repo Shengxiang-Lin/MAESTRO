@@ -310,9 +310,13 @@ class SingleTurnBranchTests(unittest.TestCase):
     def test_full_pipeline_publishes_each_reviewed_fork_as_exactly_one_turn(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            scenes = root / "scenes.jsonl"
-            reports = root / "subtasks.jsonl"
-            clean = root / "clean.jsonl"
+            bank = root / "canonical"
+            (bank / "main").mkdir(parents=True)
+            (bank / "subagent").mkdir()
+            (bank / "summary.json").write_text(json.dumps({"status": "done"}))
+            scenes = bank / "main/accepted_scenes.jsonl"
+            reports = bank / "subagent/subtasks.jsonl"
+            clean = bank / "main/episodes.jsonl"
             scenes.write_text(json.dumps(self.scene) + "\n")
             raw_reports = deepcopy(self.reports)
             raw_reports[0]["finish_result"]["summary"] = "This macro returned the observed result."
@@ -416,11 +420,7 @@ class SingleTurnBranchTests(unittest.TestCase):
             canonical = (Path(__file__).resolve().parents[2] / "configs"
                          / "goal_disrupting.yaml")
             cfg = yaml.safe_load(canonical.read_text(encoding="utf-8"))
-            cfg["input"].update({
-                "scenes": str(scenes),
-                "reports": str(reports),
-                "canonical_episodes": str(clean),
-            })
+            cfg["input"]["canonical_dir"] = str(bank)
             cfg["generation"].update({
                 "output_dir": str(root / "from-yaml"),
                 "max_scenes": 1,

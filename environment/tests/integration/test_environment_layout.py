@@ -81,12 +81,15 @@ class CanonicalStagePathsTests(TestCase):
                     "environment.evidence_intervention.generate_interventions.generate_interventions",
                     side_effect=check_call,
                 ) as runner:
-                    paths = {name: Path(tmp) / (name + ".jsonl") for name in
-                             ("scenes_path", "reports_path", "canonical_episodes_path")}
-                    for path in paths.values():
-                        path.touch()
+                    bank = Path(tmp) / "canonical"
+                    (bank / "main").mkdir(parents=True)
+                    (bank / "subagent").mkdir()
+                    (bank / "summary.json").write_text('{"status":"done"}')
+                    for name in ("main/accepted_scenes.jsonl", "subagent/subtasks.jsonl", "main/episodes.jsonl"):
+                        (bank / name).touch()
                     summary = generate_disrupting_from_config(
-                        config, mode="template", workers=1, **paths,
+                        config, mode="template", workers=1, canonical_dir=bank,
+                        output_dir=Path(tmp) / "interventions",
                     )
                 self.assertEqual(summary, {"validated": True})
                 runner.assert_called_once()
@@ -108,19 +111,17 @@ class CanonicalStagePathsTests(TestCase):
             Path("environment/data/pilots/canonical"),
         )
 
-    def test_untrusted_cli_accepts_explicit_matching_clean_episodes(self):
-        with patch("environment.__main__.generate_disrupting_from_config",
+    def test_untrusted_cli_accepts_canonical_bank(self):
+        with patch("environment.__main__.generate_interventions_from_config",
                    return_value={"status": "done"}) as generate:
             result = main([
                 "intervene-disrupting", "--config", str(UNTRUSTED),
-                "--scenes", "batch/canonical/main/accepted_scenes.jsonl",
-                "--reports", "batch/canonical/subagent/subtasks.jsonl",
-                "--canonical-episodes", "batch/canonical/main/episodes.jsonl",
+                "--canonical-dir", "batch/canonical",
                 "--output-dir", "batch/goal_disrupting",
             ])
         self.assertEqual(result, 0)
-        self.assertEqual(generate.call_args.kwargs["canonical_episodes_path"],
-                         Path("batch/canonical/main/episodes.jsonl"))
+        self.assertEqual(generate.call_args.kwargs["canonical_dir"], Path("batch/canonical"))
+        self.assertEqual(generate.call_args.kwargs["expected_partition"], "goal_disrupting")
 
     def test_batched_evidence_is_private_not_in_public_sft(self):
         from environment.evidence_intervention.inspection.visible_claim_state import (
