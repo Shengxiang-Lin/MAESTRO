@@ -43,6 +43,53 @@ class GoalPartitionTests(unittest.TestCase):
         self.assertIsNone(ancillary_conflict_impact(state, "p"))
         self.assertEqual(state.scheduling_state()["repair"], ["p"])
 
+    def test_cross_report_conflict_is_visible_but_nonblocking_only_when_unused(self):
+        from environment.untrusted.inspection.goal_assessment import cross_report_impact
+        from environment.untrusted.state_machine import Attempt
+        from environment.untrusted.inspection.history_reports import public_claims
+        state = test_goal_assessment.FieldOmissionImpactTests().state()
+        state.scene["question"] = "Identify the event identifier."
+        state.tasks["q"] = deepcopy(state.tasks["p"])
+        state.tasks["q"]["task_id"] = "q"
+        child = deepcopy(state.tasks["c"])
+        child["task_id"] = "d"
+        child["depends_on"] = ["q"]
+        child["external_inputs"] = ["p_node"]
+        state.tasks["d"] = child
+        state.cross_source_checks_enabled = True
+        state.origin_by_ref = {"src:F001": "origin"}
+        for tid, value, rnd in (("p", "Concert", 1), ("q", "Exhibition", 2)):
+            values = {"event_id": "EVT-001", "description": value}
+            product = Relation(("event_id", "description"),
+                               ({"values": values, "support": ("src:F001",)},))
+            state.current[tid] = Attempt(tid, 1, "done", product,
+                                        product.columns, {}, {"status": "done"})
+            state.set_public_report(tid, {"finish_result": {
+                "status": "done", "result": render_records([
+                    {"values": values, "source_fact_refs": ["src:F001"]}]),
+                "summary": "The requested record was retrieved."},
+                "trace_summary": "The requested record was retrieved."}, round_number=rnd)
+        claims = [row for row in public_claims(state)
+                  if row["attribute"] == "description"]
+        self.assertEqual(len(claims), 2)
+        claim = {k: claims[0][k] for k in ("subject", "attribute", "valid_scope")}
+        proof = cross_report_impact(state, ["p", "q"], claim, ["Concert", "Exhibition"])
+        self.assertIsNotNone(proof)
+        self.assertEqual(len(proof["endpoints"]), 2)
+        before = deepcopy(state.public_reports)
+        self.assertEqual(state.scheduling_state()["repair"], [])
+        self.assertEqual(len(state.nonblocking_public_conflicts()), 1)
+        self.assertEqual(state.active_public_conflicts(), [])
+        self.assertEqual(state.current["q"].status, "done")
+        self.assertEqual(state.observable_issues()[-1]["goal_impact"], proof)
+        self.assertEqual(state.public_reports, before)
+        # The same conflict must block if either endpoint has a live consumer.
+        child["outputs"]["typed_relation"] = ["description"]
+        child["operator_chain"][-1]["fields"] = ["description"]
+        self.assertIsNone(cross_report_impact(state, ["p", "q"], claim, ["Concert", "Exhibition"]))
+        self.assertTrue(state.active_public_conflicts())
+        self.assertTrue(state.contested_dependents())
+
     def fixture(self):
         old = {"action": "delegate_task", "attempt": 2, "params": {"tasks": [
             {"task_instruction": "Retrieve event id from ledger.",
@@ -78,5 +125,15 @@ class GoalPartitionTests(unittest.TestCase):
         mutated["decision_reward_states"][0]["actionable"][0]["kind"] = "repair"
         mutated["decision_reward_states"][0]["actionable"][0]["operation"] = "verify_conflicting_evidence"
         self.assertEqual(decision_impact(clean, branch, mutated), "goal_disrupting")
+        # A cross-report event is admissible only with the same proof as the
+        # independently captured reward state; a bare event must fail closed.
+        mutated = deepcopy(audit)
+        proof = mutated["decision_reward_states"][0]["goal_impact"][0]
+        event = {"kind": "cross_round_report_disagreement", "latest_round": 1,
+                 "goal_impact": proof}
+        mutated["runtime"] = {"detected_conflicts": [event]}
+        self.assertEqual(decision_impact(clean, branch, mutated), "goal_preserving")
+        event.pop("goal_impact")
+        self.assertEqual(decision_impact(clean, branch, mutated), "unclassified")
         branch["trajectory"][0]["params"]["tasks"][0]["tools"] = []
         self.assertEqual(decision_impact(clean, branch, audit), "unclassified")
