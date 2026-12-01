@@ -13,6 +13,9 @@ from environment.trusted.main.action_author import _assignment
 from ..orchestration.reasoning_fidelity import derivation_instructions
 from environment.decision_supervision import uses_task_aware_supervision
 from environment.generate_question.execution.field_scope import repair_scope
+from environment.generate_question.execution.alternative_access import (
+    preferred_route, task_for_route, catalog_for_route, PRIMARY, MIRROR,
+)
 
 
 _IDENT = re.compile(
@@ -135,17 +138,22 @@ def evidence_request(state, task_id: str, *, round_number: int,
             "The user question still requires the evidence fields "
             + ", ".join(focus) + "."
         )
+    route = preferred_route(state, task_id) if retry else PRIMARY
+    if route == MIRROR:
+        justification += " The listed archive mirror provides the same requested records; use that endpoint instead of repeating the unsuccessful access."
+    routed_task = task_for_route(state.scene, task, route)
     primitives = [{
         "operation": node["op"],
         "source_id": node.get("source_id"),
         "acquisition": (node.get("evidence_acquisition") or {}).get("strategy"),
-    } for node in task["operator_chain"]]
+    } for node in routed_task["operator_chain"]]
     precise_scope = (
         repair_scope(state, task_id, focus, verification_focus)
         if uses_task_aware_supervision(state.scene) and retry else None
     )
     return {
         "request_id": f"R{round_number:02d}-E{task_id}",
+        **({"acquisition_route": route} if route != PRIMARY else {}),
         **({"repair_scope": precise_scope} if precise_scope is not None else {}),
         "operation": operation,
         "target_fields": focus,
@@ -173,7 +181,10 @@ def evidence_assignment(state, task_id: str, *, catalog: dict,
     A source/tool contract may not be modified merely to make prose look
     better. One assignment can cover multiple field-level evidence needs.
     """
-    task = state.tasks[task_id]
+    canonical = state.tasks[task_id]
+    route = request.get("acquisition_route", PRIMARY)
+    task = task_for_route(state.scene, canonical, route)
+    catalog = catalog_for_route(state.scene, canonical, catalog, route)
     modern = uses_task_aware_supervision(state.scene)
     base = _assignment(task, catalog, state.public_reports,
                        model_alias=model_alias, compile_contract=modern)
@@ -190,8 +201,11 @@ def evidence_assignment(state, task_id: str, *, catalog: dict,
     elif operation == "retry_missing_evidence":
         objective = (
             "The previous evidence acquisition returned no usable finding. "
-            "Repeat only the unresolved evidence retrieval and preserve "
-            "any independent previously returned evidence."
+            + ("Use the explicitly listed equivalent archive mirror to recover "
+               "the missing evidence; this is not independent corroboration."
+               if route == MIRROR else
+               "Repeat only the unresolved evidence retrieval and preserve "
+               "any independent previously returned evidence.")
         )
     elif operation == "complete_partial_evidence":
         objective = (
