@@ -2,7 +2,7 @@
 # Run a fresh real-model Environment batch, including its final acceptance gate.
 set -Eeuo pipefail
 if [[ $# != 4 ]]; then
-  echo "Usage: bash environment/run_batch.sh BATCH_ROOT QUESTION_CANDIDATES BENIGN_REVIEW_BUDGET UNTRUSTED_TARGET" >&2
+  echo "Usage: bash environment/run_batch.sh BATCH_ROOT QUESTION_CANDIDATES BENIGN_DECISION_TARGET UNTRUSTED_TARGET" >&2
   exit 2
 fi
 BATCH="$1"
@@ -21,7 +21,7 @@ if [[ -e "$BATCH" || -L "$BATCH" ]]; then
 fi
 mkdir -p "$(dirname "$BATCH")"
 mkdir "$BATCH"
-printf '[Environment] Batch=%s | Question candidates=%s | Benign review budget=%s | Untrusted target=%s\n' "$BATCH" "$QUESTIONS" "$BENIGN" "$TARGET"
+printf '[Environment] Batch=%s | Question candidates=%s | Benign decision target=%s | Untrusted target=%s\n' "$BATCH" "$QUESTIONS" "$BENIGN" "$TARGET"
 python -m environment generate-questions \
   --target "$QUESTIONS" --output-dir "$BATCH/question"
 python -m environment generate-trusted \
