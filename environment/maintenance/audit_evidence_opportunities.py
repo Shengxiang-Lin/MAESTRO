@@ -2,10 +2,9 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-import json
 from pathlib import Path
 
-from environment.persistence import read_jsonl, write_json_atomic
+from environment.persistence import read_jsonl, file_digest
 from environment.trusted.subagent.realize import realize_scene, _fact_index
 from environment.trusted.subagent.auxiliary_evidence import analyze_record_context, visible_context_claims
 from environment.untrusted.inspection.goal_assessment import static_consumer_requirements
@@ -24,6 +23,7 @@ def audit_opportunities(scenes_path, reports_path=None):
                 raise ValueError("opportunity_duplicate_report")
             reports[key] = report
     counts, fields, roles = Counter(), Counter(), Counter()
+    projected_fields, unused_fields = Counter(), Counter()
     by_scene, details = {}, []
     comparable = defaultdict(list)
     for scene in scenes:
@@ -41,7 +41,13 @@ def audit_opportunities(scenes_path, reports_path=None):
             live = {f for child in consumers for f in child["required_fields"]} if consumers is not None else None
             unused = sorted(set(context["handoff_fields"]) - live) if live is not None else None
             old = reports.get((sid, tid))
+            if old is not None and (old.get("report_authoring", {}).get("status") != "accepted"
+                                    or old.get("output_schema") != record["output_schema"]
+                                    or old.get("answer_with_provenance") != record["answer_with_provenance"]):
+                raise ValueError("opportunity_reviewed_report_drift:" + sid + ":" + tid)
             actual = visible_context_claims((old or {}).get("finish_result", {}).get("summary"))
+            projected_fields.update(context["projected_away_fields"])
+            unused_fields.update(unused or [])
             proposed = context["public_context_claims"]
             current["macros"] += 1
             current["macros_with_projected_fields"] += bool(context["projected_away_fields"])
@@ -66,9 +72,15 @@ def audit_opportunities(scenes_path, reports_path=None):
         counts.update(current)
     pairs = [items for items in comparable.values()
              if len({item[1] for item in items}) > 1 and len({item[0] for item in items}) > 1]
-    return {"status": "done", "private_only": True, "scenes": len(scenes),
+    return {"status": "done", "schema": "maestro.evidence_opportunity_audit",
+            "private_only": True, "scenes": len(scenes),
+            "input_sha256": {"scenes": file_digest(scenes_path),
+                             **({"reports": file_digest(reports_path)} if reports_path is not None else {})},
+            "projected_field_macro_counts": dict(projected_fields),
+            "unused_handoff_field_macro_counts": dict(unused_fields),
             "counts": dict(counts), "context_by_field": dict(fields), "context_by_macro_role": dict(roles),
             "scenes_with_context_opportunity": sum(v["macros_with_context_opportunity"] > 0 for v in by_scene.values()),
+            "scenes_with_acquired_context_alternatives": sum(v["context_claims_with_acquired_alternatives"] > 0 for v in by_scene.values()),
             "opportunities": {
                 "I1_context_coverage_anchors": counts["proposed_context_claims"],
                 "I2_context_alternative_anchors": counts["context_claims_with_acquired_alternatives"],
