@@ -65,27 +65,6 @@ def parse_object(text):
         raise ValueError("Expected JSON object")
     return obj
 
-def goal_list(values):
-    if isinstance(values, str):
-        try:
-            values = json.loads(values)
-        except json.JSONDecodeError:
-            raise ValueError("Checklist string must contain a JSON list; normalize manually")
-    if not isinstance(values, list) or not values:
-        raise ValueError("Missing or empty subgoal list")
-    result = []
-    for v in values:
-        if not isinstance(v, (str, dict)):
-            raise ValueError("Invalid subgoal")
-        if isinstance(v, str) and not v.strip():
-            raise ValueError("Empty subgoal")
-        if isinstance(v, dict) and not v:
-            raise ValueError("Empty subgoal")
-        if dump(v) in {dump(x["target"]) for x in result}:
-            raise ValueError("Duplicate subgoal")
-        result.append({"id": f"G{len(result)+1}", "target": v})
-    return result
-
 def visible_history(doc):
     """Project the shared runner's stored attempts, never raw subagent traces."""
     rounds = doc.get("trajectory")
@@ -280,10 +259,10 @@ async def evaluate(args, cfg):
                     or saved.get("schema") != REFERENCE_SCHEMA or saved.get("revision") != REFERENCE_REVISION):
                     raise ValueError("Reference cache mismatch")
                 return validate_reference(saved, passages, dataset), cache_key
-            if args.dry_run:
-                return None, cache_key
             if args.require_cached_references:
                 raise ValueError("Frozen reference missing; generate/review references first")
+            if args.dry_run:
+                return None, cache_key
             async with ref_semaphore:
                 if ref_llm is None:
                     same = all(ref_cfg.get(k) == cfg.get(k) for k in ("model", "model_overrides"))
@@ -327,6 +306,11 @@ async def evaluate(args, cfg):
     known = [r for r in scored if type(r.get("success")) is bool]
     summary = {"dataset": dataset, "judge_model": cfg["model"], "protocol_hash": protocol, "total": len(results), "status_counts": dict(Counter(r["status"] for r in results)), "coverage": len(scored)/len(results), "process_score": sum(r["process_score"] for r in scored)/len(scored) if scored else None, "accuracy_on_scored": sum(r["success"] for r in known)/len(known) if known else None, "errors": [r for r in results if r["status"] == "error"]}
     if args.dry_run or args.references_only:
+        for metric in ("coverage", "process_score", "accuracy_on_scored"):
+            summary.pop(metric, None)
+        summary["reference_model"] = ref_cfg["model"]
+        summary["reference_ready"] = sum(r["status"] == "reference_ready" for r in results)
+        summary["reference_pending"] = sum(r["status"] == "reference_pending" for r in results)
         print(json.dumps({"summary": summary, "files": results}, ensure_ascii=False, indent=2))
     else:
         output.mkdir(parents=True, exist_ok=True)
