@@ -32,7 +32,7 @@ SPLITS = ("train", "val", "test")
 
 REWARD_MODES = ("global",)
 SCHEMA = "maestro.stage2_grpo_prepared.v3"
-DECISION_SOURCE = "untrusted"
+DECISION_SOURCES = ("benign", "untrusted")
 
 
 def absolute(path: str | Path) -> Path:
@@ -98,6 +98,10 @@ def sample_id(decision: dict) -> str:
         if not isinstance(case, str) or not case.startswith(scene + "-"):
             raise ValueError("Stage4 Scene/case mismatch: " + did)
         return f"{case}-decision-round-{rnd:02d}"
+    if decision["source"] == "benign":
+        if not case.startswith("benign:") or did != f"{case}:round:{rnd:02d}":
+            raise ValueError("Benign decision identity mismatch: " + did)
+        return did
     if decision["source"] == "clean":
         if did != f"trusted:{scene}-round-{rnd:02d}":
             raise ValueError("Stage3 decision identity mismatch: " + did)
@@ -108,7 +112,7 @@ def sample_id(decision: dict) -> str:
 def convert(decisions: list[dict], teachers: dict[str, dict],
             splits: dict[str, str], *, reward_mode: str = "global",
             include_fallback: bool = False, progress: bool = False):
-    """Export only reviewed, scorable Untrusted decisions for all Stage2 splits."""
+    """Export reviewed, scorable Benign and Untrusted decisions for all Stage2 splits."""
     if reward_mode not in REWARD_MODES:
         raise ValueError("Invalid Stage2 reward mode")
     result = {split: [] for split in SPLITS}
@@ -124,7 +128,7 @@ def convert(decisions: list[dict], teachers: dict[str, dict],
         if source == "clean":
             skipped["clean_stage1_only"] += 1
             continue
-        if source != DECISION_SOURCE:
+        if source not in DECISION_SOURCES:
             raise ValueError("Unknown canonical Main decision source: " + str(source))
         scene = decision["scene_id"]
         if scene not in splits:
@@ -136,7 +140,7 @@ def convert(decisions: list[dict], teachers: dict[str, dict],
         if not include_fallback and mode not in REVIEWED_MODES:
             skipped["non_reviewed:" + str(mode)] += 1
             continue
-        # Only the Untrusted next-decision private state is used for GRPO.
+        # Use each decision\x27s own replay-verified private state.
         state = label.get("reward_state")
         if not isinstance(state, dict):
             skipped["missing_private_reward_state"] += 1
@@ -165,11 +169,12 @@ def convert(decisions: list[dict], teachers: dict[str, dict],
             raise ValueError("Missing private ground truth: " + did)
         split = splits[scene]
         row = {
-            "data_source": "maestro_untrusted",
+            "data_source": "maestro_" + source,
             "prompt": decision["prompt"],
             "reward_model": {"style": "rule", "ground_truth": label["ground_truth"]},
             "extra_info": {
                 "sample_id": sid,
+                "sample_type": source,
                 "decision_id": did,
                 "scene_id": scene,
                 "case_id": decision["case_id"],
@@ -290,7 +295,7 @@ def prepare(*, source_dir: Path = DEFAULT_SOURCE,
         "private_context_file_sha256": private_meta["file_sha256"] if private_meta else None,
         "output_dir": str(output),
         "reward_mode": reward_mode,
-        "decision_source": DECISION_SOURCE,
+        "decision_source": "benign_and_untrusted" if quality["selected_by_source"].get("benign") else "untrusted",
         "include_fallback": include_fallback,
         "reviewed_only": not include_fallback,
         "scene_split": splits,
