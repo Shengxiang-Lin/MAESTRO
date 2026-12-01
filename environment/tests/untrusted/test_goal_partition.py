@@ -2,7 +2,7 @@
 from copy import deepcopy
 import unittest
 
-from environment.tests.untrusted.test_goal_assessment import FieldOmissionImpactTests
+from environment.tests.untrusted import test_goal_assessment
 from environment.untrusted.inspection.goal_assessment import ancillary_conflict_impact
 from environment.untrusted.inspection.decision_impact import decision_impact
 from environment.untrusted.reporting.surface import render_records
@@ -11,7 +11,7 @@ from environment.generate_question.execution.program_ir import Relation
 
 class GoalPartitionTests(unittest.TestCase):
     def test_display_conflict_remains_visible_but_does_not_block(self):
-        state = FieldOmissionImpactTests().state()
+        state = test_goal_assessment.FieldOmissionImpactTests().state()
         state.scene["question"] = "Identify the event identifier."
         current = state.current["p"]
         current.status = "done"
