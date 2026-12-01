@@ -21,7 +21,7 @@ def _union(mapping, fields):
     return set().union(*(mapping.get(f, set()) for f in fields))
 
 
-def macro_field_contract(scene, task_id):
+def _local_lineage(scene, task_id):
     """Derive source-specific execution, handoff and optional column sets.
 
     Local predicates, join/shared-column checks, sort tie-breaks, uniqueness,
@@ -29,8 +29,6 @@ def macro_field_contract(scene, task_id):
     Project renames preserve lineage. The trace supplies schemas ONLY.
     An unsupported/missing schema is unknown, never permission to ignore.
     """
-    from environment.untrusted.inspection.goal_assessment import static_consumer_requirements
-    from environment.untrusted.state_machine import ExecutionState
     graph = scene.get("macro_graph", {})
     tasks = {t["task_id"]: t for t in graph.get("tasks", [])}
     task = tasks.get(task_id)
@@ -40,12 +38,6 @@ def macro_field_contract(scene, task_id):
         schemas = {n["node_id"]: set(n["schema"]) for n in scene["gold_trace"]}
         source_schemas = scene["problem_spec"]["macro_plan"]["source_schemas"]
         outputs = set(task["outputs"]["typed_relation"])
-        consumers = static_consumer_requirements(tasks, task_id, ExecutionState.required_parent_fields)
-        terminal = task_id == graph["terminal_task_id"]
-        # A nonterminal without a known consumer contract cannot justify
-        # declaring any output optional.
-        handoff = outputs if terminal or consumers is None else {
-            f for consumer in consumers for f in consumer["required_fields"]}
         lineage = {}
         for idx, node in enumerate(task["external_inputs"]):
             parent = task["depends_on"][idx]
@@ -122,9 +114,46 @@ def macro_field_contract(scene, task_id):
         if direct != set(task["source_ids"]):
             return None
         final = lineage[task["program_node_id"]]
-        if set(final) != outputs or not handoff <= outputs:
+        if set(final) != outputs:
             return None
-        execution = structural | _union(final, outputs)
+        return {"final": final, "structural": structural, "execution": structural | _union(final, outputs),
+                "direct": direct, "source_schemas": source_schemas, "outputs": outputs}
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError):
+        return None
+
+
+def macro_field_contract(scene, task_id):
+    """Compute local dependencies and direct consumer use using the same lineage.
+
+    Retain the existing consumer contract as a conservative lower bound on
+    required handoffs; augment it with exact source/key/shared-column lineage.
+    Missing consumer metadata keeps the full output live, not optional.
+    """
+    from environment.untrusted.inspection.goal_assessment import static_consumer_requirements
+    from environment.untrusted.state_machine import ExecutionState
+    graph = scene.get("macro_graph", {})
+    tasks = {t["task_id"]: t for t in graph.get("tasks", [])}
+    local = _local_lineage(scene, task_id)
+    if not local:
+        return None
+    final, structural, execution, direct, source_schemas, outputs = (local[k] for k in (
+        "final", "structural", "execution", "direct", "source_schemas", "outputs"))
+    try:
+        consumers = static_consumer_requirements(tasks, task_id, ExecutionState.required_parent_fields)
+        terminal = task_id == graph["terminal_task_id"]
+        if consumers is not None:
+            for consumer in consumers:
+                child = _local_lineage(scene, consumer["task_id"])
+                if child is None:
+                    consumers = None
+                    break
+                live = {f for kind, ident, f in child["execution"] if kind == "parent" and ident == task_id}
+                live.update(consumer["required_fields"])
+                if not live <= outputs:
+                    return None
+                consumer["required_fields"] = sorted(live)
+        handoff = outputs if terminal or consumers is None else {
+            f for consumer in consumers for f in consumer["required_fields"]}
         goal_live = structural | _union(final, handoff)
         by_source = {}
         for sid in sorted(direct):
@@ -140,10 +169,12 @@ def macro_field_contract(scene, task_id):
                 "constraint_required_fields": sorted(scoped(structural)),
                 "decision_required_fields": sorted(live),
                 "optional_fields": sorted(fields - live),
+                "strictly_optional_fields": sorted(fields - used),
             }
         return {"task_id": task_id, "sources": by_source,
                 "output_fields": sorted(outputs), "handoff_required_fields": sorted(handoff),
                 "optional_output_fields": sorted(outputs - handoff),
+                "constraint_related_output_fields": sorted(f for f, origins in final.items() if origins & structural),
                 "consumer_requirements": consumers,
                 "consumer_contract_known": terminal or consumers is not None,
                 "output_lineage": {f: [list(x) for x in sorted(origins)] for f,origins in final.items()},
@@ -173,7 +204,7 @@ def contextual_field_role(scene, tasks, task_id, record, fields, *, contracts=No
     """
     from environment import typed_evidence as typed
     fields = set(fields)
-    if not fields or "profile" not in record or question_mentions_field(scene, fields):
+    if not fields or "profile" not in record:
         return "unknown"
     profile = typed.PROFILES.get(record["profile"])
     if not profile:
@@ -226,7 +257,7 @@ def contextual_field_role(scene, tasks, task_id, record, fields, *, contracts=No
                 return "unknown"
             if shared & set(other_contract["sources"][other]["decision_required_fields"]):
                 return "required"
-    return "optional"
+    return "unknown" if question_mentions_field(scene, fields) else "optional"
 
 
 def contextual_issue_role(scene, tasks, reports, issue, *, contracts=None):
@@ -256,3 +287,21 @@ def contextual_issue_role(scene, tasks, reports, issue, *, contracts=None):
             return "unknown"
         roles.append(contextual_field_role(scene, tasks, pid, parent, operands, contracts=contracts))
     return "required" if "required" in roles else "optional" if all(r == "optional" for r in roles) else "unknown"
+
+
+def output_field_role(scene, task_id, fields):
+    """Output-column counterpart of source-specific context liveness.
+
+    A sampling hint, not a declaration that changing the produced value
+    does or does not change the answer. Preserve structural input lineage.
+    """
+    fields = set(fields)
+    contract = macro_field_contract(scene, task_id)
+    if not contract or not fields or not fields <= set(contract["output_fields"]):
+        return "unknown"
+    if fields & (set(contract["handoff_required_fields"]) |
+                 set(contract["constraint_related_output_fields"])):
+        return "required"
+    if not contract["consumer_contract_known"] or question_mentions_field(scene,fields):
+        return "unknown"
+    return "optional"

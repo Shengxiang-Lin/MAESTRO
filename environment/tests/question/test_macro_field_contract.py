@@ -53,6 +53,7 @@ class MacroFieldContractTests(unittest.TestCase):
         self.assertEqual(contextual_field_role(scene,tasks,"b",record,{"event_year"}),"optional")
         scene["world"]["sources"]["events_a"]["observations"][0]["values"]["event_id"]="B"
         self.assertEqual(contextual_field_role(scene,tasks,"b",record,{"event_year"}),"required")
+        scene["world"]["sources"]["events_a"]["observations"][0]["values"]["event_id"]="A"
         scene["question"]="Find the organizer after 2024."
         self.assertEqual(contextual_field_role(scene,tasks,"b",record,{"event_year"}),"unknown")
 
@@ -78,3 +79,26 @@ class MacroFieldContractTests(unittest.TestCase):
             for s in c["sources"].values():
                 self.assertEqual(set(s["schema_fields"]),set(s["decision_required_fields"])|set(s["optional_fields"]))
                 self.assertFalse(set(s["decision_required_fields"])&set(s["optional_fields"]))
+
+
+    def test_shared_join_columns_survive_downstream_projection(self):
+        scene=fixture()
+        tasks=scene["macro_graph"]["tasks"]
+        # Both parent products include event_year, but the consumer's
+        # output projects it away. Join still requires equality of that
+        # shared column independently of its named join keys.
+        for i,tid in enumerate(("p1","p2")):
+            tasks[i]["operator_chain"][-1]["fields"].append("event_year")
+            tasks[i]["outputs"]["typed_relation"].append("event_year")
+            next(n for n in scene["gold_trace"] if n["node_id"]==tid)["schema"].append("event_year")
+        end=tasks[-1]
+        end["input_schema"]["input_0"].append("event_year")
+        end["input_schema"]["input_1"].append("event_year")
+        next(n for n in scene["gold_trace"] if n["node_id"]=="j")["schema"].append("event_year")
+        end["operator_chain"].append({"id":"end_project","op":"project","inputs":["j"],"fields":["event_id","other_id"]})
+        end["program_node_id"]="end_project"
+        scene["gold_trace"].append({"node_id":"end_project","schema":["event_id","other_id"]})
+        for tid in ("a","b"):
+            contract=macro_field_contract(scene,tid)
+            self.assertIn("event_year",contract["handoff_required_fields"])
+            self.assertNotIn("event_year",contract["optional_output_fields"])
