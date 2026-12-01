@@ -153,13 +153,17 @@ def _prioritize_slots(ordered, hints, impact_partition):
                      if hints.get(item, "unknown") not in {preferred_hint, "unknown"})
     result = []
     while preferred or other or opposite:
-        for _ in range(3):
-            if preferred:
-                result.append(preferred.popleft())
+        # Put exploration second so even a two-candidate budget keeps
+        # one exploratory slot when both queues are available.
+        if preferred:
+            result.append(preferred.popleft())
         if other:
             result.append(other.popleft())
         elif opposite:
             result.append(opposite.popleft())
+        for _ in range(2):
+            if preferred:
+                result.append(preferred.popleft())
         if not preferred and not other:
             result.extend(opposite)
             break

@@ -171,7 +171,9 @@ class GoalGuidedEnumerationTests(unittest.TestCase):
             ranked = _prioritize_slots(ordered, hints, partition)
             self.assertEqual(sorted(ranked), baseline)
             self.assertEqual([hints[item] for _, item in ranked[:4]],
-                             [preferred] * 3 + ["unknown"])
+                             [preferred, "unknown", preferred, preferred])
+            self.assertEqual([hints[item] for _, item in ranked[:2]],
+                             [preferred, "unknown"])
         self.assertEqual(_prioritize_slots(ordered, {}, "goal_preserving"), baseline)
 
     def test_sampling_hint_uses_actual_mutated_field_and_consumer_contract(self):
