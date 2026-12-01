@@ -338,8 +338,8 @@ class ExecutionState(PublicEvidenceInspection, PublicConflictInspection):
         disputed = []
         for tid, item in self.current.items():
             discrepancy = self.visible_discrepancy(tid)
-            from .inspection.goal_assessment import ancillary_conflict_impact
-            nonblocking = ancillary_conflict_impact(self, tid) if discrepancy else None
+            from .inspection.goal_assessment import nonblocking_report_impact
+            nonblocking = nonblocking_report_impact(self, tid) if discrepancy else None
             if discrepancy and item.status == "done" and nonblocking is None:
                 # Only goal-relevant or unproven observable contradictions block descendants.
                 item.status = "disputed"

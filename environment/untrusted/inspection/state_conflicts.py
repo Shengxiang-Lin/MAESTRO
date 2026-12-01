@@ -512,7 +512,8 @@ class PublicConflictInspection:
         The Main still receives only the original O1 Sub-Agent history.
         """
         from ..reporting.work_evidence import visible_work_discrepancy
-        from .goal_assessment import field_omission_impact, ancillary_conflict_impact
+        from .goal_assessment import field_omission_impact, ancillary_conflict_impact, projection_impact
+        from .joint_evidence import public_projection_witness
         issues = []
         for tid in sorted(self.public_reports):
             if tid not in self.current:
@@ -570,6 +571,17 @@ class PublicConflictInspection:
                 if event:
                     add("cross_source_conflict", item.runtime.get("visible_issue"), "II1",
                         event.get("compared_parent_tasks", []))
+            projection = public_projection_witness(self.tasks[tid], self.tasks, self.public_reports)
+            if projection and (proof := projection_impact(self, tid, projection)) is not None:
+                add(projection["kind"], projection["evidence"], projection["issue_type"],
+                    projection["parent_task_ids"])
+                issues[-1].update(goal_impact=proof, changed_field=projection["changed_field"],
+                                  observed_operands=projection["operands"],
+                                  reported_values=projection["returned"],
+                                  relation_implied_values=projection["expected"])
+                if projection["issue_type"] == "II3":
+                    issues[-1]["joint_relation"] = projection["relation"]
+                continue
             add("done_but_incomplete", self._visible_done_field_gap(tid), "I1")
             internal = self._visible_report_internal_conflict(tid)
             add("intra_report_conflict", internal, "I2")
@@ -586,6 +598,17 @@ class PublicConflictInspection:
                         "support_overstatement" if work_issue.startswith("The report claims independent")
                         else "arithmetic_inconsistency")
                 add(kind, work_issue, "I2")
+            if projection and not any(
+                    i["task_id"] == tid and i["issue_type"] == projection["issue_type"]
+                    for i in issues):
+                add(projection["kind"], projection["evidence"], projection["issue_type"],
+                    projection["parent_task_ids"])
+                issues[-1].update(changed_field=projection["changed_field"],
+                                  observed_operands=projection["operands"],
+                                  reported_values=projection["returned"],
+                                  relation_implied_values=projection["expected"])
+                if projection["issue_type"] == "II3":
+                    issues[-1]["joint_relation"] = projection["relation"]
             joint = self._joint_witness(tid)
             if joint:
                 kind = ("joint_set_incompatibility" if joint["relation"] in {"intersection", "candidate_uniqueness"}

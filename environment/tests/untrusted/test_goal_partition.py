@@ -90,6 +90,68 @@ class GoalPartitionTests(unittest.TestCase):
         self.assertTrue(state.active_public_conflicts())
         self.assertTrue(state.contested_dependents())
 
+    def test_projection_replay_distinguishes_nonblocking_i3_ii2_ii3(self):
+        from environment.tests.untrusted.test_joint_evidence import task, report
+        from environment.untrusted.state_machine import ExecutionState, Attempt
+        from environment.untrusted.inspection.joint_evidence import public_projection_witness
+        from environment.untrusted.inspection.goal_assessment import projection_impact
+        for scenario in ("I3", "II2", "II3"):
+            with self.subTest(scenario=scenario):
+                field = {"I3": "event_year", "II2": "marker_code", "II3": "description"}[scenario]
+                a, b = {"I3": (2025, 2024), "II2": ("MK-001", "MK-002"),
+                        "II3": ("Concert", "Exhibition")}[scenario]
+                fields = ["event_id", field]
+                p = task("p", fields if scenario != "II3" else ["event_id"])
+                parents = [p]
+                chain = []
+                node = "p_node"
+                instruction = "Return event id and " + field.replace("_", " ") + "."
+                if scenario == "I3":
+                    chain.append({"id": "filtered", "op": "filter_gte", "inputs": [node],
+                                  "field": field, "value": 2025})
+                    node = "filtered"
+                    instruction += " Filter event year at least 2025."
+                if scenario == "II3":
+                    q = task("q", fields)
+                    parents.append(q)
+                    chain.append({"id": "joined", "op": "join", "inputs": ["p_node", "q_node"],
+                                  "left_on": "event_id", "right_on": "event_id"})
+                    node = "joined"
+                    instruction += " Match event id = event id."
+                chain.append({"id": "selected", "op": "project", "inputs": [node], "fields": fields})
+                t = task("t", fields, [p["task_id"] for p in parents], chain)
+                child = task("c", ["event_id"], ["t"], [
+                    {"id": "output", "op": "project", "inputs": ["t_node"], "fields": ["event_id"]}])
+                child["input_schema"] = {"input_0": fields}
+                state = ExecutionState({"question": "Find the event identifier.",
+                    "macro_graph": {"terminal_task_id": "c", "tasks": [*parents, t, child]},
+                    "world": {"sources": {}}}, {})
+                def deliver(key, values, instruction=""):
+                    product = Relation(tuple(values), ({"values": values, "support": ("src:F001",)},))
+                    state.current[key] = Attempt(key, 1, "done", product, product.columns, {}, {})
+                    state.set_public_report(key, report(render_records([
+                        {"values": values, "source_fact_refs": ["src:F001"]}]), instruction), round_number=1 if key != "t" else 2)
+                for parent in parents:
+                    deliver(parent["task_id"], {f: ("EVT-001" if f == "event_id" else a)
+                                                 for f in parent["outputs"]["typed_relation"]})
+                deliver("t", {"event_id": "EVT-001", field: b}, instruction)
+                before = deepcopy(state.public_reports)
+                witness = public_projection_witness(t, state.tasks, state.public_reports)
+                self.assertEqual(witness["issue_type"], scenario)
+                proof = projection_impact(state, "t")
+                self.assertIsNotNone(proof)
+                self.assertEqual(state.scheduling_state()["repair"], [])
+                self.assertEqual(state.scheduling_state()["ready"], ["c"])
+                issues = state.observable_issues()
+                self.assertTrue(any(i["issue_type"] == scenario and i.get("goal_impact") == proof for i in issues))
+                self.assertEqual(state.public_reports, before)
+                # The same evidence becomes blocking if the consumer needs
+                # the changed attribute; no correction of the report occurs.
+                child["outputs"]["typed_relation"] = [field]
+                child["operator_chain"][0]["fields"] = [field]
+                self.assertIsNone(projection_impact(state, "t"))
+                self.assertIn("t", state.scheduling_state()["repair"])
+
     def fixture(self):
         old = {"action": "delegate_task", "attempt": 2, "params": {"tasks": [
             {"task_instruction": "Retrieve event id from ledger.",

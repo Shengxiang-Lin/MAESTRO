@@ -367,11 +367,78 @@ def cross_report_impact(state, task_ids, claim, values):
             "decision_effect": "invariance_allowed"}
 
 
+def projection_impact(state, task_id, witness=None):
+    """Prove invariance using public replay and unchanged consumer projection.
+
+    I3, II2 and II3 share the same proof; their witness describes which
+    relation failed, not which recovery policy must be used.
+    """
+    from .joint_evidence import public_projection_witness
+    from ..reporting.work_evidence import visible_work_discrepancy
+    task = state.tasks[task_id]
+    if (task_id == state.scene["macro_graph"]["terminal_task_id"]
+            or getattr(state.current.get(task_id), "status", None) != "done"
+            or state.active_public_conflicts()):
+        return None
+    witness = witness or public_projection_witness(task, state.tasks, state.public_reports)
+    if not witness:
+        return None
+    field = witness["changed_field"]
+    consumers = static_consumer_requirements(state.tasks, task_id, state.required_parent_fields)
+    if not consumers:
+        return None
+    live = {f for child in consumers for f in child["required_fields"]}
+    if not live or field in live or not live.intersection(witness["identity_fields"]):
+        return None
+    # Any other public anomaly vetoes the exception. A scope or passthrough
+    # message is allowed only when its changed field is the replayed one.
+    report = state.public_reports[task_id]
+    finish = report.get("finish_result") or {}
+    if (state._visible_done_field_gap(task_id) or state._visible_report_internal_conflict(task_id)
+            or state._visible_filter_issue(task_id) or state._visible_lookup_issue(task_id)
+            or state._joint_witness(task_id) or visible_work_discrepancy(
+                str(finish.get("summary") or "") + " " + str(report.get("trace_summary") or ""))):
+        return None
+    scope = state._visible_scope_issue(task_id)
+    passthrough = state._visible_passthrough_issue(task_id)
+    if scope and (witness["issue_type"] != "I3"
+                  or not scope.startswith("The delivered record reports " + field.replace("_", " ") + " = ")):
+        return None
+    if passthrough and (witness["issue_type"] != "II2"
+                        or not passthrough.startswith("The derived report changed " + field + " from ")):
+        return None
+    for pid in witness["parent_task_ids"]:
+        if (getattr(state.current.get(pid), "status", None) != "done"
+                or state.visible_discrepancy(pid)):
+            return None
+    # An explicit user request for the disputed output still vetoes the
+    # exception, even if a generated DAG accidentally drops that field.
+    import re
+    question = str(state.scene.get("question") or "")
+    if not question or re.search(r"(?<!\w)" + re.escape(field.replace("_", " ")) + r"(?!\w)",
+                                 question.replace("_", " "), re.I):
+        return None
+    expected, returned = witness["expected"][0], witness["returned"][0]
+    if any((type(expected[f]), expected[f]) != (type(returned[f]), returned[f]) for f in live):
+        return None
+    return {"task_id": task_id, "basis": "public_unchanged_consumer_projection",
+            "issue_type": witness["issue_type"], "relation": witness["relation"],
+            "changed_field": field, "identity_fields": witness["identity_fields"],
+            "parent_task_ids": witness["parent_task_ids"],
+            "expected": witness["expected"], "returned": witness["returned"],
+            "direct_consumers": consumers, "impact_level": "none",
+            "decision_effect": "invariance_allowed"}
+
+
+def nonblocking_report_impact(state, task_id):
+    return ancillary_conflict_impact(state, task_id) or projection_impact(state, task_id)
+
+
 def nonblocking_impacts(state, repairs):
     if repairs or not hasattr(state, "public_reports"):
         return []
     local = omission_impacts(state, repairs) + [
         proof for tid in sorted(state.public_reports)
-        if (proof := ancillary_conflict_impact(state, tid)) is not None]
+        if (proof := nonblocking_report_impact(state, tid)) is not None]
     cross = getattr(state, "nonblocking_public_conflicts", lambda: [])()
     return local + [event["goal_impact"] for event in cross]
