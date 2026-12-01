@@ -375,7 +375,7 @@ def public_filter_boundary(instruction, step, values):
     operators = (r"(?:>=|at least|greater than or equal to|no less than|not less than|minimum(?: of)?)"
                  if op == "filter_gte" else r"(?:=|equals|equal to|is|must be)")
     # Bind the field, comparator and value in one explicit clause.
-    pattern = r"(?<!\w)" + name + r"\s+(?:must be\s+)?" + operators + r"\s*" + literal + r"(?![\w.]|\.\d)"
+    pattern = r"(?<!\w)" + name + r"\s+(?:must be\s+)?" + operators + r"\s*" + literal + r"(?!\w|\.\d)"
     if not re.search(pattern, text):
         return None
     outcomes = [v >= limit if op == "filter_gte" else v == limit for v in values]
