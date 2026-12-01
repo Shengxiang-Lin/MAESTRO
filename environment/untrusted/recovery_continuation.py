@@ -131,10 +131,18 @@ def execute_received_batch(received, batch, assignments, *, rnd, settings,
         # A second missing outcome is an explicit executed fault, not an
         # assumed future report. No fault is added to other batch members.
         fault = Fault(tid, "missing") if tid == repeat_missing else None
-        attempt = state.register(tid, fault=fault)
+        from environment.generate_question.execution.alternative_access import (
+            route_options, choose_route, task_for_route,
+        )
+        task = state.tasks[tid]
+        routes = route_options(state.scene, task, source_catalog(state.scene))
+        route = choose_route(routes, assignment["task_instruction"], assignment["tools"])
+        if route is None:
+            raise ValueError("continuation_unbound_acquisition_route")
+        attempt = state.register(tid, fault=fault, acquisition_route=route)
         renderer = report_renderer or deterministic_report
         report = renderer(
-            state.tasks[tid], attempt, instruction=assignment["task_instruction"],
+            task_for_route(state.scene, task, route), attempt, instruction=assignment["task_instruction"],
             model_alias=assignment["model"],
         )
         report.pop("_report_mode", None)
