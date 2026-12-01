@@ -122,7 +122,11 @@ def _assignment(target: dict, catalog: dict[str, dict],
         if witness is not None:
             contract["observed_identifier_join"] = witness
         instruction = contract["reference_instruction"]
+    endpoint = catalog[source_ids[0]].get("alternative_resource_url") if len(source_ids) == 1 else None
     return {
+        **({"archive_mirror": {"endpoint": endpoint,
+                               "selected": catalog[source_ids[0]].get("resource_url") == endpoint}}
+           if endpoint else {}),
         **({"semantic_contract": contract} if contract is not None else {}),
         "target_instruction": instruction,
         "context": _prior_context(target, delivered),
