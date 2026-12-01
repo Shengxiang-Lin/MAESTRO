@@ -517,7 +517,7 @@ def compile_macro_solvers(spec: dict) -> dict:
                 "lookup_by_key", unique, source_id="entity_index",
                 input_key_field="case_id", source_key_field="case_id",
             )
-            terminal = add("project", indexed, fields=["project_id"])
+            terminal = add("project", indexed, fields=list(task["output_schema"]))
         elif op == "reference":
             lookup = add(
                 "lookup_by_key", parents[0], source_id="project_ref",
@@ -553,9 +553,9 @@ def compile_macro_solvers(spec: dict) -> dict:
                     "join", parents[0], filtered,
                     left_on="project_id", right_on="project_id",
                 )
-            fields = ["event_id"] if op == "qualifying_event" else [
+            fields = (list(task["output_schema"]) if op == "qualifying_event" else [
                 "motif_object"
-            ]
+            ])
             terminal = add("project", linked, fields=fields)
         elif op == "event_reference":
             lookup = add(
@@ -673,6 +673,14 @@ def compile_macro_solvers(spec: dict) -> dict:
             terminal = add(
                 "project", last, fields=list(task["output_schema"])
             )
+        elif op == "fetch_typed_evidence" and len(task["source_scope"]) > 1:
+            if (task["source_scope"] != ["metric_a", "metric_b"] or parents
+                    or any(next(s for s in spec["sources"] if s["source_id"] == sid)["access_mode"] != "browse"
+                           for sid in task["source_scope"])):
+                raise ValueError("invalid_grouped_measurement_scope")
+            left, right = [add("scan", source_id=sid) for sid in task["source_scope"]]
+            joined = add("join", left, right, left_on="entity_final", right_on="entity_final")
+            terminal = add("project", joined, fields=list(task["output_schema"]))
         elif op == "fetch_typed_evidence":
             sid = task["source_scope"][0]
             role = next(row for row in spec["sources"]
@@ -706,14 +714,15 @@ def compile_macro_solvers(spec: dict) -> dict:
             if invalid:
                 raise ValueError("goal_invalid_goal_dag:" + ",".join(invalid))
             source_tasks = {
-                plan_task["macro_id"]: plan_task["source_scope"][0]
+                plan_task["macro_id"]: plan_task["source_scope"]
                 for plan_task in plan["macro_tasks"]
                 if plan_task["operation"] == "fetch_typed_evidence"
             }
             products = {
-                source_tasks[mid]: parent
+                sid: parent
                 for mid, parent in zip(task["depends_on"], parents)
                 if mid in source_tasks
+                for sid in source_tasks[mid]
             }
             identity_inputs = [
                 parent for mid, parent in zip(task["depends_on"], parents)
@@ -736,9 +745,9 @@ def compile_macro_solvers(spec: dict) -> dict:
                     "project", grouped, fields=["entity_final", "count"],
                     rename_fields={"count": "observation_count"},
                 )
-            pairs = [products[name] for name in (
+            pairs = list(dict.fromkeys(products[name] for name in (
                 "metric_a", "metric_b", "observation_log"
-            ) if name in products]
+            ) if name in products))
             if not pairs:
                 raise ValueError("goal_synthesis_without_evidence")
             # Join all facts against the *specific resolved target*.

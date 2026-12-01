@@ -9,7 +9,7 @@ generation:
   output_dir: environment/data/batches/final_500_10000/question
   target: 500
   seed: 17
-  macro_task_range: [9, 12]
+  macro_task_range: [5, 12]  # meaningful subgoals, not a minimum chain length
   joint_candidate_probability: 0.35  # sample closed joint candidate obligations independently
   flush_every: 1
   diagnostics: false  # optional duplicate per-Scene audit projection
