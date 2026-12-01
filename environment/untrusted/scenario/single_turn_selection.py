@@ -55,7 +55,9 @@ def evidence_relation(issues: list[dict], conflicts: list[dict]) -> str:
 
 def coordination_pattern(evidence_plan: list[dict]) -> tuple[str, tuple[str, ...], int]:
     """Describe a dispatch's actual choices, not a synthetic fault name."""
-    current = evidence_plan[-1] if evidence_plan else {}
+    if not evidence_plan:
+        return "completion", (), 0
+    current = evidence_plan[-1]
     operations = tuple(sorted({
         item.get("operation", "unknown")
         for item in current.get("evidence_requests", [])
@@ -299,14 +301,25 @@ def select_single_turn_candidates(
             step for step in (data or {}).get("episode", {}).get("trajectory", [])
             if step.get("attempt") == plan["branch_round"]
         ] if isinstance((data or {}).get("episode"), dict) else []
+        plans = audit.get("evidence_plan") or []
+        action = planned_actions[0] if len(planned_actions) == 1 else {}
+        snapshot = snapshots[0] if len(snapshots) == 1 else {}
+        goal = snapshot.get("goal_assessment") or {}
+        completion = (action.get("action") == "complete" and not plans
+                      and snapshot.get("scorable") is True
+                      and snapshot.get("can_complete") is True
+                      and goal.get("completion_supported") is True
+                      and goal.get("basis") == "public_terminal_rederivation"
+                      and action.get("params") == {"answer": goal.get("derived_answer")}
+                      and snapshot.get("expected_completion_answer") == goal.get("derived_answer"))
+        delegation = action.get("action") == "delegate_task" and len(plans) == 1
         valid = (
             (data or {}).get("status") == "single_turn_planned"
             and len(planned_actions) == 1
-            and planned_actions[0].get("action") == "delegate_task"
+            and (delegation or completion)
             and bool(issues or conflicts)
             and scene_matched
             and audit.get("parallel_batches_verified") is True
-            and len(audit.get("evidence_plan") or []) == 1
         )
         atom = (plan.get("scenario_plan") or {}).get("fault_atoms") or []
         kind = atom[0].get("kind", "unknown") if atom else "unknown"
