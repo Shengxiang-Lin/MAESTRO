@@ -130,3 +130,44 @@ class AlternativeAcquisitionTests(unittest.TestCase):
         self.assertEqual(state.current[self.tid].status, "missing")
         self.assertNotIn(self.tid, audit["next"]["remaining_repairs"])
         self.assertEqual(set(recovered.tasks), set(state.tasks))
+
+
+    def test_trusted_reference_and_untrusted_fork_replay(self):
+        import json
+        from environment.trusted.subagent.realize import realize_scene
+        from environment.trusted.main.trajectory_builder import build_episode
+        from environment.data_export.trusted_reward_replay import replay_trusted_decisions
+        from environment.untrusted.trajectory_builder import build_faulted_decision
+        from environment.untrusted.decision_reward_replay import replay_reward_states
+        from environment.untrusted.recovery_continuation import simulate_recovery_continuation
+
+        reports = [{**deepcopy(row),
+            "finish_result": {"status": "done",
+                              "result": "Observed: " + json.dumps(row["answer"]),
+                              "summary": "Grounded observations " + json.dumps(row["answer"])},
+            "report_authoring": {"status": "accepted"}}
+            for row in realize_scene(self.scene)["macro_tasks"]]
+        episode, turns, _, status = build_episode(self.scene, reports)
+        self.assertEqual(status["status"], "accepted", status)
+        clean_states, _ = replay_trusted_decisions(
+            self.scene, episode, turns, reports, model_alias="model_1")
+        round_number = next(i for i, wave in enumerate(
+            self.scene["macro_graph"]["reference_waves"], 1) if self.tid in wave)
+        clean_snapshot = clean_states[("clean:" + self.scene["task_id"], round_number)]
+        clean_goal = next(o for o in clean_snapshot["actionable"] if o["task_id"] == self.tid)
+        self.assertEqual([r["route"] for r in clean_goal["acquisition_routes"]], [PRIMARY, MIRROR])
+        fork, _, private = build_faulted_decision(
+            self.scene, reports, episode, branch_round=round_number + 1,
+            faults=[Fault(self.tid, "missing")], max_parallel_tasks=12, max_cost=1000)
+        settings = private["decision_reward_settings"]
+        snapshot = replay_reward_states(self.scene, fork, private, **settings)[0]
+        action = fork["trajectory"][-1]
+        bound = bind_tasks(action["params"]["tasks"], snapshot)
+        self.assertTrue(bound["valid"], bound)
+        choice = next(o for o in bound["selected"] if o["task_id"] == self.tid)
+        self.assertEqual(choice["selected_acquisition_route"], MIRROR)
+        recovery = simulate_recovery_continuation(
+            self.scene, fork, private, max_cost=1000)
+        self.assertEqual(recovery["branches"]["reference"]["status"], "executed")
+        slot = recovery["branches"]["reference"]["task_ids"].index(self.tid)
+        self.assertEqual(recovery["branches"]["reference"]["returned"][slot]["finish_result"]["status"], "done")
