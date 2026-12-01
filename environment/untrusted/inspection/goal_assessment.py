@@ -137,7 +137,7 @@ def field_omission_impact(state, task_id: str) -> dict | None:
     current = state.current.get(task_id)
     report = state.public_reports.get(task_id) or {}
     finish = report.get("finish_result") or {}
-    if (current is None or current.status != "partial"
+    if (getattr(current, "status", None) != "partial"
             or current.runtime.get("rows_complete") is not True
             or current.runtime.get("delivery_fault_kind") != "field_not_delivered"
             or finish.get("status") not in {"partial", "done"}
@@ -153,6 +153,9 @@ def field_omission_impact(state, task_id: str) -> dict | None:
             or any(row["values"][f] is None for row in rows for f in available)
             or missing != set(current.runtime.get("missing_fields", []))
             or not available <= set(current.available_fields)):
+        return None
+    from ..runtime.faults import relation_rows
+    if [row["values"] for row in rows] != [row["values"] for row in relation_rows(current.product)]:
         return None
     if public_report_conflicts(report) or state.active_public_conflicts():
         return None
