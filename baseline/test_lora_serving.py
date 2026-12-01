@@ -97,7 +97,7 @@ class TestOnlineLoRA(unittest.TestCase):
         )
         self.assertEqual(service["served_model_name"], name)
         self.assertEqual(service["max_lora_rank"], 32)
-        self.assertEqual(service["gpus"], [1])
+        self.assertEqual(service["gpus"], [0])
         self.assertEqual(service["port"], 8813)
         self.assertNotIn(service["port"], [
             cfg.get("port") for key, cfg in registry.items() if key != name
