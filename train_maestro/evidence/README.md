@@ -1,7 +1,10 @@
 # Stage 1 — Evidence-aware Orchestration SFT
 
-Build one sample per independently reviewed Clean or Untrusted Decision
-from the frozen Unified dataset. The production audit verifies all source
+Build one sample per independently reviewed Benign or Untrusted Decision
+from the frozen Unified dataset. Canonical decisions are reference-only.
+After the shared Scene split and eligibility checks, independently sample
+training decisions within each source using the configured fraction and seed;
+validation and test retain all eligible decisions. The production audit verifies all source
 files and the builder joins by decision_id, checks Thinking and Action
 identity/quality, and records rejected samples. The model sees only the
 original O1 prompt. Source, state type, scenario and decision identity are

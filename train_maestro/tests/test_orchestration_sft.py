@@ -134,6 +134,10 @@ class OrchestrationSFTTests(unittest.TestCase):
             with patch("train_maestro.evidence.data.audit_output") as audit:
                 report=prepare_dataset(source,output)
                 self.assertEqual(sum(report["counts"].values()),6)
+                self.assertEqual(report["rejections"]["canonical_reference_only"],3)
+                self.assertTrue(all("clean" not in counts for counts in report["sampling"]["selected_by_split_and_source"].values()))
+                for split in ("train","val","test"):
+                    self.assertEqual({json.loads(line)["source"] for line in (output/(split+".jsonl")).read_text().splitlines()}, {"benign","untrusted"})
                 self.assertEqual(verify_dataset(output),report)
                 self.assertEqual(prepare_dataset(source,output),report)
                 self.assertTrue(all(call.kwargs["require_production"] for call in audit.call_args_list))

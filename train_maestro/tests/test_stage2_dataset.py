@@ -58,6 +58,33 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
         self.teachers = {row["decision_id"]: teacher(row) for row in self.decisions}
         self.splits = {"scene_A": "train", "scene_B": "val", "scene_C": "test"}
 
+    def test_sampled_training_subset_keeps_exact_private_reward_join(self):
+        decisions = [self.clean, self.other]
+        for source in ("benign", "untrusted"):
+            for i in range(6):
+                row = decision("scene_A", i + 2)
+                cid = f"scene_A-{source}-{i}"
+                row.update(source=source, case_id=cid, decision_id=f"{source}:{cid}:round:{i+2:02d}",
+                           prompt=[{"role":"user","content":f"Visible {source} variant {i}"}])
+                decisions.append(row)
+        teachers = {}
+        for row in decisions:
+            label = teacher(row)
+            if row["source"] == "benign":
+                label["reward_state"] = {"scorable":True,"decision_round":row["decision_round"]}
+            teachers[row["decision_id"]] = label
+        rows, states, quality = convert(decisions, teachers, self.splits,
+                                       train_fraction=.5, sampling_seed=29)
+        self.assertEqual(quality["selected_counts"], {"train":6,"val":0,"test":1})
+        self.assertEqual(quality["sampling"]["selected_by_split_and_source"]["train"],
+                         {"benign":3,"untrusted":3})
+        self.assertEqual(quality["excluded"]["random_training_subset"],6)
+        selected = {(r["extra_info"]["case_id"], r["extra_info"]["step_index"])
+                    for subset in rows.values() for r in subset}
+        self.assertEqual(selected, {(s["round_sample_id"],s["decision_round"]) for s in states})
+        self.assertEqual(len(states),7)
+        self.assertEqual(rows["test"][0]["prompt"], self.other["prompt"])
+
     def test_global_preserves_prompt_and_reward_state_join(self):
         rows, private, quality = convert(
             self.decisions, self.teachers, self.splits, reward_mode="global",
