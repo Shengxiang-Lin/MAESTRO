@@ -160,3 +160,78 @@ class StructuralStage1Tests(unittest.TestCase):
         self.assertIn(parent["task_id"], decision)
         self.assertNotIn(target["task_id"], decision)
         self.assertTrue(audit["trusted_prior_history_preserved"])
+
+
+    def test_compact_goal_budget_does_not_change_evidence_demands(self):
+        from copy import deepcopy
+        from environment.generate_question.planning.goal_plan import (
+            CONTEXTUAL_DELIVERY, DEFAULT_MACRO_TASK_RANGE,
+        )
+        from environment.generate_question.planning.task_plan import make_spec
+        from environment.tests.question.test_question_generation import fixture
+        from environment.generate_question.authoring.question import reference_question
+        from environment.generate_question.auditing.quality import compile_and_validate, validate_replay
+        from environment.generate_question.auditing.quality_metrics import summarize_decision_opportunities
+        from environment.trusted.subagent.realize import realize_scene
+        from environment.untrusted.state_machine import ExecutionState
+
+        self.assertEqual(DEFAULT_MACRO_TASK_RANGE, (5, 12))
+        sizes = []
+        for ordinal in range(48):
+            args = dict(seed=17, ordinal=ordinal, hops=3,
+                        goal_keys=("birthplace", "containedinplace", "containedinplace"),
+                        macro_task_range=DEFAULT_MACRO_TASK_RANGE)
+            base = compose_goal_plan(**args)
+            richer = compose_goal_plan(**args, delivery_policy=CONTEXTUAL_DELIVERY)
+            sizes.append(len(richer["macro_tasks"]))
+            self.assertEqual(base["goal_spec"], richer["goal_spec"])
+            self.assertEqual(base["information_requirements"], richer["information_requirements"])
+            self.assertEqual(len(base["macro_tasks"]), len(richer["macro_tasks"]))
+            for a, b in zip(base["macro_tasks"], richer["macro_tasks"]):
+                for field in ("macro_id", "operation", "depends_on", "source_scope"):
+                    self.assertEqual(a[field], b[field])
+                self.assertTrue(set(a["output_schema"]) <= set(b["output_schema"]))
+        self.assertLess(min(sizes), 9)
+        self.assertGreaterEqual(min(sizes), 5)
+        self.assertLessEqual(max(sizes), 12)
+
+        scenes = []
+        covered = set()
+        for ordinal in range(30):
+            try:
+                spec = make_spec(fixture(), seed=17, ordinal=ordinal)
+                scene = compile_and_validate(spec, reference_question(spec))
+            except ValueError:
+                continue
+            plan = spec["macro_plan"]
+            self.assertEqual(plan["delivery_policy"], CONTEXTUAL_DELIVERY)
+            self.assertEqual(validate_replay(scene)["status"], "valid")
+            graph = scene["macro_graph"]
+            products = {r["task_id"]: r for r in scene["task_feedback"]}
+            reports = {r["macro_task_id"]: r for r in realize_scene(scene)["macro_tasks"]}
+            state = ExecutionState(scene, {})
+            for planned, compiled in zip(plan["macro_tasks"], graph["tasks"]):
+                field = {"identify_project": "project_name",
+                         "qualifying_event": "event_name"}.get(planned["operation"])
+                if field is None:
+                    continue
+                self.assertIn(field, compiled["outputs"]["typed_relation"])
+                for row in products[compiled["task_id"]]["workproduct"]:
+                    self.assertIsInstance(row["values"][field], str)
+                self.assertIn(field, reports[compiled["task_id"]]["output_schema"])
+                # Descriptive values are not source access keys. The actual
+                # consumer must not require them to advance the goal.
+                for child in graph["tasks"]:
+                    if compiled["task_id"] in child["depends_on"]:
+                        if all(step["op"] in {"lookup_by_key", "project"}
+                               for step in child["operator_chain"]):
+                            self.assertNotIn(field, state.required_parent_fields(child, compiled["task_id"]))
+                covered.add(field)
+            scenes.append(scene)
+            if covered == {"project_name", "event_name"} and len(scenes) >= 3:
+                break
+        self.assertEqual(covered, {"project_name", "event_name"})
+        metrics = summarize_decision_opportunities(scenes)["macro_granularity"]
+        self.assertGreater(metrics["primitive_ops_per_macro"], 1)
+        self.assertEqual(metrics["contextual_delivery_field_counts"]["project_name"], len(scenes))
+        self.assertGreater(metrics["contextual_delivery_field_counts"]["event_name"], 0)
