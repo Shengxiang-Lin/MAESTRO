@@ -135,8 +135,21 @@ def summarize_decision_opportunities(scenes: list[dict]) -> dict:
         )
         if field in task["output_schema"]
     )
+    access_counts, layouts = Counter(), Counter()
+    for scene in scenes:
+        spec = scene["problem_spec"]
+        catalog = {s["source_id"]: s for s in spec["sources"]}
+        modes = tuple(catalog[sid]["access_mode"] for sid in ("metric_a", "metric_b")
+                      if sid in catalog)
+        if modes:
+            access_counts.update(modes)
+            layouts["+".join(modes)] += 1
     return {
         "scenes": len(rows),
+        "measurement_acquisition": {
+            "source_access_counts": dict(sorted(access_counts.items())),
+            "scene_access_layouts": dict(sorted(layouts.items())),
+        },
         "macro_granularity": {
             "macro_count_distribution": dict(sorted(Counter(
                 len(scene["macro_graph"]["tasks"]) for scene in scenes
