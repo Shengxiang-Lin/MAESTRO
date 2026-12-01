@@ -86,7 +86,7 @@ class Stage1GeneratorTests(unittest.TestCase):
         self.assertEqual(DEFAULT_CONFIG.name, "questions.yaml")
         config = load_config(DEFAULT_CONFIG)
         args = args_from_config(config)
-        self.assertEqual(args.macro_task_range, (9, 12))
+        self.assertEqual(args.macro_task_range, (5, 12))
         self.assertFalse(hasattr(args, "difficulty_mix"))
         self.assertIsNotNone(args.knowledge_yago)
         self.assertEqual(args.question_model, "local-qwen3.5-9b")
