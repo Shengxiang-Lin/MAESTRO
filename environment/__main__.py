@@ -53,11 +53,11 @@ def parser() -> argparse.ArgumentParser:
     trusted.add_argument("--diagnostics", action=argparse.BooleanOptionalAction, default=None,
                          help="Publish optional detailed review projections")
     from .benign.config import DEFAULT_CONFIG as BENIGN_CONFIG
-    benign = sub.add_parser("generate-benign", help="Independent truthful atomic variants of canonical feedback")
+    benign = sub.add_parser("generate-benign", help="Independent goal-preserving atomic interventions on canonical feedback")
     benign.add_argument("--config", type=Path, default=BENIGN_CONFIG)
     benign.add_argument("--canonical-dir", type=Path)
     benign.add_argument("--output-dir", type=Path)
-    benign.add_argument("--target", type=int, help="Bound on reviewed candidate attempts")
+    benign.add_argument("--target", type=int, help="Target accepted goal-preserving decisions (truthful strategy uses a review budget)")
     benign.add_argument("--workers", type=int)
     untrusted = sub.add_parser(
         "generate-untrusted-turns",
