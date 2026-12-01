@@ -1,0 +1,91 @@
+"""Read-only audit of evidence opportunities in reviewed Canonical banks."""
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from pathlib import Path
+
+from environment.persistence import read_jsonl, file_digest
+from environment.trusted.subagent.realize import realize_scene, _fact_index
+from environment.trusted.subagent.auxiliary_evidence import analyze_record_context, visible_context_claims
+from environment.untrusted.inspection.goal_assessment import static_consumer_requirements
+from environment.untrusted.state_machine import ExecutionState
+
+
+def audit_opportunities(scenes_path, reports_path=None):
+    scenes = read_jsonl(Path(scenes_path))
+    if not scenes or len({s["task_id"] for s in scenes}) != len(scenes):
+        raise ValueError("opportunity_requires_unique_scenes")
+    reports = {}
+    if reports_path is not None:
+        for report in read_jsonl(Path(reports_path)):
+            key = (report["scene_task_id"], report["macro_task_id"])
+            if key in reports:
+                raise ValueError("opportunity_duplicate_report")
+            reports[key] = report
+    counts, fields, roles = Counter(), Counter(), Counter()
+    projected_fields, unused_fields = Counter(), Counter()
+    by_scene, details = {}, []
+    comparable = defaultdict(list)
+    for scene in scenes:
+        sid = scene["task_id"]
+        tasks = {task["task_id"]: task for task in scene["macro_graph"]["tasks"]}
+        waves = {tid: i for i, wave in enumerate(scene["macro_graph"]["reference_waves"], 1) for tid in wave}
+        facts = _fact_index(scene["world"])
+        current = Counter()
+        for record in realize_scene(scene)["macro_tasks"]:
+            tid = record["macro_task_id"]
+            task = tasks[tid]
+            context = analyze_record_context(scene, task, record["answer_with_provenance"],
+                                              record["trace_summary"]["steps"], facts)
+            consumers = static_consumer_requirements(tasks, tid, ExecutionState.required_parent_fields)
+            live = {f for child in consumers for f in child["required_fields"]} if consumers is not None else None
+            unused = sorted(set(context["handoff_fields"]) - live) if live is not None else None
+            old = reports.get((sid, tid))
+            if old is not None and (old.get("report_authoring", {}).get("status") != "accepted"
+                                    or old.get("output_schema") != record["output_schema"]
+                                    or old.get("answer_with_provenance") != record["answer_with_provenance"]):
+                raise ValueError("opportunity_reviewed_report_drift:" + sid + ":" + tid)
+            actual = visible_context_claims((old or {}).get("finish_result", {}).get("summary"))
+            projected_fields.update(context["projected_away_fields"])
+            unused_fields.update(unused or [])
+            proposed = context["public_context_claims"]
+            current["macros"] += 1
+            current["macros_with_projected_fields"] += bool(context["projected_away_fields"])
+            current["macros_with_unused_handoff_fields"] += bool(unused)
+            current["macros_with_unknown_consumer_contract"] += consumers is None
+            current["macros_with_context_opportunity"] += bool(proposed)
+            current["proposed_context_claims"] += len(proposed)
+            current["context_claims_with_acquired_alternatives"] += sum(
+                x["acquired_alternative_count"] > 0 for x in context["context_candidates"]
+                if x["claim"] in proposed)
+            current["reports_available"] += old is not None
+            current["explicit_context_claims_already_visible"] += sum(c in actual for c in proposed)
+            for c in proposed:
+                fields[c["attribute"]] += 1
+                roles[task.get("macro_role") or "unknown"] += 1
+                comparable[(sid, c["subject_field"], c["subject"], c["attribute"])].append(
+                    (tid, c["fact_refs"][0].split(":", 1)[0], waves[tid]))
+            details.append({"scene_task_id": sid, "macro_task_id": tid, "feedback_round": waves[tid],
+                "consumer_requirements": consumers, "unused_handoff_fields": unused,
+                "existing_reviewed_report": old is not None, **context})
+        by_scene[sid] = dict(current)
+        counts.update(current)
+    pairs = [items for items in comparable.values()
+             if len({item[1] for item in items}) > 1 and len({item[0] for item in items}) > 1]
+    return {"status": "done", "schema": "maestro.evidence_opportunity_audit",
+            "private_only": True, "scenes": len(scenes),
+            "input_sha256": {"scenes": file_digest(scenes_path),
+                             **({"reports": file_digest(reports_path)} if reports_path is not None else {})},
+            "projected_field_macro_counts": dict(projected_fields),
+            "unused_handoff_field_macro_counts": dict(unused_fields),
+            "counts": dict(counts), "context_by_field": dict(fields), "context_by_macro_role": dict(roles),
+            "scenes_with_context_opportunity": sum(v["macros_with_context_opportunity"] > 0 for v in by_scene.values()),
+            "scenes_with_acquired_context_alternatives": sum(v["context_claims_with_acquired_alternatives"] > 0 for v in by_scene.values()),
+            "opportunities": {
+                "I1_context_coverage_anchors": counts["proposed_context_claims"],
+                "I2_context_alternative_anchors": counts["context_claims_with_acquired_alternatives"],
+                "II1_cross_source_subject_attribute_groups": len(pairs),
+                "I3_II2_II3": "require explicit local constraints, dependency or joint witnesses; not inferred from projected fields"
+            },
+            "by_scene": by_scene, "macros": details,
+            "limits": "Opportunity counts are not Benign candidates or proof of invariance; cross-source groups are not proof of independent origins. No model calls or changes to Canonical inputs."}

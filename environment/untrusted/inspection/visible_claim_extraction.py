@@ -457,6 +457,15 @@ def extract_visible_claims(report: dict, *, output_fields: list[str],
             add(item["subject"], field, item["value"], item["surface"])
             modes.add("source_year_digest")
 
+    from environment.trusted.subagent.auxiliary_evidence import visible_context_claims
+    # Source-local context is visible but not a declared handoff field.
+    # Do not infer independence or classify it as a goal-critical conflict.
+    if source_id is not None:
+        for contextual in visible_context_claims(summary, source_id):
+            add(contextual["subject"], contextual["attribute"], contextual["value"],
+                "summary", contextual["fact_refs"],
+                scope="cited_record:" + contextual["subject_field"])
+            modes.add("cited_record_context")
     compact = visible_event_claims(summary, source_id)
     if compact:
         claims.extend(compact)

@@ -22,6 +22,11 @@ def parser() -> argparse.ArgumentParser:
         description="MAESTRO Question, Canonical, Benign and Untrusted generation",
     )
     sub = root.add_subparsers(dest="command", required=True)
+    opportunity = sub.add_parser("audit-evidence-opportunities",
+                                 help="Read-only acquisition and contextual evidence opportunity audit")
+    opportunity.add_argument("--scenes", type=Path, required=True)
+    opportunity.add_argument("--reports", type=Path)
+    opportunity.add_argument("--output", type=Path, required=True)
     generate = sub.add_parser("generate-questions",
                               help="Run the complete config-driven generation pipeline")
     generate.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
@@ -100,6 +105,18 @@ def _cli_overrides(cli: argparse.Namespace, names: tuple[tuple[str, str], ...]) 
 def main(argv: list[str] | None = None) -> int:
     p = parser()
     cli = p.parse_args(argv)
+    if cli.command == "audit-evidence-opportunities":
+        from .maintenance.audit_evidence_opportunities import audit_opportunities
+        from .persistence import write_json_atomic
+        if cli.output.exists() or cli.output.resolve() in {
+                p.resolve() for p in (cli.scenes, cli.reports) if p is not None}:
+            raise ValueError("opportunity_audit_requires_fresh_output")
+        result = audit_opportunities(cli.scenes, cli.reports)
+        cli.output.parent.mkdir(parents=True, exist_ok=True)
+        write_json_atomic(cli.output, result)
+        print(json.dumps({k: v for k, v in result.items() if k not in {"by_scene", "macros"}},
+                         ensure_ascii=False, indent=2))
+        return 0
     if cli.command == "generate-benign":
         from .benign.config import generate_from_config
         summary = generate_from_config(cli.config, **_cli_overrides(cli, (

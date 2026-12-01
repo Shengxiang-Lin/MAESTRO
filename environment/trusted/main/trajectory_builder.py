@@ -125,6 +125,8 @@ def _strict_reports(scene: dict, rows: list[dict]) -> dict[str, dict]:
                 or not finish["result"].strip()
                 or not finish["summary"].strip()):
             raise ValueError("trusted_main_report_lacks_public_result:" + tid)
+        from environment.trusted.subagent.auxiliary_evidence import validate_published_context
+        validate_published_context(row, oracle.get("record_context_claims", []))
         # Historical reports may omit narrative; the audited finish summary
         # is still a legitimate public trace summarization.
         narrative = row.get("trace_summary", {}).get("narrative")

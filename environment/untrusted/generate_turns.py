@@ -180,6 +180,8 @@ def _signature(inputs: tuple[Path, Path], settings: dict) -> dict:
         "../trusted/subagent/oracle_review.py",
         "../trusted/subagent/public_surface.py",
         "../trusted/subagent/visible_evidence.py",
+        "../trusted/subagent/auxiliary_evidence.py",
+        "../trusted/subagent/realize.py",
         "config.py",
         "../../orchestra/base_main_agent.py",
     )

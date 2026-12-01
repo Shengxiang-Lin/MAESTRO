@@ -51,7 +51,7 @@ class TrajectoryConfigurationTests(TestCase):
                           DEFAULT_CONFIG.parent}, {DEFAULT_CONFIG.parent})
         self.assertEqual(set(parser()._subparsers._group_actions[0].choices), {
             "generate-questions", "quality", "generate-trusted",
-            "generate-benign", "generate-untrusted-turns",
+            "generate-benign", "audit-evidence-opportunities", "generate-untrusted-turns",
         })
 
     def test_runner_uses_single_yaml_values(self):
