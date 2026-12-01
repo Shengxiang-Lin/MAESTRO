@@ -327,6 +327,7 @@ def naturalize_subtasks(
                 "report_validation.py",
                 "oracle_review.py",
                 "auxiliary_evidence.py",
+                "catalog_context.py",
             )
         },
         "visible_evidence_code_hash": file_digest(

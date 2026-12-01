@@ -266,6 +266,10 @@ def author_critic_report(
                         if witnessed else summary_text
                     ),
                 }
+                from .catalog_context import render_catalog
+                catalog_records = teacher_record.get("catalog_records", [])
+                if catalog_records:
+                    row["finish_result"]["summary"] += "\n" + render_catalog(catalog_records)
                 row["report_authoring"] = {
                     "status": "accepted",
                     "public_result_format": (
@@ -273,6 +277,7 @@ def author_critic_report(
                         else "natural_answer"
                     ),
                     "oracle_result_immutable": True,
+                    **({"catalog_records_published": len(catalog_records)} if catalog_records else {}),
                     **({"context_claims_published": len(context_claims)} if context_claims else {}),
                     "ignored_model_result": ignored_model_result,
                     "verified_structured_answer_rendered": structured_answer_coerced,
