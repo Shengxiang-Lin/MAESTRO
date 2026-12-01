@@ -12,7 +12,7 @@ The maintained data workflow has **four logical stages and four YAMLs**:
 Question generation builds an executable Scene, World and Macro DAG. **One trusted
 stage** then runs the deterministic Macro Oracle, generates independently
 reviewed Sub-Agent feedback and builds fully reviewed, dependency-safe clean
-Main trajectories. Benign and Untrusted independently use the same atomic intervention simulator on the newest feedback batch of the original clean trajectory. Both classify Main-observable I1/I2/I3/II1/II2/II3 issues; Benign accepts proven nonblocking issues with unchanged legal dispatch, while Untrusted accepts goal-disrupting issues requiring adaptation. Unknown impact is excluded. Current nonblocking proofs cover unused-field omission and narrow display-attribute disagreement, not all six families.
+Main trajectories. Benign and Untrusted independently use the same atomic intervention simulator on the newest feedback batch of the original clean trajectory. Both classify Main-observable I1/I2/I3/II1/II2/II3 issues; Benign accepts proven nonblocking issues with unchanged legal dispatch, while Untrusted accepts goal-disrupting issues requiring adaptation. Unknown impact is excluded. Current nonblocking proofs cover unused-field omission, narrow within-report display-attribute disagreement, and localized same-claim display disagreement across reports when both endpoints have no live consumer of the disputed field. Other families remain conservative; no six-family capacity is claimed.
 
 ## Run a canonical 500-candidate batch
 
@@ -162,7 +162,7 @@ python -m environment.maintenance.audit_supervision --input-dir "$ROOT/unified"
 python -m environment.maintenance.validate_batch --batch-dir "$ROOT" --questions 500 --target 10000
 ```
 
-The Environment has four generation stages. Benign candidates are separately audited in benign/augmentation.json and admitted to Unified only after deterministic replay of the modified prefix, legal decision state, review contract and Thinking. Every decision carries sample_type (canonical, benign, untrusted), while the original clean/fault pair view remains unchanged. The acceptance gate reports the benign review-budget gap and rejects an empty or inconsistent admitted bank. Unified Export and
+The Environment has four generation stages. Default Benign candidates are separately audited in benign/manifest.json and the intervention journal and admitted to Unified only after deterministic replay of the modified prefix, legal decision state, review contract and Thinking. The explicit truthful strategy retains its separate augmentation artifact. Every decision carries sample_type (canonical, benign, untrusted), while the original clean/fault pair view remains unchanged. The acceptance gate reports the benign accepted-decision target gap and rejects an empty or inconsistent admitted bank. Unified Export and
 validation are not additional stages. Previous data formats and generation
 checkpoints are not supported; preserve them separately and regenerate in a
 fresh directory. Code symbols and serialized identifiers use functional names.
