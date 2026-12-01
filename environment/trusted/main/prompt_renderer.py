@@ -59,6 +59,9 @@ def o1_initial_instruction(scene: dict) -> str:
             entry.get("access_mode", "browse") + "]: " + entry["title"]
             + ("; known URL: " + entry["resource_url"] if entry.get("resource_url") else "")
             + ("; " + entry["access_hint"] if entry.get("access_hint") else "")
+            + ("; alternative known archive mirror: " + entry["alternative_resource_url"]
+               + " (same records and original provenance; either endpoint suffices)"
+               if entry.get("alternative_resource_url") else "")
         )
     lines.append(
         "Investigate candidate records and verify as needed. Do not "
