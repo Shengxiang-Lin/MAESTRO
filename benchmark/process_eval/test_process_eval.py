@@ -38,7 +38,7 @@ class ProcessEvalTests(unittest.TestCase):
 
     def test_source_and_reference(self):
         passages = self.source_fixture()
-        obj = {"subgoals":[self.goal_fixture()], "unverifiable":[]}
+        obj = {"subgoals":[self.goal_fixture()], "unverifiable":[{"source_id":"S1","reason":"Action-only passage"}]}
         ref = validate_reference(obj, passages, "omnigaia")
         self.assertEqual(ref["subgoals"][0]["expected_value"], "1946")
         self.assertEqual(ref["subgoals"][0]["evidence"][0]["source_path"], "sources_json[0]")
@@ -73,26 +73,31 @@ class ProcessEvalTests(unittest.TestCase):
     def judgment(self, value="1946"):
         return {"id":"G1","correctness":1,"grounding":1,"confirmation":1,
                 "observed_value":value,"observed_unit":"","supporting_turns":[1],
-                "confirmation_turns":[2],"conflicting_turns":[],"reason":"confirmed"}
+                "confirmation_turns":[2],"conflicting_turns":[],"reason":"confirmed",
+                "supporting_evidence":[{"turn":1,"field":"reports[0].finish_result.result","quote":value}],
+                "confirmation_evidence":[{"turn":2,"field":"reasoning","quote":"Confirmed."}],
+                "conflicting_evidence":[]}
 
     def test_valid_and_invalid_scores(self):
-        goals = validate_reference({"subgoals":[self.goal_fixture()],"unverifiable":[]}, self.source_fixture(), "omnigaia")["subgoals"]
-        history = [{"turn":1},{"turn":2},{"turn":3}]
+        goals = validate_reference({"subgoals":[self.goal_fixture()],"unverifiable":[{"source_id":"S1","reason":"Action-only passage"}]}, self.source_fixture(), "omnigaia")["subgoals"]
+        history = [{"turn":1,"reports":[{"finish_result":{"result":"1946; 636300 hectares; 636170 hectares"}}]}, {"turn":2,"reasoning":"Confirmed."}, {"turn":3,"reasoning":"Conflicting value."}]
         row = self.judgment()
         self.assertEqual(validate_scores({"subgoal_results":[row]}, goals, history)[0]["score"], 1)
-        row["supporting_turns"] = [4]
+        row["supporting_evidence"][0]["turn"] = 4
         with self.assertRaises(ValueError):
             validate_scores({"subgoal_results":[row]}, goals, history)
 
     def test_numeric_mismatch_and_late_conflict(self):
         goals = [{"id":"G1","value_type":"number","expected_value":"636,170","unit":"hectares"}]
-        history = [{"turn":1},{"turn":2},{"turn":3}]
+        history = [{"turn":1,"reports":[{"finish_result":{"result":"1946; 636300 hectares; 636170 hectares"}}]}, {"turn":2,"reasoning":"Confirmed."}, {"turn":3,"reasoning":"Conflicting value."}]
         row = self.judgment("636300")
         row["observed_unit"] = "hectares"
+        row["supporting_evidence"][0]["quote"] = "636300 hectares"
         self.assertEqual(validate_scores({"subgoal_results":[row]}, goals, history)[0]["score"], 0)
         row["observed_value"] = "636170"
+        row["supporting_evidence"][0]["quote"] = "636170 hectares"
         self.assertEqual(validate_scores({"subgoal_results":[row]}, goals, history)[0]["score"], 1)
-        row["conflicting_turns"] = [3]
+        row["conflicting_evidence"] = [{"turn":3,"field":"reasoning","quote":"Conflicting value."}]
         self.assertEqual(validate_scores({"subgoal_results":[row]}, goals, history)[0]["score"], 0)
 
     def test_parse(self):

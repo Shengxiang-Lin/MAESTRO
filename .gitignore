@@ -67,3 +67,4 @@ unsloth_compiled_cache/
 # Machine-local training overrides
 /train_maestro/run/config.env
 data/
+vllm_*

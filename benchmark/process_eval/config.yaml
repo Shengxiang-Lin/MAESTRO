@@ -12,10 +12,14 @@ reference_workers: 2
 reference_max_completion_tokens: 8192
 reference_revision: default
 workers: 4
+judge_per_goal: true
+constrained_json: true
+max_evidence_per_goal: 3
 temperature: 0.0
 seed: 42
 max_completion_tokens: 4096
 format_attempts: 3
+retry_previous_chars: 2000
 datasets:
   omnigaia: data/OmniGAIA/test_metadata.jsonl
   mm_browsecomp: data/MM-BrowseComp/data/MMBrowseComp_400_decrypted.jsonl
