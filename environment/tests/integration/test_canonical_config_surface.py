@@ -15,19 +15,20 @@ from environment.config import (
 from environment.trusted.config import (
     DEFAULT_CONFIG as TRUSTED, load_config as load_trusted,
 )
+from environment.benign.config import DEFAULT_CONFIG as BENIGN, load_config as load_benign
 from environment.untrusted.config import (
     DEFAULT_CONFIG as UNTRUSTED, load_config as load_untrusted,
 )
 
 
 class FixedConfigurationSurfaceTests(unittest.TestCase):
-    def test_three_yaml_files_are_canonical(self):
+    def test_four_yaml_files_are_canonical(self):
         forbidden = {
             "version", "overwrite", "no_progress", "verbose_progress",
             "strict_replay", "freeze_dispatch",
         }
         for path, loader in (
-            (QUESTIONS, load_questions), (TRUSTED, load_trusted),
+            (QUESTIONS, load_questions), (TRUSTED, load_trusted), (BENIGN, load_benign),
             (UNTRUSTED, load_untrusted),
         ):
             with self.subTest(config=path.name):
@@ -45,6 +46,15 @@ class FixedConfigurationSurfaceTests(unittest.TestCase):
         for removed in ("subagent_reports.yaml", "main_orchestration.yaml",
                         "untrusted_orchestration.yaml"):
             self.assertFalse((TRUSTED.parent / removed).exists(), removed)
+
+    def test_legacy_benign_strategy_is_rejected(self):
+        data = yaml.safe_load(BENIGN.read_text(encoding="utf-8"))
+        data["generation"]["strategy"] = "truthful"
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary) / "obsolete.yaml"
+            path.write_text(yaml.safe_dump(data), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_benign(path)
 
     def test_fixed_flags_cannot_be_added_to_yaml(self):
         for path, loader, section, field in (

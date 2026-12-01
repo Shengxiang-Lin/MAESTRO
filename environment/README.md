@@ -162,7 +162,7 @@ python -m environment.maintenance.audit_supervision --input-dir "$ROOT/unified"
 python -m environment.maintenance.validate_batch --batch-dir "$ROOT" --questions 500 --target 10000
 ```
 
-The Environment has four generation stages. Default Benign candidates are separately audited in benign/manifest.json and the intervention journal and admitted to Unified only after deterministic replay of the modified prefix, legal decision state, review contract and Thinking. The explicit truthful strategy retains its separate augmentation artifact. Every decision carries sample_type (canonical, benign, untrusted), while the original clean/fault pair view remains unchanged. The acceptance gate reports the benign accepted-decision target gap and rejects an empty or inconsistent admitted bank. Unified Export and
+The Environment has four generation stages. Default Benign candidates are separately audited in benign/manifest.json and the intervention journal and admitted to Unified only after deterministic replay of the modified prefix, legal decision state, review contract and Thinking. Every decision carries sample_type (canonical, benign, untrusted), while the original clean/fault pair view remains unchanged. The acceptance gate reports the benign accepted-decision target gap and rejects an empty or inconsistent admitted bank. Unified Export and
 validation are not additional stages. Previous data formats and generation
 checkpoints are not supported; preserve them separately and regenerate in a
 fresh directory. Code symbols and serialized identifiers use functional names.

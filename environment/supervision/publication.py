@@ -99,10 +99,10 @@ def verify_rows(rows, decisions):
             raise ValueError("thinking_invalid_status:" + did)
 
 
-def publish_unified(root, stage_dirs, decisions, manifest, *, benign_rows=(), benign_path=None):
+def publish_unified(root, stage_dirs, decisions, manifest):
     """Aggregate stage records; never generate Thinking in the exporter."""
     stage_dirs = tuple(stage_dirs)
-    if len(stage_dirs) not in {2, 3} or (len(stage_dirs) == 3 and benign_path is not None) or not all(
+    if len(stage_dirs) not in {2, 3} or not all(
         (Path(d) / FILE).is_file() and (Path(d) / MANIFEST).is_file()
         for d in stage_dirs
     ):
@@ -128,10 +128,6 @@ def publish_unified(root, stage_dirs, decisions, manifest, *, benign_rows=(), be
         verify_rows(stage_rows, [d for d in decisions if d["source"] == source])
         rows.extend(stage_rows)
         source_manifests[source] = digest(directory / MANIFEST)
-    if benign_path is not None:
-        verify_rows(benign_rows, [d for d in decisions if d["source"] == "benign"])
-        rows.extend(benign_rows)
-        source_manifests["benign"] = digest(benign_path)
     verify_rows(rows, decisions)
     root = Path(root)
     _atomic_jsonl(root / VIEW, rows)

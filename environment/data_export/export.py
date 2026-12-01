@@ -273,6 +273,14 @@ def export_dataset(
         raise FileNotFoundError("missing_question_or_trusted_export_input")
     if not (untrusted_dir / "manifest.json").is_file():
         raise FileNotFoundError("missing_untrusted_generation_manifest")
+    if json.loads((untrusted_dir / "manifest.json").read_text(encoding="utf-8"))["settings"].get("capacity_only"):
+        raise ValueError("capacity_only_bank_not_publishable")
+    if benign_path is not None:
+        benign_path = Path(benign_path)
+        if not benign_path.is_dir() or not (benign_path / "manifest.json").is_file():
+            raise ValueError("benign_requires_shared_intervention_bank")
+        if json.loads((benign_path / "manifest.json").read_text(encoding="utf-8"))["settings"].get("capacity_only"):
+            raise ValueError("capacity_only_bank_not_publishable")
     source_settings = {
         "trusted": settings_for(paths[2], paths[0], "trusted"),
     }
@@ -337,9 +345,8 @@ def export_dataset(
                               progress=progress, desc="Read Untrusted decisions"),
          source_settings["untrusted"]),
     ], scenes, accepted, states, progress=progress)
-    benign_thinking = []
     benign_dir = None
-    if benign_path is not None and Path(benign_path).is_dir():
+    if benign_path is not None:
         benign_dir = Path(benign_path)
         if benign_dir.resolve() == untrusted_dir.resolve():
             raise ValueError("intervention_banks_must_be_independent")
@@ -364,21 +371,6 @@ def export_dataset(
         verify_partition(untrusted_dir, scenes, clean, branches,
                          states, "goal_disrupting", untrusted_scenes_path,
                          paths[1], trusted_reports_path)
-    elif benign_path is not None:
-        from .benign import collect
-        extra_cases, extra_decisions, extra_labels, extra_claims, benign_thinking = collect(
-            benign_path, accepted_scenes_path=untrusted_scenes_path, episodes_path=paths[1],
-            turns_path=paths[2], reports_path=trusted_reports_path, scenes=scenes, clean=clean,
-            settings=source_settings["trusted"])
-        cases.extend(extra_cases)
-        decisions.extend(extra_decisions)
-        labels.extend(extra_labels)
-        trusted_claims.extend(extra_claims)
-        for d, l in zip(extra_decisions, extra_labels):
-            key = (d["case_id"], d["decision_round"])
-            if key in states:
-                raise ValueError("benign_duplicate_reward_identity")
-            states[key] = l["reward_state"]
     if not decisions:
         raise ValueError("no_main_decisions")
     expected_states = {(d["case_id"], d["decision_round"]) for d in decisions}
@@ -420,7 +412,7 @@ def export_dataset(
         "case_layout": CASE_LAYOUT,
         "source_sha256": {
             "scenes": digest(paths[0]),
-            **({"benign_augmentation": digest(benign_dir / "manifest.json" if benign_dir is not None else benign_path)} if benign_path is not None else {}),
+            **({"benign_augmentation": digest(benign_dir / "manifest.json")} if benign_path is not None else {}),
             "untrusted_scenes": digest(untrusted_scenes_path),
             "clean_episodes": digest(paths[1]),
             "clean_turns": digest(paths[2]),
@@ -491,8 +483,7 @@ def export_dataset(
     stage_dirs = (paths[2].parent, untrusted_dir)
     if benign_dir is not None:
         stage_dirs += (benign_dir,)
-    publish_unified(output_dir, stage_dirs, decisions, result,
-                    benign_rows=benign_thinking, benign_path=benign_path if benign_dir is None else None)
+    publish_unified(output_dir, stage_dirs, decisions, result)
     _write_json(output_dir / "manifest.json", result)
     # Verify persisted private context together with immutable base files.
     audit_output(output_dir, verify_manifest=True, require_production=True, progress=False)
@@ -529,8 +520,7 @@ def main(argv=None):
         args.clean_turns = batch / "trusted" / "main" / "main_turns.jsonl"
         args.untrusted_dir = batch / "untrusted"
         if args.benign_path is None:
-            args.benign_path = (batch / "benign" if (batch / "benign/manifest.json").is_file()
-                                else batch / "benign/augmentation.json")
+            args.benign_path = batch / "benign"
         if args.trusted_reports is None:
             args.trusted_reports = batch / "trusted/subagent/subtasks.jsonl"
         if args.output_dir is None:

@@ -48,8 +48,7 @@ class BatchAcceptanceTests(unittest.TestCase):
         self.assertIn("untrusted_target_not_met", report["errors"])
         self.assertIn("decision_reward_missing", report["errors"])
 
-        # Default Benign now has an accepted-decision target, unlike the
-        # explicitly selected historical truthful review-attempt strategy.
+        # Benign has an exact accepted-decision target and partition.
         from environment.untrusted.output_layout import production_summary
         shared_args = deepcopy(args)
         shared_args[2]["impact_partition"] = "goal_disrupting"
@@ -77,6 +76,10 @@ class BatchAcceptanceTests(unittest.TestCase):
         tampered = {**benign, "published_goal_partitions": {"goal_disrupting": 250}}
         self.assertIn("benign_impact_partition", evaluate(*shared_args, questions=50, target=250,
             benign=tampered, benign_target=250)["errors"])
+
+        legacy = {"accepted": 250, "target_review_attempts": 250}
+        self.assertIn("benign_impact_partition", evaluate(*shared_args, questions=50, target=250,
+            benign=legacy, benign_target=250)["errors"])
 
         obsolete = deepcopy(args)
         obsolete[4]["schema"] = "obsolete_dataset"

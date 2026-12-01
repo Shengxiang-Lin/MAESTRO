@@ -1,1 +1,1 @@
-"""Independent, truthful atomic interventions on canonical received histories."""
+"""Independent goal-preserving atomic interventions on Canonical feedback."""
