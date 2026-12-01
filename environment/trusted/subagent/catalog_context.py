@@ -44,7 +44,8 @@ def selected_public_context(scene, execution):
     """
     if not scene["problem_spec"]["macro_plan"].get("contextual_evidence_plan"):
         return {}
-    if FIELDS_IN_QUESTION.search(scene.get("question", "")):
+    if (scene["problem_spec"]["macro_plan"]["contextual_evidence_plan"]["policy"] != typed.POLICY
+            and FIELDS_IN_QUESTION.search(scene.get("question", ""))):
         return {}
     from environment.generate_question.execution.contextual_evidence import acquired_context
     records = acquired_context(scene, execution)

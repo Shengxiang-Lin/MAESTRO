@@ -196,7 +196,6 @@ def contextual_report_impact(state, task_id):
     scene, tasks = state.scene, state.tasks
     if (not scene.get("problem_spec", {}).get("macro_plan", {}).get("contextual_evidence_plan")
             or task_id == scene["macro_graph"]["terminal_task_id"]
-            or FIELDS_IN_QUESTION.search(scene.get("question", ""))
             or state.active_public_conflicts()):
         return None
     issues = contextual_issues(state.public_reports, tasks, task_id)
@@ -214,6 +213,8 @@ def contextual_report_impact(state, task_id):
         if typed.field_used_by_goal(scene,reserved):
             return None
     else:
+        if FIELDS_IN_QUESTION.search(scene.get("question", "")):
+            return None
         reserved = set(FIELDS) | {"referenced_revision", "combined_indexed_pages"}
     # Context fields are never part of any executable Goal relation,
     # predicate or acquisition binding. Reject rather than reinterpret them.

@@ -186,3 +186,88 @@ class ContextualWitnessTests(unittest.TestCase):
         self.assertTrue(typed.field_used_by_goal(relevant,set(witness["affected_fields"])))
         self.assertTrue(typed.field_used_by_goal({**base,"question":"Find the organizer after 2024."},
                                                set(witness["affected_fields"])))
+
+
+    def test_real_goal_contrast_year_pair(self):
+        """Two genuinely compiled goals, the same native I2 witness, opposite actions."""
+        from environment.tests.question_fixtures import current_scene
+        from environment.schema import digest
+        from environment.generate_question.planning.task_plan import SALT
+        from environment.generate_question.planning.contextual_evidence import typed_contextual_evidence_plan
+        from environment.generate_question.auditing.quality import compile_and_validate
+        from environment.trusted.subagent.realize import realize_scene
+        from environment.trusted.subagent.report_rendering import code_owned_result
+        from environment.trusted.main.trajectory_builder import build_episode
+        from environment.untrusted.trajectory_builder import build_faulted_decision
+        from environment.untrusted.runtime.faults import Fault
+        from environment.untrusted.inspection.contextual_issues import kernel_mutations
+        from environment.untrusted.inspection.decision_impact import decision_impact
+        from environment.untrusted.scenario.single_turn_selection import current_public_witness
+        from environment.untrusted.decision_reward_replay import replay_reward_states
+        from environment.maintenance.goal_contrast_pairs import contrast_key, match_candidates
+        from environment.typed_evidence import field_used_by_goal
+
+        rows={"goal_preserving":[],"goal_disrupting":[]}
+        debug=[]
+        for i in range(48):
+            old=current_scene(i)
+            spec=deepcopy(old["problem_spec"])
+            plan=spec["macro_plan"]
+            if plan["mode"]!="event":
+                continue
+            expected="goal_disrupting" if plan["condition"]["field"]=="event_year" else "goal_preserving"
+            plan["contextual_evidence_plan"]=typed_contextual_evidence_plan(plan,spec["seed"],spec["ordinal"])
+            spec["knowledge_contract_hash"]=digest(plan,spec["knowledge_witness"],spec["seed"],spec["ordinal"],SALT)
+            scene=compile_and_validate(spec,old["question"])
+            # A conservative semantic veto is allowed to abstain on a task
+            # whose natural-language question also mentions the year.
+            if expected=="goal_preserving" and field_used_by_goal(scene,{"event_year"}):
+                debug.append((i,"year_live_in_status_goal"))
+                continue
+            reports=[]
+            for row in realize_scene(scene)["macro_tasks"]:
+                catalog=row.get("catalog_records",[])
+                finish={"status":"done","result":code_owned_result(row),
+                        "summary":"Returned the requested source records."}
+                if catalog:
+                    finish["summary"]+="\n"+render_catalog(catalog)
+                reports.append({**row,"finish_result":finish,"report_authoring":{
+                    "status":"accepted",**({"catalog_records_published":len(catalog)} if catalog else {})}})
+            clean,_,_,status=build_episode(scene,reports,freeze_dispatch=True)
+            if status["status"]!="accepted":
+                debug.append((i,"canonical",status.get("reason")))
+                continue
+            waves=scene["macro_graph"]["reference_waves"]
+            for report in reports:
+                tid=report["macro_task_id"]
+                variants=kernel_mutations(report,"contextual_internal_conflict")
+                for index,m in enumerate(variants):
+                    record=report.get("catalog_records",[])[m["record_index"]]
+                    if (record["subject_field"]!="event_id" or not record["source_fact_ref"].startswith("event_ledger:")
+                            or m["path"][-1]!="event_year" or m["replacement"]!=2024
+                            or record["values"]["event_year"]!=2025):
+                        continue
+                    fork=next(j+2 for j,w in enumerate(waves) if tid in w)
+                    episode,_,audit=build_faulted_decision(scene,reports,clean,branch_round=fork,
+                        faults=[Fault(tid,"report",atom_kind="contextual_internal_conflict",variant_index=index)])
+                    impact=decision_impact(clean,episode,audit)
+                    issues,conflicts=current_public_witness(audit,fork)
+                    key=contrast_key(issues,conflicts,impact)
+                    debug.append((i,expected,impact,[(x.get("issue_type"),bool(x.get("goal_disruption")),bool(x.get("goal_impact"))) for x in issues],audit.get("stopped_reason")))
+                    if impact!=expected or key is None:
+                        continue
+                    self.assertEqual(replay_reward_states(scene,episode,audit),audit["decision_reward_states"])
+                    row={"question_id":scene["task_id"],"feedback_round":fork,
+                         "candidate_index":len(rows[impact]),"candidate_rank":0,"goal_partition":impact,
+                         "goal_contrast_key":key,"observable_witnesses":issues,"history_conflicts_detected":0,
+                         "dispatch_operations":[x["operation"] for step in audit["evidence_plan"] for x in step["evidence_requests"]]}
+                    rows[impact].append(row)
+                    pairs=match_candidates(rows["goal_preserving"],rows["goal_disrupting"])
+                    if pairs["matched_pairs"]:
+                        pair=pairs["pairs"][0]
+                        self.assertEqual(pair["match_key"]["reported_value"],2024)
+                        self.assertEqual(pair["match_key"]["relation_implied_value"],2025)
+                        self.assertNotIn("verify_conflicting_evidence",pair["benign"]["dispatch_operations"])
+                        self.assertIn("verify_conflicting_evidence",pair["untrusted"]["dispatch_operations"])
+                        return
+        self.fail("No independently compiled same-claim contrast pair: "+str(debug))
