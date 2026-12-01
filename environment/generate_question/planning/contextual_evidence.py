@@ -33,3 +33,35 @@ def contextual_evidence_plan(plan):
                                       "joint": {"parent_field": "indexed_pages", "child_field": "indexed_pages",
                                                 "op": "sum", "child_result_field": "combined_indexed_pages"}})
     return {"policy": POLICY, "sources": sources, "relations": edges}
+
+
+def typed_contextual_evidence_plan(plan, seed, ordinal):
+    """Freeze one typed profile per subject type, independently of eligibility."""
+    from environment.schema import digest
+    from environment.typed_evidence import POLICY as typed_policy, PROFILES
+    result = contextual_evidence_plan(plan)
+    names = sorted(PROFILES)
+    profiles = {field: names[int(digest(seed, ordinal, field, "context-profile")[:12],16) % len(names)]
+                for field in SUBJECT_FIELDS}
+    result["policy"] = typed_policy
+    result["profiles"] = profiles
+    for config in result["sources"].values():
+        config.pop("fields")
+        config.pop("local_constraint")
+        config["profiles"] = {f: profiles[f] for f in config["subject_fields"]}
+    for edge in result["relations"]:
+        profile = PROFILES[profiles[edge["subject_field"]]]
+        edge["comparison"] = {"field": profile["shared"], "op": "eq"}
+        edge["dependency"] = {"parent_field": profile["reference"][0], "child_field": profile["reference"][1]}
+        edge["joint"] = {"parent_field": profile["joint"][0], "child_field": profile["joint"][0],
+                         "op": profile["joint"][1], "child_result_field": profile["joint"][2]}
+    return result
+
+
+def frozen_contextual_evidence_plan(spec):
+    plan = spec["macro_plan"]
+    policy = plan.get("contextual_evidence_plan",{}).get("policy")
+    from environment.typed_evidence import POLICY as typed_policy
+    if policy == typed_policy:
+        return typed_contextual_evidence_plan(plan,spec["seed"],spec["ordinal"])
+    return contextual_evidence_plan(plan)

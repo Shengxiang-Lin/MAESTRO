@@ -608,8 +608,8 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
         "world_binding": grounding,
     })
     if difficulty is None:
-        from .contextual_evidence import contextual_evidence_plan
-        plan["contextual_evidence_plan"] = contextual_evidence_plan(plan)
+        from .contextual_evidence import typed_contextual_evidence_plan
+        plan["contextual_evidence_plan"] = typed_contextual_evidence_plan(plan, seed, ordinal)
     plan["goal"]["semantic"] = _semantic_goal(
         grounding["candidate_paths"][grounding["target_case"]],
         len(grounding["all_cases"]),
@@ -712,8 +712,8 @@ def validate_spec(spec: dict) -> list[str]:
                  or plan["alternative_acquisition"] != frozen_alternative(spec["seed"], spec["ordinal"]))):
             return ["task_plan_alternative_acquisition_not_frozen"]
         if "contextual_evidence_plan" in plan:
-            from .contextual_evidence import contextual_evidence_plan
-            if plan["contextual_evidence_plan"] != contextual_evidence_plan(plan):
+            from .contextual_evidence import frozen_contextual_evidence_plan
+            if plan["contextual_evidence_plan"] != frozen_contextual_evidence_plan(spec):
                 return ["task_plan_contextual_evidence_not_frozen"]
         claim_policy = plan.get("claim_policy")
         if claim_policy not in (None, COMPACT_CLAIMS) or (

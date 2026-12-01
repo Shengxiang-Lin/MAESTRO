@@ -368,6 +368,9 @@ def select_single_turn_candidates(
             "coordination_pattern": pattern,
             "decision_action": action.get("action"),
             "goal_partition": impact,
+            "visible_anomaly_fields": sorted({i["contextual_issue"]["field"] for i in issues if i.get("contextual_issue")}
+                                             | {i["changed_field"] for i in issues if isinstance(i.get("changed_field"), str)}
+                                             | {e["claim"]["attribute"] for e in conflicts if isinstance(e.get("claim", {}).get("attribute"),str)}),
             "decision_effect": ("invariance_allowed" if impact == "goal_preserving" or
                                 (canonical_episodes is None and snapshot.get("scorable") and snapshot.get("goal_impact"))
                                 else "adaptation_required" if impact == "goal_disrupting" else "unclassified"),

@@ -896,6 +896,8 @@ def quality_report(scenes: list[dict], *, no_progress: bool = False) -> dict:
             **{k: sum(a[k] for a in context_audits) for k in (
                 "records", "acquired_context_records", "selected_context_records",
                 "selected_cross_report_relation_anchors", "macros_with_selected_context")},
+            "profile_counts": dict(Counter(p for a in context_audits for p,n in a.get("profile_counts",{}).items() for _ in range(n))),
+            "selected_attribute_counts": dict(Counter(f for a in context_audits for f,n in a.get("selected_attribute_counts",{}).items() for _ in range(n))),
             "scope": "private_acquired_relational_context_not_public_witness_or_benign_capacity",
         }
     return data

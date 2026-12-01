@@ -20,6 +20,8 @@ def contextual_issues(reports, tasks, task_id):
     parsed = parse_catalog(finish.get("summary"))
     if not parsed:
         return []
+    if all("profile" in c for c in parsed["records"]):
+        return _typed_issues(reports,tasks,task_id,parsed)
     notes = {record_key(n): n for n in parsed["notes"]}
     parents = {}
     for tid in tasks[task_id].get("depends_on", []):
@@ -74,6 +76,8 @@ def contextual_mutations(report):
     parsed = parse_catalog(finish.get("summary")) if finish.get("status") == "done" else None
     if not parsed:
         return []
+    if all("profile" in c for c in parsed["records"]):
+        return _typed_mutations(parsed)
     variants = []
     for index, c in enumerate(parsed["records"]):
         v = c["values"]
@@ -112,7 +116,9 @@ def apply_contextual_mutation(report, mutation):
     for part in mutation["path"][:-1]:
         ptr = ptr[part]
     ptr[mutation["path"][-1]] = mutation["replacement"]
-    prefix = finish["summary"].split("\n" + HEADER, 1)[0] if not finish["summary"].startswith(HEADER) else ""
+    from environment.trusted.subagent.catalog_context import TYPED_HEADER
+    header = TYPED_HEADER if "profile" in parsed["records"][0] else HEADER
+    prefix = finish["summary"].split("\n" + header, 1)[0] if not finish["summary"].startswith(header) else ""
     finish["summary"] = (prefix + "\n" if prefix else "") + render_catalog(parsed["records"], parsed["notes"])
     return altered
 
@@ -155,12 +161,15 @@ def validate_context_acquisition(task, report, actual_rows, steps, sources, *, r
         expected = source_context.get(record_key(record))
         if ref not in selected or ref not in acquired or not expected or expected["subject"] != record["subject"]:
             return False
+        if expected.get("profile") != record.get("profile") or set(expected["values"]) != set(record["values"]):
+            return False
         if require_clean and expected["values"] != record["values"]:
             return False
         expected_links = {(x["parent_source"], x["parent_fact_ref"]): x for x in expected["reference_relations"]}
         for link in record["reference_relations"]:
             match = expected_links.get((link["parent_source"], link["parent_fact_ref"]))
-            if not match or require_clean and match != link:
+            if (not match or set(match) != set(link) or match.get("shared_fields") != link.get("shared_fields")
+                    or require_clean and match != link):
                 return False
     if require_clean and contextual_issues({task["task_id"]: report}, {task["task_id"]: task}, task["task_id"]):
         return False
@@ -168,7 +177,7 @@ def validate_context_acquisition(task, report, actual_rows, steps, sources, *, r
 
 
 def issue_text(issue):
-    return ("Catalog record " + ":".join(issue["record_key"]) + " for " + issue["subject"]
+    return ("Evidence record " + ":".join(issue["record_key"]) + " for " + issue["subject"]
             + " reports " + issue["field"] + " = " + str(issue["reported_value"])
             + ", but the visible record relation requires " + str(issue["relation_implied_value"]) + ".")
 
@@ -195,7 +204,17 @@ def contextual_report_impact(state, task_id):
         return None
     issue = issues[0]
     field = issue["field"]
-    reserved = set(FIELDS) | {"referenced_revision", "combined_indexed_pages"}
+    from environment import typed_evidence as typed
+    parsed = parse_catalog(state.public_reports[task_id]["finish_result"]["summary"])
+    record = next(c for c in parsed["records"] if list(record_key(c)) == issue["record_key"])
+    if "profile" in record:
+        # Only the affected semantic relation matters. Native attributes
+        # present in the same record do not make an unrelated issue critical.
+        reserved = set(issue.get("affected_fields",[field]))
+        if typed.field_used_by_goal(scene,reserved):
+            return None
+    else:
+        reserved = set(FIELDS) | {"referenced_revision", "combined_indexed_pages"}
     # Context fields are never part of any executable Goal relation,
     # predicate or acquisition binding. Reject rather than reinterpret them.
     if field not in reserved:
@@ -244,3 +263,92 @@ def contextual_report_impact(state, task_id):
             "contextual_issue": issue, "direct_consumers": consumers,
             "handoff_fields": list(tasks[task_id]["outputs"]["typed_relation"]),
             "impact_level": "none", "decision_effect": "invariance_allowed"}
+
+
+def _typed_issues(reports,tasks,task_id,parsed):
+    from environment import typed_evidence as typed
+    notes={record_key(n):n["values"] for n in parsed["notes"]}
+    parents={}
+    for tid in tasks[task_id].get("depends_on",[]):
+        finish=(reports.get(tid) or {}).get("finish_result") or {}
+        old=parse_catalog(finish.get("summary")) if finish.get("status")=="done" else None
+        for row in (old or {}).get("records",[]):
+            parents.setdefault(record_key(row),[]).append((tid,row))
+    issues=[]
+    def add(scenario,c,field,observed,expected,related=(),parent=None):
+        issues.append({"issue_type":scenario,"task_id":task_id,"record_key":list(record_key(c)),
+                       "subject":c["subject"],"field":field,"reported_value":observed,
+                       "relation_implied_value":expected,"affected_fields":sorted({field,*related}),
+                       "parent_task_ids":[parent] if parent else []})
+    for c in parsed["records"]:
+        p=typed.PROFILES[c["profile"]]
+        v=c["values"]
+        for field,value in v.items():
+            if value is None:
+                add("I1",c,field,None,"declared evidence field")
+        for field,value in notes[record_key(c)].items():
+            if value is not None and v[field] is not None and value!=v[field]:
+                add("I2",c,field,value,v[field])
+        left,op,right=p["local"]
+        if typed.local_holds(v[left],op,v[right]) is False:
+            add("I3",c,right,v[right],{"operator":op,"left_field":left,"left_value":v[left]},[left])
+        for rel in c["reference_relations"]:
+            rows=parents.get((rel["parent_fact_ref"],c["subject_field"]),[])
+            if len(rows)!=1:
+                continue
+            tid,prior=rows[0]
+            if prior.get("profile")!=c["profile"] or prior["subject"]!=c["subject"] or prior["source_fact_ref"].split(":")[0]!=rel["parent_source"]:
+                continue
+            pv=prior["values"]
+            for field in rel["shared_fields"]:
+                if field in pv and v[field] is not None and pv[field] is not None and v[field]!=pv[field]:
+                    add("II1",c,field,v[field],pv[field],parent=tid)
+            field,ref=p["reference"]
+            if rel[ref] is not None and pv[field] is not None and rel[ref]!=pv[field]:
+                add("II2",c,ref,rel[ref],pv[field],[field],tid)
+            operand,operation,joint,_=p["joint"]
+            expected=typed.derive(pv[operand],operation,v[operand])
+            if expected is not None and rel[joint] is not None and rel[joint]!=expected:
+                add("II3",c,joint,rel[joint],expected,[operand],tid)
+    return issues
+
+
+def _typed_mutations(parsed):
+    from environment import typed_evidence as typed
+    variants=[]
+    for index,c in enumerate(parsed["records"]):
+        p=typed.PROFILES[c["profile"]]
+        v=c["values"]
+        types=typed.field_types(c)
+        def emit(scenario,operation,path,value):
+            variants.append({"scenario":scenario,"operation":operation,"record_index":index,
+                             "record_key":list(record_key(c)),"path":list(path),"replacement":value})
+        left,op,right=p["local"]
+        # Omit a bound or a native attribute, leaving a declared null.
+        for field in [right,*sorted(set(v)&set(typed.NATIVE_TYPES))]:
+            if v[field] is not None:
+                emit("I1","omission",("records",index,"values",field),None)
+        note_index=next(i for i,n in enumerate(parsed["notes"]) if record_key(n)==record_key(c))
+        for field in typed.note_fields(c):
+            for alt in typed.alternate(field,v[field],types[field]):
+                emit("I2","substitution",("notes",note_index,"values",field),alt)
+        alt=typed.violate_local(v[left],op,v[right],types[right])
+        if alt is not None:
+            emit("I3","misderivation",("records",index,"values",right),alt)
+        # Native field mutations change only the record assertion. If this
+        # creates more than one public issue, the shared sampler rejects it.
+        for field in sorted({f for rel in c["reference_relations"] for f in rel["shared_fields"]}):
+            if field in typed.note_fields(c):
+                # Change the standalone repeated assertion via I2 instead;
+                # do not manufacture mixed I2/II1 from one mutation.
+                continue
+            for alt in typed.alternate(field,v[field],types[field]):
+                emit("II1","substitution",("records",index,"values",field),alt)
+        field,ref=p["reference"]
+        operand,operation,joint,jtype=p["joint"]
+        for j,rel in enumerate(c["reference_relations"]):
+            for alt in typed.alternate(field,rel[ref],types[field]):
+                emit("II2","misbinding",("records",index,"reference_relations",j,ref),alt)
+            for alt in typed.alternate(joint,rel[joint],jtype):
+                emit("II3","misderivation",("records",index,"reference_relations",j,joint),alt)
+    return variants

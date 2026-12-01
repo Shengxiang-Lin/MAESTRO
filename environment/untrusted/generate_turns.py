@@ -182,6 +182,7 @@ def _signature(inputs: tuple[Path, Path], settings: dict) -> dict:
         "../trusted/subagent/visible_evidence.py",
         "../trusted/subagent/auxiliary_evidence.py",
         "../trusted/subagent/catalog_context.py",
+        "../typed_evidence.py",
         "inspection/contextual_issues.py",
         "../generate_question/execution/contextual_evidence.py",
         "../trusted/subagent/realize.py",

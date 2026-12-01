@@ -9,6 +9,7 @@ from collections import defaultdict
 from copy import deepcopy
 import json
 import re
+from environment import typed_evidence as typed
 
 FIELDS = ("catalog_section", "catalog_revision", "document_pages", "indexed_pages")
 MAX_RECORDS_PER_MACRO = 4
@@ -18,6 +19,9 @@ HEADER = ("Catalog record fields: catalog_section, catalog_revision, document_pa
           "parent record's revision; combined indexed pages is the sum of the two cited records.")
 PREFIX = "Catalog record: "
 NOTE = "Catalog revision note: "
+TYPED_HEADER = "Evidence record fields and relation contracts: "
+TYPED_RECORD = "Evidence record: "
+TYPED_NOTE = "Evidence record note: "
 REF = re.compile(r"^[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+$")
 FIELDS_IN_QUESTION = re.compile(r"\b(catalog(?:ue)?|indexed pages?|document pages?|page counts?|revision|catalog_section|catalog_revision|indexed_pages|document_pages|referenced_revision|combined_indexed_pages)\b", re.I)
 
@@ -28,7 +32,7 @@ def record_key(c):
 
 def _public_record(c):
     return {k: deepcopy(c[k]) for k in ("subject_field", "subject", "source_fact_ref",
-                                        "values", "reference_relations")}
+                                        "values", "reference_relations", "profile") if k in c}
 
 
 def selected_public_context(scene, execution):
@@ -89,6 +93,18 @@ def _dump(value):
 def render_catalog(records, notes=None):
     if not records:
         return ""
+    if all("profile" in c for c in records):
+        notes = notes if notes is not None else [
+            {"source_fact_ref": c["source_fact_ref"], "subject_field": c["subject_field"],
+             "values": {f: deepcopy(c["values"][f]) for f in typed.note_fields(c)}} for c in records]
+        header = {"profiles": typed.public_contract(c["profile"] for c in records),
+                  "native_types": {f: typed.NATIVE_TYPES[f] for c in records for f in c["values"] if f in typed.NATIVE_TYPES},
+                  "missing": "null denotes an unavailable declared field",
+                  "shared_fields": "equal values for the same subject in the cited source records",
+                  "reference": "copy the named attribute from the cited parent record",
+                  "joint": "apply the declared operation to the two cited record values"}
+        return "\n".join([TYPED_HEADER + _dump(header), *[TYPED_RECORD + _dump(c) for c in records],
+                          *[TYPED_NOTE + _dump(n) for n in notes]])
     notes = notes if notes is not None else [
         {"source_fact_ref": c["source_fact_ref"], "subject_field": c["subject_field"],
          "catalog_revision": c["values"]["catalog_revision"]} for c in records]
@@ -135,6 +151,8 @@ def parse_catalog(summary):
     if not isinstance(summary, str):
         return None
     lines = summary.splitlines()
+    if any(line.startswith(TYPED_HEADER) for line in lines):
+        return _parse_typed(lines)
     if HEADER not in lines or lines.count(HEADER) != 1:
         return None
     start = lines.index(HEADER)
@@ -167,10 +185,48 @@ def validate_catalog_publication(report, expected):
     summary = report["finish_result"]["summary"]
     marker = report.get("report_authoring", {}).get("catalog_records_published")
     parsed = parse_catalog(summary)
-    if marker is None and HEADER not in summary:
+    if marker is None and HEADER not in summary and TYPED_HEADER not in summary:
         return
     if (type(marker) is not int or marker != len(expected) or marker < 1
             or report.get("catalog_records") != expected or not parsed
             or parsed["records"] != expected or summary.splitlines()[-len(render_catalog(expected).splitlines()):]
                 != render_catalog(expected).splitlines()):
         raise ValueError("trusted_main_catalog_context_drift:" + report["macro_task_id"])
+
+
+def _parse_typed(lines):
+    starts = [i for i,line in enumerate(lines) if line.startswith(TYPED_HEADER)]
+    if len(starts) != 1:
+        return None
+    start = starts[0]
+    records,notes = [],[]
+    try:
+        for line in lines[start+1:]:
+            if line.startswith(TYPED_RECORD):
+                records.append(json.loads(line[len(TYPED_RECORD):]))
+            elif line.startswith(TYPED_NOTE):
+                notes.append(json.loads(line[len(TYPED_NOTE):]))
+            else:
+                return None
+        if not records or len(records)>MAX_RECORDS_PER_MACRO or not all(typed.valid_record(c,_ref) for c in records):
+            return None
+        keys = [record_key(c) for c in records]
+        if len(set(keys)) != len(keys) or len(notes)!=len(keys):
+            return None
+        by_key = {record_key(c): c for c in records}
+        if len({record_key(n) for n in notes})!=len(keys):
+            return None
+        for n in notes:
+            if set(n)!={"source_fact_ref","subject_field","values"} or record_key(n) not in by_key or not isinstance(n["values"],dict):
+                return None
+            row=by_key[record_key(n)]
+            if set(n["values"])!=set(typed.note_fields(row)) or any(
+                    not typed.value_type(v,typed.field_types(row)[f]) for f,v in n["values"].items()):
+                return None
+        # Exact public rule declaration: a perturbed report cannot rewrite
+        # its constraint or required types to excuse an inconsistent value.
+        if lines[start] != render_catalog(records,notes).splitlines()[0]:
+            return None
+    except (ValueError,TypeError,KeyError,AttributeError):
+        return None
+    return {"records":records,"notes":notes}
