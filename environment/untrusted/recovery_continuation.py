@@ -48,7 +48,7 @@ def alternative_recheck_batches(state, snapshot, chosen):
 def _next_contract(state, *, rnd, max_parallel_tasks, max_retries, model_alias, max_cost):
     """Derive the next admissible contract only AFTER the returned batch."""
     scheduling = state.scheduling_state()
-    goal = terminal_derivation(state, scheduling)
+    goal = terminal_derivation(state, scheduling, allow_missing=True)
     graph = state.scene["macro_graph"]
     tid = graph["terminal_task_id"]
     report = state.public_reports.get(tid)
