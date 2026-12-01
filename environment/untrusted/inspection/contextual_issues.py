@@ -371,7 +371,9 @@ def public_filter_boundary(instruction, step, values):
         return None
     text = str(instruction or "").casefold().replace("_", " ")
     name = re.escape(field.casefold().replace("_", " "))
-    literal = re.escape(str(limit).casefold())
+    literal = re.escape(str(limit).casefold().replace("_", " "))
+    if isinstance(limit, str):
+        literal = r'(?:"' + literal + r'"|\'' + literal + r"\'|" + literal + r")"
     operators = (r"(?:>=|at least|greater than or equal to|no less than|not less than|minimum(?: of)?)"
                  if op == "filter_gte" else r"(?:=|equals|equal to|is|must be)")
     # Bind the field, comparator and value in one explicit clause.
@@ -404,10 +406,18 @@ def contextual_filter_impact(state, task_id, finding):
     task = state.tasks[task_id]
     report = state.public_reports.get(task_id, {})
     parsed = parse_catalog((report.get("finish_result") or {}).get("summary"))
-    if not parsed or len(parsed["records"]) != 1:
+    if not parsed:
         return None
-    row = parsed["records"][0]
-    if "profile" not in row or list(record_key(row)) != finding.get("record_key"):
+    rows = [row for row in parsed["records"] if list(record_key(row)) == finding.get("record_key")]
+    if len(rows) != 1:
+        return None
+    row = rows[0]
+    # One acquired source observation may describe both project and event
+    # identities. Bind a native event attribute to the event identity,
+    # not merely to a project that can contain several events.
+    if ("profile" not in row or field not in row["values"]
+            or (field.startswith("event_") and row["subject_field"] != "event_id")
+            or (field.startswith("project_") and row["subject_field"] != "project_id")):
         return None
     sid = row["source_fact_ref"].split(":",1)[0]
     if task.get("source_ids") != [sid] or len(contextual_issues(state.public_reports,state.tasks,task_id)) != 1:

@@ -200,6 +200,70 @@ class ContextualWitnessTests(unittest.TestCase):
             self.assertIsNone(public_filter_boundary(text,step,values))
         step={"op":"filter_eq","field":"event_status","value":"completed"}
         self.assertIsNotNone(public_filter_boundary("event status equals completed",step,["scheduled","completed"]))
+        self.assertIsNotNone(public_filter_boundary('Keep only records with event_status equal to "completed".',step,["scheduled","completed"]))
         self.assertIsNone(public_filter_boundary("event status equals completed",step,["scheduled","recorded"]))
         from environment.typed_evidence import alternate
         self.assertIn(2024,alternate("event_year",2025,"int"))
+
+
+    def test_generated_native_filter_conflict_requires_focused_repair(self):
+        from environment.tests.question_fixtures import current_scene
+        from environment.schema import digest
+        from environment.generate_question.planning.task_plan import SALT
+        from environment.generate_question.planning.contextual_evidence import typed_contextual_evidence_plan
+        from environment.generate_question.auditing.quality import compile_and_validate
+        from environment.trusted.subagent.realize import realize_scene
+        from environment.trusted.subagent.report_rendering import code_owned_result
+        from environment.trusted.main.trajectory_builder import build_episode
+        from environment.untrusted.trajectory_builder import build_faulted_decision
+        from environment.untrusted.runtime.faults import Fault
+        from environment.untrusted.inspection.decision_impact import decision_impact
+        from environment.untrusted.decision_reward_replay import replay_reward_states
+        from environment.untrusted.inspection.contextual_issues import kernel_mutations, public_filter_boundary
+
+        for i in range(24):
+            old=current_scene(i)
+            candidate=next((t for t in old["macro_graph"]["tasks"] if t["source_ids"]==["event_ledger"]
+                            and t["outputs"]["typed_relation"]==["event_id"]),None)
+            if candidate is None:
+                continue
+            spec=deepcopy(old["problem_spec"])
+            spec["macro_plan"]["contextual_evidence_plan"]=typed_contextual_evidence_plan(spec["macro_plan"],spec["seed"],spec["ordinal"])
+            spec["knowledge_contract_hash"]=digest(spec["macro_plan"],spec["knowledge_witness"],spec["seed"],spec["ordinal"],SALT)
+            scene=compile_and_validate(spec,old["question"])
+            reports=[]
+            for row in realize_scene(scene)["macro_tasks"]:
+                records=row.get("catalog_records",[])
+                finish={"status":"done","result":code_owned_result(row),"summary":"Returned the requested source records."}
+                if records:
+                    finish["summary"]+="\n"+render_catalog(records)
+                reports.append({**row,"finish_result":finish,"report_authoring":{
+                    "status":"accepted",**({"catalog_records_published":len(records)} if records else {})}})
+            tid=candidate["task_id"]
+            report=next(r for r in reports if r["macro_task_id"]==tid)
+            condition=next(s for s in candidate["operator_chain"] if s["op"] in {"filter_eq","filter_gte"})
+            field=condition["field"]
+            choices=[]
+            for ix, m in enumerate(kernel_mutations(report,"contextual_internal_conflict")):
+                rec=report["catalog_records"][m["record_index"]]
+                if m["path"][-1]!=field or rec["subject_field"]!="event_id":
+                    continue
+                actual=rec["values"][field]
+                limit=condition["value"]
+                satisfies=lambda v: v>=limit if condition["op"]=="filter_gte" else v==limit
+                if satisfies(actual)!=satisfies(m["replacement"]):
+                    choices.append(ix)
+            if not choices:
+                continue
+            clean,_,_,status=build_episode(scene,reports)
+            self.assertEqual(status["status"],"accepted",status)
+            wave=next(i for i,w in enumerate(scene["macro_graph"]["reference_waves"]) if tid in w)
+            episode,_,audit=build_faulted_decision(scene,reports,clean,branch_round=wave+2,
+                faults=[Fault(tid,"report",atom_kind="contextual_internal_conflict",variant_index=choices[0])])
+            self.assertEqual(audit["outcome"],"single_turn_planned",audit.get("stopped_reason"))
+            self.assertEqual(decision_impact(clean,episode,audit),"goal_disrupting")
+            self.assertTrue(any(i.get("goal_disruption",{}).get("basis")=="public_native_filter_boundary_conflict"
+                                for i in audit["observable_issue_snapshots"][0]["issues"]))
+            self.assertEqual(replay_reward_states(scene,episode,audit),audit["decision_reward_states"])
+            return
+        self.fail("No generated fixture provided a native event-filter boundary conflict")
