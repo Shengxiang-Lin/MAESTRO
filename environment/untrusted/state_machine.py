@@ -428,6 +428,10 @@ def deterministic_report(
         )
         if clauses:
             summary += " " + " ".join(clauses)
+        if (attempt.status == "partial"
+                and attempt.runtime.get("delivery_fault_kind") == "field_not_delivered"
+                and attempt.runtime.get("rows_complete") is True):
+            summary += " " + COMPLETE_ROW_PARTIAL_FIELDS
         if unresolved:
             summary += " Still unresolved: " + unresolved + "."
         finish = {
