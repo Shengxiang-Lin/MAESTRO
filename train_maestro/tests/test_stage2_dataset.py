@@ -103,7 +103,7 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
 
     def test_reviewed_benign_uses_same_scene_split_and_reward_contract(self):
         row = decision("scene_A", 2)
-        row.update(source="benign", case_id="benign:abc", decision_id="benign:abc:round:02",
+        row.update(source="benign", case_id="scene_A-benign-abc", decision_id="benign:scene_A-benign-abc:round:02",
                    prompt=[{"role": "user", "content": "Benign visible evidence"}])
         label = teacher(self.fault)
         label.update(decision_id=row["decision_id"], case_id=row["case_id"],
@@ -114,7 +114,13 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
         self.assertEqual(len(rows["train"]), 2)
         self.assertEqual(rows["train"][1]["data_source"], "maestro_benign")
         self.assertEqual(rows["train"][1]["extra_info"]["sample_type"], "benign")
-        self.assertEqual(private[1]["round_sample_id"], "benign:abc")
+        self.assertEqual(private[1]["round_sample_id"], "scene_A-benign-abc")
+        from train_maestro.policy.trl_reward_adapter import private_sample_id
+        from train_maestro.policy.global_judge_context import _branch_and_round, _scene_for
+        key = rows["train"][1]["extra_info"]["sample_id"]
+        self.assertEqual(key, private_sample_id(private[1]))
+        self.assertEqual(_branch_and_round(key), ("scene_A-benign-abc", 2))
+        self.assertEqual(_scene_for("scene_A-benign-abc", {"scene_A": {"task_id": "scene_A"}})["task_id"], "scene_A")
         self.assertEqual(rows["train"][1]["prompt"], row["prompt"])
 
     def test_legacy_reward_modes_are_retired(self):
