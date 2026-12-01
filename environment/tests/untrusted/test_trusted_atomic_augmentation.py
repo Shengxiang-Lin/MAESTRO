@@ -66,6 +66,9 @@ class TrustedAtomicAugmentationTests(unittest.TestCase):
                 self.assertNotEqual(edited["finish_result"]["summary"], report["finish_result"]["summary"])
                 delta = deepcopy(edited)
                 delta["finish_result"]["summary"] = report["finish_result"]["summary"]
+                if report.get("trace_summary") == report["finish_result"]["summary"]:
+                    self.assertEqual(edited["trace_summary"], edited["finish_result"]["summary"])
+                    delta["trace_summary"] = report["trace_summary"]
                 self.assertEqual(delta, report)
                 prefix[-1]["result"]["subtask_results"][candidate["slot"]] = edited
                 self.assertEqual(prefix[:-1], self.episode["trajectory"][:rnd-2])
@@ -89,3 +92,52 @@ class TrustedAtomicAugmentationTests(unittest.TestCase):
                     self.assertEqual(event_interventions(self.scene, task, self.oracle[tid],
                                                         report, {}), [])
         self.assertEqual(self.episode, before)
+
+
+    def test_benign_review_uses_new_prefix_and_canonical_reward(self):
+        from unittest.mock import patch
+        from environment.benign.generate import review_candidate
+        from environment.trusted.main.action_assignment import proposed_template_action
+
+        class PassReport:
+            def complete_json(self, system, user):
+                payload = json.loads(user)
+                self_payload = payload["candidate"]
+                assert self_payload["finish_result"]["result"] == payload["original"]["finish_result"]["result"]
+                return {"verdict": "pass", "grounded": True,
+                        "answer_scope_preserved": True, "evidence_scope_respected": True,
+                        "natural": True}
+
+        def author_action(*, assignments, **kwargs):
+            return proposed_template_action(assignments), {
+                "status": "accepted", "mode": "llm_reviewed_contract_frozen"}
+
+        candidate = self.candidates[0]
+        before = deepcopy(self.episode)
+        module = "environment.benign.generate"
+        with (
+            patch(module + ".author_delegate_action", side_effect=author_action),
+            patch(module + ".trusted_main_reasoning_issues", return_value=[]),
+            patch(module + ".check_reasoning_fidelity", return_value=[]),
+        ):
+            result = review_candidate(self.scene, self.episode, self.reports, self.turns,
+                candidate, model_alias="model_1", sub_model="qwen3-8b", max_attempts=16,
+                report_critic=PassReport(), author=object(), critic=object())
+        self.assertEqual(result["status"], "reviewed", result.get("reason"))
+        self.assertEqual(result["decision_effect"], "invariance_verified")
+        self.assertEqual(result["label"]["reward_state"],
+                         self.states[("clean:" + self.scene["task_id"], candidate["round"])])
+        self.assertEqual(result["received_prefix"][:-1],
+                         self.episode["trajectory"][:candidate["round"]-2])
+        self.assertEqual(result["thinking"]["status"], "constructed")
+        self.assertEqual(self.episode, before)
+
+    def test_benign_cli_has_independent_inputs_and_budget(self):
+        from environment.__main__ import parser
+        from environment.benign.config import load_config
+        args = parser().parse_args(["generate-benign", "--canonical-dir", "canonical",
+                                    "--output-dir", "benign", "--target", "12", "--workers", "16"])
+        self.assertEqual(args.command, "generate-benign")
+        self.assertEqual(args.target, 12)
+        self.assertEqual(str(args.canonical_dir), "canonical")
+        self.assertEqual(load_config()["workers"], 16)
