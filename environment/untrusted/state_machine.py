@@ -413,7 +413,7 @@ def deterministic_report(
         narrative = "The assigned evidence acquisition did not return an inspectable deliverable."
         mode = "executed_missing"
     else:
-        from .reporting.surface import render_records
+        from .reporting.surface import render_records, COMPLETE_ROW_PARTIAL_FIELDS
         result = render_records(actual_rows)
         available = ", ".join(attempt.available_fields) or "(none)"
         unresolved = ", ".join(attempt.runtime.get("missing_fields", []))
