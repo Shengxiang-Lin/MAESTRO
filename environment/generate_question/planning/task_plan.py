@@ -434,6 +434,7 @@ def _bind_sources(plan, grounding, *, seed: int, ordinal: int):
     for sid, fields in typed_goal["source_fields"].items():
         profile = measurement_source_profile(
             sid, domain=domain, capabilities=typed_goal["capabilities"],
+            access_mode=plan.get("measurement_access", {}).get(sid),
         )
         source(
             sid, profile["modality"], profile["title"],
@@ -533,7 +534,7 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
     if not 2 <= min_hops <= max_hops <= 3:
         raise ValueError("task_plan_invalid_hops")
     from environment.generate_question.grounding.world_motifs import motif_features, compose_relation_goal
-    from environment.generate_question.planning.goal_plan import sample_output, compose_goal_plan, RELATIONAL_DELIVERY
+    from environment.generate_question.planning.goal_plan import sample_output, compose_goal_plan, RELATIONAL_DELIVERY, DIVERSE_ACQUISITION
     if difficulty is None:
         macro_task_range = validate_macro_task_range(
             macro_task_range if macro_task_range is not None else DEFAULT_MACRO_TASK_RANGE)
@@ -571,6 +572,7 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
         hops=hops, goal_keys=goal_recipe[0], relation_profile=relation_profile,
         macro_task_range=macro_task_range,
         delivery_policy=RELATIONAL_DELIVERY if difficulty is None else None,
+        acquisition_policy=DIVERSE_ACQUISITION if difficulty is None else None,
     )
     if difficulty is None:
         plan["claim_policy"] = COMPACT_CLAIMS
@@ -637,7 +639,7 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
         "task_id": f"question-tp-{ordinal:06d}-"+digest(
             seed, ordinal, plan["mode"], hops,
             *([relation_profile] if relation_profile != "mixed_access" else []),
-            *(["macro_budget_v1", list(macro_task_range), COMPACT_CLAIMS, RELATIONAL_DELIVERY] if difficulty is None else [])
+            *(["macro_budget_v1", list(macro_task_range), COMPACT_CLAIMS, RELATIONAL_DELIVERY, DIVERSE_ACQUISITION] if difficulty is None else [])
         )[:8],
         "scene_id": f"task-plan-{ordinal:06d}",
         "source_anchor": {
@@ -923,6 +925,7 @@ def validate_spec(spec: dict) -> list[str]:
             relation_profile=plan["relation_profile"],
             macro_task_range=budget,
             delivery_policy=plan.get("delivery_policy"),
+            acquisition_policy=plan.get("acquisition_policy"),
         )
         if (plan["goal_recipe_keys"] != [
                 _predicate_key(fact["predicate"])
@@ -933,6 +936,16 @@ def validate_spec(spec: dict) -> list[str]:
                     "information_requirements",
                 ))):
             return ["task_plan_evidence_plan_mismatch"]
+        if plan.get("measurement_access") != expected.get("measurement_access"):
+            return ["task_plan_measurement_access_not_frozen"]
+        if expected.get("measurement_access") is not None:
+            catalog = {s["source_id"]: s for s in spec["sources"]}
+            for sid, mode in expected["measurement_access"].items():
+                source = catalog[sid]
+                if (source["access_mode"] != mode
+                        or source.get("key_field") != ("entity_final" if mode == "keyed_lookup" else None)
+                        or (mode == "keyed_lookup" and source["modality"] not in {"text", "table"})):
+                    return ["task_plan_measurement_source_access_mismatch"]
         if plan.get("goal_spec") != expected["goal_spec"]:
             return ["task_plan_goal_not_frozen"]
         if any(plan["goal"].get(key) != expected["goal"][key]
