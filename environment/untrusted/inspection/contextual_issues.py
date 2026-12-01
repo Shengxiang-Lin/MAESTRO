@@ -208,10 +208,9 @@ def contextual_report_impact(state, task_id):
     parsed = parse_catalog(state.public_reports[task_id]["finish_result"]["summary"])
     record = next(c for c in parsed["records"] if list(record_key(c)) == issue["record_key"])
     if "profile" in record:
-        # Only the affected semantic relation matters. Native attributes
-        # present in the same record do not make an unrelated issue critical.
+        from environment.generate_question.execution.field_contract import contextual_issue_role
         reserved = set(issue.get("affected_fields",[field]))
-        if typed.field_used_by_goal(scene,reserved):
+        if contextual_issue_role(scene, tasks, state.public_reports, issue) != "optional":
             return None
     else:
         reserved = set(FIELDS) | {"referenced_revision", "combined_indexed_pages"}
@@ -219,7 +218,10 @@ def contextual_report_impact(state, task_id):
     # predicate or acquisition binding. Reject rather than reinterpret them.
     if field not in reserved:
         return None
-    for task in tasks.values():
+    # Legacy catalog banks keep the original conservative proof. New typed
+    # records use the scoped contract above; do not reintroduce a global
+    # same-name field veto after the scoped analysis.
+    for task in (tasks.values() if "profile" not in record else []):
         if reserved & set(task["outputs"]["typed_relation"]):
             return None
         for schema in task.get("input_schema", {}).values():

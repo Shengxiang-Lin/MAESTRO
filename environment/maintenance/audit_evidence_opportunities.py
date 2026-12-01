@@ -27,6 +27,7 @@ def audit_opportunities(scenes_path, reports_path=None):
     by_scene, details = {}, []
     comparable = defaultdict(list)
     relational = Counter()
+    contract_counts = Counter()
     for scene in scenes:
         sid = scene["task_id"]
         tasks = {task["task_id"]: task for task in scene["macro_graph"]["tasks"]}
@@ -48,6 +49,15 @@ def audit_opportunities(scenes_path, reports_path=None):
         for record in teacher["macro_tasks"]:
             tid = record["macro_task_id"]
             task = tasks[tid]
+            from environment.generate_question.execution.field_contract import macro_field_contract
+            contract = macro_field_contract(scene, tid)
+            contract_counts["macros_with_known_contract" if contract else "macros_with_unknown_contract"] += 1
+            if contract:
+                for scope in contract["sources"].values():
+                    contract_counts["source_scopes"] += 1
+                    for role in ("execution_required_fields", "handoff_required_fields", "constraint_required_fields",
+                                 "decision_required_fields", "optional_fields"):
+                        contract_counts[role] += len(scope[role])
             context = analyze_record_context(scene, task, record["answer_with_provenance"],
                                               record["trace_summary"]["steps"], facts)
             consumers = static_consumer_requirements(tasks, tid, ExecutionState.required_parent_fields)
@@ -80,7 +90,7 @@ def audit_opportunities(scenes_path, reports_path=None):
                     (tid, c["fact_refs"][0].split(":", 1)[0], waves[tid]))
             details.append({"scene_task_id": sid, "macro_task_id": tid, "feedback_round": waves[tid],
                 "consumer_requirements": consumers, "unused_handoff_fields": unused,
-                "existing_reviewed_report": old is not None, **context})
+                "existing_reviewed_report": old is not None, "field_contract": contract, **context})
         by_scene[sid] = dict(current)
         counts.update(current)
     pairs = [items for items in comparable.values()
@@ -91,7 +101,8 @@ def audit_opportunities(scenes_path, reports_path=None):
                              **({"reports": file_digest(reports_path)} if reports_path is not None else {})},
             "projected_field_macro_counts": dict(projected_fields),
             "unused_handoff_field_macro_counts": dict(unused_fields),
-            "counts": dict(counts), "context_by_field": dict(fields), "context_by_macro_role": dict(roles),
+            "counts": dict(counts), "field_contract_counts": dict(contract_counts),
+            "context_by_field": dict(fields), "context_by_macro_role": dict(roles),
             **({"relational_context": dict(relational)} if relational else {}),
             "scenes_with_context_opportunity": sum(v["macros_with_context_opportunity"] > 0 for v in by_scene.values()),
             "scenes_with_acquired_context_alternatives": sum(v["context_claims_with_acquired_alternatives"] > 0 for v in by_scene.values()),

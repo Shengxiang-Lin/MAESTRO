@@ -249,6 +249,8 @@ def _enumerate_scenario_first(
     hints = {}
     from ..inspection.contextual_issues import KERNEL_SCENARIOS, kernel_mutations, apply_contextual_mutation, contextual_issues
     public_reports = {}
+    from environment.generate_question.execution.field_contract import contextual_issue_role
+    field_contracts = {}
     for action in (base_episode or {}).get("trajectory", []):
         rnd = action.get("attempt")
         if (action.get("action") != "delegate_task" or type(rnd) is not int
@@ -271,7 +273,10 @@ def _enumerate_scenario_first(
                 # The actual simulator will re-execute the handoff and
                 # validate acquisition, public witnesses and goal impact.
                 eligible[target].append((tid, kind, variant))
-                hints[(target, tid, kind, variant)] = "noncritical_candidate"
+                role = contextual_issue_role(scene, tasks, {**public_reports, tid: changed}, issues[0],
+                                             contracts=field_contracts)
+                hints[(target, tid, kind, variant)] = {"required": "critical_candidate",
+                    "optional": "noncritical_candidate"}.get(role, "unknown")
             continue
         if kind == "candidate_membership_substitution":
             # Explore the finite, source-backed domain before the cap. Use
