@@ -30,7 +30,8 @@ WORLD_SCHEMA = "maestro.goal_measurements.v1"
 # Single source of truth for Stage-1 total Macro Tasks (including
 # additional typed evidence sources and terminal synthesis).
 MAX_MACRO_TASKS = 12
-DEFAULT_MACRO_TASK_RANGE = (9, MAX_MACRO_TASKS)
+DEFAULT_MACRO_TASK_RANGE = (5, MAX_MACRO_TASKS)
+CONTEXTUAL_DELIVERY = "source_context"
 
 
 def validate_macro_task_range(value):
@@ -306,8 +307,10 @@ def operation_subgraph_leq(smaller: dict, larger: dict) -> bool:
 def compose_goal_plan(*, seed: int, ordinal: int, difficulty: str | None = None,
                       hops: int, goal_keys: tuple[str, ...],
                       relation_profile: str = "mixed_access",
-                      macro_task_range=None) -> dict:
+                      macro_task_range=None, delivery_policy=None) -> dict:
     from environment.generate_question.planning.evidence_plan import compose_evidence_plan
+    if delivery_policy not in (None, CONTEXTUAL_DELIVERY):
+        raise ValueError("unknown_evidence_delivery_policy")
     output = sample_output(seed, ordinal)
     goal = _build_operation_dag(output)
     source_ids = list(goal["source_fields"])
@@ -414,6 +417,17 @@ def compose_goal_plan(*, seed: int, ordinal: int, difficulty: str | None = None,
             "dependent typed evidence operation graph"
         ),
     }
+    if delivery_policy == CONTEXTUAL_DELIVERY:
+        # Return source-grounded descriptive facts from the SAME acquisition.
+        # They do not create additional tasks, query permissions or goal demands.
+        plan["delivery_policy"] = delivery_policy
+        outputs = {}
+        for task in plan["macro_tasks"]:
+            context = {"identify_project": {"project_name": "str"},
+                       "qualifying_event": {"event_name": "str"}}.get(task["operation"], {})
+            task["output_schema"].update(context)
+            task["input_contract"] = {p: copy.deepcopy(outputs[p]) for p in task["depends_on"]}
+            outputs[task["macro_id"]] = task["output_schema"]
     if not budget[0] <= len(plan["macro_tasks"]) <= budget[1]:
         raise ValueError("goal_macro_budget_exceeded")
     return plan
