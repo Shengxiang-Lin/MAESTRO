@@ -434,6 +434,8 @@ def generate_world(spec: dict) -> dict:
                     "source_series": src["title"],
                     "context_scope": "source_local_only",
                 }
+    from .contextual_evidence import materialize_context
+    materialize_context(spec, bank)
     from .alternative_access import materialize_mirror
     mirrors = materialize_mirror(spec, bank)
     return {
