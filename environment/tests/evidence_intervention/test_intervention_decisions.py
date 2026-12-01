@@ -419,7 +419,7 @@ class SingleTurnBranchTests(unittest.TestCase):
             cfg["input"].update({
                 "scenes": str(scenes),
                 "reports": str(reports),
-                "clean_episodes": str(clean),
+                "canonical_episodes": str(clean),
             })
             cfg["generation"].update({
                 "output_dir": str(root / "from-yaml"),

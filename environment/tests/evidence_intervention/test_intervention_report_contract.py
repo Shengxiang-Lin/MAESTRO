@@ -309,7 +309,7 @@ class LanguageExceptionTests(unittest.TestCase):
                     "untrusted_main_dispatch_o1_contract_invalid:internal_teacher_language"
                 ),
             ):
-                summary = runner.generate_turns(
+                summary = runner.generate_interventions(
                     scenes_path=scenes, reports_path=report_path,
                     canonical_episodes_path=base_path,
                     output_dir=root / "out",
