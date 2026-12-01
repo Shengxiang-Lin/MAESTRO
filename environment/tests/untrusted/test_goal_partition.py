@@ -1,0 +1,82 @@
+"""A real conflict can be irrelevant without becoming a trusted fact."""
+from copy import deepcopy
+import unittest
+
+from environment.tests.untrusted.test_goal_assessment import FieldOmissionImpactTests
+from environment.untrusted.inspection.goal_assessment import ancillary_conflict_impact
+from environment.untrusted.inspection.decision_impact import decision_impact
+from environment.untrusted.reporting.surface import render_records
+from environment.generate_question.execution.program_ir import Relation
+
+
+class GoalPartitionTests(unittest.TestCase):
+    def test_display_conflict_remains_visible_but_does_not_block(self):
+        state = FieldOmissionImpactTests().state()
+        state.scene["question"] = "Identify the event identifier."
+        current = state.current["p"]
+        current.status = "done"
+        values = {"event_id": "EVT-001", "description": "Concert"}
+        current.product = Relation(("event_id", "description"),
+                                   ({"values": values, "support": ("src:F001",)},))
+        current.available_fields = ("event_id", "description")
+        current.runtime = {"status": "done", "available_fields": list(current.available_fields)}
+        public = state.public_reports["p"]
+        public["finish_result"] = {
+            "status": "done",
+            "result": render_records([{"values": values, "source_fact_refs": ["src:F001"]}]),
+            "summary": 'Record 1: description = "Exhibition".',
+        }
+        public["trace_summary"] = "The requested record was retrieved."
+        proof = ancillary_conflict_impact(state, "p")
+        self.assertIsNotNone(proof)
+        self.assertEqual(proof["disputed_field"], "description")
+        self.assertTrue(state.visible_discrepancy("p"))
+        self.assertEqual(state.scheduling_state()["repair"], [])
+        self.assertEqual(state.scheduling_state()["ready"], ["c"])
+        issues = state.observable_issues()
+        self.assertEqual(issues[0]["issue_type"], "I2")
+        self.assertEqual(issues[0]["goal_impact"], proof)
+        self.assertEqual(state.current["p"].status, "done")
+        # The same visible discrepancy becomes blocking if a consumer uses
+        # the field or the user requests it. No value is silently corrected.
+        state.scene["question"] = "Return the event description."
+        self.assertIsNone(ancillary_conflict_impact(state, "p"))
+        self.assertEqual(state.scheduling_state()["repair"], ["p"])
+
+    def fixture(self):
+        old = {"action": "delegate_task", "attempt": 2, "params": {"tasks": [
+            {"task_instruction": "Retrieve event id from ledger.",
+             "context": "EVT-001", "tools": ["GoogleSearchAction"], "model": "model_1"}]}}
+        canonical = {"task_id": "scene", "clean_reference_id": "ref", "trajectory": [old]}
+        episode = deepcopy(canonical)
+        goal = {"task_id": "next", "kind": "new", "operation": "retrieve_required_evidence",
+                "target_fields": ["event_id"], "source_ids": ["ledger"],
+                "known_identifiers": ["EVT-001"], "descendants": [],
+                "tools": ["GoogleSearchAction"], "model": "model_1"}
+        proof = {"basis": "public_complete_rows_unused_fields", "impact_level": "none",
+                 "decision_effect": "invariance_allowed"}
+        witness = {"reported_round": 1, "task_id": "p", "kind": "partial_delivery",
+                   "issue_type": "I1", "evidence": "Optional field omitted", "goal_impact": proof}
+        audit = {"branch_round": 2, "trusted_prior_history_preserved": True,
+                 "observable_issue_snapshots": [{"decision_round": 2, "issues": [witness]}],
+                 "decision_reward_states": [{"decision_round": 2, "scorable": True,
+                    "actionable": [goal], "can_complete": False,
+                    "goal_impact": [proof], "public_conflict_blocked_task_ids": []}]}
+        return canonical, episode, audit
+
+    def test_invariance_requires_actual_proof_and_same_dispatch(self):
+        clean, branch, audit = self.fixture()
+        self.assertEqual(decision_impact(clean, branch, audit), "goal_preserving")
+        mutated = deepcopy(audit)
+        mutated["decision_reward_states"][0].pop("goal_impact")
+        self.assertEqual(decision_impact(clean, branch, mutated), "unclassified")
+        mutated = deepcopy(audit)
+        mutated["observable_issue_snapshots"][0]["issues"].append(
+            {"reported_round": 1, "kind": "conflict", "evidence": "Unproven conflict"})
+        self.assertEqual(decision_impact(clean, branch, mutated), "unclassified")
+        mutated = deepcopy(audit)
+        mutated["decision_reward_states"][0]["actionable"][0]["kind"] = "repair"
+        mutated["decision_reward_states"][0]["actionable"][0]["operation"] = "verify_conflicting_evidence"
+        self.assertEqual(decision_impact(clean, branch, mutated), "goal_disrupting")
+        branch["trajectory"][0]["params"]["tasks"][0]["tools"] = []
+        self.assertEqual(decision_impact(clean, branch, audit), "unclassified")
