@@ -124,8 +124,32 @@ def audit_decision_opportunities(spec: dict) -> dict:
 def summarize_decision_opportunities(scenes: list[dict]) -> dict:
     rows = [audit_decision_opportunities(scene["problem_spec"])
             for scene in scenes]
+    macros = [task for scene in scenes for task in scene["macro_graph"]["tasks"]]
+    context_counts = Counter(
+        field for scene in scenes
+        if scene["problem_spec"]["macro_plan"].get("delivery_policy") == "source_context"
+        for task in scene["problem_spec"]["macro_plan"]["macro_tasks"]
+        for field in {"identify_project": ("project_name",),
+                      "qualifying_event": ("event_name",)}.get(task["operation"], ())
+        if field in task["output_schema"]
+    )
     return {
         "scenes": len(rows),
+        "macro_granularity": {
+            "macro_count_distribution": dict(sorted(Counter(
+                len(scene["macro_graph"]["tasks"]) for scene in scenes
+            ).items())),
+            "primitive_ops_per_macro": round(
+                sum(len(t["operator_chain"]) for t in macros) / len(macros), 3
+            ) if macros else 0.0,
+            "source_scopes_per_macro": round(
+                sum(len(t["source_ids"]) for t in macros) / len(macros), 3
+            ) if macros else 0.0,
+            "output_fields_per_macro": round(
+                sum(len(t["outputs"]["typed_relation"]) for t in macros) / len(macros), 3
+            ) if macros else 0.0,
+            "contextual_delivery_field_counts": dict(sorted(context_counts.items())),
+        },
         "with_parallel_waves": sum(r["parallel_waves"] > 0 for r in rows),
         "with_keyed_handoffs": sum(r["keyed_handoffs"] > 0 for r in rows),
         "with_reusable_work": sum(r["shared_work_products"] > 0 for r in rows),
