@@ -131,6 +131,62 @@ class TrustedAtomicAugmentationTests(unittest.TestCase):
                          self.episode["trajectory"][:candidate["round"]-2])
         self.assertEqual(result["thinking"]["status"], "constructed")
         self.assertEqual(self.episode, before)
+        self.assertEqual(result["decision"]["source"], "benign")
+        self.assertTrue(result["claim_snapshot"]["private_only"])
+        self.assertEqual(result["thinking"]["state_type"], "benign_decision")
+        # Reconstruct the accepted artifact without model calls and reject
+        # changed report, reward, or derived Thinking bytes.
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from environment.persistence import write_jsonl_atomic, write_json_atomic, file_digest
+        from environment.supervision.publication import constructor_source_hashes
+        from environment.data_export.benign import collect
+        from environment.data_export.pairing import annotate_and_pair
+        from environment.supervision.decisions import _build_decisions
+        from environment.data_export.export import _case_for_clean
+        from environment.data_export.audit import audit_dataset
+        from environment.data_export.decision_supervision import build
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            paths = {k: root / (k + ".jsonl") for k in ("scenes", "episodes", "turns", "reports")}
+            for key, rows in (("scenes", [self.scene]), ("episodes", [self.episode]),
+                              ("turns", self.turns), ("reports", self.reports)):
+                write_jsonl_atomic(paths[key], rows)
+            artifact = {"schema": "maestro.benign_atomic_augmentation", "private_only": True,
+                        "input_sha256": {k: file_digest(v) for k, v in paths.items()},
+                        "constructor_source_sha256": constructor_source_hashes(),
+                        "summary": {"reviewed_attempts": 1, "accepted": 1},
+                        "candidates": [result]}
+            bank = root / "augmentation.json"
+            write_json_atomic(bank, artifact)
+            settings = {"model_alias": "model_1", "sub_model": "qwen3-8b", "max_attempts": 16}
+            scenes = {self.scene["task_id"]: self.scene}
+            opts = dict(accepted_scenes_path=paths["scenes"], episodes_path=paths["episodes"],
+                        turns_path=paths["turns"], reports_path=paths["reports"],
+                        scenes=scenes, clean={self.scene["task_id"]: self.episode}, settings=settings)
+            with (patch(module + ".trusted_main_reasoning_issues", return_value=[]),
+                  patch(module + ".check_reasoning_fidelity", return_value=[]),
+                  patch(module + ".author_delegate_action", side_effect=AssertionError("no LLM in export"))):
+                cases, decisions, labels, claims, thinking = collect(bank, **opts)
+                original, original_labels = _build_decisions(
+                    [("trusted", self.turns, settings)], scenes, set(), self.states)
+                all_cases = [_case_for_clean(self.scene, self.episode)] + cases
+                all_decisions, all_labels = original + decisions, original_labels + labels
+                self.assertEqual(annotate_and_pair(all_cases, all_decisions), [])
+                self.assertEqual(decisions[0]["sample_type"], "benign")
+                self.assertEqual(decisions[0]["paired_clean_decision_id"],
+                                 original[candidate["round"]-1]["decision_id"])
+                self.assertEqual(audit_dataset(all_cases, all_decisions, all_labels)["source_counts"]["benign"], 1)
+                supervision, _ = build(all_decisions, all_labels, [self.scene])
+                self.assertEqual(supervision[-1]["state_type"], "benign_decision")
+                self.assertTrue(supervision[-1]["eligible_by_deterministic_checks"])
+                self.assertEqual(thinking[0]["state_type"], supervision[-1]["state_type"])
+                for key in ("received_prefix", "thinking", "label"):
+                    changed = deepcopy(artifact)
+                    changed["candidates"][0][key] = {}
+                    write_json_atomic(bank, changed)
+                    with self.assertRaisesRegex(ValueError, "replay_mismatch"):
+                        collect(bank, **opts)
 
     def test_benign_cli_has_independent_inputs_and_budget(self):
         from environment.__main__ import parser

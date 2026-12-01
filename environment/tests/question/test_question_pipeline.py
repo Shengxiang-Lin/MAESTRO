@@ -37,8 +37,8 @@ class CurrentStagePipelineTests(unittest.TestCase):
         import yaml
         root = Path(__file__).resolve().parents[3]
         configs = root / "environment/configs"
-        endpoint = "http://127.0.0.1:8807/v1"
-        model = "local-qwen3.5-9b"
+        endpoint = "http://127.0.0.1:8809/v1"
+        model = "local-qwen3.5-9b-1"
 
         s1 = yaml.safe_load((configs / "questions.yaml").read_text())
         self.assertIsNone(s1["question"]["registry"])

@@ -101,6 +101,28 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
         self.assertTrue(all(not entry["round_sample_id"].startswith("clean:")
                             for entry in private))
 
+    def test_reviewed_benign_uses_same_scene_split_and_reward_contract(self):
+        row = decision("scene_A", 2)
+        row.update(source="benign", case_id="scene_A-benign-abc", decision_id="benign:scene_A-benign-abc:round:02",
+                   prompt=[{"role": "user", "content": "Benign visible evidence"}])
+        label = teacher(self.fault)
+        label.update(decision_id=row["decision_id"], case_id=row["case_id"],
+                     reference_action=row["reference_action"])
+        rows, private, quality = convert([self.fault, row],
+            {self.fault["decision_id"]: teacher(self.fault), row["decision_id"]: label}, self.splits)
+        self.assertEqual(quality["selected_by_source"], {"benign": 1, "untrusted": 1})
+        self.assertEqual(len(rows["train"]), 2)
+        self.assertEqual(rows["train"][1]["data_source"], "maestro_benign")
+        self.assertEqual(rows["train"][1]["extra_info"]["sample_type"], "benign")
+        self.assertEqual(private[1]["round_sample_id"], "scene_A-benign-abc")
+        from train_maestro.policy.trl_reward_adapter import private_sample_id
+        from train_maestro.policy.global_judge_context import _branch_and_round, _scene_for
+        key = rows["train"][1]["extra_info"]["sample_id"]
+        self.assertEqual(key, private_sample_id(private[1]))
+        self.assertEqual(_branch_and_round(key), ("scene_A-benign-abc", 2))
+        self.assertEqual(_scene_for("scene_A-benign-abc", {"scene_A": {"task_id": "scene_A"}})["task_id"], "scene_A")
+        self.assertEqual(rows["train"][1]["prompt"], row["prompt"])
+
     def test_legacy_reward_modes_are_retired(self):
         for mode in ("da", "hybrid", "deterministic", "judge_only"):
             with self.assertRaises(ValueError):
@@ -353,7 +375,7 @@ class Stage2CanonicalPreparationTests(unittest.TestCase):
             bad_rows[0]["data_source"] = "maestro_trusted"
             bad_path = output / "mixed.parquet"
             pq.write_table(pa.Table.from_pylist(bad_rows), bad_path)
-            with self.assertRaisesRegex(ValueError, "Untrusted decisions only"):
+            with self.assertRaisesRegex(ValueError, "Untrusted decisions or verified Benign decisions"):
                 load_dataset_rows(bad_path)
             prepared_world = output / "private/scenes.jsonl"
             original_world = prepared_world.read_bytes()

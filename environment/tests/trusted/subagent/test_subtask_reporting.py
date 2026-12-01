@@ -1375,9 +1375,9 @@ class ReportingUnitTests(unittest.TestCase):
 
     def test_config_has_model_roles_and_does_not_break_oracle_mode(self):
         cfg = load_config(DEFAULT_CONFIG)
-        self.assertEqual(cfg["author_model"], "local-qwen3.5-9b")
+        self.assertEqual(cfg["author_model"], "local-qwen3.5-9b-1")
         self.assertEqual(cfg["subagent_max_revisions"], 2)
-        self.assertEqual(cfg["critic_model"], "local-qwen3.5-9b")
+        self.assertEqual(cfg["critic_model"], "local-qwen3.5-9b-1")
 
 
 class ReportingBatchTests(unittest.TestCase):

@@ -40,7 +40,9 @@ def replay_snapshot(case, scene, decision_round, old_snapshots):
         return None
     cid = case["case_id"]
     clean_id = "clean:" + case["scene_id"]
-    episode = case["clean"] if case["kind"] == "clean" else case["untrusted"]["episode"]
+    episode = (case["clean"] if case["kind"] == "clean" else
+               {"trajectory": case["benign"]["received_prefix"]} if case["kind"] == "benign"
+               else case["untrusted"]["episode"])
     steps = [step for step in episode["trajectory"] if step["attempt"] < decision_round]
     bindings = {}
     for step in steps:
@@ -50,7 +52,7 @@ def replay_snapshot(case, scene, decision_round, old_snapshots):
         # The fault Case's final returned batch has its own binding.
         # Its earlier history is the immutable clean prefix.
         current = old_snapshots.get((cid, rnd+1))
-        if current is None and case["kind"] == "fault_injected" and rnd+1 < decision_round:
+        if current is None and case["kind"] in {"fault_injected", "benign"} and rnd+1 < decision_round:
             current = old_snapshots.get((clean_id, rnd+1))
         if current is None or current["task_id"] != case["scene_id"]:
             raise ValueError("frozen_pilot_missing_round_binding:" + cid)
@@ -91,6 +93,7 @@ def run(root, *, sample_limit=6):
         case = by_case[cid]
         scene = by_scene[row["scene_id"]]
         group = ("clean" if row["source"] == "clean"
+                 else "benign" if row["source"] == "benign"
                  else case["untrusted"]["observable_scenario"]["scenario_id"])
         snap = replay_snapshot(case, scene, rnd, old_snapshots)
         if snap is not None:

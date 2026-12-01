@@ -203,6 +203,7 @@ class DeterministicRewardTests(unittest.TestCase):
     def test_capture_excludes_descendant_of_repair(self):
         class FakeState:
             def __init__(self):
+                self.scene = {"problem_spec": {}}
                 self.tasks = {
                     t: {"depends_on":[]}
                     for t in ("A","B","C")

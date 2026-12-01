@@ -19,7 +19,7 @@ SCENARIOS = {"I1", "I2", "I3", "II1", "II2", "II3"}
 
 
 def evaluate(question, trusted, fault, capacity, manifest, quality, *,
-             questions, target):
+             questions, target, benign=None, benign_target=None):
     errors = []
     def require(condition, reason):
         if not condition:
@@ -75,11 +75,22 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
         modes = quality.get("source_generation_modes", {}).get(source, {})
         require(bool(modes) and all(k.startswith("llm_reviewed_") for k in modes),
                 "nonreviewed_actions:" + source)
+    if benign_target is not None:
+        b = (benign or {}).get("accepted", 0)
+        require((benign or {}).get("target_review_attempts") == benign_target, "benign_budget_mismatch")
+        require(b > 0 and b <= benign_target, "benign_no_valid_decisions")
+        require(manifest.get("accepted_benign_cases") == b
+                and manifest.get("decision_sources", {}).get("benign") == b, "benign_unified_count")
+        modes = quality.get("source_generation_modes", {}).get("benign", {})
+        require(bool(modes) and all(k.startswith("llm_reviewed_") for k in modes), "benign_nonreviewed_actions")
+        require(manifest.get("sample_types") == {"canonical": manifest.get("decision_sources", {}).get("clean", 0), "benign": b, "untrusted": n}, "unified_sample_types")
     thinking = manifest.get("thinking_supervision", {}).get("status_counts", {})
     require(set(thinking) <= {"constructed", "requires_review"}
             and sum(thinking.values()) == manifest.get("decision_count")
             and thinking.get("constructed", 0) > 0, "thinking_coverage")
     return {"status": "pass" if not errors else "fail", "errors": errors,
+            **({"benign_review_budget": benign_target, "benign_accepted": (benign or {}).get("accepted", 0),
+                "benign_target_gap": benign_target - (benign or {}).get("accepted", 0)} if benign_target is not None else {}),
             "question_candidates": questions, "accepted_questions": q,
             "trusted_scenes": t, "untrusted_target": target, "untrusted_accepted": n,
             "scenario_counts": counts, "thinking_status_counts": thinking,
@@ -88,7 +99,7 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
             "limits": "Integrity and count checks only; inspect evidence and Thinking semantics separately. requires_review rows are not valid Thinking targets."}
 
 
-def run(root, *, questions, target):
+def run(root, *, questions, target, benign_target=None):
     root = Path(root)
     def read(name):
         return json.loads((root / name).read_text(encoding="utf-8"))
@@ -97,7 +108,8 @@ def run(root, *, questions, target):
     return evaluate(read("question/summary.json"), read("trusted/summary.json"),
                     read("untrusted/summary.json"), read("untrusted/capacity.json"),
                     read("unified/manifest.json"), quality,
-                    questions=questions, target=target)
+                    questions=questions, target=target, benign_target=benign_target,
+                    benign=read("benign/augmentation.json")["summary"] if benign_target is not None else None)
 
 
 def main(argv=None):
@@ -105,10 +117,11 @@ def main(argv=None):
     parser.add_argument("--batch-dir", type=Path, required=True)
     parser.add_argument("--questions", type=int, required=True)
     parser.add_argument("--target", type=int, required=True)
+    parser.add_argument("--benign-target", type=int)
     args = parser.parse_args(argv)
-    if min(args.questions, args.target) <= 0:
+    if min(args.questions, args.target) <= 0 or (args.benign_target is not None and args.benign_target <= 0):
         parser.error("positive budgets required")
-    report = run(args.batch_dir, questions=args.questions, target=args.target)
+    report = run(args.batch_dir, questions=args.questions, target=args.target, benign_target=args.benign_target)
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if report["status"] == "pass" else 1
 

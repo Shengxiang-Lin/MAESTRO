@@ -39,11 +39,12 @@ def annotate_and_pair(cases: list[dict], decisions: list[dict]) -> list[dict]:
     clean_by_round = {}
     for row in decisions:
         source = row.get("source")
-        _require(source in {"clean", "untrusted"}, "unexpected_source")
-        trust = "trusted" if source == "clean" else "untrusted"
-        stage = trust
+        _require(source in {"clean", "benign", "untrusted"}, "unexpected_source")
+        trust = "untrusted" if source == "untrusted" else "trusted"
+        stage = "benign" if source == "benign" else trust
         for field, expected in (
             ("stage", stage), ("trust_label", trust),
+            ("sample_type", "canonical" if source == "clean" else source),
             ("pair_group_id", _identity(row["scene_id"], row["decision_round"])),
         ):
             _require(field not in row or row[field] == expected,
@@ -56,6 +57,22 @@ def annotate_and_pair(cases: list[dict], decisions: list[dict]) -> list[dict]:
                      "clean_case_identity")
             clean_by_round[key] = row
 
+    for row in decisions:
+        if row["source"] != "benign":
+            continue
+        baseline = clean_by_round.get((row["scene_id"], row["decision_round"]))
+        case = case_index.get(row["case_id"], {})
+        _require(baseline is not None and case.get("kind") == "benign", "benign_missing_reference")
+        clean = case_index[baseline["case_id"]]
+        _require(case.get("clean_reference_id") == clean["clean_reference_id"]
+                 and case.get("clean_case_id") == baseline["case_id"]
+                 and case.get("benign", {}).get("fork_round") == row["decision_round"]
+                 and row["prompt"] != baseline["prompt"], "benign_reference_mismatch")
+        for field, expected in (("paired_clean_case_id", baseline["case_id"]),
+                                ("paired_clean_decision_id", baseline["decision_id"]),
+                                ("clean_reference_id", clean["clean_reference_id"])):
+            _require(field not in row or row[field] == expected, "conflicting_" + field)
+            row[field] = expected
     pairs = []
     seen = set()
     for row in decisions:

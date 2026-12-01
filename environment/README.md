@@ -21,7 +21,7 @@ I1/I2/I3/II1/II2/II3 issue, and publishes one independently reviewed next decisi
 First run the real-model pilot on a fresh root:
 
 ```bash
-bash environment/run_batch.sh environment/data/pilots/four_stage_50_50_250 50 50 250
+bash environment/run_batch.sh environment/data/pilots/four_stage_50_250_250 50 250 250
 ```
 
 The runner ends with the strict production acceptance gate. Review the output
@@ -29,8 +29,8 @@ and capacity before launching a separate 500 / 10,000 batch. See
 [configs/README.md](configs/README.md) for resume instructions and validation.
 
 From the repository root, with the YAGO corpus and the local
-`local-qwen3.5-9b` OpenAI-compatible endpoint at
-`http://127.0.0.1:8807/v1` available:
+`local-qwen3.5-9b-1` OpenAI-compatible endpoint at
+`http://127.0.0.1:8809/v1` available:
 
 ```bash
 python -m environment generate-questions
@@ -165,7 +165,7 @@ python -m environment.maintenance.audit_supervision --input-dir "$ROOT/unified"
 python -m environment.maintenance.validate_batch --batch-dir "$ROOT" --questions 500 --target 10000
 ```
 
-The Environment has four generation stages. Benign candidates are separately audited in benign/augmentation.json; Unified and the strict canonical/fault acceptance gate do not yet ingest them. Unified Export and
+The Environment has four generation stages. Benign candidates are separately audited in benign/augmentation.json and admitted to Unified only after deterministic replay of the modified prefix, legal decision state, review contract and Thinking. Every decision carries sample_type (canonical, benign, untrusted), while the original clean/fault pair view remains unchanged. The acceptance gate reports the benign review-budget gap and rejects an empty or inconsistent admitted bank. Unified Export and
 validation are not additional stages. Previous data formats and generation
 checkpoints are not supported; preserve them separately and regenerate in a
 fresh directory. Code symbols and serialized identifiers use functional names.

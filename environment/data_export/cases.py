@@ -31,7 +31,7 @@ def resolve_clean_episode(case, clean_cases):
             raise ValueError("case_reference:missing_inline_episode")
         return episode
     cid = case["clean_case_id"]
-    if (case.get("kind") != "fault_injected" or "clean" in case
+    if (case.get("kind") not in {"fault_injected", "benign"} or "clean" in case
             or cid != "clean:" + case["scene_id"]):
         raise ValueError("case_reference:invalid_clean_link")
     owner = clean_cases.get(cid)
@@ -75,7 +75,7 @@ def validate_case_references(cases, *, layout=None):
                         or not isinstance(episode.get("trajectory"), list)
                         or not episode["trajectory"]):
                     raise ValueError("case_reference:invalid_clean_owner:" + case["case_id"])
-        if case.get("kind") == "fault_injected":
+        if case.get("kind") in {"fault_injected", "benign"}:
             if layout == CASE_LAYOUT and not linked:
                 raise ValueError("case_reference:missing_clean_link")
             if linked:

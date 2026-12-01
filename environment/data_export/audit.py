@@ -68,7 +68,7 @@ def audit_dataset(cases: list[dict], decisions: list[dict],
                identity not in case_by_id, "duplicate_case_identity")
         _check(isinstance(scene, str) and scene, "case_missing_scene")
         kind = case.get("kind")
-        _check(kind in {"clean", "fault_injected"}, "case_kind:" + identity)
+        _check(kind in {"clean", "fault_injected", "benign"}, "case_kind:" + identity)
         _check("split" not in case, "method_specific_split_in_base_case")
         if kind == "clean":
             _check(identity == "clean:" + scene and scene not in scenes,
@@ -79,7 +79,9 @@ def audit_dataset(cases: list[dict], decisions: list[dict],
             if recovery.get("decision_accepted") is True:
                 published.add(identity)
             atoms = (case.get("fault") or {}).get("atoms") or []
-            if atoms and isinstance(atoms[0], dict):
+            if kind == "benign":
+                _check(not atoms and recovery.get("decision_accepted") is True, "invalid_benign_case")
+            elif atoms and isinstance(atoms[0], dict):
                 fault_by_kind[str(atoms[0].get("kind", "unknown"))] += 1
             else:
                 fault_by_kind["unknown"] += 1
@@ -122,7 +124,7 @@ def audit_dataset(cases: list[dict], decisions: list[dict],
         source = row.get("source")
         _check((source == "clean" and kind == "clean") or
                (source == "untrusted" and kind == "fault_injected" and
-                cid in published),
+                cid in published) or (source == "benign" and kind == "benign" and cid in published),
                "decision_is_not_published_positive:" + did)
         number = row.get("decision_round")
         _check(type(number) is int and number >= 1,
@@ -204,7 +206,7 @@ def audit_dataset(cases: list[dict], decisions: list[dict],
         "source_generation_modes": {
             source: {mode: n for (s, mode), n in sorted(source_mode.items())
                     if s == source}
-            for source in ("clean", "untrusted")
+            for source in ("clean", "untrusted", * (("benign",) if sources["benign"] else ()))
         },
         "generation_modes": dict(sorted(modes.items())),
         "action_counts": dict(sorted(actions.items())),

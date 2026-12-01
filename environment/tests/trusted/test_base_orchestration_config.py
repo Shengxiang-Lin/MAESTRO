@@ -38,7 +38,8 @@ class TrajectoryConfigurationTests(TestCase):
         self.assertTrue(str(cfg["output_dir"]).endswith("/trusted"))
         self.assertEqual(cfg["subagent_workers"], 16)
         self.assertEqual(cfg["main_workers"], 16)
-        self.assertEqual(cfg["author_model"], "local-qwen3.5-9b")
+        self.assertEqual(cfg["author_model"], "local-qwen3.5-9b-1")
+        self.assertEqual(cfg["api_base"], "http://127.0.0.1:8809/v1")
         from environment.config import DEFAULT_CONFIG as QUESTIONS
         from environment.untrusted.config import DEFAULT_CONFIG as UNTRUSTED
         from environment.benign.config import DEFAULT_CONFIG as BENIGN, load_config as load_benign_config
@@ -66,8 +67,8 @@ class TrajectoryConfigurationTests(TestCase):
         self.assertEqual(kwargs["subagent_max_revisions"], 2)
         self.assertEqual(kwargs["main_max_revisions"], 2)
         self.assertEqual(kwargs["max_attempts"], 16)
-        self.assertEqual(kwargs["author_model"], "local-qwen3.5-9b")
-        self.assertEqual(kwargs["critic_model"], "local-qwen3.5-9b")
+        self.assertEqual(kwargs["author_model"], "local-qwen3.5-9b-1")
+        self.assertEqual(kwargs["critic_model"], "local-qwen3.5-9b-1")
         self.assertTrue(kwargs["scenes_path"].is_absolute())
 
     def test_removed_fallback_and_old_cli_are_rejected(self):
