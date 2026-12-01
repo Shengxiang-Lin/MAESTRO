@@ -255,13 +255,16 @@ class ContextualWitnessTests(unittest.TestCase):
                     choices.append(ix)
             if not choices:
                 continue
-            clean,_,_,status=build_episode(scene,reports)
+            clean,_,_,status=build_episode(scene,reports,freeze_dispatch=True)
             self.assertEqual(status["status"],"accepted",status)
             wave=next(i for i,w in enumerate(scene["macro_graph"]["reference_waves"]) if tid in w)
             episode,_,audit=build_faulted_decision(scene,reports,clean,branch_round=wave+2,
                 faults=[Fault(tid,"report",atom_kind="contextual_internal_conflict",variant_index=choices[0])])
             self.assertEqual(audit["outcome"],"single_turn_planned",audit.get("stopped_reason"))
-            self.assertEqual(decision_impact(clean,episode,audit),"goal_disrupting")
+            self.assertEqual(decision_impact(clean,episode,audit),"goal_disrupting",
+                             {"issues":audit["observable_issue_snapshots"],
+                              "state":audit["decision_reward_states"],
+                              "action":episode["trajectory"][-1]})
             self.assertTrue(any(i.get("goal_disruption",{}).get("basis")=="public_native_filter_boundary_conflict"
                                 for i in audit["observable_issue_snapshots"][0]["issues"]))
             self.assertEqual(replay_reward_states(scene,episode,audit),audit["decision_reward_states"])
