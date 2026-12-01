@@ -74,9 +74,21 @@ def decision_impact(canonical, episode, audit):
                          for p in proofs):
         return unknown
     # Each observed issue must have its own verified nonblocking proof.
-    if any(not any(i.get("goal_impact") == p for p in proofs)
-           for i in [*issues, *conflicts]):
+    if any(not any(i.get("goal_impact") == p for p in proofs) for i in issues):
         return unknown
+    for event in conflicts:
+        proof = event.get("goal_impact") or {}
+        # A local omission proof cannot authorize a different cross-report
+        # event. Bind the proof to the actual claim, values and both tasks.
+        if (proof not in proofs
+                or proof.get("basis") != "public_unused_cross_report_claim_conflict"
+                or event.get("comparison_kind", "same_claim") != "same_claim"
+                or proof.get("claim") != event.get("claim")
+                or proof.get("observed_values") != event.get("observed_values")
+                or [x.get("task_id") for x in proof.get("endpoints", [])]
+                    != event.get("compared_parent_tasks")
+                or len(proof.get("endpoints", [])) != 2):
+            return unknown
     original = bind_tasks(old.get("params", {}).get("tasks", []), state)
     if not original.get("valid") or set(original["task_ids"]) != set(binding["task_ids"]):
         return unknown
