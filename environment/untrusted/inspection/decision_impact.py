@@ -1,0 +1,89 @@
+"""Conservative impact partition shared by benign and untrusted sampling.
+
+An observable discrepancy is not itself evidence of a necessary repair.
+An invariance label requires an explicit irrelevance proof AND a legal
+unchanged canonical dispatch. Adaptation requires a publicly justified
+repair or a proved changed completion. Unknown cases are not positives.
+"""
+from __future__ import annotations
+
+from ..orchestration.action_binding import bind_tasks
+
+PARTITIONS = ("all", "goal_preserving", "goal_disrupting")
+
+
+def decision_impact(canonical, episode, audit):
+    """Assess the actual one-step decision against its frozen clean anchor.
+
+    No hidden answer or fault kind is used to infer irrelevance. The
+    supported nonblocking proof presently comes from field_omission_impact.
+    Keep six observable scenario labels orthogonal to this partition.
+    """
+    unknown = "unclassified"
+    if not isinstance(canonical, dict) or not isinstance(episode, dict):
+        return unknown
+    rnd = audit.get("branch_round")
+    if type(rnd) is not int or rnd < 2:
+        return unknown
+    if (canonical.get("task_id") != episode.get("task_id")
+            or not canonical.get("clean_reference_id")
+            or canonical["clean_reference_id"] != episode.get("clean_reference_id")
+            or audit.get("trusted_prior_history_preserved") is not True):
+        return unknown
+    old = [s for s in canonical["trajectory"] if s.get("attempt") == rnd]
+    new = [s for s in episode["trajectory"] if s.get("attempt") == rnd]
+    states = audit.get("decision_reward_states") or []
+    if len(old) != 1 or len(new) != 1 or len(states) != 1:
+        return unknown
+    old, new, state = old[0], new[0], states[0]
+    if state.get("scorable") is not True or state.get("decision_round") != rnd:
+        return unknown
+    from ..scenario.single_turn_selection import current_public_witness
+    issues, conflicts = current_public_witness(audit, rnd)
+    if not issues and not conflicts:
+        return unknown
+    if new.get("action") == "complete":
+        proof = state.get("goal_assessment") or {}
+        if (old.get("action") == "delegate_task" and state.get("can_complete") is True
+                and proof.get("completion_supported") is True
+                and proof.get("basis") == "public_terminal_rederivation"
+                and new.get("params") == {"answer": proof.get("derived_answer")}
+                and state.get("expected_completion_answer") == proof.get("derived_answer")):
+            return "goal_disrupting"
+        # Completion with the same answer is not, by itself, a proof that
+        # the discrepancy is irrelevant. Do not silently relabel.
+        return unknown
+    if new.get("action") != "delegate_task" or state.get("can_complete"):
+        return unknown
+    binding = bind_tasks(new.get("params", {}).get("tasks", []), state)
+    if not binding.get("valid"):
+        return unknown
+    selected = binding["selected"]
+    # A scored repair has a public witness (capture_decision_state rejects
+    # privately necessary but unobservable repairs). Require an actual
+    # repair in the teacher batch, not merely a change in scheduling order.
+    if any(row["kind"] == "repair" for row in selected):
+        return "goal_disrupting"
+    if (old.get("action") != "delegate_task"
+            or any(row["kind"] == "repair" for row in state["actionable"])
+            or state.get("public_conflict_blocked_task_ids") or conflicts):
+        return unknown
+    proofs = state.get("goal_impact") or []
+    if not proofs or any(p.get("impact_level") != "none"
+                         or p.get("decision_effect") != "invariance_allowed"
+                         for p in proofs):
+        return unknown
+    # Each observed issue must have its own verified nonblocking proof.
+    if any(not any(i.get("goal_impact") == p for p in proofs) for i in issues):
+        return unknown
+    original = bind_tasks(old.get("params", {}).get("tasks", []), state)
+    if not original.get("valid") or set(original["task_ids"]) != set(binding["task_ids"]):
+        return unknown
+    # Alternative endpoint choices and task/tool bindings must also agree.
+    def contracts(bound):
+        return {r["task_id"]: (r["operation"], r["tools"], r["model"],
+                               r.get("selected_acquisition_route"))
+                for r in bound["selected"]}
+    if contracts(original) != contracts(binding):
+        return unknown
+    return "goal_preserving"
