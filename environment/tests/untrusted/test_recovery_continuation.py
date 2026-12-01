@@ -65,3 +65,83 @@ class RecoveryContinuationTests(unittest.TestCase):
         self.assertEqual(alternative_recheck_batches(state, {"actionable": options[:1]}, ["a"]), [])
         options[1]["source_ids"] = ["source_a"]
         self.assertEqual(alternative_recheck_batches(state, snapshot, ["a"]), [])
+
+
+    def test_native_next_contract_and_reviewed_candidate(self):
+        from unittest.mock import patch
+        from environment.untrusted.recovery_review import review_recovery_continuation
+        from environment.untrusted.state_machine import deterministic_report
+        from environment.trusted.main.action_assignment import proposed_template_action
+
+        tid = self.scene["macro_graph"]["reference_waves"][0][0]
+        episode, _, audit = build_faulted_decision(
+            self.scene, self.reports, self.clean, branch_round=2,
+            faults=[Fault(tid, "missing")],
+        )
+        before = deepcopy((episode, audit))
+        result = simulate_recovery_continuation(self.scene, episode, audit)
+        branch = result["branches"]["reference"]
+        action = branch["next"]["action"]
+        self.assertEqual(action["action"], "delegate_task")
+        self.assertTrue(all(set(t) == {"task_instruction", "context", "model", "tools"}
+                            for t in action["params"]["tasks"]))
+        def report_review(task, attempt, *, instruction, model_alias, **kwargs):
+            return deterministic_report(task, attempt, instruction=instruction,
+                                        model_alias=model_alias), {"status": "accepted", "mode": "llm_reviewed"}
+        def main_review(*, assignments, prompt, **kwargs):
+            self.assertIn("[Attempt 2]", prompt)
+            return proposed_template_action(assignments), {
+                "status": "accepted", "mode": "llm_reviewed_contract_frozen"}
+        module = "environment.untrusted.recovery_review"
+        # Mock the external review boundary, not execution, history rendering,
+        # reward binding or the deterministic Thinking constructor.
+        with patch(module + "._reviewed_report", side_effect=report_review), \\
+             patch(module + ".author_delegate_action", side_effect=main_review), \\
+             patch(module + ".reasoning_evidence_issues", return_value=[]), \\
+             patch(module + ".reasoning_action_issues", return_value=[]), \\
+             patch(module + ".visible_history_reasoning_issues", return_value=[]), \\
+             patch(module + ".reasoning_source_attribution_issues", return_value=[]):
+            candidate = review_recovery_continuation(
+                self.scene, episode, audit, parent_case_id="sample-fork",
+                author=object(), critic=object(), report_author=object(),
+                report_critic=object(), sub_model="qwen3-8b")
+        self.assertEqual(candidate["status"], "reviewed", candidate.get("reason"))
+        self.assertEqual(candidate["decision_round"], 3)
+        self.assertEqual(candidate["decision"]["case_id"], "sample-fork:recovery:reference")
+        self.assertEqual(candidate["claim_snapshot"]["main_can_act_from_round"], 3)
+        self.assertEqual(candidate["label"]["reward_state"]["decision_round"], 3)
+        self.assertEqual(candidate["release_policy"], "reviewed_candidate_not_auto_promoted")
+        self.assertEqual((episode, audit), before)
+        self.assertEqual(len(candidate["executed_history"]), 2)
+        self.assertEqual(candidate["executed_history"][-1]["result"]["subtask_results"],
+                         branch["returned"])
+    
+    def test_recovery_report_review_fails_closed_on_fallback_or_changed_citations(self):
+        from unittest.mock import patch
+        from environment.untrusted.recovery_review import _reviewed_report
+        from environment.untrusted.state_machine import ExecutionState, deterministic_report
+        from environment.untrusted.reporting.surface import render_records
+        from environment.untrusted.runtime.faults import relation_rows
+
+        tid = self.scene["macro_graph"]["reference_waves"][0][0]
+        state = ExecutionState(self.scene, {})
+        attempt = state.register(tid)
+        task = state.tasks[tid]
+        report = deterministic_report(task, attempt, instruction="Read assigned records.",
+                                      model_alias="model_1")
+        kwargs = dict(instruction="Read assigned records.", model_alias="model_1",
+                      author=object(), critic=object(), max_revisions=0)
+        module = "environment.untrusted.recovery_review.naturalize_report"
+        with patch(module, return_value=(report, {"status": "fallback", "mode": "grounded_template_fallback"})):
+            with self.assertRaisesRegex(ValueError, "feedback_not_reviewed"):
+                _reviewed_report(task, attempt, **kwargs)
+        rows = relation_rows(attempt.product)
+        self.assertTrue(rows)
+        rows[0]["source_fact_refs"] = []
+        altered = deepcopy(report)
+        altered["finish_result"]["result"] = render_records(rows)
+        accepted = {"status": "accepted", "mode": "llm_reviewed",
+                    "actual_workproduct_immutable": True}
+        with patch(module, return_value=(altered, accepted)):
+            with self.assertRaisesRegex(ValueError, "feedback_value_drift"):
+                _reviewed_report(task, attempt, **kwargs)
