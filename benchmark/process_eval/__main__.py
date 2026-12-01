@@ -394,7 +394,9 @@ async def evaluate(args, cfg):
                 goals = reference["subgoals"] if reference else None
                 if args.dry_run or args.references_only:
                     return {"file": path.name, "task_id": key, "status": "reference_ready" if reference else "reference_pending", "turns": len(history), "subgoals": len(goals) if goals else None, "reference_key": cache_key, "unverifiable_count": len(reference["unverifiable"]) if reference else None}
-                payload = {"question": row.get("question") or doc.get("question"), "reference_subgoals": reference_for_judge(goals, blind_all=True), "observable_history": numbered_history(history)}
+                payload = {"question": row.get("question") or doc.get("question"), "reference_subgoals": reference_for_judge(goals, blind_all=True), "observable_history": numbered_history(history, compact_metadata=cfg.get("compact_history_metadata", False))}
+                if cfg.get("compact_history_metadata", False):
+                    payload["history_metadata_encoding"] = "duplicate_of denotes an exact copy of earlier non-evidence metadata at Tn:path. Every report and Main evidence field retains its complete original text."
                 signature = digest({"protocol": protocol, "payload": payload, "reference": reference, "reference_key": cache_key, "success": doc.get("success")})
                 dest = output / "details" / path.name
                 if dest.exists() and not args.overwrite:

@@ -421,3 +421,28 @@ class QuantityReplayTests(unittest.TestCase):
                 self.assertEqual(second['score'],1)
                 self.assertEqual(second['reported_observed_value'],value)
                 self.assertEqual(second['reported_observed_unit'],unit)
+
+class MetadataCompactionTests(unittest.TestCase):
+    def test_compaction_is_optional_and_preserves_all_scorable_fields(self):
+        from .evidence import numbered_history
+        text='A repeated task instruction. '*20
+        history=[{'turn':1,'requests':[{'task_instruction':text}], 'reports':[{'task_instruction':text,'finish_result':{'result':text},'trace_summary':text}],'reasoning':text}, {'turn':2,'requests':[{'context':text}],'answer':text}]
+        before=copy.deepcopy(history);plain=numbered_history(history);compact=numbered_history(history,compact_metadata=True)
+        self.assertEqual(history,before)
+        self.assertEqual(plain[0]['reports'][0]['task_instruction'],text)
+        self.assertEqual(compact[0]['requests'][0]['task_instruction'],text)
+        self.assertEqual(compact[0]['reports'][0]['task_instruction'],{'duplicate_of':'T1:requests[0].task_instruction'})
+        self.assertEqual(compact[1]['requests'][0]['context'],{'duplicate_of':'T1:requests[0].task_instruction'})
+        for path in [('reports',0,'finish_result','result'),('reports',0,'trace_summary'),('reasoning',)]:
+            a,b=plain[0],compact[0]
+            for key in path:a,b=a[key],b[key]
+            self.assertEqual(a,b);self.assertEqual(b['text'],text)
+        self.assertEqual(plain[1]['answer'],compact[1]['answer'])
+    def test_compaction_never_references_evidence_or_short_metadata(self):
+        from .evidence import numbered_history
+        text='Public report content. '*20
+        h=[{'turn':1,'reports':[{'finish_result':{'result':text}}]}, {'turn':2,'requests':[{'context':text,'role':'search'}]}, {'turn':3,'requests':[{'context':text,'role':'search'}]}]
+        result=numbered_history(h,compact_metadata=True)
+        self.assertEqual(result[1]['requests'][0]['context'],text)
+        self.assertEqual(result[2]['requests'][0]['context'],{'duplicate_of':'T2:requests[0].context'})
+        self.assertEqual(result[2]['requests'][0]['role'],'search')

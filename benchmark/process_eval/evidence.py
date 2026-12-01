@@ -158,11 +158,16 @@ def validate_scores(obj, goals, history):
     return sorted(results, key=lambda row: int(row['id'][1:]))
 
 
-def numbered_history(history):
+def numbered_history(history, compact_metadata=False):
     """Attach stable citation IDs to eligible public fields without duplicating text."""
+    seen_metadata = {}
     def walk(value, path, turn):
         if isinstance(value, str) and (REPORT.fullmatch(path) or path in ('reasoning', 'answer')):
             return {'evidence_id': f'T{turn}:{path}', 'text': value}
+        if compact_metadata and isinstance(value, str) and len(value) > 128:
+            if value in seen_metadata:
+                return {'duplicate_of': seen_metadata[value]}
+            seen_metadata[value] = f'T{turn}:{path}'
         if isinstance(value, dict):
             return {k: walk(v, f'{path}.{k}' if path else k, turn) for k, v in value.items()}
         if isinstance(value, list):

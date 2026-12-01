@@ -138,3 +138,8 @@ expected amount or apply a numeric tolerance.
 Numeric results retain `reported_observed_value` and `reported_observed_unit`
 alongside canonical quantities, so saved evidence can be checked again after
 unit conversion. Score protocol revision 10 invalidates earlier score caches.
+
+For long histories, opt-in `compact_history_metadata: true` replaces exact
+duplicate non-evidence metadata strings longer than 128 characters with
+`duplicate_of` pointers to their first original Tn:path. All report and Main
+evidence texts and citation IDs remain complete. The default is false.
