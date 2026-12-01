@@ -109,3 +109,97 @@ def completion_template(assessment: dict, reports: dict) -> dict:
     )
     return {"action": "complete", "reasoning": reason,
             "params": {"answer": assessment["derived_answer"]}}
+
+
+# Only operators whose field dependency analysis is conservative here.
+# Unknown operators, renamed projections, and deduplication may depend on
+# values not carried to the output; use the full input schema in those cases.
+_FIELD_SAFE_OPS = {"project", "take", "sort", "filter_eq", "filter_gte",
+                   "lookup_by_key", "join"}
+
+
+def field_omission_impact(state, task_id: str) -> dict | None:
+    """Prove a narrow non-goal-relevant omission from public deliveries.
+
+    This is not a general irrelevance oracle. Both the complete-row
+    statement and the explicit missing field must be visible. The static
+    consumer contract may conservatively veto irrelevance. Runtime data
+    may reject an inconsistent witness, never supply a missing observation.
+    All direct consumers (including already executed ones) are checked,
+    so an optional output cannot hide a live dependency or sort/filter key.
+    """
+    from ..reporting.surface import COMPLETE_ROW_PARTIAL_FIELDS, delivered_records
+    from .claim_comparison import public_report_conflicts
+
+    task = state.tasks[task_id]
+    if task_id == state.scene["macro_graph"]["terminal_task_id"]:
+        return None
+    current = state.current.get(task_id)
+    report = state.public_reports.get(task_id) or {}
+    finish = report.get("finish_result") or {}
+    if (current is None or current.status != "partial"
+            or current.runtime.get("rows_complete") is not True
+            or current.runtime.get("delivery_fault_kind") != "field_not_delivered"
+            or finish.get("status") not in {"partial", "done"}
+            or COMPLETE_ROW_PARTIAL_FIELDS not in (finish.get("summary") or "")):
+        return None
+    rows = delivered_records(finish.get("result") or "")
+    fields = set(task["outputs"]["typed_relation"])
+    if not rows or any(set(row["values"]) != fields for row in rows):
+        return None
+    missing = {f for f in fields if all(row["values"][f] is None for row in rows)}
+    available = fields - missing
+    if (not missing or not available
+            or any(row["values"][f] is None for row in rows for f in available)
+            or missing != set(current.runtime.get("missing_fields", []))
+            or not available <= set(current.available_fields)):
+        return None
+    if public_report_conflicts(report) or state.active_public_conflicts():
+        return None
+    # Partial status must not conceal a separate publicly visible error.
+    from ..reporting.work_evidence import visible_work_discrepancy
+    if (visible_work_discrepancy(" ".join(str(x or "") for x in (
+            finish.get("summary"), report.get("trace_summary"))))
+            or state._visible_scope_issue(task_id)
+            or state._visible_filter_issue(task_id)
+            or state._visible_lookup_issue(task_id)
+            or state._visible_passthrough_issue(task_id)
+            or state._joint_witness(task_id)):
+        return None
+
+    consumers = []
+    for child_id, child in state.tasks.items():
+        if task_id not in child["depends_on"]:
+            continue
+        idx = child["depends_on"].index(task_id)
+        schema = child.get("input_schema", {}).get("input_" + str(idx))
+        chain = child.get("operator_chain", [])
+        if not isinstance(schema, list) or not set(schema) <= fields or not chain:
+            return None
+        if all(step["op"] in _FIELD_SAFE_OPS
+               and not step.get("rename_fields") for step in chain):
+            needed = state.required_parent_fields(child, task_id)
+        else:
+            needed = set(schema)
+        if not needed <= available or not state.usable(task_id, required=needed):
+            return None
+        consumers.append({"task_id": child_id, "required_fields": sorted(needed)})
+    if not consumers:
+        return None
+    return {
+        "task_id": task_id,
+        "basis": "public_complete_rows_unused_fields",
+        "missing_fields": sorted(missing),
+        "available_fields": sorted(available),
+        "direct_consumers": consumers,
+        "impact_level": "none",
+        "decision_effect": "invariance_allowed",
+    }
+
+
+def omission_impacts(state, repairs) -> list[dict]:
+    """Private verified impact labels; do not alter the execution ledger."""
+    if not hasattr(state, "public_reports") or repairs:
+        return []
+    return [proof for tid in sorted(state.public_reports)
+            if (proof := field_omission_impact(state, tid)) is not None]
