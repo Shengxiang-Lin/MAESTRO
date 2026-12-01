@@ -121,8 +121,6 @@ def _fact_spine(contract: dict) -> dict:
     }
     mandatory = []
     if status == "partial":
-        if contract.get("delivery_issue") == "partial_field_delivery" and contract["rows_complete"] is True:
-            mandatory.append(COMPLETE_ROW_PARTIAL_FIELDS)
         fields = sorted(set(missing + null_fields))
         if fields:
             mandatory.append(
@@ -138,6 +136,8 @@ def _fact_spine(contract: dict) -> dict:
             mandatory.append(
                 "The final handoff is partial and requires supplementary evidence."
             )
+        if contract.get("delivery_issue") == "partial_field_delivery" and contract["rows_complete"] is True:
+            mandatory.append(COMPLETE_ROW_PARTIAL_FIELDS)
     for witness in contract["observed_handoff_discrepancies"][:2]:
         mandatory.append(
             "The recorded " + str(witness["earlier_operation"])
