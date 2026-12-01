@@ -128,11 +128,24 @@ class GoalPartitionTests(unittest.TestCase):
         # A cross-report event is admissible only with the same proof as the
         # independently captured reward state; a bare event must fail closed.
         mutated = deepcopy(audit)
-        proof = mutated["decision_reward_states"][0]["goal_impact"][0]
+        local = mutated["decision_reward_states"][0]["goal_impact"][0]
+        claim = {"subject": "EVT-001", "attribute": "description", "valid_scope": "same_record"}
+        values = ["Concert", "Exhibition"]
         event = {"kind": "cross_round_report_disagreement", "latest_round": 1,
-                 "goal_impact": proof}
+                 "claim": claim, "observed_values": values, "compared_parent_tasks": ["p", "q"],
+                 "goal_impact": local}
         mutated["runtime"] = {"detected_conflicts": [event]}
+        self.assertEqual(decision_impact(clean, branch, mutated), "unclassified")
+        proof = {"basis": "public_unused_cross_report_claim_conflict",
+                 "claim": claim, "observed_values": values,
+                 "endpoints": [{"task_id": "p"}, {"task_id": "q"}],
+                 "impact_level": "none", "decision_effect": "invariance_allowed"}
+        mutated["decision_reward_states"][0]["goal_impact"].append(proof)
+        event["goal_impact"] = proof
         self.assertEqual(decision_impact(clean, branch, mutated), "goal_preserving")
+        event["observed_values"] = ["Concert", "Changed"]
+        self.assertEqual(decision_impact(clean, branch, mutated), "unclassified")
+        event["observed_values"] = values
         event.pop("goal_impact")
         self.assertEqual(decision_impact(clean, branch, mutated), "unclassified")
         branch["trajectory"][0]["params"]["tasks"][0]["tools"] = []
