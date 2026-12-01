@@ -1,18 +1,20 @@
-# Canonical three-stage generation (500 candidate Scenes)
+# Four-stage generation (500 candidate Scenes)
 
-Three maintained YAML files share the batch root
+Four maintained YAML files share the batch root
 `environment/data/batches/final_500_10000/`:
 
 | Stage | YAML | Purpose |
 | --- | --- | --- |
 | Question | `questions.yaml` | 500 frozen candidate ProblemSpecs; reviewed questions |
-| Trusted | `trusted.yaml` | Sub-Agent Oracle + reviewed reports + clean Main history |
+| Canonical | `trusted.yaml` | Sub-Agent Oracle + reviewed reports + clean Main history |
+| Benign | `benign.yaml` | Independent truthful single-atom decision variants |
 | Untrusted | `untrusted.yaml` | I1/I2/I3/II1/II2/II3 scenario-first single next decision |
 
 ```bash
 python -m environment generate-questions
 python -m environment quality
 python -m environment generate-trusted
+python -m environment generate-benign
 python -m environment generate-untrusted-turns
 ```
 
@@ -30,7 +32,7 @@ jq '{status,available_scenarios,published_scenario_types,main_training_turns}' "
 ## Worker defaults
 
 All maintained Environment generation stages default to 16 workers: Scenario and
-Question authoring, Trusted Sub-Agent reports and Main trajectories, Untrusted generation. Thinking is deterministic and constructed within both orchestration stages. Explicit
+Question authoring, Trusted Sub-Agent reports and Main trajectories, Benign reviews and Untrusted generation. Thinking is deterministic and constructed within both orchestration stages. Explicit
 worker overrides remain supported where exposed. Worker counts govern concurrent
 generation jobs, not the number of delegated tasks in an O1 action; the
 Untrusted `max_parallel_tasks` and runtime/training limits are unchanged.
@@ -53,6 +55,10 @@ budgets. No repeated input/report/oracle paths or separate Main YAML.
 
 There is one Trusted generation command and one current data contract.
 
+## Benign pipeline
+
+Run `generate-benign --canonical-dir ROOT/trusted --output-dir ROOT/benign --target 50`. The target is a review-attempt cap, not a positive quota. It verifies the canonical renderer settings and keeps canonical files immutable. `benign/augmentation.json` contains counts, rejections and separately reviewed candidates. Stage 4 uses the same original canonical inputs, never benign variants. Benign remains separate from Unified until validated training admission is implemented.
+
 ## Untrusted pipeline
 
 `untrusted.yaml` requires `trusted/main/accepted_scenes.jsonl`,
@@ -71,7 +77,7 @@ Use fresh output directories when code, inputs or substantive parameters
 change; do not mix incompatible checkpoint signatures.
 
 
-Question generation uses `generation.macro_task_range: [9, 12]` rather than
+Question generation uses `generation.macro_task_range: [5, 12]` rather than
 difficulty buckets; the two YAGO hop bounds are independent.
 `joint_candidate_probability` controls the initial closed-candidate
 obligation sampling, not a quota on accepted Scenes. Use a fresh output
@@ -98,17 +104,17 @@ are upper bounds on this frozen candidate bank, not guaranteed positives.
 
 ## Real-model 50 / 250 pilot
 
-The fresh-batch runner executes all three generation stages, Unified Export
+The fresh-batch runner executes all four generation stages, Unified Export
 and the strict batch gate without changing the YAML budgets on disk:
 
 ```bash
-bash environment/run_batch.sh environment/data/pilots/production_50_250 50 250
+bash environment/run_batch.sh environment/data/pilots/four_stage_50_50_250 50 50 250
 ```
 
 It intentionally refuses existing roots. For an interrupted batch, use the
 individual commands below with the original revision, paths and options.
 The runner never starts the full batch automatically. After the Pilot passes,
-inspect samples and capacity, then use a different root with `500 10000`.
+inspect samples and capacity, then use a different root with `500 500 10000`.
 
 Run from the repository root with the configured local model service reachable.
 Use a fresh root for the initial pilot, and the same exact root, code revision,
@@ -123,6 +129,8 @@ python -m environment generate-questions --target 50 --output-dir "$ROOT/questio
 python -m environment generate-trusted \
   --scenes "$ROOT/question/questions/scenes.jsonl" \
   --max-scenes 50 --output-dir "$ROOT/trusted"
+python -m environment generate-benign \
+  --canonical-dir "$ROOT/trusted" --output-dir "$ROOT/benign" --target 50
 python -m environment generate-untrusted-turns \
   --scenes "$ROOT/trusted/main/accepted_scenes.jsonl" \
   --reports "$ROOT/trusted/subagent/subtasks.jsonl" \
@@ -181,5 +189,4 @@ nonreviewed actions, reward/snapshot gaps and publication leaks. Thinking
 requires_review rows are reported separately and must not become positive
 Thinking targets. Passing the gate does not certify semantic reasoning quality.
 
-Unified decisions use role-based IDs and stage values. Only the current
-Question / Trusted / Untrusted data contract is supported.
+Unified decisions use role-based IDs and stage values. Unified still contains the canonical/fault contract; benign candidates have a separate reviewed artifact.
