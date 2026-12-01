@@ -16,7 +16,7 @@ def decision_impact(canonical, episode, audit):
     """Assess the actual one-step decision against its frozen clean anchor.
 
     No hidden answer or fault kind is used to infer irrelevance. The
-    supported nonblocking proof presently comes from field_omission_impact.
+    supported nonblocking proofs come from the public goal assessment.
     Keep six observable scenario labels orthogonal to this partition.
     """
     unknown = "unclassified"
@@ -66,7 +66,7 @@ def decision_impact(canonical, episode, audit):
         return "goal_disrupting"
     if (old.get("action") != "delegate_task"
             or any(row["kind"] == "repair" for row in state["actionable"])
-            or state.get("public_conflict_blocked_task_ids") or conflicts):
+            or state.get("public_conflict_blocked_task_ids")):
         return unknown
     proofs = state.get("goal_impact") or []
     if not proofs or any(p.get("impact_level") != "none"
@@ -74,7 +74,8 @@ def decision_impact(canonical, episode, audit):
                          for p in proofs):
         return unknown
     # Each observed issue must have its own verified nonblocking proof.
-    if any(not any(i.get("goal_impact") == p for p in proofs) for i in issues):
+    if any(not any(i.get("goal_impact") == p for p in proofs)
+           for i in [*issues, *conflicts]):
         return unknown
     original = bind_tasks(old.get("params", {}).get("tasks", []), state)
     if not original.get("valid") or set(original["task_ids"]) != set(binding["task_ids"]):
