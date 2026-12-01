@@ -99,9 +99,9 @@ def sample_id(decision: dict) -> str:
             raise ValueError("Stage4 Scene/case mismatch: " + did)
         return f"{case}-decision-round-{rnd:02d}"
     if decision["source"] == "benign":
-        if not case.startswith("benign:") or did != f"{case}:round:{rnd:02d}":
+        if not isinstance(case, str) or not case.startswith(scene + "-benign-") or did != f"benign:{case}:round:{rnd:02d}":
             raise ValueError("Benign decision identity mismatch: " + did)
-        return did
+        return f"{case}-decision-round-{rnd:02d}"
     if decision["source"] == "clean":
         if did != f"trusted:{scene}-round-{rnd:02d}":
             raise ValueError("Stage3 decision identity mismatch: " + did)
