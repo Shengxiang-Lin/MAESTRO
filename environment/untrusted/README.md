@@ -87,6 +87,29 @@ generalize field-level irrelevance, alternative acquisition routes, arbitrary
 terminal transformations, or multi-round recovery continuations. The
 Question budget and Trusted reference construction are unchanged.
 
+## Field-only omission and nonblocking evidence
+
+The existing I1 omission kernels can now enumerate distinct actual output
+fields, bounded by the existing distractor/candidate limits. Variant zero
+retains the last-column omission. The report contract explicitly distinguishes
+a complete set of matching records with missing fields from missing rows.
+
+The observer accepts a nonblocking omission only when the received Result
+contains explicit null fields and a complete-row statement, other delivered
+values remain usable, and all direct consumers can proceed without those
+fields. The known terminal fields, filter/sort/lookup keys, ambiguous
+operators, active report conflicts and incomplete row sets fail closed.
+The private `goal_impact` record describes the local proof;
+`invariance_allowed` does not claim exact text equality with the clean
+decision or establish invariance for arbitrary conflicts. Replaying the
+final reviewed feedback must preserve the proof. Selection balances this
+case with the existing coordination patterns, without forcing a quota.
+The publication summary reports decision-effect coverage.
+
+No new anomaly family or extra sidecar is introduced. Thinking construction,
+Question topology and multi-round recovery remain unchanged. Use a fresh
+Untrusted output directory and unified export.
+
 ## Publication and diagnostics
 
 The 500-batch defaults bound candidate exploration to 48 variants per

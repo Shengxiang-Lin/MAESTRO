@@ -18,6 +18,7 @@ from environment.trusted.subagent.reporting import (
 )
 from ..state_machine import Attempt, relation_rows
 from .work_evidence import public_work_clauses
+from .surface import COMPLETE_ROW_PARTIAL_FIELDS
 
 
 def _trace_facts(observed: list[dict]) -> list[dict]:
@@ -135,6 +136,8 @@ def _fact_spine(contract: dict) -> dict:
             mandatory.append(
                 "The final handoff is partial and requires supplementary evidence."
             )
+        if contract.get("delivery_issue") == "partial_field_delivery" and contract["rows_complete"] is True:
+            mandatory.append(COMPLETE_ROW_PARTIAL_FIELDS)
     for witness in contract["observed_handoff_discrepancies"][:2]:
         mandatory.append(
             "The recorded " + str(witness["earlier_operation"])

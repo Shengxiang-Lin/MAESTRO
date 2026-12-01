@@ -469,6 +469,7 @@ class PublicConflictInspection:
         The Main still receives only the original O1 Sub-Agent history.
         """
         from ..reporting.work_evidence import visible_work_discrepancy
+        from .goal_assessment import field_omission_impact
         issues = []
         for tid in sorted(self.public_reports):
             if tid not in self.current:
@@ -497,6 +498,13 @@ class PublicConflictInspection:
                     "reported_round": self.public_report_rounds.get(tid),
                     "delivery_status": status,
                 })
+            omission = field_omission_impact(self, tid)
+            if omission is not None and not self.repair_required(tid):
+                add("partial_delivery", "All matching records were returned, but "
+                    + ", ".join(f.replace("_", " ") for f in omission["missing_fields"])
+                    + " was not delivered. The remaining required handoff is available.", "I1")
+                issues[-1]["goal_impact"] = omission
+                continue
             if status in {"missing", "partial"}:
                 if self.repair_required(tid):
                     add("missing_delivery" if status == "missing" else "partial_delivery",

@@ -355,6 +355,10 @@ def _replay_final_witness(scene, episode, audit, *, selected_realization, model_
         model_alias=settings.get("model_alias", model_alias),
         witness_audit=witness,
     )
+    original_states = audit.get("decision_reward_states") or []
+    if len(original_states) == len(states) == 1 and (
+            original_states[0].get("goal_impact", []) != states[0].get("goal_impact", [])):
+        raise ValueError("reviewed_goal_impact_changed")
     issues, conflicts = current_public_witness(witness, fork)
     realized = classify_observable_scenario(issues, conflicts)
     accessibility = joint_accessibility(
@@ -582,6 +586,18 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                             ),
                         }
                 author_system = _MAIN_DECISION_AUTHOR_SYSTEM
+                if pre_states and pre_states[0].get("goal_impact"):
+                    # Only public field names and proved dependency semantics,
+                    # never private task IDs or unavailable values.
+                    omissions = [{"missing_fields": item["missing_fields"],
+                                  "required_fields": sorted({f for consumer in item["direct_consumers"]
+                                                             for f in consumer["required_fields"]})}
+                                 for item in pre_states[0]["goal_impact"]]
+                    decision_contract["nonblocking_omissions"] = omissions
+                    author_system += ("\nThe returned record set is complete. Explain why the explicitly "
+                                      "missing fields in nonblocking_omissions are unnecessary for "
+                                      "the remaining evidence requests. Do not assert they were recovered.\n"
+                                      + json.dumps(omissions, ensure_ascii=False))
                 if any(goal.get("verification_focus") for goal in visible_goals):
                     author_system += (
                         "\nWhen a request identifies a public verification_focus,"

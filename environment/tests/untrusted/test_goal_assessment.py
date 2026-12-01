@@ -157,3 +157,98 @@ class GoalAssessmentTests(unittest.TestCase):
             state.public_reports["q"]["finish_result"]["result"] = "Possibly 76"
             with self.assertRaisesRegex(ValueError, "completion_not_publicly_supported"):
                 replay_reward_states(state.scene, episode, audit)
+
+
+class FieldOmissionImpactTests(unittest.TestCase):
+    def state(self, *, missing="description"):
+        from environment.untrusted.state_machine import ExecutionState, Attempt, deterministic_report
+        from environment.generate_question.execution.program_ir import Relation
+        parent = task("p", ["event_id", "description"])
+        child = task("c", ["event_id"], ["p"], [
+            {"id": "selected", "op": "project", "inputs": ["p_node"],
+             "fields": ["event_id"]},
+        ])
+        child["input_schema"] = {"input_0": ["event_id", "description"]}
+        scene = {"macro_graph": {"terminal_task_id": "c", "tasks": [parent, child]},
+                 "world": {"sources": {}}}
+        state = ExecutionState(scene, {})
+        values = {"event_id": "EVT-001", "description": "Concert"}
+        values[missing] = None
+        product = Relation(("event_id", "description"),
+                           ({"values": values, "support": ("src:F001",)},))
+        attempt = Attempt("p", 1, "partial", product,
+                          tuple(f for f in product.columns if f != missing), {},
+                          {"missing_fields": [missing], "rows_complete": True,
+                           "delivery_fault_kind": "field_not_delivered"})
+        state.current["p"] = attempt
+        public = deterministic_report(parent, attempt,
+                    instruction="Retrieve the event identifier and description.",
+                    model_alias="model_1")
+        state.set_public_report("p", public, round_number=1)
+        return state
+
+    def test_nonblocking_omission_remains_visible_and_ready(self):
+        from environment.untrusted.inspection.goal_assessment import field_omission_impact
+        state = self.state()
+        before = deepcopy(state.public_reports)
+        proof = field_omission_impact(state, "p")
+        self.assertIsNotNone(proof)
+        self.assertEqual(proof["missing_fields"], ["description"])
+        self.assertEqual(proof["direct_consumers"], [
+            {"task_id": "c", "required_fields": ["event_id"]}])
+        self.assertEqual(proof["decision_effect"], "invariance_allowed")
+        self.assertEqual(state.scheduling_state()["repair"], [])
+        self.assertEqual(state.scheduling_state()["ready"], ["c"])
+        self.assertEqual(state.observable_issues()[0]["goal_impact"], proof)
+        self.assertEqual(state.current["p"].status, "partial")
+        self.assertEqual(state.public_reports, before)
+
+    def test_required_and_unproven_omissions_not_invariant(self):
+        from environment.untrusted.inspection.goal_assessment import field_omission_impact
+        from environment.untrusted.reporting.surface import COMPLETE_ROW_PARTIAL_FIELDS
+        for case in ("required", "row_gap", "no_public_coverage", "sort_key",
+                     "filter_key", "lookup_key", "rename", "unknown_operator",
+                     "changed_public_value", "terminal", "conflict"):
+            with self.subTest(case=case):
+                state = self.state(missing="event_id" if case == "required" else "description")
+                chain = state.tasks["c"]["operator_chain"]
+                finish = state.public_reports["p"]["finish_result"]
+                if case == "row_gap":
+                    state.current["p"].runtime["rows_complete"] = False
+                elif case == "no_public_coverage":
+                    finish["summary"] = finish["summary"].replace(COMPLETE_ROW_PARTIAL_FIELDS, "")
+                elif case in {"sort_key", "filter_key", "lookup_key", "unknown_operator"}:
+                    op = {"sort_key": "sort", "filter_key": "filter_eq",
+                          "lookup_key": "lookup_by_key", "unknown_operator": "unique"}[case]
+                    chain.insert(0, {"id": "first", "op": op, "inputs": ["p_node"],
+                                     "field": "description", "input_key_field": "description"})
+                    chain[-1]["inputs"] = ["first"]
+                elif case == "rename":
+                    chain[-1]["rename_fields"] = {"description": "event_id"}
+                elif case == "changed_public_value":
+                    finish["result"] = finish["result"].replace("EVT-001", "EVT-999")
+                elif case == "terminal":
+                    state.scene["macro_graph"]["terminal_task_id"] = "p"
+                elif case == "conflict":
+                    state.active_public_conflicts = lambda: [{"kind": "disputed"}]
+                self.assertIsNone(field_omission_impact(state, "p"))
+
+    def test_fault_variants_omit_distinct_fields(self):
+        from environment.generate_question.execution.program_ir import Relation
+        from environment.untrusted.runtime.faults import Fault, FaultUnsupported, run_attempt
+        original = Relation(("event_id", "description"),
+                            ({"values": {"event_id": "EVT-001", "description": "Concert"},
+                              "support": ("src:F001",)},))
+        projection = task("p", ["event_id", "description"], ["input"], [
+            {"id": "projected", "op": "project", "inputs": ["input_node"],
+             "fields": ["event_id", "description"]}])
+        projection["input_schema"] = {"input_0": ["event_id", "description"]}
+        for index, field in enumerate(("description", "event_id")):
+            altered, audit = run_attempt(projection, parents=[original], sources={},
+                fault=Fault("p", "partial", atom_kind="incomplete_retrieval", variant_index=index))
+            self.assertEqual(audit["missing_fields"], [field])
+            self.assertIsNone(altered.rows[0]["values"][field])
+            self.assertTrue(audit["rows_complete"])
+        with self.assertRaises(FaultUnsupported):
+            run_attempt(projection, parents=[original], sources={},
+                fault=Fault("p", "partial", atom_kind="incomplete_retrieval", variant_index=2))

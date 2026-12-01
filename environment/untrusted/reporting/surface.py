@@ -6,6 +6,8 @@ import json
 import re
 
 _HEADER = "The returned records are:\n"
+# Executor-owned observation about coverage, not a correctness verdict.
+COMPLETE_ROW_PARTIAL_FIELDS = "All matching records were returned; only some fields are missing."
 _RECORD = re.compile(r"Record (\d+) contains ")
 _FIELD = re.compile(r"([a-zA-Z][a-zA-Z0-9_ ]*) = ")
 
