@@ -94,7 +94,7 @@ not yet arbitrary multiway relation generation.
 
 ## Source-context delivery
 
-New ungraded plans carry the frozen `source_context` delivery policy.
+New ungraded plans carry the frozen `grouped_source_context` delivery policy.
 Project identification returns the already acquired project name together
 with its ID; event selection returns the already acquired event name
 alongside its ID. These descriptive fields come from the existing World
@@ -105,6 +105,18 @@ requirements, not the mere presence of a descriptive value, determine
 whether a later omission is blocking. The new policy participates in the
 ProblemSpec identity and replay reconstruction; previously frozen plans
 without it preserve their projection contracts. Use a fresh output directory.
+
+For compatible scalar measurement goals, a seed-controlled half of eligible
+plans place both independently browsable measurement sources in one Macro.
+The executor scans both sources, joins the candidate records on entity identity,
+and retains both source values and provenance in the handoff. The remaining
+eligible plans preserve separate source Macros, retaining inter-report and
+parallel scheduling opportunities. One-to-many observation ledgers are never
+merged into this group; they retain their own aggregation semantics. The
+final synthesis consumes the grouped handoff once. This is complementary
+evidence, not proof of independent corroboration of the same fact or an OR
+alternative path. The policy is frozen in the ProblemSpec identity and replay;
+older `source_context` plans keep their separate measurement Macros.
 
 The existing decision-opportunity quality report now measures Macro count
 distribution, primitive operators, source scopes and delivered fields per
