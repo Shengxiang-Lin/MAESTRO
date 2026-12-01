@@ -33,6 +33,30 @@ Git history. Stage2 has its own builder (pipeline.sh stage2-data) and
 independent sample selection; both use the same Scene split and Unified
 manifest. Warm-start verifies those identities.
 
+## Optional reviewed recovery augmentation
+
+After generating a fresh batch and running the bounded recovery audit with
+language review, explicitly opt into continuation SFT:
+
+```bash
+python -m train_maestro.evidence.data \
+  --source-dir "$BATCH/unified" \
+  --output-dir "$SFT_OUT" \
+  --recovery-audit "$BATCH/recovery_audit.json" \
+  --recovery-batch-dir "$BATCH"
+```
+
+The builder checks the original generation inputs against the Unified
+manifest, replays the exact accepted parent, executes the recorded
+continuation with its reviewed deliveries, and reconstructs its reward
+state, prompt, claim snapshot and Thinking. No model calls occur in this
+admission step. Candidates inherit the original Scene split; duplicates
+are rejected, and no candidate is treated as a same-round clean/fault pair.
+The existing summary records the audit digest and additions by split.
+Use a fresh output directory; requesting augmentation with no admissible
+candidate fails closed. This is an SFT-only experimental opt-in; default
+SFT, GRPO, and Unified publication are unchanged.
+
 ## Held-out generation
 
 ```bash
