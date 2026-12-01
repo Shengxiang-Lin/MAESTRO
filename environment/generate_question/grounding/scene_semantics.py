@@ -296,7 +296,7 @@ def scene_profile(domain: str, *, ordinal: int, goal_label: str,
 
 
 def measurement_source_profile(source_id: str, *, domain: str,
-                               capabilities: list[str]) -> dict:
+                               capabilities: list[str], access_mode: str | None = None) -> dict:
     """A source modality is meaningful because its fields enter the Gold DAG.
 
     A browse-only media observation is represented in the controlled World by
@@ -322,6 +322,16 @@ def measurement_source_profile(source_id: str, *, domain: str,
         if cap in capabilities:
             properties.append(label)
     subject = ", ".join(properties) or "observations"
+    if access_mode not in (None, "browse", "keyed_lookup"):
+        raise ValueError("invalid_measurement_access_mode")
+    if source_id in {"metric_a", "metric_b"} and access_mode == "keyed_lookup":
+        return {
+            "modality": "table" if source_id == "metric_a" else "text",
+            "key_field": "entity_final",
+            "title": ("Indexed " + thematic + " measurement register" if source_id == "metric_a"
+                      else "Indexed " + thematic + " observation report"),
+            "purpose": "Retrieve the requested subject\'s " + subject + " by its resolved identity",
+        }
     if source_id == "metric_a":
         return {
             "modality": "image",
