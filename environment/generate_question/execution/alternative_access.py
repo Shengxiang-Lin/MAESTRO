@@ -118,6 +118,11 @@ def choose_route(options, instruction, tools):
         return PRIMARY
     mirror = next(x for x in options if x["route"] == MIRROR)
     primary = next(x for x in options if x["route"] == PRIMARY)
+    import re
+    # Do not accept an invented fixture URL as an authorized alternative.
+    urls = re.findall(r"https://evidence-[a-zA-Z0-9]+\\.example\\.invalid/[a-zA-Z0-9_/-]+", instruction)
+    if any(url not in {primary["endpoint"], mirror["endpoint"]} for url in urls):
+        return None
     if mirror["endpoint"] in instruction:
         if primary["endpoint"] and primary["endpoint"] in instruction:
             return None
