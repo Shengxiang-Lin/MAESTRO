@@ -50,6 +50,14 @@ def _reviewed_report(task, attempt, *, instruction, model_alias, author, critic,
             or not status.get("actual_workproduct_immutable")):
         raise ValueError("continuation_feedback_not_reviewed")
     report = _as_public(sanitize_public_report(report))
+    validate_recovery_delivery(task, attempt, report, instruction=instruction, model_alias=model_alias)
+    return report, status
+
+
+def validate_recovery_delivery(task, attempt, report, *, instruction, model_alias):
+    """Recheck exact public delivery against a new execution, without model calls."""
+    if report.get("task_instruction") != instruction or report.get("model") != model_alias:
+        raise ValueError("continuation_feedback_assignment_drift")
     if attempt.status == "missing":
         if report.get("finish_result") is not None:
             raise ValueError("continuation_missing_feedback_drift")
@@ -61,7 +69,6 @@ def _reviewed_report(task, attempt, *, instruction, model_alias, author, critic,
                 or public_rows(report, task["outputs"]["typed_relation"])
                    != [row["values"] for row in expected]):
             raise ValueError("continuation_feedback_value_drift")
-    return report, status
 
 
 def review_recovery_continuation(scene, episode, audit, *, parent_case_id,
