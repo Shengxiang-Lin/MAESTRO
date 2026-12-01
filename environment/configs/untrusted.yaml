@@ -34,24 +34,24 @@ generation:
   diagnostics: false  # optional per-candidate diagnostic projections
   report_max_revisions: 2
   main_max_revisions: 2
-  sub_model: local-qwen3.5-9b
+  sub_model: local-qwen3.5-9b-1
   model_alias: model_1
 
 model:
-  author_api_base: http://127.0.0.1:8807/v1
-  author_model: local-qwen3.5-9b
+  author_api_base: http://127.0.0.1:8809/v1
+  author_model: local-qwen3.5-9b-1
   critic_api_base: null
-  critic_model: local-qwen3.5-9b
+  critic_model: local-qwen3.5-9b-1
   temperature: 0.1
   author_max_tokens: 2800
   critic_max_tokens: 1200
   api_key_env: null
 
 subagent_model:
-  author_api_base: http://127.0.0.1:8807/v1
-  author_model: local-qwen3.5-9b
+  author_api_base: http://127.0.0.1:8809/v1
+  author_model: local-qwen3.5-9b-1
   critic_api_base: null
-  critic_model: local-qwen3.5-9b
+  critic_model: local-qwen3.5-9b-1
   temperature: 0.1
   author_max_tokens: 2800
   critic_max_tokens: 1200
