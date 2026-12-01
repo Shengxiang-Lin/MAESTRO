@@ -306,8 +306,7 @@ class PublicConflictInspection:
                 if (row["task_id"] in (old, recent)
                         and row["subject"] == wanted["subject"]
                         and row["attribute"] == wanted["attribute"]
-                        and (kind != "explicit_independent_claim_disagreement"
-                             or row["valid_scope"] == wanted["valid_scope"])):
+                        and row["valid_scope"] == wanted["valid_scope"]):
                     values.setdefault(row["task_id"], set()).add(
                         (type(row["value"]).__name__, repr(row["value"]))
                     )
