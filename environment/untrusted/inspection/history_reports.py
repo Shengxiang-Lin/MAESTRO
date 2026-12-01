@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 from .visible_claim_extraction import extract_visible_claims
+from ..runtime.evidence_operators import align_claims
 
 if TYPE_CHECKING:
     from ..state_machine import ExecutionState
@@ -63,14 +64,15 @@ def latest_history_disagreements(state: "ExecutionState") -> list[dict]:
             if (new["task_id"] == old["task_id"]
                     or old["task_id"] in state._dependents(new["task_id"])
                     or new["task_id"] in state._dependents(old["task_id"])
-                    or (new["subject"], new["attribute"], new["valid_scope"])
-                       != (old["subject"], old["attribute"], old["valid_scope"])
-                    or (type(new["value"]), new["value"])
-                       == (type(old["value"]), old["value"])):
+                    or new["valid_scope"].startswith("local_record:")
+                    or old["valid_scope"].startswith("local_record:")
+                    or not align_claims(new, old)["comparable"]
+                    or new["value"] == old["value"]):
                 continue
             result.append({
                 "older_task": old["task_id"], "latest_task": new["task_id"],
                 "subject": new["subject"], "attribute": new["attribute"],
+                "valid_scope": new["valid_scope"],
                 "earlier_value": old["value"], "latest_value": new["value"],
                 "older_round": old["observed_round"],
                 "latest_round": new["observed_round"],
