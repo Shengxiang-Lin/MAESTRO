@@ -32,6 +32,7 @@ WORLD_SCHEMA = "maestro.goal_measurements.v1"
 MAX_MACRO_TASKS = 12
 DEFAULT_MACRO_TASK_RANGE = (5, MAX_MACRO_TASKS)
 CONTEXTUAL_DELIVERY = "source_context"
+GROUPED_DELIVERY = "grouped_source_context"
 
 
 def validate_macro_task_range(value):
@@ -309,20 +310,29 @@ def compose_goal_plan(*, seed: int, ordinal: int, difficulty: str | None = None,
                       relation_profile: str = "mixed_access",
                       macro_task_range=None, delivery_policy=None) -> dict:
     from environment.generate_question.planning.evidence_plan import compose_evidence_plan
-    if delivery_policy not in (None, CONTEXTUAL_DELIVERY):
+    if delivery_policy not in (None, CONTEXTUAL_DELIVERY, GROUPED_DELIVERY):
         raise ValueError("unknown_evidence_delivery_policy")
     output = sample_output(seed, ordinal)
     goal = _build_operation_dag(output)
     source_ids = list(goal["source_fields"])
-    # One Macro per distinct evidence source, then a terminal synthesis.
-    # Cross-domain outputs can require three independent source Macros.
-    # Reserve capacity for typed evidence and final synthesis under the
-    # total Macro Task cap.
+    # Scalar measurements of the same candidate population can form one
+    # meaningful acquisition goal. Keep both separate and grouped layouts
+    # in the corpus; never merge the one-to-many observation ledger.
+    paired = (delivery_policy == GROUPED_DELIVERY
+              and {"metric_a", "metric_b"} <= set(source_ids)
+              and set(goal["source_fields"]["metric_a"]) & set(goal["source_fields"]["metric_b"]) == {"entity_final"}
+              and random.Random(int(digest(seed, ordinal, "group-measurements")[:15], 16)).random() < 0.5)
+    source_groups = []
+    for sid in source_ids:
+        if paired and sid == "metric_b":
+            continue
+        source_groups.append(["metric_a", "metric_b"] if paired and sid == "metric_a" else [sid])
+    # Reserve capacity for actual acquisition goals and final synthesis.
     budget = (validate_macro_task_range(macro_task_range if macro_task_range is not None else DEFAULT_MACRO_TASK_RANGE)
               if difficulty is None else (1, MAX_MACRO_TASKS))
     if difficulty is not None and macro_task_range is not None:
         raise ValueError("graded_replay_cannot_override_macro_budget")
-    overhead = len(source_ids)+1 if source_ids else 0
+    overhead = len(source_groups)+1 if source_groups else 0
     min_base, max_base = budget[0] - overhead, budget[1] - overhead
     for attempt in range(140):
         probe = ordinal + 1009*attempt
@@ -350,14 +360,15 @@ def compose_goal_plan(*, seed: int, ordinal: int, difficulty: str | None = None,
         terminal["role"] = "investigation"
         entity_mid = terminal["macro_id"]
         parents = []
-        for sid in source_ids:
+        for group in source_groups:
             mid = "M" + str(len(tasks)+1)
-            fields = goal["source_fields"][sid]
+            fields = {field: typ for sid in group
+                      for field, typ in goal["source_fields"][sid].items()}
             # Browse-only observations are globally visible and do not
             # require a resolved entity. Their entity-to-fact association
             # is made *later*, in synthesis. Keyed sources still need
             # the upstream resolved entity before they may be queried.
-            browse = sid in {"metric_a", "metric_b"}
+            browse = all(sid in {"metric_a", "metric_b"} for sid in group)
             dependencies = [] if browse else [entity_mid]
             tasks.append({
                 "macro_id": mid,
@@ -368,12 +379,14 @@ def compose_goal_plan(*, seed: int, ordinal: int, difficulty: str | None = None,
                     {} if browse else {entity_mid: {"entity_final": "str"}}
                 ),
                 "output_schema": copy.deepcopy(fields),
-                "source_scope": [sid],
+                "source_scope": list(group),
                 "solver_template": "fetch_typed_evidence",
-                "relation_need": "Retrieve typed source fields from " + sid,
+                "relation_need": ("Acquire and align complementary measurement records by entity"
+                                  if len(group) > 1 else "Retrieve typed source fields from " + group[0]),
                 "evidence_plan": {
-                    "description": "Look up the independently maintained " + sid,
-                    "source_observation_targets": {sid: 1},
+                    "description": ("Read both measurement sources and preserve each observation"
+                                    if len(group) > 1 else "Look up the independently maintained " + group[0]),
+                    "source_observation_targets": {sid: 1 for sid in group},
                 },
             })
             parents.append(mid)
@@ -417,7 +430,7 @@ def compose_goal_plan(*, seed: int, ordinal: int, difficulty: str | None = None,
             "dependent typed evidence operation graph"
         ),
     }
-    if delivery_policy == CONTEXTUAL_DELIVERY:
+    if delivery_policy in (CONTEXTUAL_DELIVERY, GROUPED_DELIVERY):
         # Return source-grounded descriptive facts from the SAME acquisition.
         # They do not create additional tasks, query permissions or goal demands.
         plan["delivery_policy"] = delivery_policy
