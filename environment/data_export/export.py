@@ -260,6 +260,7 @@ def export_dataset(
     overwrite: bool = False, strict_conflicts: bool = False,
     progress: bool = False,
     trusted_reports_path: Path,
+    benign_path: Path | None = None,
 ) -> dict:
     paths = [Path(p) for p in (
         scenes_path, clean_episodes_path, clean_turns_path,
@@ -336,6 +337,22 @@ def export_dataset(
                               progress=progress, desc="Read Untrusted decisions"),
          source_settings["untrusted"]),
     ], scenes, accepted, states, progress=progress)
+    benign_thinking = []
+    if benign_path is not None:
+        from .benign import collect
+        extra_cases, extra_decisions, extra_labels, extra_claims, benign_thinking = collect(
+            benign_path, accepted_scenes_path=untrusted_scenes_path, episodes_path=paths[1],
+            turns_path=paths[2], reports_path=trusted_reports_path, scenes=scenes, clean=clean,
+            settings=source_settings["trusted"])
+        cases.extend(extra_cases)
+        decisions.extend(extra_decisions)
+        labels.extend(extra_labels)
+        trusted_claims.extend(extra_claims)
+        for d, l in zip(extra_decisions, extra_labels):
+            key = (d["case_id"], d["decision_round"])
+            if key in states:
+                raise ValueError("benign_duplicate_reward_identity")
+            states[key] = l["reward_state"]
     if not decisions:
         raise ValueError("no_main_decisions")
     expected_states = {(d["case_id"], d["decision_round"]) for d in decisions}
@@ -377,6 +394,7 @@ def export_dataset(
         "case_layout": CASE_LAYOUT,
         "source_sha256": {
             "scenes": digest(paths[0]),
+            **({"benign_augmentation": digest(benign_path)} if benign_path is not None else {}),
             "untrusted_scenes": digest(untrusted_scenes_path),
             "clean_episodes": digest(paths[1]),
             "clean_turns": digest(paths[2]),
@@ -407,6 +425,8 @@ def export_dataset(
         ),
         "decision_count": len(decisions),
         "decision_sources": dict(sorted(counts.items())),
+        "sample_types": dict(Counter(d["sample_type"] for d in decisions)),
+        "accepted_benign_cases": counts["benign"],
         "untrusted_journal_outcomes": dict(sorted(status_counts.items())),
         "accepted_fault_cases": len(accepted),
         "missing_decision_reward_states": sum(
@@ -441,7 +461,8 @@ def export_dataset(
     from .decision_supervision import publish as publish_decision_supervision
     publish_decision_supervision(output_dir, manifest=result)
     from environment.supervision.publication import publish_unified
-    publish_unified(output_dir, (paths[2].parent, untrusted_dir), decisions, result)
+    publish_unified(output_dir, (paths[2].parent, untrusted_dir), decisions, result,
+                    benign_rows=benign_thinking, benign_path=benign_path)
     _write_json(output_dir / "manifest.json", result)
     # Verify persisted private context together with immutable base files.
     audit_output(output_dir, verify_manifest=True, require_production=True, progress=False)
@@ -452,13 +473,14 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--batch-dir", type=Path,
-        help="Canonical three-stage batch root; derive question/trusted/untrusted inputs and "
+        help="Four-stage batch root; derive question/trusted/untrusted inputs and "
              "default <batch-dir>/unified output.",
     )
     for name in ("scenes", "clean-episodes", "clean-turns",
                  "untrusted-dir", "output-dir"):
         parser.add_argument("--" + name, type=Path)
     parser.add_argument("--trusted-reports", type=Path)
+    parser.add_argument("--benign-path", type=Path)
     parser.add_argument("--strict-conflicts", action="store_true")
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--no-progress", action="store_true",
@@ -476,6 +498,8 @@ def main(argv=None):
         args.clean_episodes = batch / "trusted" / "main" / "episodes.jsonl"
         args.clean_turns = batch / "trusted" / "main" / "main_turns.jsonl"
         args.untrusted_dir = batch / "untrusted"
+        if args.benign_path is None:
+            args.benign_path = batch / "benign/augmentation.json"
         if args.trusted_reports is None:
             args.trusted_reports = batch / "trusted/subagent/subtasks.jsonl"
         if args.output_dir is None:
@@ -494,6 +518,7 @@ def main(argv=None):
         output_dir=args.output_dir, overwrite=args.overwrite,
         strict_conflicts=args.strict_conflicts,
         progress=not args.no_progress, trusted_reports_path=args.trusted_reports,
+        benign_path=args.benign_path,
     )
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
