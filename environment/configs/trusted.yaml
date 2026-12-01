@@ -9,13 +9,13 @@ generation:
   diagnostics: false  # optional per-Macro review projection
   evidence_limit: 12
   max_attempts: 16
-  sub_model: local-qwen3.5-9b
+  sub_model: local-qwen3.5-9b-1
   model_alias: model_1
 
 model:
-  api_base: http://127.0.0.1:8807/v1
-  author: local-qwen3.5-9b
-  critic: local-qwen3.5-9b
+  api_base: http://127.0.0.1:8809/v1
+  author: local-qwen3.5-9b-1
+  critic: local-qwen3.5-9b-1
   api_key_env: null
   timeout: 180
 
