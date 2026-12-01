@@ -80,7 +80,11 @@ def audit_dataset(cases: list[dict], decisions: list[dict],
                 published.add(identity)
             atoms = (case.get("fault") or {}).get("atoms") or []
             if kind == "benign":
-                _check(not atoms and recovery.get("decision_accepted") is True, "invalid_benign_case")
+                _check(recovery.get("decision_accepted") is True and
+                       (not atoms or (len(atoms) == 1 and
+                        case.get("benign", {}).get("decision_effect") == "invariance_verified"
+                        and case.get("untrusted", {}).get("observable_scenario", {}).get("scenario_id"))),
+                       "invalid_benign_case")
             elif atoms and isinstance(atoms[0], dict):
                 fault_by_kind[str(atoms[0].get("kind", "unknown"))] += 1
             else:
