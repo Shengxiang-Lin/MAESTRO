@@ -460,6 +460,13 @@ class PublicConflictInspection:
                 "observed_round": self.public_report_rounds.get(task_id),
             }
 
+        from .contextual_issues import contextual_issues, contextual_filter_impact, issue_text
+        for finding in contextual_issues(self.public_reports, self.tasks, task_id):
+            if issue == issue_text(finding) and contextual_filter_impact(self, task_id, finding):
+                return {"basis": "contextual_filter_boundary_conflict",
+                        "subject": finding["subject"], "attribute": finding["field"],
+                        "observed_round": self.public_report_rounds.get(task_id)}
+
         # Scope, handoff and arithmetic checks already reconstruct a
         # public reason. Use that reason rather than the fault's private
         # target to focus the next assignment.
@@ -625,7 +632,7 @@ class PublicConflictInspection:
                     issues[-1]["count_threshold"] = joint["cardinality"]["threshold"]
         # Contextual comparisons are separate from required goal fields,
         # yet remain genuine public issues even when no repair is necessary.
-        from .contextual_issues import contextual_issues, contextual_report_impact, issue_text
+        from .contextual_issues import contextual_issues, contextual_report_impact, contextual_filter_impact, issue_text
         for tid in sorted(self.public_reports):
             if tid not in self.current or tid not in self.tasks:
                 continue
@@ -646,6 +653,8 @@ class PublicConflictInspection:
                     row["joint_relation"] = "catalog_indexed_page_sum"
                 if proof and proof["contextual_issue"] == finding:
                     row["goal_impact"] = proof
+                elif disruptive := contextual_filter_impact(self, tid, finding):
+                    row["goal_disruption"] = disruptive
                 issues.append(row)
         # Nonblocking conflicts remain observable, not silently resolved.
         for event in self.nonblocking_public_conflicts():

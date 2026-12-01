@@ -181,6 +181,16 @@ class GoalGuidedEnumerationTests(unittest.TestCase):
         from environment.untrusted.scenario.candidate_exploration import _field_sampling_hint
         state = FieldOmissionImpactTests().state()
         state.scene["question"] = "Find the event identifier."
+        # The full structural contract requires the frozen source and node schemas.
+        # Missing metadata is explicitly unclassified rather than presumed optional.
+        state.tasks["p"]["source_ids"] = ["src"]
+        state.tasks["p"]["operator_chain"] = [{"id": "p_node", "op": "scan",
+                                              "inputs": [], "source_id": "src"}]
+        state.tasks["p"]["input_schema"] = {}
+        state.scene["problem_spec"] = {"macro_plan": {"source_schemas": {
+            "src": {"event_id": "str", "description": "str"}}}}
+        state.scene["gold_trace"] = [{"node_id": "p_node", "schema": ["event_id", "description"]},
+                                     {"node_id": "selected", "schema": ["event_id"]}]
         def hint(field):
             return _field_sampling_hint(state.scene, state.tasks, "p", "incomplete_retrieval",
                 {"delivery_fault_kind": "field_not_delivered", "missing_fields": [field]})
@@ -188,6 +198,8 @@ class GoalGuidedEnumerationTests(unittest.TestCase):
         self.assertEqual(hint("event_id"), "critical_candidate")
         state.scene["question"] = "Find the event description."
         self.assertEqual(hint("description"), "unknown")
+        state.scene.pop("gold_trace")
+        self.assertEqual(hint("event_id"), "unknown")
         self.assertEqual(_field_sampling_hint(state.scene, state.tasks, "p",
                          "wrong_retrieval", {}), "unknown")
 

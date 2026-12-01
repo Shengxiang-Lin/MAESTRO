@@ -260,6 +260,8 @@ def evidence_assignment(state, task_id: str, *, catalog: dict,
             if verification_focus["basis"] == "intra_result_conflict"
             else "the requested task constraint and returned record"
             if verification_focus["basis"] == "scope_constraint_mismatch"
+            else "the conflicting values and the explicitly assigned eligibility constraint"
+            if verification_focus["basis"] == "contextual_filter_boundary_conflict"
             else "the earlier and newly returned lookup keys"
             if verification_focus["basis"] == "lookup_key_disagreement"
             else "the earlier operands and returned calculation"

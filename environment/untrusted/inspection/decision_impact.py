@@ -84,8 +84,19 @@ def decision_impact(canonical, episode, audit):
         # A failed nonblocking proof is not positive evidence of disruption.
         # Typed supplemental issues need an independently established live
         # goal witness before entering the disruptive bank. For now abstain.
-        if any(i.get("contextual_issue") for i in issues):
-            return unknown
+        contextual = [i for i in issues if i.get("contextual_issue")]
+        if contextual:
+            repairs = {r["task_id"]: r for r in selected if r["kind"] == "repair"}
+            for issue in contextual:
+                proof = issue.get("goal_disruption") or {}
+                repair = repairs.get(issue.get("task_id")) or {}
+                focus = repair.get("verification_focus") or {}
+                if (proof.get("basis") != "public_native_filter_boundary_conflict"
+                        or proof.get("decision_effect") != "verification_required"
+                        or proof.get("contextual_issue") != issue["contextual_issue"]
+                        or repair.get("operation") != "verify_conflicting_evidence"
+                        or focus.get("attribute") != issue["contextual_issue"]["field"]):
+                    return unknown
         return "goal_disrupting"
     if (old.get("action") != "delegate_task"
             or any(row["kind"] == "repair" for row in state["actionable"])

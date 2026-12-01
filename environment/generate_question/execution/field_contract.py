@@ -305,3 +305,32 @@ def output_field_role(scene, task_id, fields):
     if not contract["consumer_contract_known"] or question_mentions_field(scene,fields):
         return "unknown"
     return "optional"
+
+
+def scoped_consumer_requirements(state, task_id):
+    """Production proof consumer contracts include structural source lineage.
+
+    Synthetic standalone inspector fixtures without frozen metadata retain
+    the original inspector behavior. A real frozen scene with an invalid
+    derived contract must abstain; do not fall back to weaker liveness.
+    """
+    if "gold_trace" in state.scene or "problem_spec" in state.scene:
+        contract = macro_field_contract(state.scene, task_id)
+        return contract["consumer_requirements"] if contract else None
+    from environment.untrusted.inspection.goal_assessment import static_consumer_requirements
+    return static_consumer_requirements(state.tasks, task_id, state.required_parent_fields)
+
+
+def output_role_veto(state, task_id, fields):
+    """A negative-only guard for existing public handoff proofs.
+
+    An anomaly in a delivered optional output may be harmless even when its
+    original source value participated in selection (e.g. report-only
+    projection disagreement). Do not relax existing witness checks.
+    """
+    if "gold_trace" not in state.scene and "problem_spec" not in state.scene:
+        return False
+    contract = macro_field_contract(state.scene, task_id)
+    return (not contract or not contract["consumer_contract_known"]
+            or bool(set(fields) & set(contract["handoff_required_fields"]))
+            or question_mentions_field(state.scene, set(fields)))
