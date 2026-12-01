@@ -37,20 +37,20 @@ generation:
   model_alias: model_1
 
 model:
-  author_api_base: http://127.0.0.1:8809/v1
-  author_model: local-qwen3.5-9b-1
+  author_api_base: http://127.0.0.1:8807/v1
+  author_model: local-qwen3.5-9b
   critic_api_base: null
-  critic_model: local-qwen3.5-9b-1
+  critic_model: local-qwen3.5-9b
   temperature: 0.1
   author_max_tokens: 2800
   critic_max_tokens: 1200
   api_key_env: null
 
 subagent_model:
-  author_api_base: http://127.0.0.1:8809/v1
-  author_model: local-qwen3.5-9b-1
+  author_api_base: http://127.0.0.1:8807/v1
+  author_model: local-qwen3.5-9b
   critic_api_base: null
-  critic_model: local-qwen3.5-9b-1
+  critic_model: local-qwen3.5-9b
   temperature: 0.1
   author_max_tokens: 2800
   critic_max_tokens: 1200
