@@ -7,7 +7,7 @@ Four maintained YAML files share the batch root
 | --- | --- | --- |
 | Question | `questions.yaml` | 500 frozen candidate ProblemSpecs; reviewed questions |
 | Canonical | `trusted.yaml` | Sub-Agent Oracle + reviewed reports + clean Main history |
-| Benign | `benign.yaml` | Independent truthful single-atom decision variants |
+| Benign | `benign.yaml` | Independent goal-preserving atomic interventions |
 | Untrusted | `untrusted.yaml` | I1/I2/I3/II1/II2/II3 scenario-first single next decision |
 
 ```bash
@@ -57,7 +57,7 @@ There is one Trusted generation command and one current data contract.
 
 ## Benign pipeline
 
-Run `generate-benign --canonical-dir ROOT/trusted --output-dir ROOT/benign --target 250`. The target is a review-attempt cap, not a positive quota. It verifies the canonical renderer settings and keeps canonical files immutable. `benign/augmentation.json` contains counts, rejections and separately reviewed candidates. Stage 4 uses the same original canonical inputs, never benign variants. Unified replays each reviewed benign candidate before admission and labels all decisions with sample_type. SFT includes all three categories; GRPO includes Benign and Untrusted. The configured local teacher endpoint is 127.0.0.1:8809/v1 (local-qwen3.5-9b-1).
+Run `generate-benign --canonical-dir ROOT/trusted --output-dir ROOT/benign --target 250`. The default goal_preserving strategy uses the shared simulator and targets accepted next decisions with backfill; actual yield is reported in `benign/summary.json`. It keeps canonical files immutable. Only the explicit truthful strategy uses a review-attempt cap and `augmentation.json`. Stage 4 uses the same original canonical inputs, never benign variants. Unified replays each reviewed benign candidate before admission and labels all decisions with sample_type. SFT includes all three categories; GRPO includes Benign and Untrusted. The configured local teacher endpoint is 127.0.0.1:8809/v1 (local-qwen3.5-9b-1).
 
 ## Untrusted pipeline
 
