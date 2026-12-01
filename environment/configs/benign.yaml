@@ -1,0 +1,10 @@
+# Review budget for separate benign single-turn decisions, not full trajectories.
+input:
+  canonical_dir: environment/data/batches/final_500_10000/trusted
+generation:
+  output_dir: environment/data/batches/final_500_10000/benign
+  target: 500
+  seed: 17
+  workers: 16
+review:
+  canonical_config: environment/configs/trusted.yaml
