@@ -448,7 +448,7 @@ class StructuralStage1Tests(unittest.TestCase):
             catalog = {s["source_id"]: s for s in spec["sources"]}
             graph = scene["macro_graph"]["tasks"]
             entity_mid = next(t["task_id"] for t in graph if
-                              t["outputs"]["typed_relation"].get("entity_final") == "str"
+                              "entity_final" in t["outputs"]["typed_relation"]
                               and any(s.startswith("relation_") for s in t["source_ids"]))
             products = {r["task_id"]: r for r in scene["task_feedback"]}
             for sid in ("metric_a", "metric_b"):
