@@ -10,8 +10,8 @@ from environment.tests.question.test_question_generation import fixture
 from environment.trusted.subagent.realize import realize_scene
 from environment.trusted.subagent.visible_evidence import compact_event_clause
 from environment.trusted.main.trajectory_builder import build_episode
-from environment.trusted.atomic_evidence import apply_intervention, event_interventions
-from environment.trusted.augmentation import enumerate_candidates, _received
+from environment.benign.atomic_evidence import apply_intervention, event_interventions
+from environment.benign.generate import enumerate_candidates, _received
 from environment.untrusted.reporting.surface import render_records
 from environment.untrusted.inspection.visible_claim_extraction import extract_visible_claims
 from environment.untrusted.rewards.decision_reward_state import capture_decision_state
