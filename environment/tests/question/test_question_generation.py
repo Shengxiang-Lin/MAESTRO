@@ -89,9 +89,9 @@ class Stage1GeneratorTests(unittest.TestCase):
         self.assertEqual(args.macro_task_range, (5, 12))
         self.assertFalse(hasattr(args, "difficulty_mix"))
         self.assertIsNotNone(args.knowledge_yago)
-        self.assertEqual(args.question_model, "local-qwen3.5-9b")
-        self.assertEqual(args.question_critic_model, "local-qwen3.5-9b")
-        self.assertEqual(args.question_api_base, "http://127.0.0.1:8807/v1")
+        self.assertEqual(args.question_model, "local-qwen3.5-9b-1")
+        self.assertEqual(args.question_critic_model, "local-qwen3.5-9b-1")
+        self.assertEqual(args.question_api_base, "http://127.0.0.1:8809/v1")
         # A null Critic endpoint inherits the Author API base in the
         # client factory; args_from_config preserves the explicit null.
         self.assertIsNone(args.question_critic_api_base)
