@@ -359,6 +359,8 @@ def select_single_turn_candidates(
             "evidence_relation": relation,
             "coordination_pattern": pattern,
             "decision_action": action.get("action"),
+            "decision_effect": ("invariance_allowed" if snapshot.get("scorable")
+                                and snapshot.get("goal_impact") else "unclassified"),
             "dispatch_operations": list(operations),
             "parallel_task_count": dispatch_size,
             "max_legal_parallelism": legal_width,
@@ -392,7 +394,7 @@ def select_single_turn_candidates(
             pools[(
                 row["realized_scenario"], row["question_id"],
                 row["feedback_round"], describe(kind)["operation"], relation,
-                pattern, operations, focus,
+                pattern, operations, focus, row["decision_effect"],
             )].append(row)
 
     for pool in pools.values():
@@ -429,7 +431,7 @@ def select_single_turn_candidates(
             by_pattern = defaultdict(deque)
             for key in sorted(items, key=lambda k: sha256(
                     f"{seed}:{k}".encode("utf-8")).hexdigest()):
-                by_pattern[key[5]].append(key)
+                by_pattern[(key[5], key[-1])].append(key)
             ordered = deque()
             while by_pattern:
                 for pattern in sorted(by_pattern):
@@ -523,6 +525,8 @@ def select_single_turn_candidates(
             row["coordination_pattern"] for row in selected)),
         "available_action_types": dict(Counter(row["decision_action"] for row in available)),
         "selected_action_types": dict(Counter(row["decision_action"] for row in selected)),
+        "available_decision_effects": dict(Counter(row["decision_effect"] for row in available)),
+        "selected_decision_effects": dict(Counter(row["decision_effect"] for row in selected)),
         "selected_behavior_distribution": dict(Counter(
             row["category"] for row in selected)),
         "selected_by_fault_kind": dict(Counter(
