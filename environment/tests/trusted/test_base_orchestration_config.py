@@ -28,7 +28,7 @@ class TrajectoryConfigurationTests(TestCase):
         self.assertEqual(DEFAULT_CONFIG.name, "trusted.yaml")
         self.assertTrue(DEFAULT_CONFIG.is_file())
 
-    def test_config_paths_and_three_stages(self):
+    def test_config_paths_and_four_stages(self):
         cfg = load_config()
         self.assertTrue(cfg["scenes_path"].is_absolute())
         self.assertTrue(cfg["output_dir"].is_absolute())
@@ -41,13 +41,16 @@ class TrajectoryConfigurationTests(TestCase):
         self.assertEqual(cfg["author_model"], "local-qwen3.5-9b")
         from environment.config import DEFAULT_CONFIG as QUESTIONS
         from environment.untrusted.config import DEFAULT_CONFIG as UNTRUSTED
+        from environment.benign.config import DEFAULT_CONFIG as BENIGN, load_config as load_benign_config
+        self.assertEqual(BENIGN.name, "benign.yaml")
+        self.assertEqual(load_benign_config()["workers"], 16)
         self.assertEqual(QUESTIONS.name, "questions.yaml")
         self.assertEqual(UNTRUSTED.name, "untrusted.yaml")
-        self.assertEqual({QUESTIONS.parent, UNTRUSTED.parent,
+        self.assertEqual({QUESTIONS.parent, UNTRUSTED.parent, BENIGN.parent,
                           DEFAULT_CONFIG.parent}, {DEFAULT_CONFIG.parent})
         self.assertEqual(set(parser()._subparsers._group_actions[0].choices), {
             "generate-questions", "quality", "generate-trusted",
-            "generate-untrusted-turns",
+            "generate-benign", "generate-untrusted-turns",
         })
 
     def test_runner_uses_single_yaml_values(self):
