@@ -130,7 +130,7 @@ def rewrite(s,p):
     return s
 changed=0
 for p in paths:
-    if not p or p.startswith("environment/data/") or p in {"environment/_semantic_layout_migration.py",".github/workflows/semantic-layout-migration.yml"}:
+    if not p or p.startswith(".github/") or p.startswith("environment/data/") or p in {"environment/_semantic_layout_migration.py",".github/workflows/semantic-layout-migration.yml"}:
         continue
     old=root/p
     if old.suffix not in {".py",".md",".sh",".yaml",".yml",".toml",".txt"}:
