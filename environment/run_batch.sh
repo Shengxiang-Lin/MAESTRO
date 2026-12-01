@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Run a fresh real-model Environment batch, including its final acceptance gate.
 set -Eeuo pipefail
-if [[ $# != 3 ]]; then
-  echo "Usage: bash environment/run_batch.sh BATCH_ROOT QUESTION_CANDIDATES TARGET_DECISIONS" >&2
+if [[ $# != 4 ]]; then
+  echo "Usage: bash environment/run_batch.sh BATCH_ROOT QUESTION_CANDIDATES BENIGN_REVIEW_BUDGET UNTRUSTED_TARGET" >&2
   exit 2
 fi
 BATCH="$1"
 QUESTIONS="$2"
-TARGET="$3"
-if [[ -z "$BATCH" || ! "$QUESTIONS" =~ ^[1-9][0-9]*$ || ! "$TARGET" =~ ^[1-9][0-9]*$ ]]; then
+BENIGN="$3"
+TARGET="$4"
+if [[ -z "$BATCH" || ! "$QUESTIONS" =~ ^[1-9][0-9]*$ || ! "$BENIGN" =~ ^[1-9][0-9]*$ || ! "$TARGET" =~ ^[1-9][0-9]*$ ]]; then
   echo "A nonempty batch path and positive integer budgets are required." >&2
   exit 2
 fi
@@ -20,12 +21,14 @@ if [[ -e "$BATCH" || -L "$BATCH" ]]; then
 fi
 mkdir -p "$(dirname "$BATCH")"
 mkdir "$BATCH"
-printf '[Environment] Batch=%s | Question candidates=%s | Untrusted target=%s\n' "$BATCH" "$QUESTIONS" "$TARGET"
+printf '[Environment] Batch=%s | Question candidates=%s | Benign review budget=%s | Untrusted target=%s\n' "$BATCH" "$QUESTIONS" "$BENIGN" "$TARGET"
 python -m environment generate-questions \
   --target "$QUESTIONS" --output-dir "$BATCH/question"
 python -m environment generate-trusted \
   --scenes "$BATCH/question/questions/scenes.jsonl" \
   --max-scenes "$QUESTIONS" --output-dir "$BATCH/trusted"
+python -m environment generate-benign \
+  --canonical-dir "$BATCH/trusted" --target "$BENIGN" --output-dir "$BATCH/benign"
 python -m environment generate-untrusted-turns \
   --scenes "$BATCH/trusted/main/accepted_scenes.jsonl" \
   --reports "$BATCH/trusted/subagent/subtasks.jsonl" \
