@@ -160,3 +160,51 @@ def dependency_impact_lines(selected, reports, anchored, state, public):
             if _safe(line, public):
                 result.append(line)
     return result[:4]
+
+
+def nonblocking_omission_lines(state, reports, selected, tasks, public):
+    """Render only a replay-verified omission independently anchored in history.
+
+    A private impact proof validates the relationship; it cannot invent a
+    report or a field. Explain a selected consumer, not a hidden future DAG.
+    """
+    from environment.untrusted.reporting.surface import (
+        COMPLETE_ROW_PARTIAL_FIELDS, delivered_records,
+    )
+    lines = []
+    for proof in state.get("goal_impact", []):
+        if (proof.get("basis") != "public_complete_rows_unused_fields"
+                or proof.get("decision_effect") != "invariance_allowed"):
+            continue
+        missing = set(proof.get("missing_fields", []))
+        available = set(proof.get("available_fields", []))
+        if not missing or not available or missing & available:
+            continue
+        matches = []
+        for report in reports:
+            if (report["status"] not in {"done", "partial"}
+                    or COMPLETE_ROW_PARTIAL_FIELDS not in report["summary"]):
+                continue
+            rows = delivered_records(report["result"])
+            if rows and all(set(r["values"]) == missing | available
+                            and all(r["values"][f] is None for f in missing)
+                            and all(r["values"][f] is not None for f in available)
+                            for r in rows):
+                matches.append(report)
+        if len(matches) != 1:
+            continue
+        consumers = {c["task_id"]: set(c["required_fields"])
+                     for c in proof.get("direct_consumers", [])}
+        for index, (opt, assignment) in enumerate(zip(selected, tasks), 1):
+            fields = consumers.get(opt["task_id"])
+            if (opt["operation"] in REPAIR or not fields or not fields <= available
+                    or not all(mentions_field(assignment["task_instruction"] + " " +
+                                              assignment["context"], f) for f in fields)):
+                continue
+            line = (f"- {_report_name(matches[0])} returned all matching records; "
+                    + ", ".join(sorted(missing)) + " remain missing. Dispatch "
+                    + str(index) + " needs " + ", ".join(sorted(fields))
+                    + ", which are available; this omission does not block that dispatch.")
+            if _safe(line, public) and line not in lines:
+                lines.append(line)
+    return lines

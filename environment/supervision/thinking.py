@@ -23,6 +23,7 @@ from .thinking_witnesses import (
     historical_witnesses, direct_result_evidence,
 )
 from .thinking_progress import output_goal_lines, progress_lines, dependency_impact_lines
+from .thinking_progress import nonblocking_omission_lines
 
 
 def construct(row, label, snapshot, *, scene=None):
@@ -114,7 +115,7 @@ def construct(row, label, snapshot, *, scene=None):
         [task["context"] for task in tasks])
     goals = output_goal_lines(question, scene, selected, not selected, public)
 
-    # Three compact sections. Preserve reviewed rationale exactly once
+    # Render only populated sections. Preserve reviewed rationale exactly once
     # within Thinking for complex semantics we cannot deterministically replay.
     # The native Action remains unchanged, including its own rationale.
     lines = ["Evidence reasoning:"]
@@ -130,6 +131,7 @@ def construct(row, label, snapshot, *, scene=None):
         lines.extend(historical_links)
     if len(lines) == 1:
         lines.append("- Assess the previously returned evidence using the rationale below.")
+    progress_start = len(lines)
     lines.extend(["Task progress:", *goals])
     # Keep only specific input dependencies/status problems from the old
     # report status projection. Do not repeat generic ready/remaining prose.
@@ -139,6 +141,8 @@ def construct(row, label, snapshot, *, scene=None):
     lines.extend(concrete_progress[:5])
     impacts = dependency_impact_lines(selected, reports, anchored, state, public)
     lines.extend(impacts)
+    nonblocking = nonblocking_omission_lines(state, reports, selected, tasks, public)
+    lines.extend(nonblocking)
     if selected:
         ready = [", ".join(o["target_fields"]) for o in selected if o["operation"] not in REPAIR]
         repair = [", ".join(o["target_fields"]) for o in selected if o["operation"] in REPAIR]
@@ -148,6 +152,10 @@ def construct(row, label, snapshot, *, scene=None):
             lines.append("- Needs verification or repair: " + "; ".join(repair) + ".")
     else:
         lines.append("- Final synthesis supported by the current decision; no further dispatch.")
+    # Initial planning does not need a separate progress recap if the
+    # only content is the ready list. Preserve all explicit constraints.
+    if rnd == 1 and not goals and not concrete_progress and not impacts and not nonblocking:
+        del lines[progress_start:progress_start + 1]
     lines.extend(["Orchestration plan:", "- " + action["reasoning"].strip()])
     repair_needs = []
     if selected:
@@ -179,7 +187,18 @@ def construct(row, label, snapshot, *, scene=None):
             lines.append("- Defer work that requires the unresolved findings until usable evidence returns.")
     else:
         lines.append("- Complete with the requested output format.")
-    thinking = "\n".join(lines)
+    # Stable exact deduplication: no paraphrasing, value edits or
+    # semantic similarity heuristics. Keep the reviewed rationale intact.
+    rationale = "- " + action["reasoning"].strip()
+    seen = set()
+    rendered = []
+    for line in lines:
+        if line == rationale and line in seen:
+            continue
+        if line not in seen:
+            rendered.append(line)
+            seen.add(line)
+    thinking = "\n".join(rendered)
     if not _safe(thinking, public):
         return rejected("unsafe_structured_analysis")
     return {**base, "status": "constructed", "thinking": thinking,
@@ -193,6 +212,8 @@ def construct(row, label, snapshot, *, scene=None):
                 "emitted_joint_repair_witnesses": len(repair_joints),
                 "task_requirements": bool(goals), "progress_statements": len(concrete_progress) + len(impacts) + 1,
                 "dependency_impact_statements": len(impacts),
+                "nonblocking_omission_statements": len(nonblocking),
+                "duplicate_lines_removed": len(lines) - len(rendered),
                 "emitted_direct_results": len(direct),
                 "emitted_literal_results": sum(kind == "literal_result" for _, kind in direct),
                 "emitted_historical_links": len(historical_links),
