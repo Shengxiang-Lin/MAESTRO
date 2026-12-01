@@ -29,7 +29,7 @@ from .orchestration.reasoning_fidelity import (
 )
 from .recovery_continuation import execute_received_batch, alternative_recheck_batches
 from .reporting.author import naturalize_report
-from .reporting.surface import sanitize_public_report
+from .reporting.surface import sanitize_public_report, delivered_records
 from .runtime.evidence_planning import plan_evidence_batch
 from .runtime.faults import relation_rows
 from .trajectory_builder import (
@@ -55,9 +55,11 @@ def _reviewed_report(task, attempt, *, instruction, model_alias, author, critic,
             raise ValueError("continuation_missing_feedback_drift")
     else:
         finish = report.get("finish_result") or {}
-        expected = [row["values"] for row in relation_rows(attempt.product)]
+        expected = relation_rows(attempt.product)
         if (finish.get("status") != attempt.status
-                or public_rows(report, task["outputs"]["typed_relation"]) != expected):
+                or delivered_records(finish.get("result") or "") != expected
+                or public_rows(report, task["outputs"]["typed_relation"])
+                   != [row["values"] for row in expected]):
             raise ValueError("continuation_feedback_value_drift")
     return report, status
 
@@ -101,6 +103,8 @@ def review_recovery_continuation(scene, episode, audit, *, parent_case_id,
         _, assignments = plan_evidence_batch(
             state, chosen, round_number=rnd, repairs=chosen,
             catalog=source_catalog(scene), model_alias=settings["model_alias"])
+        for item in assignments:
+            item.pop("grouped_request_ids")
         executed_action = proposed_template_action(assignments)
         branch = "alternate_recheck_" + str(alternate_index + 1)
         alternative_binding = bind_tasks(executed_action["params"]["tasks"], snapshot)
@@ -149,6 +153,8 @@ def review_recovery_continuation(scene, episode, audit, *, parent_case_id,
         requests, assignments = plan_evidence_batch(
             received, batch, round_number=rnd + 1, repairs=contract["remaining_repairs"],
             catalog=source_catalog(scene), model_alias=settings["model_alias"])
+        for item in assignments:
+            item.pop("grouped_request_ids")
         if proposed_template_action(assignments)["params"] != contract["action"]["params"]:
             return reject("continuation_dispatch_rebuild_drift", report_reviews=reviews)
         goals = [{k: req.get(k) for k in ("operation", "target_fields", "verification_focus",
