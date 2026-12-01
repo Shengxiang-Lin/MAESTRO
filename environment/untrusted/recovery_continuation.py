@@ -44,7 +44,7 @@ def alternative_recheck_batches(state, snapshot, chosen):
     return []
 
 
-def _next_contract(state, *, rnd, max_parallel_tasks, max_retries, model_alias):
+def _next_contract(state, *, rnd, max_parallel_tasks, max_retries, model_alias, max_cost):
     """Derive the next admissible contract only AFTER the returned batch."""
     scheduling = state.scheduling_state()
     goal = terminal_derivation(state, scheduling)
@@ -87,6 +87,9 @@ def _next_contract(state, *, rnd, max_parallel_tasks, max_retries, model_alias):
         state, repairs=eligible_repairs, ready=ready, round_number=rnd,
         max_parallel_tasks=max_parallel_tasks, catalog=catalog, model_alias=model_alias,
     )
+    if batch and state.total_cost + sum(1 + 2 * len(state.tasks[t]["source_ids"]) for t in batch) > max_cost:
+        return {"status": "next_execution_budget_exhausted", "action": None,
+                "remaining_repairs": sorted(scheduling["repair"])}
     for item in assignments:
         item.pop("grouped_request_ids")
     return {
@@ -99,9 +102,11 @@ def _next_contract(state, *, rnd, max_parallel_tasks, max_retries, model_alias):
     }
 
 
-def _execute_branch(received, snapshot, batch, assignments, *, rnd, settings,
+def _execute_branch(received, batch, assignments, *, rnd, settings,
                     max_cost, repeat_missing=None):
     state = deepcopy(received)
+    if not batch or len(batch) != len(assignments) or len(set(batch)) != len(batch):
+        raise ValueError("invalid_continuation_batch")
     if not batch_has_independent_dependencies(state, batch):
         raise ValueError("continuation_batch_dependency_violation")
     if len(batch) > settings["max_parallel_tasks"]:
@@ -126,7 +131,7 @@ def _execute_branch(received, snapshot, batch, assignments, *, rnd, settings,
         report["subtask_index"] = index
         state.set_public_report(tid, report, round_number=rnd)
         returned.append(report)
-    next_contract = _next_contract(state, rnd=rnd + 1, **settings)
+    next_contract = _next_contract(state, rnd=rnd + 1, max_cost=max_cost, **settings)
     return {
         "status": "executed",
         "task_ids": list(batch),
@@ -168,11 +173,11 @@ def simulate_recovery_continuation(scene, episode, audit, *, max_rounds=16, max_
         return {**base, "status": "not_recovery"}
     result = {**base, "status": "simulated"}
     result["branches"]["reference"] = _execute_branch(
-        state, snapshot, chosen, assignments, rnd=rnd, settings=settings, max_cost=max_cost)
+        state, chosen, assignments, rnd=rnd, settings=settings, max_cost=max_cost)
     if include_failed_retry:
         # Pick the first *publicly selected* repair, not the hidden fault.
         result["branches"]["missing_retry"] = _execute_branch(
-            state, snapshot, chosen, assignments, rnd=rnd, settings=settings, max_cost=max_cost,
+            state, chosen, assignments, rnd=rnd, settings=settings, max_cost=max_cost,
             repeat_missing=repairs[0])
     if include_alternatives:
         for i, batch in enumerate(alternative_recheck_batches(state, snapshot, chosen), 1):
@@ -182,6 +187,6 @@ def simulate_recovery_continuation(scene, episode, audit, *, max_rounds=16, max_
             for item in alternative:
                 item.pop("grouped_request_ids")
             result["branches"][f"alternate_recheck_{i}"] = _execute_branch(
-                state, snapshot, batch, alternative, rnd=rnd, settings=settings,
+                state, batch, alternative, rnd=rnd, settings=settings,
                 max_cost=max_cost)
     return result
