@@ -469,7 +469,7 @@ class StructuralStage1Tests(unittest.TestCase):
             tampered = deepcopy(spec)
             tampered["macro_plan"]["measurement_access"]["metric_a"] = (
                 "browse" if pattern[0] == "keyed_lookup" else "keyed_lookup")
-            self.assertIn("task_plan_measurement_access_not_frozen", validate_spec(tampered))
+            self.assertIn("task_plan_frozen_hash_mismatch", validate_spec(tampered))
             observed[pattern] = scene
             if set(observed) == layouts:
                 break
