@@ -101,6 +101,22 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
         self.assertTrue(all(not entry["round_sample_id"].startswith("clean:")
                             for entry in private))
 
+    def test_reviewed_benign_uses_same_scene_split_and_reward_contract(self):
+        row = decision("scene_A", 2)
+        row.update(source="benign", case_id="benign:abc", decision_id="benign:abc:round:02",
+                   prompt=[{"role": "user", "content": "Benign visible evidence"}])
+        label = teacher(self.fault)
+        label.update(decision_id=row["decision_id"], case_id=row["case_id"],
+                     reference_action=row["reference_action"])
+        rows, private, quality = convert([self.fault, row],
+            {self.fault["decision_id"]: teacher(self.fault), row["decision_id"]: label}, self.splits)
+        self.assertEqual(quality["selected_by_source"], {"benign": 1, "untrusted": 1})
+        self.assertEqual(len(rows["train"]), 2)
+        self.assertEqual(rows["train"][1]["data_source"], "maestro_benign")
+        self.assertEqual(rows["train"][1]["extra_info"]["sample_type"], "benign")
+        self.assertEqual(private[1]["round_sample_id"], "benign:abc")
+        self.assertEqual(rows["train"][1]["prompt"], row["prompt"])
+
     def test_legacy_reward_modes_are_retired(self):
         for mode in ("da", "hybrid", "deterministic", "judge_only"):
             with self.assertRaises(ValueError):
