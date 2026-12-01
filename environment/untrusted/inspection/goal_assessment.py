@@ -229,7 +229,6 @@ def ancillary_conflict_impact(state, task_id):
     from .claim_comparison import public_report_conflicts
     from ..reporting.surface import delivered_records
     from ..reporting.work_evidence import visible_work_discrepancy
-    import re
 
     task = state.tasks[task_id]
     report = state.public_reports.get(task_id) or {}
@@ -254,24 +253,9 @@ def ancillary_conflict_impact(state, task_id):
             or any(set(r["values"]) != fields or any(v is None for v in r["values"].values())
                    for r in rows)):
         return None
-    # The question must not request or use the disputed display value.
-    question = str(state.scene.get("question") or "")
-    if not question:
-        return None
-    if any(re.search(r"(?<!\w)" + re.escape(x) + r"(?!\w)", question, re.I)
-           for x in (field.replace("_", " "), field, conflict["result_value"],
-                     conflict["summary_value"]) if x):
-        return None
-    if re.search(r"\b(name|title|description|corroborat\w*|independent|verify|verification)\b",
-                 question, re.I):
-        return None
-    # The field must not serve as a predicate/key within the originating
-    # macro. Retain the ordinary planner for any unsupported calculation.
-    if any(step.get("op") not in _FIELD_SAFE_OPS | {"scan", "attach_evidence"}
-           or step.get("rename_fields")
-           or field in {step.get(k) for k in ("field", "left_field", "right_field",
-                                             "input_key_field", "key_field")}
-           for step in task.get("operator_chain", [])):
+    consumers = unused_display_field(state, task_id, field,
+                                     (conflict["result_value"], conflict["summary_value"]))
+    if consumers is None:
         return None
     if (state._visible_done_field_gap(task_id) or state._visible_scope_issue(task_id)
             or state._visible_filter_issue(task_id) or state._visible_lookup_issue(task_id)
@@ -279,6 +263,53 @@ def ancillary_conflict_impact(state, task_id):
             or state._visible_arithmetic_issue(task_id)
             or visible_work_discrepancy(" ".join(str(x or "") for x in
                 (finish.get("summary"), report.get("trace_summary"))))):
+        return None
+    return {"task_id": task_id, "basis": "public_unused_display_claim_conflict",
+            "disputed_field": field, "direct_consumers": consumers,
+            "impact_level": "none", "decision_effect": "invariance_allowed"}
+
+
+def unused_display_field(state, task_id, field, values):
+    """Shared conservative field-liveness proof for localized display claims.
+
+    Complete typed delivery and explicit consumer contracts are required.
+    Unknown operators, goal references, and selection/join keys veto the
+    proof. No Gold or hidden truth is read.
+    """
+    import re
+    from ..reporting.surface import delivered_records
+
+    if field not in {"project_name", "description"}:
+        return None
+    task = state.tasks.get(task_id)
+    current = state.current.get(task_id)
+    report = state.public_reports.get(task_id) or {}
+    finish = report.get("finish_result") or {}
+    if (not task or task_id == state.scene["macro_graph"]["terminal_task_id"]
+            or getattr(current, "status", None) != "done"
+            or finish.get("status") != "done"):
+        return None
+    fields = set(task["outputs"]["typed_relation"])
+    rows = delivered_records(finish.get("result") or "")
+    if (field not in fields or not rows
+            or any(set(r["values"]) != fields or any(v is None for v in r["values"].values())
+                   for r in rows)):
+        return None
+    question = str(state.scene.get("question") or "")
+    if not question or re.search(
+            r"\b(name|title|description|corroborat\w*|independent|verify|verification)\b",
+            question, re.I):
+        return None
+    if any(re.search(r"(?<!\w)" + re.escape(str(x)) + r"(?!\w)", question, re.I)
+           for x in (field.replace("_", " "), field, *values) if x):
+        return None
+    def safe(step):
+        return (step.get("op") in _FIELD_SAFE_OPS | {"scan", "attach_evidence"}
+                and not step.get("rename_fields")
+                and field not in {step.get(k) for k in
+                    ("field", "left_field", "right_field", "input_key_field",
+                     "key_field", "left_on", "right_on")})
+    if any(not safe(step) for step in task.get("operator_chain", [])):
         return None
     consumers = []
     for child_id, child in state.tasks.items():
@@ -290,21 +321,41 @@ def ancillary_conflict_impact(state, task_id):
         if not isinstance(schema, list) or not set(schema) <= fields or not chain:
             return None
         needed = (state.required_parent_fields(child, task_id)
-                  if all(step["op"] in _FIELD_SAFE_OPS and not step.get("rename_fields")
-                         for step in chain) else set(schema))
+                  if all(safe(step) and step["op"] in _FIELD_SAFE_OPS for step in chain)
+                  else set(schema))
         if field in needed or not needed <= fields:
             return None
         consumers.append({"task_id": child_id, "required_fields": sorted(needed)})
-    if not consumers:
+    return consumers or None
+
+
+def cross_report_impact(state, task_ids, claim, values):
+    """Prove a localized II1 disagreement irrelevant on BOTH endpoints."""
+    if (len(task_ids) != 2 or len(set(task_ids)) != 2
+            or len(values) != 2 or any(not isinstance(v, str) or not v for v in values)
+            or values[0] == values[1]
+            or not claim.get("subject") or not claim.get("valid_scope")
+            or claim["valid_scope"].startswith("local_record:")
+            or claim["valid_scope"] == "event_eligibility"):
         return None
-    return {"task_id": task_id, "basis": "public_unused_display_claim_conflict",
-            "disputed_field": field, "direct_consumers": consumers,
-            "impact_level": "none", "decision_effect": "invariance_allowed"}
+    field = claim.get("attribute")
+    endpoints = []
+    for tid in task_ids:
+        consumers = unused_display_field(state, tid, field, values)
+        if consumers is None or state.visible_discrepancy(tid):
+            return None
+        endpoints.append({"task_id": tid, "direct_consumers": consumers})
+    return {"basis": "public_unused_cross_report_claim_conflict",
+            "claim": dict(claim), "observed_values": list(values),
+            "endpoints": endpoints, "impact_level": "none",
+            "decision_effect": "invariance_allowed"}
 
 
 def nonblocking_impacts(state, repairs):
     if repairs or not hasattr(state, "public_reports"):
         return []
-    return omission_impacts(state, repairs) + [
+    local = omission_impacts(state, repairs) + [
         proof for tid in sorted(state.public_reports)
         if (proof := ancillary_conflict_impact(state, tid)) is not None]
+    cross = getattr(state, "nonblocking_public_conflicts", lambda: [])()
+    return local + [event["goal_impact"] for event in cross]
