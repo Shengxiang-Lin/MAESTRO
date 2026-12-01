@@ -235,6 +235,11 @@ def author_critic_report(
                 compact = teacher_record.get("compact_event_claim")
                 if compact:
                     witnessed = (witnessed + " " + compact_event_clause(compact)).strip()
+                from .auxiliary_evidence import render_context_claim
+                context_claims = teacher_record.get("record_context_claims", [])
+                if context_claims:
+                    witnessed = " ".join(filter(None, [witnessed, *(
+                        render_context_claim(claim) for claim in context_claims)]))
                 # For independently corroborated reference Macros the
                 # route -> entity mapping must be independently observable
                 # by Main. Free-form LLM answers can preserve every literal
@@ -268,6 +273,7 @@ def author_critic_report(
                         else "natural_answer"
                     ),
                     "oracle_result_immutable": True,
+                    **({"context_claims_published": len(context_claims)} if context_claims else {}),
                     "ignored_model_result": ignored_model_result,
                     "verified_structured_answer_rendered": structured_answer_coerced,
                     "attempts": revision + 1,

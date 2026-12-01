@@ -353,8 +353,12 @@ def realize_scene(scene: dict, *, evidence_limit: int = 12,
                 + f"The resulting workproduct has {result['result_rows']} row(s), "
                 + f"supported by {len(refs)} source fact reference(s)."
             )
+            from .auxiliary_evidence import analyze_record_context
+            context = analyze_record_context(scene, macro, answer_with_provenance, evidence_steps, facts)
             records.append({
                 "scene_task_id": scene["task_id"],
+                **({"record_context_claims": context["public_context_claims"]}
+                   if context["public_context_claims"] else {}),
                 **({"evidence_trust_version":
                     scene["problem_spec"]["evidence_trust_version"]}
                    if scene["problem_spec"].get("evidence_trust_version") else {}),
