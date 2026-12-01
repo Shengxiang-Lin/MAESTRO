@@ -369,7 +369,7 @@ class Stage2CanonicalPreparationTests(unittest.TestCase):
             bad_rows[0]["data_source"] = "maestro_trusted"
             bad_path = output / "mixed.parquet"
             pq.write_table(pa.Table.from_pylist(bad_rows), bad_path)
-            with self.assertRaisesRegex(ValueError, "Untrusted decisions only"):
+            with self.assertRaisesRegex(ValueError, "Untrusted decisions or verified Benign decisions"):
                 load_dataset_rows(bad_path)
             prepared_world = output / "private/scenes.jsonl"
             original_world = prepared_world.read_bytes()
