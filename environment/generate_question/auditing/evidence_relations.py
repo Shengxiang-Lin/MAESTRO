@@ -176,6 +176,87 @@ def _compact_relations(scene):
     return counts, list(pairs.values())
 
 
+def audit_delivered_relation_chains(scene):
+    """Check retained objects against the actual direct cited source records.
+
+    A chain edge is not a corroboration vote. It connects two different
+    semantic facts through the object/subject handoff. The private audit
+    verifies execution provenance; it does not synthesize Main-visible claims.
+    """
+    from environment.generate_question.planning.goal_plan import (
+        RELATIONAL_DELIVERY, contextual_output_fields,
+    )
+    plan = scene["problem_spec"]["macro_plan"]
+    if plan.get("delivery_policy") != RELATIONAL_DELIVERY:
+        return None
+    feedback = {row["task_id"]: row for row in scene["task_feedback"]}
+    sources = scene["world"]["sources"]
+    graph = {task["task_id"]: task for task in scene["macro_graph"]["tasks"]}
+    checked_macros = checked_rows = checked_links = 0
+    problems = []
+    for task in plan["macro_tasks"]:
+        mid = task["macro_id"]
+        if task["operation"] != "follow_yago":
+            continue
+        retained = contextual_output_fields(
+            task, RELATIONAL_DELIVERY, terminal=mid == plan["terminal_macro_id"])
+        if not retained:
+            continue
+        tid = "work_" + mid
+        checked_macros += 1
+        scope = task["source_scope"]
+        compiled = graph[tid]
+        rows = feedback[tid]["workproduct"]
+        if (compiled["source_ids"] != scope
+                or not set(retained) <= set(compiled["outputs"]["typed_relation"])
+                or not rows):
+            problems.append({"task_id": tid, "reason": "relation_delivery_contract"})
+            continue
+        last_field = next(f for f in task["output_schema"] if f not in retained)
+        # Index each direct observation by reference; inherited provenance
+        # from upstream tasks is not another witness for this chain.
+        direct = {
+            sid: {ref: obs for obs in sources[sid]["observations"]
+                  for ref in obs["fact_refs"]}
+            for sid in scope
+        }
+        for row in rows:
+            checked_rows += 1
+            refs = set(row["source_fact_refs"])
+            values = row["values"]
+            previous_object = None
+            ok = True
+            for i, sid in enumerate(scope):
+                matches = refs & direct[sid].keys()
+                if len(matches) != 1:
+                    ok = False
+                    break
+                fact = direct[sid][next(iter(matches))].get("knowledge_fact")
+                field = (last_field if i == len(scope) - 1
+                         else "entity_" + sid.rsplit("_", 1)[-1])
+                if (not isinstance(fact, dict)
+                        or not isinstance(fact.get("subject"), str)
+                        or not isinstance(fact.get("object"), str)
+                        or not isinstance(fact.get("predicate"), str)
+                        or values.get(field) != fact["object"]
+                        or (previous_object is not None
+                            and fact["subject"] != previous_object)):
+                    ok = False
+                    break
+                if previous_object is not None:
+                    checked_links += 1
+                previous_object = fact["object"]
+            if not ok:
+                problems.append({"task_id": tid, "reason": "unproved_relation_chain"})
+    return {
+        "passed": not problems,
+        "retained_relation_macros": checked_macros,
+        "checked_rows": checked_rows,
+        "verified_dependency_links": checked_links,
+        "issues": problems,
+    }
+
+
 def audit_realized_relations(scene):
     """Audit executed clean claim overlap, not shared DAG edges or field names."""
     tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
@@ -253,9 +334,14 @@ def audit_realized_relations(scene):
                  "direct_claim_counts": counts}
     joint = plan.get("relation_profile") == JOINT_CANDIDATES
     joint_passed = audit_evidence_relations(scene)["passed"] if joint else None
+    chains = audit_delivered_relation_chains(scene)
+    if chains is not None:
+        extra["relation_chain_delivery"] = chains
     return {
         **extra,
-        "passed": overlap_passed and joint_passed is not False and not any(r["independent_contradictions"] for r in comparable),
+        "passed": (overlap_passed and joint_passed is not False
+                   and not any(r["independent_contradictions"] for r in comparable)
+                   and (chains is None or chains["passed"])),
         "validation_scope": "private_executed_clean_relations_not_public_witness",
         "claim_overlap_requested": requested_overlap,
         "claim_overlap_pairs": comparable,
