@@ -372,7 +372,7 @@ def verify_workproduct_audit(train_parquet: Path) -> dict:
     audit = summary.get("workproduct_audit")
     from environment.data_export.evidence_context import FILES
     if (not isinstance(audit, dict) or set(audit.get("source_file_sha256", {})) != set(FILES)
-            or audit.get("counts", {}).get("selected_attempts") != sum(summary["counts"].values())):
+            or (audit.get("counts", {}).get("selected_attempts", 0) + audit.get("counts", {}).get("benign_decisions", 0)) != sum(summary["counts"].values())):
         raise ValueError("Missing new WorkProduct audit; rebuild Stage2 data from Unified")
     return audit
 
