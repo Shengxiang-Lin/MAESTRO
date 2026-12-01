@@ -12,7 +12,7 @@ from copy import deepcopy
 from .perturbation import describe as describe_perturbation
 
 from environment.trusted.main.action_author import (
-    _assignment, action_issues, author_delegate_action,
+    _assignment, action_issues, author_delegate_action, author_complete_action,
 )
 from environment.trusted.main.prompt_renderer import (
     o1_history, o1_prompt, source_catalog,
@@ -31,6 +31,7 @@ from environment.untrusted.inspection.visible_claim_state import (
     audit_visible_claim_states,
 )
 
+from .inspection.goal_assessment import terminal_derivation, completion_template
 from .state_machine import ExecutionState, public_history_item
 from .reporting.author import naturalize_report
 
@@ -354,8 +355,48 @@ def build_faulted_decision(
 
     evidence_plan, decisions, turns, main_reviews, reward_states = [], [], [], [], []
     stopped = None
+    assessment = terminal_derivation(state, scheduling) if recent_issue else None
     if not recent_issue:
         stopped = "no_current_visible_issue"
+    elif assessment is not None:
+        reward_states.append(capture_decision_state(
+            state, round_number=round_number, repairs=[], ready=[],
+            blocked=[], max_parallel_tasks=max_parallel_tasks, catalog=catalog,
+            model_alias=model_alias, event_pending=False, can_complete=True,
+            goal_assessment=assessment,
+        ))
+        delivered = {tid: state.public_reports[tid]
+                     for tid in assessment["supporting_task_ids"]}
+        prompt = o1_prompt(scene, task_entries, attempt=round_number,
+                           max_attempts=max_rounds, sub_model=sub_model,
+                           model_alias=model_alias)
+        action, status = author_complete_action(
+            template=completion_template(assessment, delivered),
+            prompt=prompt, delivered=delivered, author=author, critic=critic,
+            max_revisions=main_max_revisions,
+        )
+        main_reviews.append({"round": round_number, "kind": "complete",
+                             "authoring": deepcopy(status)})
+        if on_main_review is not None:
+            on_main_review(status)
+        if action is None:
+            stopped = "main_action_not_accepted"
+        else:
+            history = o1_history(task_entries)
+            turns.append({
+                "sample_id": (scene["task_id"] + f"-branch-{branch_round:02d}"
+                              + f"-round-{round_number:02d}"),
+                "task_id": scene["task_id"], "round": round_number,
+                "input": {"subtask_history": history}, "output": deepcopy(action),
+                "generation_mode": status["mode"],
+            })
+            decisions.append({"round": round_number, "decision_kind": "complete",
+                              "task_ids": [], "mode": status["mode"],
+                              "cost_before": state.total_cost, "visible_history": history})
+            trajectory.append({"attempt": round_number, "action": "complete",
+                               "reasoning": action["reasoning"],
+                               "params": deepcopy(action["params"]), "result": {}})
+            stopped = "single_turn_planned"
     else:
         repairs = [
             tid for tid in scheduling["repair"]
@@ -478,7 +519,8 @@ def build_faulted_decision(
     visible_claim_state = audit_visible_claim_states(
         scene,
         [step for step in trajectory
-         if not (step.get("result") or {}).get("pending")],
+         if step.get("action") == "delegate_task"
+         and not (step.get("result") or {}).get("pending")],
         task_ids_by_round=report_bindings,
     )
     accepted = stopped == "single_turn_planned"
@@ -523,7 +565,8 @@ def build_faulted_decision(
             "authoring": item["report_mode"],
         } for item in injected],
         "main_action_reviews": main_reviews,
-        "completion_generation_mode": None,
+        "completion_generation_mode": next((d["mode"] for d in decisions
+                                              if d.get("decision_kind") == "complete"), None),
         "execution_outcome": stopped,
         "language_review_accepted": accepted,
         "parallel_batches_verified": all(

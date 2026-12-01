@@ -15,6 +15,7 @@ from copy import deepcopy
 from environment.generate_question.execution.program_ir import Relation
 from environment.untrusted.runtime.faults import relation_rows
 from environment.untrusted.state_machine import Attempt, ExecutionState
+from .inspection.goal_assessment import terminal_derivation
 from environment.untrusted.trajectory_builder import (
     _main_local_terminal, source_catalog,
 )
@@ -92,10 +93,10 @@ def replay_reward_states(scene, episode, audit, *,
         raise ValueError("private audit single-turn fork mismatch")
     decisions = [
         d for d in audit["decision_audit"]
-        if d.get("decision_kind") == "delegate"
+        if d.get("decision_kind") in {"delegate", "complete"}
     ]
     if len(decisions) != 1 or decisions[0].get("round") != fork:
-        raise ValueError("single_turn_requires_one_teacher_dispatch")
+        raise ValueError("single_turn_requires_one_teacher_decision")
     graph = scene["macro_graph"]
     state = ExecutionState(scene, reviewed_reports={})
     positions = {}
@@ -107,11 +108,13 @@ def replay_reward_states(scene, episode, audit, *,
         if type(rnd) is not int or rnd <= prior_round:
             raise ValueError("nonmonotone replay timeline")
         prior_round = rnd
-        if step.get("action") != "delegate_task":
-            raise ValueError("single_turn_replay_disallows_terminal_action")
+        if step.get("action") not in {"delegate_task", "complete"}:
+            raise ValueError("single_turn_replay_invalid_action")
         result = step.get("result") or {}
         returned = result.get("subtask_results")
         if rnd < fork:
+            if step["action"] != "delegate_task":
+                raise ValueError("single_turn_prefix_disallows_terminal_action")
             if rnd > len(graph["reference_waves"]):
                 raise ValueError("prefix round beyond reference waves")
             task_ids = graph["reference_waves"][rnd - 1]
@@ -125,10 +128,33 @@ def replay_reward_states(scene, episode, audit, *,
 
         if rnd != fork or step is not episode["trajectory"][-1]:
             raise ValueError("single_turn_has_future_decision")
-        if result.get("pending") is not True or returned != []:
-            raise ValueError("single_turn_pending_batch_has_future_result")
-
+        chosen = decisions[0]
         scheduling = state.scheduling_state()
+        assessment = terminal_derivation(state, scheduling)
+        if step["action"] == "complete":
+            if (chosen["decision_kind"] != "complete" or chosen.get("task_ids")
+                    or result or assessment is None
+                    or step.get("params") != {"answer": assessment["derived_answer"]}):
+                raise ValueError("single_turn_completion_not_publicly_supported")
+            snapshot = capture_decision_state(
+                state, round_number=rnd, repairs=[], ready=[], blocked=[],
+                max_parallel_tasks=max_parallel_tasks, catalog=catalog,
+                model_alias=model_alias, event_pending=False, can_complete=True,
+                goal_assessment=assessment,
+            )
+            if witness_audit is not None:
+                witness_audit.update({
+                    "replayed_requests": [],
+                    "observable_issue_snapshots": [{"decision_round": rnd,
+                        "issues": state.observable_issues(), "private_only": True}],
+                    "runtime": {"detected_conflicts": state.active_public_conflicts()},
+                })
+            return [snapshot]
+        if (chosen["decision_kind"] != "delegate" or result.get("pending") is not True
+                or returned != []):
+            raise ValueError("single_turn_pending_batch_has_future_result")
+        if assessment is not None:
+            raise ValueError("single_turn_dispatch_after_public_goal_satisfied")
         repairs = [
             tid for tid in scheduling["repair"]
             if len(state.attempts[tid]) <= max_retries and state.ready(tid)

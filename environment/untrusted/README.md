@@ -61,10 +61,36 @@ means a legal reviewed Main decision based on the **currently visible**
 feedback; it does not establish eventual answer correctness or global task
 recovery.
 
+## Goal-aware terminal completion
+
+A visible fault does not always require another delegation. For a bounded,
+source-free terminal arithmetic/comparison/date derivation, the existing
+public joint-evidence replay can prove the answer from the actual earlier
+operands and the issued instruction. All other tasks must remain usable and
+no unresolved cross-report disagreement may remain. The faulty terminal
+output must be visibly inconsistent with that independent derivation.
+Unsupported operations, missing or ambiguous operands and a result that
+does not match the frozen private validator fail closed. No World fact or
+private answer supplies an operand.
+
+Such a fork can publish one reviewed `complete` decision with no future
+Sub-Agent execution. The erroneous WorkProduct remains erroneous in the
+execution ledger. The private reward state records the proof, its operand
+bindings and the bypassed repair; it is not part of the Main prompt.
+The final reviewed reports must independently reproduce the same answer
+during replay. Candidate and publication summaries count Complete
+separately from delegation and parallelism. Use a fresh Untrusted output
+directory and a fresh Unified export for this policy change.
+
+This is deliberately a bounded first implementation. It does not yet
+generalize field-level irrelevance, alternative acquisition routes, arbitrary
+terminal transformations, or multi-round recovery continuations. The
+Question budget and Trusted reference construction are unchanged.
+
 ## Publication and diagnostics
 
-The 500-batch defaults bound candidate exploration to 24 variants per
-feedback round and 8 distractors per fault, selecting up to 2 per round
+The 500-batch defaults bound candidate exploration to 48 variants per
+feedback round and 8 distractors per fault, selecting up to 8 per round
 against a global **10,000 positive Main-turn budget**. These are upper
 bounds, not a guaranteed number of positive samples or exhaustive coverage.
 

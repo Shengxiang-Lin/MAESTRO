@@ -53,9 +53,11 @@ def evidence_relation(issues: list[dict], conflicts: list[dict]) -> str:
     return "other_visible_issue" if issues else "no_visible_issue"
 
 
-def coordination_pattern(evidence_plan: list[dict]) -> tuple[str, tuple[str, ...], int]:
+def coordination_pattern(evidence_plan: list[dict], *, complete: bool = False) -> tuple[str, tuple[str, ...], int]:
     """Describe a dispatch's actual choices, not a synthetic fault name."""
-    current = evidence_plan[-1] if evidence_plan else {}
+    if not evidence_plan:
+        return ("completion" if complete else "no_dispatch"), (), 0
+    current = evidence_plan[-1]
     operations = tuple(sorted({
         item.get("operation", "unknown")
         for item in current.get("evidence_requests", [])
@@ -284,9 +286,6 @@ def select_single_turn_candidates(
             row["accessibility"] == "report_local" for row in accessibility
         ):
             scene_matched = False
-        pattern, operations, dispatch_size = coordination_pattern(
-            audit.get("evidence_plan", [])
-        )
         focus = _claim_focus(audit)
         snapshots = audit.get("decision_reward_states") or []
         legal_width = None
@@ -299,14 +298,27 @@ def select_single_turn_candidates(
             step for step in (data or {}).get("episode", {}).get("trajectory", [])
             if step.get("attempt") == plan["branch_round"]
         ] if isinstance((data or {}).get("episode"), dict) else []
+        plans = audit.get("evidence_plan") or []
+        action = planned_actions[0] if len(planned_actions) == 1 else {}
+        snapshot = snapshots[0] if len(snapshots) == 1 else {}
+        goal = snapshot.get("goal_assessment") or {}
+        completion = (action.get("action") == "complete" and not plans
+                      and snapshot.get("scorable") is True
+                      and snapshot.get("can_complete") is True
+                      and goal.get("completion_supported") is True
+                      and goal.get("basis") == "public_terminal_rederivation"
+                      and action.get("params") == {"answer": goal.get("derived_answer")}
+                      and snapshot.get("expected_completion_answer") == goal.get("derived_answer"))
+        completion = completion and action.get("result") == {}
+        delegation = action.get("action") == "delegate_task" and len(plans) == 1
+        pattern, operations, dispatch_size = coordination_pattern(plans, complete=completion)
         valid = (
             (data or {}).get("status") == "single_turn_planned"
             and len(planned_actions) == 1
-            and planned_actions[0].get("action") == "delegate_task"
+            and (delegation or completion)
             and bool(issues or conflicts)
             and scene_matched
             and audit.get("parallel_batches_verified") is True
-            and len(audit.get("evidence_plan") or []) == 1
         )
         atom = (plan.get("scenario_plan") or {}).get("fault_atoms") or []
         kind = atom[0].get("kind", "unknown") if atom else "unknown"
@@ -346,6 +358,7 @@ def select_single_turn_candidates(
             "category": "+".join(family),
             "evidence_relation": relation,
             "coordination_pattern": pattern,
+            "decision_action": action.get("action"),
             "dispatch_operations": list(operations),
             "parallel_task_count": dispatch_size,
             "max_legal_parallelism": legal_width,
@@ -508,6 +521,8 @@ def select_single_turn_candidates(
             row["evidence_relation"] for row in selected)),
         "selected_coordination_patterns": dict(Counter(
             row["coordination_pattern"] for row in selected)),
+        "available_action_types": dict(Counter(row["decision_action"] for row in available)),
+        "selected_action_types": dict(Counter(row["decision_action"] for row in selected)),
         "selected_behavior_distribution": dict(Counter(
             row["category"] for row in selected)),
         "selected_by_fault_kind": dict(Counter(

@@ -30,6 +30,7 @@ def capture_decision_state(
     ready: list[str], blocked: list[str],
     max_parallel_tasks: int, catalog: dict, model_alias: str,
     event_pending: bool, can_complete: bool,
+    goal_assessment: dict | None = None,
 ) -> dict:
     """Snapshot admissible actions from the same state as the actual planner.
 
@@ -40,6 +41,12 @@ def capture_decision_state(
     if round_number < 1 or max_parallel_tasks < 1:
         raise ValueError("invalid decision reward round/parallel cap")
     repair_set = set(repairs)
+    bypassed = set()
+    if goal_assessment is not None:
+        if (not can_complete or repairs or ready
+                or not goal_assessment.get("completion_supported")):
+            raise ValueError("invalid_goal_completion_state")
+        bypassed = set(goal_assessment["bypassed_repairs"])
     public_issue = getattr(state, "public_repair_issue", state.visible_discrepancy)
     dependents = getattr(state, "decision_dependents", state._dependents)
     contested = getattr(state, "contested_dependents", lambda: set())()
@@ -122,7 +129,9 @@ def capture_decision_state(
     # model never receives it; an arbitrary non-empty completion answer
     # must not earn full reward.
     expected_completion = None
-    if can_complete:
+    if goal_assessment is not None:
+        expected_completion = goal_assessment["derived_answer"]
+    elif can_complete:
         from environment.trusted.main.trajectory_builder import _answer_text
         expected_completion = _answer_text(state.scene)
 
@@ -140,8 +149,9 @@ def capture_decision_state(
         "blocked_task_ids": sorted(set(blocked) | contested),
         "public_conflict_blocked_task_ids": sorted(contested),
         "completed_task_ids": sorted(tid for tid in state.current
-                                   if tid not in repair_set),
+                                   if tid not in repair_set and tid not in bypassed),
         "eligible_task_count": len(actions),
+        **({"goal_assessment": goal_assessment} if goal_assessment is not None else {}),
         "source": "pre_action_execution_state",
         "private_only": True,
     }
