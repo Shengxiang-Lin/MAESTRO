@@ -72,7 +72,8 @@ class ExecutionState(PublicEvidenceInspection, PublicConflictInspection):
                     queue.append(tid)
         return affected
 
-    def required_parent_fields(self, task: dict, parent: str) -> set[str]:
+    @staticmethod
+    def required_parent_fields(task: dict, parent: str) -> set[str]:
         """Back-propagate field liveness through the operator chain.
 
         A downstream take/project of an *already sorted* relation may need
@@ -337,8 +338,10 @@ class ExecutionState(PublicEvidenceInspection, PublicConflictInspection):
         disputed = []
         for tid, item in self.current.items():
             discrepancy = self.visible_discrepancy(tid)
-            if discrepancy and item.status == "done":
-                # Only *observable* contradictions block descendants.
+            from .inspection.goal_assessment import nonblocking_report_impact
+            nonblocking = nonblocking_report_impact(self, tid) if discrepancy else None
+            if discrepancy and item.status == "done" and nonblocking is None:
+                # Only goal-relevant or unproven observable contradictions block descendants.
                 item.status = "disputed"
                 item.runtime["visible_issue"] = discrepancy
             if self.repair_required(tid):

@@ -37,12 +37,12 @@ def _build_decisions(
                 case_id = "clean:" + scene_id
                 decision_id = "trusted:" + sample_id
                 source = "clean"
-            elif stage == "untrusted":
+            elif stage in {"untrusted", "benign"}:
                 case_id = turn.get("round_sample_id")
                 if not isinstance(case_id, str) or case_id not in published_cases:
                     raise ValueError("untrusted_turn_without_published_case")
-                decision_id = f"untrusted:{case_id}:round:{number:02d}"
-                source = "untrusted"
+                decision_id = f"{stage}:{case_id}:round:{number:02d}"
+                source = stage
             else:
                 raise ValueError("unknown_decision_source")
             if decision_id in identities or (case_id, number) in case_rounds:

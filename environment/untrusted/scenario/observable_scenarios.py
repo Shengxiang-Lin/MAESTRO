@@ -29,7 +29,7 @@ TARGETS = {
     "II2": ("inter_report", "dependency_inconsistency", (
         "lookup_key_binding", "wrong_retrieval", "fabricated_claim",
     )),
-    "II3": ("inter_report", "joint_incompatibility", ("joint_derivation", "candidate_membership_substitution")),
+    "II3": ("inter_report", "joint_incompatibility", ("joint_derivation", "candidate_membership_substitution", "wrong_entity_binding", "fabricated_claim")),
 }
 CONSTRUCTION_ORDER = ("II1", "II2", "II3", "I3", "I1", "I2")
 # An overlap between candidate IDs returned by separate clue searches is
@@ -218,7 +218,7 @@ def feasible_fault_targets(
     tasks = {task["task_id"]: task for task in scene["macro_graph"]["tasks"]}
     comparable = comparable_incoming_tasks(scene, base_episode, round_plan)
     # Collect actual frozen deliveries only up to this feedback position.
-    from ..inspection.joint_evidence import joint_expected, result_only_surface
+    from ..inspection.joint_evidence import joint_expected, result_only_surface, public_projection_expected
     reports = {}
     if base_episode:
         for action in base_episode.get("trajectory", []):
@@ -259,7 +259,10 @@ def feasible_fault_targets(
                 member_ok = ("candidate_membership_substitution" in allowed
                              and closed_sets is not None and tid in closed_sets
                              and len(set.intersection(*closed_sets.values())) == 1)
-                if not scalar_ok and not member_ok:
+                projection = (public_projection_expected(task, tasks, reports)
+                              if allowed & {"wrong_entity_binding", "fabricated_claim"} and "join" in operations else None)
+                projection_ok = bool(projection and projection["expected"] == projection["returned"])
+                if not scalar_ok and not member_ok and not projection_ok:
                     continue
             if scenario == "I3" and not operations & {"filter_eq", "filter_gte"}:
                 continue
@@ -268,7 +271,8 @@ def feasible_fault_targets(
                     continue
                 if scenario == "II3" and (
                     (atom == "joint_derivation" and not scalar_ok) or
-                    (atom == "candidate_membership_substitution" and not member_ok)
+                    (atom == "candidate_membership_substitution" and not member_ok) or
+                    (atom in {"wrong_entity_binding", "fabricated_claim"} and not projection_ok)
                 ):
                     continue
                 if atom == "wrong_entity_binding" and "join" not in operations:

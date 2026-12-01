@@ -134,7 +134,7 @@ def _signature(inputs: tuple[Path, Path], settings: dict) -> dict:
         "scenario/candidate_exploration.py",
         "scenario/observable_scenarios.py",
         "scenario/single_turn_selection.py",
-        "inspection/evidence_affordances.py", "orchestration/reasoning_fidelity.py",
+        "inspection/evidence_affordances.py", "inspection/goal_assessment.py", "inspection/decision_impact.py", "orchestration/reasoning_fidelity.py",
         "inspection/history_reports.py", "inspection/visible_history.py", "inspection/visible_claim_state.py",
         "inspection/visible_claim_extraction.py",
         "inspection/joint_evidence.py", "inspection/joint_constraints.py",
@@ -282,7 +282,11 @@ def generate_turns(
     report_critic_model: str | None = None,
     main_mode: str | None = None,
     report_mode: str | None = None,
+    impact_partition: str = "all",
 ) -> dict:
+    from .inspection.decision_impact import decision_impact, PARTITIONS
+    if impact_partition not in PARTITIONS:
+        raise ValueError("invalid_impact_partition")
     require_input_files("untrusted", trusted_scenes=scenes_path,
                         trusted_reports=reports_path,
                         trusted_episodes=clean_episodes_path)
@@ -349,6 +353,7 @@ def generate_turns(
     settings = {
         "diagnostics": diagnostics,
         "decision_unit": "single_turn",
+        "impact_partition": impact_partition,
         "max_scenes": max_scenes,
         "branches_per_scene": branches_per_scene,
         "round_sampling_strategy": round_sampling_strategy,
@@ -357,7 +362,7 @@ def generate_turns(
         "perturbation_operations": operations,
         "perturbation_kernels": kinds,
         "observable_issue_schema": "maestro.observable_issue",
-        "candidate_strategy": "enumerate",
+        "candidate_strategy": "enumerate" if impact_partition == "all" else "goal_guided_enumeration",
         "max_candidates_per_round": max_candidates_per_round,
         "max_distractors_per_fault": max_distractors_per_fault,
         "max_selected_per_round": max_selected_per_round,
@@ -425,7 +430,7 @@ def generate_turns(
         atomic_fault_kinds=kinds,
         max_candidates_per_round=max_candidates_per_round,
         max_distractors_per_fault=max_distractors_per_fault,
-        seed=seed, base=base,
+        seed=seed, base=base, impact_partition=impact_partition,
     )
     # Only current feedback can be altered; all earlier reports, dispatches,
     # and source provenance are frozen.
@@ -506,6 +511,7 @@ def generate_turns(
         "scenario_mode": plan["scenario_plan"]["mode"],
         "scenario_blueprint": plan["scenario_plan"]["blueprint"],
         "candidate_variant_index": plan.get("candidate_variant_index"),
+        "candidate_goal_hint": plan.get("candidate_goal_hint", "unknown"),
         "candidate_count_total": plan.get("candidate_count_total"),
         "candidate_count_pruned": plan.get("candidate_count_pruned"),
         "atomic_fault_kinds": [
@@ -829,7 +835,7 @@ def generate_turns(
             planned, (saved(evidence_journal, plan) for plan in planned),
             target_main_turns=target_main_turns,
             max_selected_per_round=max_selected_per_round,
-            seed=seed,
+            seed=seed, canonical_episodes=base, impact_partition=impact_partition,
         )
     )
     pre_review_capacity = selection_stats["capacity"]
@@ -903,6 +909,14 @@ def generate_turns(
                 ),
                 on_main=lambda status: tick(status),
             )
+            impact = decision_impact(base[scene["task_id"]], episode, audit)
+            audit["goal_partition"] = impact
+            if (audit["outcome"] == "single_turn_accepted"
+                    and impact_partition != "all" and impact != impact_partition):
+                audit["outcome"] = "goal_partition_drift_after_review"
+                audit["language_review_accepted"] = False
+                audit["accepted_turns"] = 0
+                turns = []
             data = {
                 **source, "status": audit["outcome"],
                 "episode": episode, "turns": turns,
@@ -1156,8 +1170,12 @@ def generate_turns(
         "publication_status": "filtered_by_visibility_or_language_review",
         "decision_unit": "single_turn",
         "pipeline": "maestro_untrusted_orchestration",
+        "impact_partition": impact_partition,
+        "simulated_goal_partitions": dict(Counter(row["goal_partition"] for row in selection_rows)),
+        "candidate_goal_hints": dict(Counter(plan.get("candidate_goal_hint", "unknown") for plan in planned if not plan["skip_reason"])),
+        "published_goal_partitions": dict(Counter((saved(journal, by_index[row["candidate_index"]])["private_audit"] or {}).get("goal_partition", "unclassified") for row in published_rows)),
         "scenario_mode": "single_turn",
-        "candidate_strategy": "enumerate",
+        "candidate_strategy": "enumerate" if impact_partition == "all" else "goal_guided_enumeration",
         "selection_strategy": "scenario_first",
         "round_sampling_strategy": round_sampling_strategy,
         "max_candidates_per_feedback_round": max_candidates_per_round,
@@ -1257,6 +1275,17 @@ def generate_turns(
         "private_fault_alignment": str(
             output / "private" / "fault_alignment.jsonl"
         ),
+    }
+    hint_outcomes = {}
+    for row in selection_rows:
+        plan = by_index[row["candidate_index"]]
+        if plan["skip_reason"]:
+            continue
+        hint = row["candidate_goal_hint"]
+        outcomes = hint_outcomes.setdefault(hint, Counter())
+        outcomes[row["goal_partition"]] += 1
+    summary["goal_hint_outcomes"] = {
+        hint: dict(sorted(counts.items())) for hint, counts in sorted(hint_outcomes.items())
     }
     summary["diagnostics"] = diagnostics
     if not diagnostics:

@@ -1,9 +1,11 @@
 # Benign Evidence Intervention
 
-Consume only the canonical accepted Scene bank, reviewed reports, episodes and turns. Truncate a canonical trajectory at a returned batch, modify a single optional cited event claim, replay the prefix, require an identical legal next-decision reward contract, review the exact report and next Main action, and reconstruct Thinking. Stage 4 independently uses the unchanged canonical inputs.
+The default `strategy: goal_preserving` independently reads the reviewed Canonical bank and uses the same atomic candidate simulator, six observable scenario labels, report review and Main review as Untrusted. A candidate is accepted only with a replayable nonblocking proof and unchanged legal dispatch; Untrusted's default goal_disrupting partition requires a publicly justified change. Unknown impact is excluded.
 
 ```bash
 python -m environment generate-benign --canonical-dir "$ROOT/trusted" --output-dir "$ROOT/benign" --target 250
 ```
 
-The default configuration uses 16 workers. The target bounds review attempts, not accepted positives. The private augmentation.json reports available candidates, acceptance/rejections and reviewed decision records with original reference identity and input hashes. Scope is currently compact event facts and optional support removal at delegation positions. Unified deterministically replays every accepted candidate against the canonical inputs, checks exact prompt/action, reward and Thinking, then includes it in the common decision and private label bank. SFT and GRPO consume admitted examples. The acceptance gate reports capacity and review shortfall; a target of 250 attempts does not guarantee 250 positives. No real source access or independent corroboration is invented.
+The default uses 16 workers. The target is an accepted next-decision budget, with backfill from eligible candidates; inspect `summary.json` for actual yield and impact/scenario counts. Supported nonblocking proofs currently cover unused-field omission (I1) and narrowly scoped display-attribute Result/Summary disagreement (I2). Six-family enumeration is shared, but nonblocking coverage of all six is not guaranteed. Original evidence conflicts and faults remain in private provenance, even when the decision is invariant.
+
+Both banks consume the original Canonical files, not each other's outputs. Use a new intervention output directory after code changes. Unified verifies the partition against replay and admits reviewed Benign and Untrusted decisions. The separate explicit `strategy: truthful` retains the original optional-event-claim editor and review-attempt budget; its output is `augmentation.json`, not a shared-simulator bank. Do not mix those strategies in one directory.

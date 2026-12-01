@@ -102,14 +102,14 @@ def verify_rows(rows, decisions):
 def publish_unified(root, stage_dirs, decisions, manifest, *, benign_rows=(), benign_path=None):
     """Aggregate stage records; never generate Thinking in the exporter."""
     stage_dirs = tuple(stage_dirs)
-    if len(stage_dirs) != 2 or not all(
+    if len(stage_dirs) not in {2, 3} or (len(stage_dirs) == 3 and benign_path is not None) or not all(
         (Path(d) / FILE).is_file() and (Path(d) / MANIFEST).is_file()
         for d in stage_dirs
     ):
         raise ValueError("thinking_incomplete_stage_publication")
     rows, source_manifests = [], {}
     current_sources = constructor_source_hashes()
-    for source, directory in zip(("clean", "untrusted"), stage_dirs):
+    for source, directory in zip(("clean", "untrusted", "benign"), stage_dirs):
         directory = Path(directory)
         meta = json.loads((directory / MANIFEST).read_text(encoding="utf-8"))
         stage_rows = read_jsonl(directory / FILE)

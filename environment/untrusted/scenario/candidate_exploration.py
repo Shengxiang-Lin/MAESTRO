@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections import defaultdict
 from copy import deepcopy
 import random
+from collections import deque
 
 from environment.generate_question.execution.program_ir import ProgramError
 from environment.untrusted.runtime.atomic_faults import AtomicFault, ATOM_TO_MODE
@@ -43,7 +44,7 @@ def _clean_products(scene: dict) -> dict:
 
 
 def _candidate_is_real(scene: dict, task: dict, kind: str, variant: int,
-                       products: dict) -> bool:
+                       products: dict, *, metadata=None) -> bool:
     try:
         atom = AtomicFault(
             kind, task["task_id"], origin_round=1,
@@ -60,6 +61,8 @@ def _candidate_is_real(scene: dict, task: dict, kind: str, variant: int,
     except (FaultUnsupported, ProgramError, ValueError, TypeError,
             KeyError, IndexError, ZeroDivisionError):
         return False
+    if metadata is not None:
+        metadata.update(runtime)
     if kind in {"no_result", "incomplete_retrieval",
                 "done_but_incomplete"}:
         return (
@@ -77,6 +80,94 @@ def _candidate_is_real(scene: dict, task: dict, kind: str, variant: int,
             )
         )
     return runtime.get("report_fault_kind") == kind
+
+
+def _field_sampling_hint(scene, tasks, task_id, kind, runtime):
+    """Rank a candidate before full replay; never assign a training label.
+
+    Only localized, known field mutations have a useful structural hint.
+    A field absent from all direct consumers is not automatically benign:
+    the later public proof, anomaly scope, goal and legal decision still
+    have to be checked on the actual delivered reports.
+    """
+    from ..inspection.goal_assessment import static_consumer_requirements
+    from ..state_machine import ExecutionState
+    import re
+
+    if kind in {"incomplete_retrieval", "done_but_incomplete"}:
+        if runtime.get("delivery_fault_kind") != "field_not_delivered":
+            return "unknown"
+        fields = set(runtime.get("missing_fields", []))
+    elif kind in {"fabricated_claim", "result_summary_conflict"}:
+        payload = runtime.get("report_fault_payload") or {}
+        field = payload.get("field") or (payload.get("compact_event_claim") or {}).get("attribute")
+        fields = {field} if field else set()
+    else:
+        return "unknown"
+    task = tasks[task_id]
+    declared = set(task["outputs"]["typed_relation"])
+    if not fields or not fields <= declared:
+        return "unknown"
+    if task_id == scene["macro_graph"].get("terminal_task_id"):
+        return "critical_candidate"
+    consumers = static_consumer_requirements(
+        tasks, task_id, ExecutionState.required_parent_fields)
+    if consumers is None:
+        return "unknown"
+    live = {field for child in consumers for field in child["required_fields"]}
+    if fields & live:
+        return "critical_candidate"
+    # Producer-side predicate/ordering keys can change the meaning of a
+    # report even when its downstream projection drops that field.
+    keys = {step.get(k) for step in task.get("operator_chain", [])
+            for k in ("field", "left_field", "right_field", "input_key_field",
+                      "key_field", "left_on", "right_on")}
+    if fields & keys:
+        return "critical_candidate"
+    question = str(scene.get("question") or "")
+    if not question or any(re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)",
+                                      question, re.I)
+                           for field in fields for name in (field, field.replace("_", " "))):
+        return "unknown"
+    return "noncritical_candidate"
+
+
+def _prioritize_slots(ordered, hints, impact_partition):
+    """Keep the original enumeration IDs and seed; change only selection order.
+
+    Alternate three preferred candidates with one exploratory candidate when
+    possible. The initial scenario-balanced ordering is preserved inside
+    each queue. Unknown candidates take precedence over the opposite hint
+    in the exploratory queue; no candidate is excluded merely by its hint.
+    """
+    slots = list(enumerate(ordered, 1))
+    if impact_partition == "all":
+        return slots
+    preferred_hint = {"goal_preserving": "noncritical_candidate",
+                      "goal_disrupting": "critical_candidate"}[impact_partition]
+    preferred = deque((slot, item) for slot, item in slots
+                      if hints.get(item) == preferred_hint)
+    other = deque((slot, item) for slot, item in slots
+                  if hints.get(item, "unknown") == "unknown")
+    opposite = deque((slot, item) for slot, item in slots
+                     if hints.get(item, "unknown") not in {preferred_hint, "unknown"})
+    result = []
+    while preferred or other or opposite:
+        # Put exploration second so even a two-candidate budget keeps
+        # one exploratory slot when both queues are available.
+        if preferred:
+            result.append(preferred.popleft())
+        if other:
+            result.append(other.popleft())
+        elif opposite:
+            result.append(opposite.popleft())
+        for _ in range(2):
+            if preferred:
+                result.append(preferred.popleft())
+        if not preferred and not other:
+            result.extend(opposite)
+            break
+    return result
 
 
 def _stable_candidate_order(
@@ -136,6 +227,7 @@ def _enumerate_scenario_first(
     scene: dict, round_plan: dict, *,
     atomic_fault_kinds: list[str], max_candidates: int | None,
     max_distractors: int | None, seed: int, base_episode: dict | None,
+    impact_partition: str = "all",
 ) -> list[dict]:
     """Current Untrusted main path: A/B1/B2/B3 -> legal operator -> public audit.
 
@@ -154,6 +246,7 @@ def _enumerate_scenario_first(
         + round_plan["branch_round"] * 92821
     )
     eligible = defaultdict(list)
+    hints = {}
     for target, tid, kind in targets:
         if kind == "candidate_membership_substitution":
             # Explore the finite, source-backed domain before the cap. Use
@@ -197,11 +290,15 @@ def _enumerate_scenario_first(
         for variant in range(_variant_count(
             scene, tasks[tid], kind, products, max_distractors,
         )):
-            if _candidate_is_real(scene, tasks[tid], kind, variant, products):
+            runtime = {}
+            if _candidate_is_real(scene, tasks[tid], kind, variant, products,
+                                  metadata=runtime):
                 eligible[target].append((tid, kind, variant))
+                if impact_partition != "all":
+                    hints[(target, tid, kind, variant)] = _field_sampling_hint(
+                        scene, tasks, tid, kind, runtime)
     # Interleave classes BEFORE applying the round cap. A large pool of
     # substitutes must not exhaust the budget for other relation targets.
-    from collections import deque
     queues = {
         target: deque(_stable_candidate_order(
             eligible[target], seed_local + CONSTRUCTION_ORDER.index(target)))
@@ -223,9 +320,10 @@ def _enumerate_scenario_first(
         })
         skipped["scenario_plan"] = make_scenario(scene, skipped)
         return [skipped]
-    sampled = ordered if max_candidates is None else ordered[:max_candidates]
+    ranked_slots = _prioritize_slots(ordered, hints, impact_partition)
+    sampled = ranked_slots if max_candidates is None else ranked_slots[:max_candidates]
     trials = []
-    for slot, (target, tid, kind, variant) in enumerate(sampled, 1):
+    for slot, (target, tid, kind, variant) in sampled:
         item = deepcopy(round_plan)
         item.update({
             "sample_id": round_plan["sample_id"] + f"-candidate-{slot:03d}",
@@ -233,6 +331,7 @@ def _enumerate_scenario_first(
             "candidate_count_total": len(ordered),
             "candidate_count_pruned": len(ordered) - len(sampled),
             "candidate_variant_index": variant,
+            "candidate_goal_hint": hints.get((target, tid, kind, variant), "unknown"),
             "skip_reason": None, "fault_mode": kind,
             "faults": [AtomicFault(
                 kind, tid, origin_round=round_plan["branch_round"] - 1,
@@ -252,6 +351,7 @@ def enumerate_round_candidates(
     max_distractors: int | None = None,
     seed: int = 17,
     base_episode: dict | None = None,
+    impact_partition: str = "all",
 ) -> list[dict]:
     """Enumerate one-atom variants for a frozen latest-feedback batch.
 
@@ -259,6 +359,8 @@ def enumerate_round_candidates(
     witnesses, or multi-round continuation. Evidence simulation separately determines
     whether each target is actually observable to Main.
     """
+    if impact_partition not in {"all", "goal_preserving", "goal_disrupting"}:
+        raise ValueError("invalid_impact_partition")
     if ((max_candidates is not None and max_candidates < 1)
             or (max_distractors is not None and max_distractors < 1)):
         raise ValueError("candidate_exploration_limit_invalid")
@@ -269,7 +371,7 @@ def enumerate_round_candidates(
     return _enumerate_scenario_first(
         scene, round_plan, atomic_fault_kinds=atomic_fault_kinds,
         max_candidates=max_candidates, max_distractors=max_distractors,
-        seed=seed, base_episode=base_episode,
+        seed=seed, base_episode=base_episode, impact_partition=impact_partition,
     )
 
 
@@ -280,6 +382,7 @@ def expand_all_rounds(
     max_distractors_per_fault: int | None = None,
     seed: int = 17,
     base: dict[str, dict] | None = None,
+    impact_partition: str = "all",
 ) -> list[dict]:
     """Expand frozen feedback rounds without mutating their Trusted Main prefix."""
     expanded = []
@@ -290,6 +393,7 @@ def expand_all_rounds(
             max_candidates=max_candidates_per_round,
             max_distractors=max_distractors_per_fault,
             seed=seed, base_episode=(base or {}).get(scene["task_id"]),
+            impact_partition=impact_partition,
         )
         for child in children:
             child["index"] = len(expanded)

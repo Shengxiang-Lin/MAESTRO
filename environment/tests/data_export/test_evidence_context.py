@@ -33,10 +33,10 @@ class EvidenceContextTests(unittest.TestCase):
                 "result":{"subtask_results":[{"finish_result":reviewed["finish_result"]}]}}]}
         branch={"trajectory":[]}
         event={"task_id":"m","actual_execution_round":1,"kind":"wrong_value"}
-        cases=[{"kind":"clean","scene_id":"s","clean_reference_id":ref,"clean":clean},
+        cases=[{"kind":"clean","scene_id":"s","case_id":"s-clean","clean_reference_id":ref,"clean":clean},
                {"kind":"fault_injected","scene_id":"s","case_id":"f","clean_reference_id":ref,
                 "untrusted":{"episode":branch},"fault":{"applied_events":[event]}}]
-        decisions=[{"scene_id":"s","source":"clean","decision_id":"c"},
+        decisions=[{"scene_id":"s","source":"clean","case_id":"s-clean","decision_id":"c","decision_round":1},
                    {"scene_id":"s","source":"untrusted","case_id":"f","decision_id":"u","decision_round":2}]
         journal={"round_sample_id":"f","status":"single_turn_accepted","episode":branch,
                  "private_audit":{"fault_events_applied":[event],"runtime":{"attempt_versions":{
@@ -50,6 +50,7 @@ class EvidenceContextTests(unittest.TestCase):
             jp.write_text(json.dumps(journal))
             manifest={}
             write(root/"decisions.jsonl",decisions)
+            write(root/"cases.jsonl",cases)
             publish(root,scenes={"s":scene},cases=cases,decisions=decisions,
                     reports_path=reports,untrusted_dir=stage4,manifest=manifest)
             self.assertEqual(verify(root,manifest)["untrusted_attempts"],1)

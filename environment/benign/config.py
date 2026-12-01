@@ -20,12 +20,14 @@ def load_config(path=DEFAULT_CONFIG):
         raise ValueError("benign_invalid_config_sections")
     for section, keys in (
         ("input", {"canonical_dir"}),
-        ("generation", {"output_dir", "target", "seed", "workers"}),
+        ("generation", {"output_dir", "target", "seed", "workers", "strategy"}),
         ("review", {"canonical_config"}),
     ):
-        if not isinstance(data[section], dict) or set(data[section]) != keys:
+        if not isinstance(data[section], dict) or (set(data[section]) != keys
+                and not (section == "generation" and set(data[section]) == keys - {"strategy"})):
             raise ValueError("benign_invalid_config_section:" + section)
     return {
+        "strategy": data["generation"].get("strategy", "goal_preserving"),
         "canonical_dir": _path(data["input"]["canonical_dir"]),
         "output_dir": _path(data["generation"]["output_dir"]),
         "target": data["generation"]["target"],
@@ -52,6 +54,22 @@ def generate_from_config(path=DEFAULT_CONFIG, **overrides):
     canonical = json.loads((root / "summary.json").read_text(encoding="utf-8"))
     if canonical["status"] not in {"done", "partial"}:
         raise ValueError("benign_requires_accepted_canonical")
+    if cfg["strategy"] == "goal_preserving":
+        from environment.untrusted.config import generate_from_config as generate_interventions
+        output = _path(cfg["output_dir"])
+        if (output.resolve() == root.resolve() or root.resolve() in output.resolve().parents
+                or output.resolve() in root.resolve().parents):
+            raise ValueError("benign_output_overlaps_canonical")
+        # Independent pass over the same clean bank; no Stage 4 files read.
+        return generate_interventions(
+            scenes_path=root / "main/accepted_scenes.jsonl",
+            reports_path=root / "subagent/subtasks.jsonl",
+            clean_episodes_path=root / "main/episodes.jsonl",
+            output_dir=output, target_main_turns=cfg["target"], max_scenes=None,
+            seed=cfg["seed"], workers=cfg["workers"], mode="llm",
+            impact_partition="goal_preserving")
+    if cfg["strategy"] != "truthful":
+        raise ValueError("invalid_benign_strategy")
     rendering = settings_for(root / "main/main_turns.jsonl",
                              Path(canonical["source_scenes"]), "trusted")
     cfg_review = load_canonical_config(cfg["canonical_config"])

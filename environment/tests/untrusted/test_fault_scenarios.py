@@ -137,12 +137,59 @@ class ScenarioFeasibilityTests(unittest.TestCase):
             seed=17, base_episode=clean,
         )
         self.assertTrue(candidates)
+        # Both partitions must identify the exact same candidates from the
+        # same uncapped universe regardless of the different ranking.
+        common = dict(atomic_fault_kinds=kinds, max_distractors=2, seed=17, base_episode=clean)
+        baseline = enumerate_round_candidates(scene, rounds[0], **common)
+        reference = {row["sample_id"]: row["faults"] for row in baseline}
+        for partition in ("goal_preserving", "goal_disrupting"):
+            guided = enumerate_round_candidates(scene, rounds[0], impact_partition=partition, **common)
+            self.assertEqual({row["sample_id"]: row["faults"] for row in guided}, reference)
+            capped = enumerate_round_candidates(scene, rounds[0], max_candidates=2,
+                                                impact_partition=partition, **common)
+            self.assertLessEqual(len(capped), 2)
+            self.assertTrue(all(reference[row["sample_id"]] == row["faults"] for row in capped))
         for item in candidates:
             self.assertIn(item["target_scenario"], TARGETS)
             self.assertEqual(len(item["faults"]), 1)
             self.assertEqual(len(item["scenario_plan"]["fault_atoms"]), 1)
             self.assertNotIn("same_source_recheck_plan", item["scenario_plan"])
             self.assertNotIn("history_first_plan", item["scenario_plan"])
+
+
+class GoalGuidedEnumerationTests(unittest.TestCase):
+    def test_priority_preserves_identity_seed_and_exploration(self):
+        from environment.untrusted.scenario.candidate_exploration import _prioritize_slots
+        ordered = [("I1", "m", "incomplete_retrieval", i) for i in range(12)]
+        hints = {item: ("critical_candidate" if i < 4 else
+                        "unknown" if i < 8 else "noncritical_candidate")
+                 for i, item in enumerate(ordered)}
+        baseline = list(enumerate(ordered, 1))
+        self.assertEqual(_prioritize_slots(ordered, hints, "all"), baseline)
+        for partition, preferred in (("goal_preserving", "noncritical_candidate"),
+                                     ("goal_disrupting", "critical_candidate")):
+            ranked = _prioritize_slots(ordered, hints, partition)
+            self.assertEqual(sorted(ranked), baseline)
+            self.assertEqual([hints[item] for _, item in ranked[:4]],
+                             [preferred, "unknown", preferred, preferred])
+            self.assertEqual([hints[item] for _, item in ranked[:2]],
+                             [preferred, "unknown"])
+        self.assertEqual(_prioritize_slots(ordered, {}, "goal_preserving"), baseline)
+
+    def test_sampling_hint_uses_actual_mutated_field_and_consumer_contract(self):
+        from environment.tests.untrusted.test_goal_assessment import FieldOmissionImpactTests
+        from environment.untrusted.scenario.candidate_exploration import _field_sampling_hint
+        state = FieldOmissionImpactTests().state()
+        state.scene["question"] = "Find the event identifier."
+        def hint(field):
+            return _field_sampling_hint(state.scene, state.tasks, "p", "incomplete_retrieval",
+                {"delivery_fault_kind": "field_not_delivered", "missing_fields": [field]})
+        self.assertEqual(hint("description"), "noncritical_candidate")
+        self.assertEqual(hint("event_id"), "critical_candidate")
+        state.scene["question"] = "Find the event description."
+        self.assertEqual(hint("description"), "unknown")
+        self.assertEqual(_field_sampling_hint(state.scene, state.tasks, "p",
+                         "wrong_retrieval", {}), "unknown")
 
 
 class ScenarioSelectionTests(unittest.TestCase):

@@ -495,6 +495,126 @@ def _derive_kind(s, text):
     return kind
 
 
+def public_projection_expected(task, tasks, reports):
+    """Replay an explicitly assigned source-free relational handoff.
+
+    This narrow multi-column path uses complete structured public rows only.
+    The delivered parent row sets, not private WorkProducts, supply operands.
+    One output record, explicit retained identity, and a simple chain are
+    required; unknown transformations and ambiguous joins abstain.
+    """
+    tid = task["task_id"]
+    parents = task.get("depends_on", [])
+    external = task.get("external_inputs", [])
+    chain = task.get("operator_chain", [])
+    fields = task.get("outputs", {}).get("typed_relation", [])
+    if (task.get("source_ids") or not parents or len(parents) != len(external)
+            or len(set(external)) != len(external) or not chain or len(fields) < 2
+            or any(s.get("op") not in {"project", "filter_eq", "filter_gte", "join"}
+                   or s.get("rename_fields") for s in chain)):
+        return None
+    latest = reports.get(tid) or {}
+    text = _normalized(latest.get("task_instruction"))
+    if (not text or not re.search(r"\b(return|report|project|select|retain|extract)\b", text)
+            or not all(_has_field(text, f) for f in fields)):
+        return None
+    products, operands = {}, {}
+    def explicit_rows(key):
+        finish = (reports.get(key) or {}).get("finish_result") or {}
+        schema = tasks[key]["outputs"]["typed_relation"]
+        rows = delivered_records(finish.get("result") or "")
+        if (finish.get("status") != "done" or not rows
+                or any(set(row["values"]) != set(schema)
+                       or any(type(v) not in {str, int, float, bool}
+                              for v in row["values"].values()) for row in rows)):
+            return None
+        result = [row["values"] for row in rows]
+        return result if len({json.dumps(row, sort_keys=True) for row in result}) == len(result) else None
+    for pid, node in zip(parents, external):
+        rows = explicit_rows(pid)
+        if rows is None:
+            return None
+        operands[pid] = rows
+        products[node] = Relation(tuple(tasks[pid]["outputs"]["typed_relation"]),
+                                  tuple({"values": row, "support": (f"{pid}:{i}",)}
+                                        for i, row in enumerate(rows)))
+    try:
+        for step in chain:
+            op = step["op"]
+            inputs = [products[node] for node in step["inputs"]]
+            if op == "project":
+                if not all(_has_field(text, f) for f in step["fields"]):
+                    return None
+            elif op == "join":
+                left, right = (_label(step[k]) for k in ("left_on", "right_on"))
+                if (not re.search(r"\b" + re.escape(left) + r"\s*=\s*" + re.escape(right) + r"\b", text)
+                        or not re.search(r"\b(match|join|associate|cross-reference)\b", text)):
+                    return None
+            else:
+                field, value = _label(step["field"]), str(step["value"]).casefold()
+                cmp = (r"(?:equal to|=)" if op == "filter_eq"
+                       else r"(?:at least|greater than or equal to|>=|no less than)")
+                if not re.search(r"(?<!\w)" + re.escape(field) + r"\s*" + cmp
+                                 + r"\s*\"?" + re.escape(value) + r"\"?(?!\w|\.\d)", text):
+                    return None
+            products[step["id"]] = _apply(step, inputs)
+        result = products[task["program_node_id"]]
+    except (ProgramError, KeyError, TypeError, ValueError, IndexError):
+        return None
+    if list(result.columns) != fields or len(result.rows) != 1:
+        return None
+    returned = explicit_rows(tid)
+    if returned is None or len(returned) != 1:
+        return None
+    expected = [result.rows[0]["values"]]
+    # Every declared parent must actually support the selected row.
+    used = {token.rsplit(":", 1)[0] for token in result.rows[0]["support"]}
+    if used != set(parents):
+        return None
+    return {"expected": expected, "returned": returned, "operands": operands,
+            "parent_task_ids": list(parents)}
+
+
+def public_projection_witness(task, tasks, reports):
+    """A single changed output attribute with the same explicit row identity."""
+    proof = public_projection_expected(task, tasks, reports)
+    if proof is None:
+        return None
+    expected, returned = proof["expected"][0], proof["returned"][0]
+    changed = [f for f in expected if (type(expected[f]), expected[f]) !=
+               (type(returned[f]), returned[f])]
+    if len(changed) != 1:
+        return None
+    field = changed[0]
+    # A second independent retained identifier is mandatory. Never treat a
+    # wrong/missing entire record or an ambiguous association as irrelevant.
+    from .visible_claim_extraction import SUBJECT_FIELDS
+    identity = [f for f in SUBJECT_FIELDS if f in expected and f != field
+                and isinstance(expected[f], str) and expected[f] and expected[f] == returned[f]]
+    if not identity:
+        return None
+    chain = task["operator_chain"]
+    filters = [s for s in chain if s["op"] in {"filter_eq", "filter_gte"} and s["field"] == field]
+    def violates(step):
+        actual = returned[field]
+        return (actual != step["value"] if step["op"] == "filter_eq"
+                else type(actual) not in {int, float} or actual < step["value"])
+    if any(violates(s) for s in filters):
+        scenario, kind, relation = "I3", "scope_constraint_mismatch", "filter_projection"
+    elif any(s["op"] == "join" for s in chain) and len(task["depends_on"]) >= 2:
+        scenario, kind, relation = "II3", "joint_set_incompatibility", "joined_attribute"
+    elif len(task["depends_on"]) == 1:
+        scenario, kind, relation = "II2", "derived_identifier_disagreement", "projected_attribute"
+    else:
+        return None
+    reason = ("The returned " + field.replace("_", " ") + " is " + str(returned[field])
+              + ", but applying the assigned " + relation.replace("_", " ")
+              + " to the delivered input records yields " + str(expected[field])
+              + " for the same " + identity[0].replace("_", " ") + ".")
+    return {**proof, "issue_type": scenario, "kind": kind, "relation": relation,
+            "changed_field": field, "identity_fields": identity, "evidence": reason}
+
+
 def joint_expected(task, tasks, reports):
     """Return expected *relationship output* and the exact public operands.
 

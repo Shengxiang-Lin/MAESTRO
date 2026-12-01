@@ -127,6 +127,34 @@ _FIELD_SAFE_OPS = {"project", "take", "sort", "filter_eq", "filter_gte",
                    "lookup_by_key", "join"}
 
 
+def static_consumer_requirements(tasks, task_id, required_parent_fields):
+    """Return all direct consumer field contracts, or None if unsupported.
+
+    This is a conservative structural analysis, not a public anomaly proof.
+    Use the full declared input for unsupported or renamed operations.
+    """
+    task = tasks[task_id]
+    fields = set(task["outputs"]["typed_relation"])
+    consumers = []
+    for child_id, child in tasks.items():
+        if task_id not in child["depends_on"]:
+            continue
+        idx = child["depends_on"].index(task_id)
+        schema = child.get("input_schema", {}).get("input_" + str(idx))
+        chain = child.get("operator_chain", [])
+        if not isinstance(schema, list) or not set(schema) <= fields or not chain:
+            return None
+        if all(step["op"] in _FIELD_SAFE_OPS and not step.get("rename_fields")
+               for step in chain):
+            needed = required_parent_fields(child, task_id)
+        else:
+            needed = set(schema)
+        if not needed <= fields:
+            return None
+        consumers.append({"task_id": child_id, "required_fields": sorted(needed)})
+    return consumers or None
+
+
 def field_omission_impact(state, task_id: str) -> dict | None:
     """Prove a narrow non-goal-relevant omission from public deliveries.
 
@@ -179,24 +207,12 @@ def field_omission_impact(state, task_id: str) -> dict | None:
             or state._joint_witness(task_id)):
         return None
 
-    consumers = []
-    for child_id, child in state.tasks.items():
-        if task_id not in child["depends_on"]:
-            continue
-        idx = child["depends_on"].index(task_id)
-        schema = child.get("input_schema", {}).get("input_" + str(idx))
-        chain = child.get("operator_chain", [])
-        if not isinstance(schema, list) or not set(schema) <= fields or not chain:
-            return None
-        if all(step["op"] in _FIELD_SAFE_OPS
-               and not step.get("rename_fields") for step in chain):
-            needed = state.required_parent_fields(child, task_id)
-        else:
-            needed = set(schema)
-        if not needed <= available or not state.usable(task_id, required=needed):
-            return None
-        consumers.append({"task_id": child_id, "required_fields": sorted(needed)})
-    if not consumers:
+    consumers = static_consumer_requirements(
+        state.tasks, task_id, state.required_parent_fields)
+    if not consumers or any(
+            not set(child["required_fields"]) <= available
+            or not state.usable(task_id, required=set(child["required_fields"]))
+            for child in consumers):
         return None
     return {
         "task_id": task_id,
@@ -215,3 +231,229 @@ def omission_impacts(state, repairs) -> list[dict]:
         return []
     return [proof for tid in sorted(state.public_reports)
             if (proof := field_omission_impact(state, tid)) is not None]
+
+
+def ancillary_conflict_impact(state, task_id):
+    """Prove a narrow I2 exception: a display-only Result/Summary conflict.
+
+    The full typed Result is available and the only discrepancy is an
+    explicitly localized display attribute. Neither claim is declared true.
+    Unknown operators, ambiguous scope, a live downstream field or another
+    visible issue veto the exception. This deliberately does not resolve
+    cross-report disputes or ignore unrecognized fields.
+    """
+    from .claim_comparison import public_report_conflicts
+    from ..reporting.surface import delivered_records
+    from ..reporting.work_evidence import visible_work_discrepancy
+
+    task = state.tasks[task_id]
+    report = state.public_reports.get(task_id) or {}
+    finish = report.get("finish_result") or {}
+    current = state.current.get(task_id)
+    if (task_id == state.scene["macro_graph"]["terminal_task_id"]
+            or getattr(current, "status", None) != "done"
+            or finish.get("status") != "done"
+            or state.active_public_conflicts()):
+        return None
+    conflicts = public_report_conflicts(report)
+    # Permit explicitly display-only attributes, not identities, dates,
+    # measurements, filter predicates or arbitrary numeric values.
+    if (len(conflicts) != 1 or conflicts[0]["kind"] != "result_summary_disagreement"
+            or conflicts[0]["field"] not in {"project_name", "description"}):
+        return None
+    conflict = conflicts[0]
+    field = conflict["field"]
+    fields = set(task["outputs"]["typed_relation"])
+    rows = delivered_records(finish.get("result") or "")
+    if (field not in fields or not rows
+            or any(set(r["values"]) != fields or any(v is None for v in r["values"].values())
+                   for r in rows)):
+        return None
+    consumers = unused_display_field(state, task_id, field,
+                                     (conflict["result_value"], conflict["summary_value"]))
+    if consumers is None:
+        return None
+    if (state._visible_done_field_gap(task_id) or state._visible_scope_issue(task_id)
+            or state._visible_filter_issue(task_id) or state._visible_lookup_issue(task_id)
+            or state._visible_passthrough_issue(task_id) or state._joint_witness(task_id)
+            or state._visible_arithmetic_issue(task_id)
+            or visible_work_discrepancy(" ".join(str(x or "") for x in
+                (finish.get("summary"), report.get("trace_summary"))))):
+        return None
+    return {"task_id": task_id, "basis": "public_unused_display_claim_conflict",
+            "disputed_field": field, "direct_consumers": consumers,
+            "impact_level": "none", "decision_effect": "invariance_allowed"}
+
+
+def unused_display_field(state, task_id, field, values):
+    """Shared conservative field-liveness proof for localized display claims.
+
+    Complete typed delivery and explicit consumer contracts are required.
+    Unknown operators, goal references, and selection/join keys veto the
+    proof. No Gold or hidden truth is read.
+    """
+    import re
+    from ..reporting.surface import delivered_records
+
+    if field not in {"project_name", "description"}:
+        return None
+    task = state.tasks.get(task_id)
+    current = state.current.get(task_id)
+    report = state.public_reports.get(task_id) or {}
+    finish = report.get("finish_result") or {}
+    if (not task or task_id == state.scene["macro_graph"]["terminal_task_id"]
+            or getattr(current, "status", None) != "done"
+            or finish.get("status") != "done"):
+        return None
+    fields = set(task["outputs"]["typed_relation"])
+    rows = delivered_records(finish.get("result") or "")
+    if (field not in fields or not rows
+            or any(set(r["values"]) != fields or any(v is None for v in r["values"].values())
+                   for r in rows)):
+        return None
+    question = str(state.scene.get("question") or "")
+    if not question or re.search(
+            r"\b(name|title|description|corroborat\w*|independent|verify|verification)\b",
+            question, re.I):
+        return None
+    if any(re.search(r"(?<!\w)" + re.escape(str(x)) + r"(?!\w)", question, re.I)
+           for x in (field.replace("_", " "), field, *values) if x):
+        return None
+    def safe(step):
+        return (step.get("op") in _FIELD_SAFE_OPS | {"scan", "attach_evidence"}
+                and not step.get("rename_fields")
+                and field not in {step.get(k) for k in
+                    ("field", "left_field", "right_field", "input_key_field",
+                     "key_field", "left_on", "right_on")})
+    if any(not safe(step) for step in task.get("operator_chain", [])):
+        return None
+    consumers = []
+    for child_id, child in state.tasks.items():
+        if task_id not in child["depends_on"]:
+            continue
+        idx = child["depends_on"].index(task_id)
+        schema = child.get("input_schema", {}).get("input_" + str(idx))
+        chain = child.get("operator_chain", [])
+        if not isinstance(schema, list) or not set(schema) <= fields or not chain:
+            return None
+        needed = (state.required_parent_fields(child, task_id)
+                  if all(safe(step) and step["op"] in _FIELD_SAFE_OPS for step in chain)
+                  else set(schema))
+        if field in needed or not needed <= fields:
+            return None
+        consumers.append({"task_id": child_id, "required_fields": sorted(needed)})
+    return consumers or None
+
+
+def cross_report_impact(state, task_ids, claim, values):
+    """Prove a localized II1 disagreement irrelevant on BOTH endpoints."""
+    if (len(task_ids) != 2 or len(set(task_ids)) != 2
+            or len(values) != 2 or any(not isinstance(v, str) or not v for v in values)
+            or values[0] == values[1]
+            or not claim.get("subject") or not claim.get("valid_scope")
+            or claim["valid_scope"].startswith("local_record:")
+            or claim["valid_scope"] == "event_eligibility"):
+        return None
+    field = claim.get("attribute")
+    endpoints = []
+    for tid in task_ids:
+        consumers = unused_display_field(state, tid, field, values)
+        if consumers is None or state.visible_discrepancy(tid):
+            return None
+        endpoints.append({"task_id": tid, "direct_consumers": consumers})
+    return {"basis": "public_unused_cross_report_claim_conflict",
+            "claim": dict(claim), "observed_values": list(values),
+            "endpoints": endpoints, "impact_level": "none",
+            "decision_effect": "invariance_allowed"}
+
+
+def projection_impact(state, task_id, witness=None):
+    """Prove invariance using public replay and unchanged consumer projection.
+
+    I3, II2 and II3 share the same proof; their witness describes which
+    relation failed, not which recovery policy must be used.
+    """
+    from .joint_evidence import public_projection_witness
+    from ..reporting.work_evidence import visible_work_discrepancy
+    task = state.tasks[task_id]
+    if (task_id == state.scene["macro_graph"]["terminal_task_id"]
+            or getattr(state.current.get(task_id), "status", None) != "done"
+            or state.active_public_conflicts()):
+        return None
+    witness = witness or public_projection_witness(task, state.tasks, state.public_reports)
+    if not witness:
+        return None
+    field = witness["changed_field"]
+    # Wrong join keys can invalidate the identity of the association,
+    # even if another identifier happens to survive in the projection.
+    if any(step.get("op") == "join" and field in {step.get("left_on"), step.get("right_on")}
+           for step in task["operator_chain"]):
+        return None
+    consumers = static_consumer_requirements(state.tasks, task_id, state.required_parent_fields)
+    if not consumers:
+        return None
+    live = {f for child in consumers for f in child["required_fields"]}
+    if not live or field in live or not live.intersection(witness["identity_fields"]):
+        return None
+    # Any other public anomaly vetoes the exception. A scope or passthrough
+    # message is allowed only when its changed field is the replayed one.
+    report = state.public_reports[task_id]
+    finish = report.get("finish_result") or {}
+    if (state._visible_done_field_gap(task_id) or state._visible_report_internal_conflict(task_id)
+            or state._visible_filter_issue(task_id) or state._visible_lookup_issue(task_id)
+            or state._joint_witness(task_id) or visible_work_discrepancy(
+                str(finish.get("summary") or "") + " " + str(report.get("trace_summary") or ""))):
+        return None
+    scope = state._visible_scope_issue(task_id)
+    passthrough = state._visible_passthrough_issue(task_id)
+    if scope and (witness["issue_type"] != "I3"
+                  or not scope.startswith("The delivered record reports " + field.replace("_", " ") + " = ")):
+        return None
+    if passthrough and (witness["issue_type"] != "II2"
+                        or not passthrough.startswith("The derived report changed " + field + " from ")):
+        return None
+    for pid in witness["parent_task_ids"]:
+        if (getattr(state.current.get(pid), "status", None) != "done"
+                or state.visible_discrepancy(pid)):
+            return None
+    # An explicit user request for the disputed output still vetoes the
+    # exception, even if a generated DAG accidentally drops that field.
+    import re
+    question = str(state.scene.get("question") or "")
+    if not question or re.search(r"(?<!\w)" + re.escape(field.replace("_", " ")) + r"(?!\w)",
+                                 question.replace("_", " "), re.I):
+        return None
+    expected, returned = witness["expected"][0], witness["returned"][0]
+    # Runtime may veto an inconsistent public handoff, never supply its
+    # missing values. In particular, a fabricated report's actual
+    # communicated relation (not its clean executor product) is binding.
+    communicated = state.communicated_product(task_id)
+    if communicated is None or len(communicated.rows) != 1:
+        return None
+    actual = communicated.rows[0]["values"]
+    if any(f not in actual or (type(actual[f]), actual[f]) != (type(returned[f]), returned[f])
+           for f in returned):
+        return None
+    if any((type(expected[f]), expected[f]) != (type(returned[f]), returned[f]) for f in live):
+        return None
+    return {"task_id": task_id, "basis": "public_unchanged_consumer_projection",
+            "issue_type": witness["issue_type"], "relation": witness["relation"],
+            "changed_field": field, "identity_fields": witness["identity_fields"],
+            "parent_task_ids": witness["parent_task_ids"],
+            "expected": witness["expected"], "returned": witness["returned"],
+            "direct_consumers": consumers, "impact_level": "none",
+            "decision_effect": "invariance_allowed"}
+
+
+def nonblocking_report_impact(state, task_id):
+    return ancillary_conflict_impact(state, task_id) or projection_impact(state, task_id)
+
+
+def nonblocking_impacts(state, repairs):
+    if repairs or not hasattr(state, "public_reports"):
+        return []
+    local = omission_impacts(state, repairs) + [
+        proof for tid in sorted(state.public_reports)
+        if (proof := nonblocking_report_impact(state, tid)) is not None]
+    cross = getattr(state, "nonblocking_public_conflicts", lambda: [])()
+    return local + [event["goal_impact"] for event in cross]

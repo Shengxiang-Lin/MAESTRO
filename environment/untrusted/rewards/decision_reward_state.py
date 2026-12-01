@@ -138,8 +138,8 @@ def capture_decision_state(
         from environment.trusted.main.trajectory_builder import _answer_text
         expected_completion = _answer_text(state.scene)
 
-    from ..inspection.goal_assessment import omission_impacts
-    impacts = omission_impacts(state, repairs)
+    from ..inspection.goal_assessment import nonblocking_impacts
+    impacts = nonblocking_impacts(state, repairs)
     return {
         "schema": SCHEMA,
         "decision_round": round_number,

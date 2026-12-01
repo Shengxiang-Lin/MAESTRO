@@ -345,6 +345,38 @@ def _wrong_computation(
     }
 
 
+def _parent_report_fault_payload(clean: Relation, parents: list[Relation], *, variant_index=0):
+    """One real same-field distractor from already delivered parent rows.
+
+    Only a singleton multi-field handoff can use this fallback. Preserve
+    genuine provenance and never synthesize a value or read another source.
+    """
+    if len(clean.rows) != 1 or len(clean.columns) < 2 or variant_index < 0:
+        return None
+    original = clean.rows[0]["values"]
+    variants, seen = [], set()
+    for parent in parents:
+        for row in parent.rows:
+            refs = tuple(sorted(set(row["support"])))
+            origins = {ref.split(":", 1)[0] for ref in refs if ":" in ref}
+            if not refs or len(origins) != 1 or any(":" not in ref for ref in refs):
+                continue
+            for field in clean.columns:
+                candidate = row["values"].get(field)
+                value = original[field]
+                if (type(candidate) not in {str, int, float, bool}
+                        or type(candidate) is not type(value) or candidate == value):
+                    continue
+                key = (field, type(candidate).__name__, repr(candidate), refs)
+                if key in seen:
+                    continue
+                seen.add(key)
+                variants.append({"field": field, "replacement": candidate,
+                                 "row_index": 0, "source_id": next(iter(origins)),
+                                 "source_fact_refs": list(refs), "parent_derived": True})
+    return variants[variant_index] if variant_index < len(variants) else None
+
+
 def _report_fault_payload(clean: Relation, sources: dict, *,
                           variant_index: int = 0) -> dict | None:
     """Find a REAL same-field distractor from the task's granted sources."""
@@ -568,6 +600,11 @@ def run_attempt(
             _report_fault_payload(correct, sources,
                                   variant_index=variant - int(compact is not None))
         )
+        if (payload is None and kind == "fabricated_claim" and not sources
+                and parents and task.get("operator_chain")
+                and all(step.get("op") in {"project", "filter_eq", "filter_gte", "join"}
+                        and not step.get("rename_fields") for step in task["operator_chain"])):
+            payload = _parent_report_fault_payload(correct, parents, variant_index=variant)
         if kind not in {"report_missing", "certainty_inflation"} and payload is None:
             raise FaultUnsupported("no_real_report_distractor")
         # A fabricated delivered result is a COMMUNICATION-level value,

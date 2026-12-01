@@ -8,7 +8,9 @@ from __future__ import annotations
 
 SUMMARY_FIELDS = (
     "status", "publication_status", "decision_unit", "mode",
-    "selection_strategy", "input_scenes", "trusted_prefixes_compiled",
+    "selection_strategy", "candidate_strategy", "impact_partition",
+    "candidate_goal_hints", "goal_hint_outcomes", "simulated_goal_partitions",
+    "published_goal_partitions", "input_scenes", "trusted_prefixes_compiled",
     "trusted_prefixes_rejected", "trusted_prefix_rejection_reasons",
     "scenes_without_accepted_base", "rounds_extracted_from_base",
     "candidate_trials", "completed_branches", "single_turn_actionable",

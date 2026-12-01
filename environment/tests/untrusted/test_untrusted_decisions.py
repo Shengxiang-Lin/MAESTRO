@@ -428,7 +428,9 @@ class SingleTurnBranchTests(unittest.TestCase):
                 "workers": 1,
                 "mode": "template",
                 "perturbation_operations": ["omission", "substitution"],
-                "max_candidates_per_round": 2,
+                # This tests the YAML adapter and actual accepted decisions,
+                # not guaranteed yield under a two-probe exploration cap.
+                "max_candidates_per_round": 48,
                 "max_distractors_per_fault": 1,
                 "target_main_turns": 2,
             })
@@ -438,6 +440,9 @@ class SingleTurnBranchTests(unittest.TestCase):
             )
             summary = generate_from_config(config_path)
             self.assertEqual(summary["decision_unit"], "single_turn")
+            self.assertEqual(summary["impact_partition"], "goal_disrupting")
+            self.assertEqual(summary["candidate_strategy"], "goal_guided_enumeration")
+            self.assertIn("goal_hint_outcomes", summary)
             self.assertGreaterEqual(summary["single_turn_accepted"], 1)
             self.assertEqual(
                 len((root / "from-yaml" / "main_turns.jsonl")
