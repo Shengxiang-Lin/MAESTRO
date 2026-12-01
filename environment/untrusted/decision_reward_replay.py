@@ -84,6 +84,18 @@ def replay_reward_states(scene, episode, audit, *,
                          max_parallel_tasks=4, max_retries=1,
                          model_alias="model_1", witness_audit=None):
     """Recreate the one decision-time state; never execute a future batch."""
+    _, snapshot = replay_decision_context(
+        scene, episode, audit, max_parallel_tasks=max_parallel_tasks,
+        max_retries=max_retries, model_alias=model_alias, witness_audit=witness_audit,
+    )
+    return [snapshot]
+
+
+def replay_decision_context(scene, episode, audit, *,
+                            max_parallel_tasks=4, max_retries=1,
+                            model_alias="model_1", witness_audit=None):
+    """Private received-state replay shared by evaluation and offline continuation."""
+
     if episode["task_id"] != scene["task_id"]:
         raise ValueError("scene/episode mismatch")
     if episode.get("format") != "maestro_untrusted_single_turn.v1":
@@ -149,7 +161,7 @@ def replay_reward_states(scene, episode, audit, *,
                         "issues": state.observable_issues(), "private_only": True}],
                     "runtime": {"detected_conflicts": state.active_public_conflicts()},
                 })
-            return [snapshot]
+            return state, snapshot
         if (chosen["decision_kind"] != "delegate" or result.get("pending") is not True
                 or returned != []):
             raise ValueError("single_turn_pending_batch_has_future_result")
@@ -194,5 +206,5 @@ def replay_reward_states(scene, episode, audit, *,
                 }],
                 "runtime": {"detected_conflicts": state.active_public_conflicts()},
             })
-        return [snapshot]
+        return state, snapshot
     raise ValueError("single_turn_missing_pending_decision")
