@@ -81,6 +81,11 @@ def decision_impact(canonical, episode, audit):
     # privately necessary but unobservable repairs). Require an actual
     # repair in the teacher batch, not merely a change in scheduling order.
     if any(row["kind"] == "repair" for row in selected):
+        # A failed nonblocking proof is not positive evidence of disruption.
+        # Typed supplemental issues need an independently established live
+        # goal witness before entering the disruptive bank. For now abstain.
+        if any(i.get("contextual_issue") for i in issues):
+            return unknown
         return "goal_disrupting"
     if (old.get("action") != "delegate_task"
             or any(row["kind"] == "repair" for row in state["actionable"])

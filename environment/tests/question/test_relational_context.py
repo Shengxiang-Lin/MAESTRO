@@ -75,3 +75,29 @@ class RelationalContextTests(unittest.TestCase):
         self.assertEqual(absent["reference_relations"], [])
         rel["parent_fact_ref"] = "entity_index:F2"
         self.assertFalse(audit_context_world(spec, bank)["passed"])
+
+
+    def test_typed_frozen_scene_preserves_native_values_and_execution(self):
+        from environment.generate_question.planning.contextual_evidence import typed_contextual_evidence_plan
+        from environment import typed_evidence as typed
+        old=current_scene(0)
+        spec=deepcopy(old["problem_spec"])
+        spec["macro_plan"]["contextual_evidence_plan"]=typed_contextual_evidence_plan(
+            spec["macro_plan"],spec["seed"],spec["ordinal"])
+        spec["knowledge_contract_hash"]=digest(spec["macro_plan"],spec["knowledge_witness"],
+                                               spec["seed"],spec["ordinal"],SALT)
+        self.assertEqual(validate_spec(spec),[])
+        scene=compile_and_validate(spec,old["question"])
+        for key in ("gold_program","macro_graph","gold_answer","gold_trace","task_feedback","public"):
+            self.assertEqual(scene[key],old[key],key)
+        self.assertEqual(strip_context(scene["world"]["sources"]),old["world"]["sources"])
+        self.assertEqual(validate_replay(scene)["status"],"valid")
+        audit=scene["difficulty_audit"]["contextual_evidence_audit"]
+        self.assertTrue(audit["goal_execution_invariant"])
+        self.assertTrue(audit["profile_counts"])
+        for source in scene["world"]["sources"].values():
+            for obs in source["observations"]:
+                for record in obs.get("contextual_records",[]):
+                    self.assertIn(record["profile"],typed.PROFILES)
+                    for field in set(record["values"])&set(typed.NATIVE_TYPES):
+                        self.assertEqual(record["values"][field],obs["values"][field])

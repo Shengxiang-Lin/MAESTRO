@@ -328,6 +328,7 @@ def naturalize_subtasks(
                 "oracle_review.py",
                 "auxiliary_evidence.py",
                 "catalog_context.py",
+                "../../typed_evidence.py",
             )
         },
         "visible_evidence_code_hash": file_digest(
