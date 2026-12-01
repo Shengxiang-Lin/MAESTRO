@@ -40,7 +40,7 @@ def load_config(path=DEFAULT_CONFIG):
 def generate_from_config(path=DEFAULT_CONFIG, **overrides):
     cfg = load_config(path)
     for key, value in overrides.items():
-        if key not in {"canonical_dir", "output_dir", "target", "workers"}:
+        if key not in {"canonical_dir", "output_dir", "target", "workers", "capacity_only"}:
             raise ValueError("benign_unknown_override:" + key)
         if value is not None:
             cfg[key] = value
@@ -67,7 +67,9 @@ def generate_from_config(path=DEFAULT_CONFIG, **overrides):
             clean_episodes_path=root / "main/episodes.jsonl",
             output_dir=output, target_main_turns=cfg["target"], max_scenes=None,
             seed=cfg["seed"], workers=cfg["workers"], mode="llm",
-            impact_partition="goal_preserving")
+            impact_partition="goal_preserving", capacity_only=cfg.get("capacity_only", False))
+    if cfg.get("capacity_only"):
+        raise ValueError("capacity_only_requires_goal_preserving_strategy")
     if cfg["strategy"] != "truthful":
         raise ValueError("invalid_benign_strategy")
     rendering = settings_for(root / "main/main_turns.jsonl",

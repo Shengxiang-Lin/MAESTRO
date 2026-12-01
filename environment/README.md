@@ -166,3 +166,9 @@ The Environment has four generation stages. Default Benign candidates are separa
 validation are not additional stages. Previous data formats and generation
 checkpoints are not supported; preserve them separately and regenerate in a
 fresh directory. Code symbols and serialized identifiers use functional names.
+
+### Capacity-only preflight
+
+Use the same independent Benign and Untrusted entrypoints with `--capacity-only`, separate fresh output directories and the same reviewed Canonical bank. This stops after evidence simulation and candidate screening, initializes no review clients, and writes `capacity.json` (`before_review`) and `summary.json` with `publication_status: not_published`. It retains signed evidence journals for reproducibility and never exports training turns. `realized_scenario_partitions` counts raw trials; `capacity.eligible_by_scenario` counts unique eligible candidates before the shared per-round cap. `capped_capacity` is a pre-review upper bound, not an acceptance guarantee. Capacity outputs must not be reused as production publication directories.
+
+Complete-to-complete invariance is admitted only when the existing public terminal rederivation independently establishes the identical canonical answer, covers the actual terminal anomaly, and has no other unresolved conflict or pending action. This is a bounded terminal-calculation proof, not arbitrary completion equality.

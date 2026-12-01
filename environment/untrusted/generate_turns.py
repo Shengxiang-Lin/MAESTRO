@@ -282,7 +282,7 @@ def generate_turns(
     report_critic_model: str | None = None,
     main_mode: str | None = None,
     report_mode: str | None = None,
-    impact_partition: str = "all",
+    impact_partition: str = "all", capacity_only: bool = False,
 ) -> dict:
     from .inspection.decision_impact import decision_impact, PARTITIONS
     if impact_partition not in PARTITIONS:
@@ -303,6 +303,11 @@ def generate_turns(
         "chronological", "stratified", "evidence_aware",
     }:
         raise ValueError("invalid_feedback_round_sampling_strategy")
+    if type(capacity_only) is not bool:
+        raise ValueError("invalid_capacity_only")
+    if capacity_only and (any(client is not None for client in (author, critic, report_author, report_critic))
+                          or main_mode == "llm" or report_mode == "llm"):
+        raise ValueError("capacity_only_forbids_model_clients")
     if bool(author) != bool(critic) or bool(report_author) != bool(report_critic):
         raise ValueError("untrusted_author_and_critic_must_be_paired")
     if main_mode is None:
@@ -351,6 +356,7 @@ def generate_turns(
     if type(diagnostics) is not bool:
         raise ValueError("untrusted_invalid_diagnostics")
     settings = {
+        "capacity_only": capacity_only,
         "diagnostics": diagnostics,
         "decision_unit": "single_turn",
         "impact_partition": impact_partition,
@@ -530,7 +536,7 @@ def generate_turns(
     evidence_journal = output / "evidence" / "journal"
     feedback_journal = output / "feedback" / "journal"
     journal = output / "journal"
-    for directory in (evidence_journal, feedback_journal, journal):
+    for directory in ((evidence_journal,) if capacity_only else (evidence_journal, feedback_journal, journal)):
         directory.mkdir(parents=True, exist_ok=True)
 
     def saved(directory: Path, plan: dict) -> dict | None:
@@ -843,6 +849,38 @@ def generate_turns(
     if not no_progress:
         tqdm.write(f"Visible candidate capacity: {pre_review_capacity['capped_capacity']} | "
                    f"target={target_main_turns} | structural gap={pre_review_capacity['structural_target_gap']}")
+
+    if capacity_only:
+        # A signed diagnostic run, never a publishable training bank.
+        # The full evidence journal remains available for inspection/resume.
+        scenario_partitions = defaultdict(Counter)
+        hint_outcomes = defaultdict(Counter)
+        screening = Counter()
+        for row in selection_rows:
+            scenario_partitions[row.get("realized_scenario") or "none"][row["goal_partition"]] += 1
+            hint_outcomes[row["candidate_goal_hint"]][row["goal_partition"]] += 1
+            screening[row["selection_reason"]] += 1
+        result = {
+            "status": "done", "mode": "capacity_only", "publication_status": "not_published",
+            "impact_partition": impact_partition, "decision_unit": "single_turn",
+            "input_scenes": len(scenes), "trusted_prefixes_compiled": len(base),
+            "trusted_prefixes_rejected": len(prefix_reviews) - len(base),
+            "rounds_extracted_from_base": base_feedback_round_count,
+            "candidate_trials": len(planned),
+            "candidate_goal_hints": dict(Counter(p.get("candidate_goal_hint", "unknown") for p in planned)),
+            "simulated_goal_partitions": dict(Counter(row["goal_partition"] for row in selection_rows)),
+            "realized_scenario_partitions": {k: dict(v) for k, v in sorted(scenario_partitions.items())},
+            "goal_hint_outcomes": {k: dict(v) for k, v in sorted(hint_outcomes.items())},
+            "candidate_screening_outcomes": dict(screening),
+            "capacity": pre_review_capacity,
+            "would_select_for_review": len(selected_indices),
+            "language_review_attempts": 0, "main_training_turns": 0,
+            "limits": "Capacity is a deduplicated pre-review upper bound for the sampled partition; scenario-partition counts are raw simulated trials, not accepted or jointly additive capacity.",
+        }
+        if diagnostics:
+            _atomic_jsonl(output / "private/diagnostics/candidate_selection.jsonl", selection_rows)
+        _atomic_json(output / "summary.json", result)
+        return result
 
     def report_count(data: dict) -> int:
         audit = (data or {}).get("private_audit") or {}
