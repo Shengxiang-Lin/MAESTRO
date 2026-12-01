@@ -27,6 +27,14 @@ def audit_workproducts(source, manifest, rows):
     for split, subset in rows.items():
         for row in subset:
             info = row["extra_info"]
+            if info["decision_id"].startswith("benign:"):
+                # Benign interventions preserve executed WorkProducts; the
+                # exporter verified the edited delivery and replayed its state.
+                # Do not fabricate a fault attempt for a truthful report.
+                if (info["case_id"], info["step_index"]) not in snapshots:
+                    raise ValueError("benign workproduct claim snapshot missing")
+                stats["benign_decisions"] += 1
+                continue
             product = products[info["decision_id"]]
             if (product["scene_id"], product["case_id"], product["decision_round"]) != (
                     info["scene_id"], info["case_id"], info["step_index"]):
