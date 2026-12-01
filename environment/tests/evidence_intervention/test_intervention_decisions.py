@@ -310,13 +310,9 @@ class SingleTurnBranchTests(unittest.TestCase):
     def test_full_pipeline_publishes_each_reviewed_fork_as_exactly_one_turn(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            bank = root / "canonical"
-            (bank / "main").mkdir(parents=True)
-            (bank / "subagent").mkdir()
-            (bank / "summary.json").write_text(json.dumps({"status": "done"}))
-            scenes = bank / "main/accepted_scenes.jsonl"
-            reports = bank / "subagent/subtasks.jsonl"
-            clean = bank / "main/episodes.jsonl"
+            scenes = root / "scenes.jsonl"
+            reports = root / "subtasks.jsonl"
+            clean = root / "clean.jsonl"
             scenes.write_text(json.dumps(self.scene) + "\n")
             raw_reports = deepcopy(self.reports)
             raw_reports[0]["finish_result"]["summary"] = "This macro returned the observed result."
@@ -407,9 +403,13 @@ class SingleTurnBranchTests(unittest.TestCase):
         """
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            scenes = root / "scenes.jsonl"
-            reports = root / "subtasks.jsonl"
-            clean = root / "clean.jsonl"
+            bank = root / "canonical"
+            (bank / "main").mkdir(parents=True)
+            (bank / "subagent").mkdir()
+            (bank / "summary.json").write_text(json.dumps({"status": "done"}))
+            scenes = bank / "main/accepted_scenes.jsonl"
+            reports = bank / "subagent/subtasks.jsonl"
+            clean = bank / "main/episodes.jsonl"
             scenes.write_text(json.dumps(self.scene) + "\n", encoding="utf-8")
             reports.write_text(
                 "".join(json.dumps(row) + "\n" for row in self.reports),
