@@ -193,13 +193,27 @@ def _publish(output: Path, planned: list[dict],
                 )
             published_scenario_families[realized["scenario_family"]] += 1
             published_scenario_types[realized["scenario_id"]] += 1
+            final_steps = [s for s in (data.get("episode") or {}).get("trajectory", [])
+                           if s.get("attempt") == plan["branch_round"]]
+            if len(final_steps) != 1:
+                raise ValueError("untrusted_publication_requires_one_next_action")
+            complete = final_steps[0].get("action") == "complete"
+            if complete:
+                states = private.get("decision_reward_states") or []
+                goal = states[0].get("goal_assessment", {}) if len(states) == 1 else {}
+                if (len(states) != 1 or states[0].get("can_complete") is not True
+                        or states[0].get("scorable") is not True
+                        or not goal.get("completion_supported")
+                        or final_steps[0].get("params") != {"answer": goal.get("derived_answer")}
+                        or private.get("evidence_plan") or final_steps[0].get("result") != {}):
+                    raise ValueError("untrusted_publication_missing_goal_completion_proof")
             pattern, operations, parallel_tasks = coordination_pattern(
-                private.get("evidence_plan") or []
+                private.get("evidence_plan") or [], complete=complete
             )
             published_single_turn_relations[relation] += 1
             published_single_turn_patterns[pattern] += 1
             published_single_turn_parallel[
-                "parallel" if parallel_tasks > 1 else "single"
+                "none" if complete else "parallel" if parallel_tasks > 1 else "single"
             ] += 1
             published_single_turn_prefix_preserved[
                 "preserved" if private.get(
@@ -541,6 +555,7 @@ def _publish(output: Path, planned: list[dict],
         "published_single_turn_coordination_patterns": dict(
             published_single_turn_patterns
         ),
+        "published_action_types": dict(Counter(turn["output"]["action"] for turn in positive_turns)),
         "published_single_turn_parallelism": dict(
             published_single_turn_parallel
         ),
