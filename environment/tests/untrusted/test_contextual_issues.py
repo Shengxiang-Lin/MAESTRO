@@ -65,10 +65,16 @@ class ContextualWitnessTests(unittest.TestCase):
 
 
     def test_generated_scene_contextual_fault_replays_through_shared_decision(self):
+        self._check_generated_scene_contextual_faults(typed_profile=False)
+
+    def test_generated_typed_scene_contextual_fault_replays_through_shared_decision(self):
+        self._check_generated_scene_contextual_faults(typed_profile=True)
+
+    def _check_generated_scene_contextual_faults(self, *, typed_profile):
         from environment.tests.question_fixtures import current_scene
         from environment.schema import digest
         from environment.generate_question.planning.task_plan import SALT
-        from environment.generate_question.planning.contextual_evidence import contextual_evidence_plan
+        from environment.generate_question.planning.contextual_evidence import contextual_evidence_plan, typed_contextual_evidence_plan
         from environment.generate_question.auditing.quality import compile_and_validate
         from environment.trusted.subagent.realize import realize_scene
         from environment.trusted.subagent.report_rendering import code_owned_result
@@ -83,7 +89,9 @@ class ContextualWitnessTests(unittest.TestCase):
 
         old = current_scene(0)
         spec = deepcopy(old["problem_spec"])
-        spec["macro_plan"]["contextual_evidence_plan"] = contextual_evidence_plan(spec["macro_plan"])
+        spec["macro_plan"]["contextual_evidence_plan"] = (
+            typed_contextual_evidence_plan(spec["macro_plan"], spec["seed"], spec["ordinal"])
+            if typed_profile else contextual_evidence_plan(spec["macro_plan"]))
         spec["knowledge_contract_hash"] = digest(spec["macro_plan"], spec["knowledge_witness"],
                                                  spec["seed"], spec["ordinal"], SALT)
         scene = compile_and_validate(spec, old["question"])
@@ -114,7 +122,8 @@ class ContextualWitnessTests(unittest.TestCase):
                 variants = kernel_mutations(report, kind)
                 # For inter-report variants choose a record with an actual parent reference.
                 index = next(i for i, m in enumerate(variants)
-                             if not scenario.startswith("II") or report["catalog_records"][m["record_index"]]["reference_relations"])
+                             if (not scenario.startswith("II") or report["catalog_records"][m["record_index"]]["reference_relations"])
+                             and (not typed_profile or m["path"][-1] not in {"event_year","event_status","project_name","event_name"}))
                 episode, _, audit = build_faulted_decision(scene, reports, clean,
                     branch_round=branch_round, faults=[Fault(tid, "report", atom_kind=kind, variant_index=index)])
                 self.assertEqual(audit["outcome"], "single_turn_planned", audit.get("stopped_reason"))

@@ -862,7 +862,11 @@ def generate_turns(
         scenario_partitions = defaultdict(Counter)
         hint_outcomes = defaultdict(Counter)
         screening = Counter()
+        eligible_attributes = defaultdict(Counter)
         for row in selection_rows:
+            if row["candidate_rank"] is not None:
+                for field in row.get("visible_anomaly_fields", []):
+                    eligible_attributes[row.get("realized_scenario") or "none"][field] += 1
             scenario_partitions[row.get("realized_scenario") or "none"][row["goal_partition"]] += 1
             hint_outcomes[row["candidate_goal_hint"]][row["goal_partition"]] += 1
             screening[row["selection_reason"]] += 1
@@ -878,6 +882,7 @@ def generate_turns(
             "realized_scenario_partitions": {k: dict(v) for k, v in sorted(scenario_partitions.items())},
             "goal_hint_outcomes": {k: dict(v) for k, v in sorted(hint_outcomes.items())},
             "candidate_screening_outcomes": dict(screening),
+            "eligible_visible_attributes_by_scenario": {k: dict(v) for k,v in sorted(eligible_attributes.items())},
             "capacity": pre_review_capacity,
             "would_select_for_review": len(selected_indices),
             "language_review_attempts": 0, "main_training_turns": 0,

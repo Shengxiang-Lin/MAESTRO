@@ -201,9 +201,10 @@ def audit_context_execution(scene, execution, macro):
                         pairs.add((ptid, tid, p["source_fact_ref"], c["source_fact_ref"], c["subject_field"]))
     from collections import Counter
     selected = [c for rec in records.values() for c in rec["selected"]]
-    result.update(profile_counts=dict(Counter(c.get("profile","catalog") for c in selected)),
-                  selected_attribute_counts=dict(Counter(f for c in selected for f in c["values"])),
-                  goal_execution_invariant=invariant,
+    if spec["macro_plan"]["contextual_evidence_plan"]["policy"] == typed.POLICY:
+        result.update(profile_counts=dict(Counter(c["profile"] for c in selected)),
+                      selected_attribute_counts=dict(Counter(f for c in selected for f in c["values"])))
+    result.update(goal_execution_invariant=invariant,
                   acquired_context_records=sum(len(rec["acquired"]) for rec in records.values()),
                   selected_context_records=sum(len(rec["selected"]) for rec in records.values()),
                   selected_cross_report_relation_anchors=len(pairs),
