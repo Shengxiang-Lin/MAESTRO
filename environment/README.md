@@ -1,17 +1,18 @@
 # MAESTRO evidence-generation environment
 
-The maintained data workflow has **three logical stages and three YAMLs**:
+The maintained data workflow has **four logical stages and four YAMLs**:
 
 | Stage | Command | Canonical YAML | Output |
 | --- | --- | --- | --- |
 | Question | `generate-questions` | `questions.yaml` | `question/` |
-| Trusted | `generate-trusted` | `trusted.yaml` | `trusted/` |
+| Canonical | `generate-trusted` | `trusted.yaml` | `trusted/` |
+| Benign | `generate-benign` | `benign.yaml` | `benign/` |
 | Untrusted | `generate-untrusted-turns` | `untrusted.yaml` | `untrusted/` |
 
 Question generation builds an executable Scene, World and Macro DAG. **One trusted
 stage** then runs the deterministic Macro Oracle, generates independently
 reviewed Sub-Agent feedback and builds fully reviewed, dependency-safe clean
-Main trajectories. The untrusted stage changes only the newest feedback batch
+Main trajectories. Benign independently edits one optional grounded assertion in the newest feedback batch of that same canonical trajectory, preserving the decision contract. The untrusted stage changes only the newest feedback batch
 of an accepted clean trajectory, identifies a genuinely Main-observable
 I1/I2/I3/II1/II2/II3 issue, and publishes one independently reviewed next decision.
 
@@ -20,7 +21,7 @@ I1/I2/I3/II1/II2/II3 issue, and publishes one independently reviewed next decisi
 First run the real-model pilot on a fresh root:
 
 ```bash
-bash environment/run_batch.sh environment/data/pilots/production_50_250 50 250
+bash environment/run_batch.sh environment/data/pilots/four_stage_50_50_250 50 50 250
 ```
 
 The runner ends with the strict production acceptance gate. Review the output
@@ -35,11 +36,12 @@ From the repository root, with the YAGO corpus and the local
 python -m environment generate-questions
 python -m environment quality
 python -m environment generate-trusted
+python -m environment generate-benign
 python -m environment generate-untrusted-turns
 python -m environment.data_export --batch-dir environment/data/batches/final_500_10000
 ```
 
-`quality` is a read-only Question audit, not a fourth generation stage.
+`quality` is a read-only Question audit, not a generation stage.
 Inspect each `summary.json` and accepted counts before proceeding.
 A target of 500 is the candidate-ProblemSpec cap, not a guaranteed number
 of accepted reviewed Scenes. Untrusted `target_main_turns` is a positive
@@ -55,6 +57,7 @@ environment/
     generate.py          # one-command trusted Stage orchestration
     subagent/            # Oracle and reviewed Sub-Agent reports
     main/                # frozen dispatch, reviewed clean Main Episodes
+  benign/                # truthful single-atom variants of canonical feedback
   untrusted/             # one atomic fault, observable issue, next Main action
   authoring/clients.py   # shared LLM Author/Critic client construction
   persistence.py         # strict JSONL reader, file hashes, atomic publication
@@ -68,7 +71,7 @@ trusted stage**, not separately configured public workflow stages. Their
 private journals stay separate for checkpoint/resume and strict rejection
 diagnostics. Under `final_500_10000/trusted/` they publish
 `subagent/subtasks.jsonl` and `main/{episodes,main_turns,accepted_scenes}.jsonl`.
-The untrusted stage requires these exact reviewed outputs, and independently
+Both benign and untrusted independently consume these exact reviewed canonical outputs; neither consumes the other. The untrusted stage, and independently
 replays deterministic evidence to verify the clean reference.
 
 ## Shared LLM framework, different review contracts
@@ -162,7 +165,7 @@ python -m environment.maintenance.audit_supervision --input-dir "$ROOT/unified"
 python -m environment.maintenance.validate_batch --batch-dir "$ROOT" --questions 500 --target 10000
 ```
 
-The Environment has exactly three generation stages. Unified Export and
+The Environment has four generation stages. Benign candidates are separately audited in benign/augmentation.json; Unified and the strict canonical/fault acceptance gate do not yet ingest them. Unified Export and
 validation are not additional stages. Previous data formats and generation
 checkpoints are not supported; preserve them separately and regenerate in a
 fresh directory. Code symbols and serialized identifiers use functional names.

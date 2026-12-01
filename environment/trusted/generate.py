@@ -1,4 +1,4 @@
-"""Single trusted stage: executable Macro Oracle, reviewed reports, clean Main.
+"""Canonical trajectory stage: executable Macro Oracle, reviewed reports, clean Main.
 
 Internal subtasks remain separate audit/checkpoint domains, but only one
 configuration and one maintained command own the complete trusted trajectory.
@@ -42,7 +42,7 @@ def generate_trusted(*, scenes_path: Path, output_dir: Path,
                      subagent_clients: tuple | None = None,
                      main_clients: tuple | None = None,
                      diagnostics: bool = False) -> dict:
-    """Execute the *only* maintained trusted Stage: evidence -> reports -> Main.
+    """Execute the canonical trajectory workflow: evidence -> reports -> Main.
 
     Rejects missing/incomplete teacher reports from the Main reference. All
     downstream accepted-scene filtering remains in the existing Main builder.

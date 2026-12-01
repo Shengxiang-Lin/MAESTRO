@@ -46,8 +46,25 @@ def _visible_identifiers(state, task: dict) -> list[str]:
     for parent in task["depends_on"]:
         report = state.public_reports.get(parent) or {}
         finish = report.get("finish_result") or {}
-        text = " ".join(str(finish.get(k) or "") for k in ("result", "summary"))
-        identities = list(dict.fromkeys(_IDENT.findall(text)))
+        # A complete typed delivery identifies which fields are actual
+        # handoff obligations. Incidental identifiers in the Summary (or
+        # citation strings) must not erase or replace the required key.
+        from ..reporting.surface import delivered_records
+        rows = delivered_records(finish.get("result"))
+        fields = set(state.tasks[parent]["outputs"]["typed_relation"])
+        if rows and all(set(row["values"]) == fields for row in rows):
+            required = state.required_parent_fields(task, parent)
+            identities = list(dict.fromkeys(
+                value for row in rows
+                for field, value in row["values"].items()
+                if field in required and isinstance(value, str)
+                and _IDENT.fullmatch(value)
+            ))
+        else:
+            # Unparsed older prose: retain the conservative uniqueness
+            # heuristic, never infer a key from private WorkProduct.
+            text = " ".join(str(finish.get(k) or "") for k in ("result", "summary"))
+            identities = list(dict.fromkeys(_IDENT.findall(text)))
         # A long candidate set does not identify the particular record
         # needed next. Do not require Main to reiterate all candidates.
         # Only uniquely established upstream identifiers constrain a new

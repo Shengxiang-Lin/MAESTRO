@@ -1,4 +1,4 @@
-# One trusted trajectory stage: Oracle -> reviewed Sub-Agent feedback -> reviewed Main episodes.
+# Canonical trajectory generation: Oracle -> reviewed Sub-Agent feedback -> reviewed Main episodes.
 # Author/Critic model backend is shared; each role has its own prose and Guard.
 input:
   scenes: environment/data/batches/final_500_10000/question/questions/scenes.jsonl

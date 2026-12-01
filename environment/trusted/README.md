@@ -35,3 +35,5 @@ for legal Main history and acceptance rules.
 ## Stage-owned Thinking supervision
 
 Trusted Main constructs Thinking from strict replay of accepted episodes. main/thinking.jsonl contains a status and (when constructed) Thinking text per Main decision; main/thinking_manifest.json records hashes and coverage. Original actions and episodes are unchanged.
+
+Canonical trajectory generation is independent of benign intervention. See `../benign/README.md` for the separate generation stage.
