@@ -167,6 +167,50 @@ class GoalPartitionTests(unittest.TestCase):
         self.assertIsNone(payloads[2])
         self.assertEqual(clean.rows[0]["values"], clean_values)
 
+        # Exercise the actual executor and public report renderer, not
+        # merely a hand-constructed payload.
+        from environment.tests.untrusted.test_joint_evidence import task, report
+        from environment.untrusted.runtime.faults import run_attempt, Fault
+        from environment.untrusted.reporting.faults import render_report_fault
+        from environment.untrusted.reporting.surface import delivered_records
+        from environment.untrusted.state_machine import Attempt, ExecutionState
+        from environment.untrusted.inspection.goal_assessment import projection_impact
+        p = task("p", list(clean.columns))
+        t = task("t", list(clean.columns), ["p"], [
+            {"id": "filtered", "op": "filter_eq", "inputs": ["p_node"],
+             "field": "event_id", "value": "EVT-001"},
+            {"id": "out", "op": "project", "inputs": ["filtered"], "fields": list(clean.columns)}])
+        t["input_schema"] = {"input_0": list(clean.columns)}
+        child = task("c", ["event_id"], ["t"], [
+            {"id": "selected", "op": "project", "inputs": ["t_node"], "fields": ["event_id"]}])
+        child["input_schema"] = {"input_0": list(clean.columns)}
+        product, runtime = run_attempt(t, parents=[parent], sources={},
+            fault=Fault("t", "report", atom_kind="fabricated_claim", variant_index=1))
+        self.assertEqual(product.rows[0]["values"], clean_values)
+        self.assertEqual(runtime["communicated_rows"][0]["values"]["description"], "Exhibition")
+        instruction = "Return event id and description. Filter event id = EVT-001."
+        base = report(render_records([{"values": clean_values, "source_fact_refs": ["src:F001"]}]), instruction)
+        attempt = Attempt("t", 1, "done", product, product.columns, {}, runtime)
+        rendered, _ = render_report_fault(base, attempt)
+        self.assertEqual(delivered_records(rendered["finish_result"]["result"])[0]["values"],
+                         runtime["communicated_rows"][0]["values"])
+        state = ExecutionState({"question": "Find the event identifier.",
+             "macro_graph": {"terminal_task_id": "c", "tasks": [p, t, child]},
+             "world": {"sources": {}}}, {})
+        state.current["p"] = Attempt("p", 1, "done", parent, parent.columns, {}, {})
+        state.set_public_report("p", report(render_records([
+            {"values": row["values"], "source_fact_refs": list(row["support"])}
+            for row in parent.rows])), round_number=1)
+        state.current["t"] = attempt
+        state.set_public_report("t", rendered, round_number=2)
+        self.assertIsNotNone(projection_impact(state, "t"))
+        self.assertEqual(state.scheduling_state()["repair"], [])
+        self.assertEqual(state.scheduling_state()["ready"], ["c"])
+        self.assertEqual(state.communicated_product("t").rows[0]["values"]["description"], "Exhibition")
+        # Removing the explicit delegation makes the public proof invalid.
+        state.public_reports["t"]["task_instruction"] = "Return a finding."
+        self.assertIsNone(projection_impact(state, "t"))
+
     def fixture(self):
         old = {"action": "delegate_task", "attempt": 2, "params": {"tasks": [
             {"task_instruction": "Retrieve event id from ledger.",

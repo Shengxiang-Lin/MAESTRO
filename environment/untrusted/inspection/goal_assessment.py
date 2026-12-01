@@ -384,6 +384,11 @@ def projection_impact(state, task_id, witness=None):
     if not witness:
         return None
     field = witness["changed_field"]
+    # Wrong join keys can invalidate the identity of the association,
+    # even if another identifier happens to survive in the projection.
+    if any(step.get("op") == "join" and field in {step.get("left_on"), step.get("right_on")}
+           for step in task["operator_chain"]):
+        return None
     consumers = static_consumer_requirements(state.tasks, task_id, state.required_parent_fields)
     if not consumers:
         return None
