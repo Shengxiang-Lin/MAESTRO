@@ -14,6 +14,22 @@ PIPELINE = ROOT / "train_maestro/run/pipeline.sh"
 
 
 class PipelineShellRoutingTests(unittest.TestCase):
+    def test_phase_pilot_50_config(self):
+        from train_maestro.evidence.config import DEFAULT_CONFIG, load_config, profile_values
+        cfg = load_config(DEFAULT_CONFIG.with_name("phase_pilot_50.yaml"))
+        _, values = profile_values(cfg, "qwen3-8b")
+        _, smoke = profile_values(cfg, "qwen3-8b", smoke=True)
+        self.assertEqual(values["DA_UNIFIED_DIR"], ROOT / "environment/data/pilots/phase_pilot_50/unified")
+        self.assertEqual(values["EVIDENCE_DATA"], ROOT / "workspace/maestro/phase_pilot_50/stage1_sft")
+        self.assertEqual(values["EVIDENCE_EPOCHS"], 3)
+        self.assertEqual(values["EVIDENCE_TRAIN_FRACTION"], 0.5)
+        self.assertEqual(values["EVIDENCE_SAMPLING_SEED"], 17)
+        self.assertEqual(values["GRPO_TRAIN_FRACTION"], 0.5)
+        self.assertEqual(values["GRPO_SAMPLING_SEED"], 29)
+        self.assertEqual(values["EVIDENCE_CKPT"].name, "sft-epoch3")
+        self.assertEqual(smoke["EVIDENCE_MAX_STEPS"], 20)
+        self.assertNotEqual(smoke["EVIDENCE_CKPT"], values["EVIDENCE_CKPT"])
+
     def test_named_profiles_and_custom_config(self):
         import yaml
         from train_maestro.evidence.config import DEFAULT_CONFIG, load_config, profile_values
