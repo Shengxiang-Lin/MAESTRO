@@ -20,7 +20,7 @@ _LOCAL_OPS = {
 }
 
 
-def terminal_derivation(state, scheduling: dict) -> dict | None:
+def terminal_derivation(state, scheduling: dict, *, allow_missing=False) -> dict | None:
     """Return an independent public proof for bypassing a faulty terminal.
 
     This is deliberately narrower than general goal sufficiency: only a
@@ -32,9 +32,14 @@ def terminal_derivation(state, scheduling: dict) -> dict | None:
     """
     tid = state.scene["macro_graph"]["terminal_task_id"]
     task = state.tasks[tid]
+    status = state.public_status(tid)
+    # A missing retry may still leave sufficient, already delivered operands.
+    # Opt in only for executed continuations; the original fork policy is unchanged.
+    missing = (allow_missing and status == "missing"
+               and tid in state.public_reports
+               and state.public_reports[tid].get("finish_result") is None)
     if (tid not in scheduling["repair"] or tid not in state.public_reports
-            or state.public_status(tid) != "done"
-            or not state.visible_discrepancy(tid)
+            or (not missing and (status != "done" or not state.visible_discrepancy(tid)))
             or task.get("source_ids") or not task.get("depends_on")):
         return None
     # Fail closed on additional gaps; field-level irrelevance and alternative
@@ -64,10 +69,11 @@ def terminal_derivation(state, scheduling: dict) -> dict | None:
     # The wrong terminal answer must itself be observable and parseable.
     report = state.public_reports[tid]
     fields = task["outputs"]["typed_relation"]
-    returned = (joint_result_rows(report, fields, proof.get("structured"))
-                or public_rows(report, fields))
-    if not returned or returned == proof["expected"]:
-        return None
+    if not missing:
+        returned = (joint_result_rows(report, fields, proof.get("structured"))
+                    or public_rows(report, fields))
+        if not returned or returned == proof["expected"]:
+            return None
     # The proof is a public calculation; Gold is only a fail-closed validator.
     if proof["expected"] != state.scene["gold_answer"]:
         return None
@@ -78,6 +84,7 @@ def terminal_derivation(state, scheduling: dict) -> dict | None:
     return {
         "status": "satisfied",
         "basis": "public_terminal_rederivation",
+        **({"missing_terminal_delivery": True} if missing else {}),
         "completion_supported": True,
         "terminal_task_id": tid,
         "supporting_task_ids": list(task["depends_on"]),
@@ -102,8 +109,10 @@ def completion_template(assessment: dict, reports: dict) -> dict:
     if not quotes:
         raise ValueError("completion_requires_visible_operands")
     reason = (
-        "The reported final calculation is inconsistent with the earlier "
-        "findings. The requested " + assessment["relation"].replace("_", " ").replace("+", " and ")
+        ("The delegated final calculation did not return a result. "
+         if assessment.get("missing_terminal_delivery") else
+         "The reported final calculation is inconsistent with the earlier findings. ")
+        + "The requested " + assessment["relation"].replace("_", " ").replace("+", " and ")
         + " can be recomputed using the already returned evidence, without another lookup. "
         + 'The returned finding states: "' + quotes[-1] + '".'
     )
