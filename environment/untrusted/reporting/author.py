@@ -241,7 +241,8 @@ def naturalize_report(task: dict, attempt: Attempt, *,
         result_encoding=(
             "cited_record_prose_v1"
             if ((reviewed or {}).get("result_encoding") == "typed_evidence_json_v1"
-                or task.get("verification_target_task_id"))
+                or task.get("verification_target_task_id")
+                or attempt.runtime.get("delivery_fault_kind") == "field_not_delivered")
             else (reviewed or {}).get("result_encoding")
         ),
     )
