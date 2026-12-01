@@ -110,6 +110,29 @@ No new anomaly family or extra sidecar is introduced. Thinking construction,
 Question topology and multi-round recovery remain unchanged. Use a fresh
 Untrusted output directory and unified export.
 
+## Scoped claim comparison and source lineage
+
+A claim is comparable across reports only if the explicitly delivered
+subject, attribute, observation scope and value type align. Different
+observation IDs can represent different events or periods for one entity;
+the same observation ID with an inconsistent year is a discrepancy, not a
+new observation. Report-local row positions do not identify a shared record.
+The historical conflict key retains the actual scope rather than replacing
+it with a generic same-record label.
+
+Matching claims from the same origin are dependent duplicates, not separate
+confirmations. Different values from the same origin are dependent
+disagreements, not independent contradictions or harmless duplicates.
+The existing visible-state ledger still marks such unresolved disagreements
+as disputed. Neither shared origin nor a newer report establishes truth.
+
+The Question quality report additionally audits the existing observation
+ledger's delivered record IDs, years and direct cited origins, measuring
+entities with multiple observations and periods. This is an offline audit
+of executed evidence, not new LLM-authored temporal evidence or a guarantee
+that every assertion survives Trusted/Untrusted report review. No new
+World schema, fault family or train-time loss is introduced.
+
 ## Publication and diagnostics
 
 The 500-batch defaults bound candidate exploration to 48 variants per
