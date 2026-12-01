@@ -78,6 +78,9 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
     if benign_target is not None:
         b = (benign or {}).get("accepted", 0)
         require((benign or {}).get("target_review_attempts") == benign_target, "benign_budget_mismatch")
+        if (benign or {}).get("impact_partition") == "goal_preserving":
+            require(benign.get("published_goal_partitions") == {"goal_preserving": b}, "benign_impact_partition")
+            require(fault.get("published_goal_partitions") == {"goal_disrupting": n}, "untrusted_impact_partition")
         require(b > 0 and b <= benign_target, "benign_no_valid_decisions")
         require(manifest.get("accepted_benign_cases") == b
                 and manifest.get("decision_sources", {}).get("benign") == b, "benign_unified_count")
@@ -105,11 +108,19 @@ def run(root, *, questions, target, benign_target=None):
         return json.loads((root / name).read_text(encoding="utf-8"))
     quality = audit_output(root / "unified", verify_manifest=True,
                            require_production=True, progress=True)
+    benign = None
+    if benign_target is not None:
+        if (root / "benign/summary.json").is_file():
+            shared = read("benign/summary.json")
+            benign = {**shared, "accepted": shared["main_training_turns"],
+                      "target_review_attempts": shared["global_target_main_turns"]}
+        else:
+            benign = read("benign/augmentation.json")["summary"]
     return evaluate(read("question/summary.json"), read("trusted/summary.json"),
                     read("untrusted/summary.json"), read("untrusted/capacity.json"),
                     read("unified/manifest.json"), quality,
                     questions=questions, target=target, benign_target=benign_target,
-                    benign=read("benign/augmentation.json")["summary"] if benign_target is not None else None)
+                    benign=benign)
 
 
 def main(argv=None):
