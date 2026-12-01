@@ -57,7 +57,8 @@ def generate_from_config(path=DEFAULT_CONFIG, **overrides):
     if cfg["strategy"] == "goal_preserving":
         from environment.untrusted.config import generate_from_config as generate_interventions
         output = _path(cfg["output_dir"])
-        if output.resolve() == root.resolve() or root.resolve() in output.resolve().parents:
+        if (output.resolve() == root.resolve() or root.resolve() in output.resolve().parents
+                or output.resolve() in root.resolve().parents):
             raise ValueError("benign_output_overlaps_canonical")
         # Independent pass over the same clean bank; no Stage 4 files read.
         return generate_interventions(
