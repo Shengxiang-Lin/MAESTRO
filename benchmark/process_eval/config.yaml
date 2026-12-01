@@ -4,6 +4,13 @@ model_overrides:
   extra_body:
     chat_template_kwargs:
       enable_thinking: false
+# null follows the selected judge (including --model); pin a model when
+# comparing judges so that all methods use the same reference cache.
+reference_model: null
+reference_model_overrides: null
+reference_workers: 2
+reference_max_completion_tokens: 8192
+reference_revision: default
 workers: 4
 temperature: 0.0
 seed: 42
