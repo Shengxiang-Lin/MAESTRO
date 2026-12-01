@@ -19,10 +19,11 @@ def _rows(path):
         return [json.loads(line) for line in stream if line.strip()]
 
 
-def run(root, *, limit=None, seed=17, max_cost=80, max_rounds=16):
+def run(root, *, limit=None, seed=17, max_cost=80, max_rounds=16, review_config=None):
     root = Path(root)
     scenes = {row["task_id"]: row for row in _rows(root / "trusted/main/accepted_scenes.jsonl")}
     published = _rows(root / "untrusted/episodes.jsonl")
+    review_kwargs = _review_settings(root, review_config, max_rounds) if review_config else None
     by_id = {row["round_sample_id"]: row for row in published}
     if len(by_id) != len(published):
         raise ValueError("duplicate_recovery_audit_episode")
@@ -34,6 +35,9 @@ def run(root, *, limit=None, seed=17, max_cost=80, max_rounds=16):
     branch_counts = defaultdict(Counter)
     examples = []
     errors = []
+    reviewed_candidates = []
+    review_counts = Counter()
+    review_limit = limit if limit is not None else 12
     for path in sorted((root / "untrusted/journal").glob("*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
         sid = data.get("round_sample_id")
@@ -58,6 +62,23 @@ def run(root, *, limit=None, seed=17, max_cost=80, max_rounds=16):
                 outcome = (branch["next"]["status"] if branch["next"] is not None
                            else branch["status"])
                 branch_counts[key][outcome] += 1
+            if review_kwargs is not None and result["status"] == "simulated":
+                from environment.untrusted.recovery_review import review_recovery_continuation
+                for branch in result["branches"]:
+                    if branch != "reference" and not branch.startswith("alternate_recheck_"):
+                        continue
+                    if sum(review_counts.values()) >= review_limit:
+                        break
+                    if result["branches"][branch].get("status") != "executed":
+                        continue
+                    alternate = int(branch.rsplit("_", 1)[1]) - 1 if branch != "reference" else None
+                    candidate = review_recovery_continuation(
+                        scenes[episode["task_id"]], episode, data["private_audit"],
+                        parent_case_id=sid, max_cost=max_cost, alternate_index=alternate,
+                        **review_kwargs,
+                    )
+                    review_counts[candidate["status"]] += 1
+                    reviewed_candidates.append(candidate)
             # Keep a few concrete examples, including the first alternative.
             has_alternative = any(k.startswith("alternate_recheck_") for k in result["branches"])
             if result["status"] == "simulated" and (len(examples) < 3 or
@@ -77,10 +98,42 @@ def run(root, *, limit=None, seed=17, max_cost=80, max_rounds=16):
         "case_statuses": dict(status_counts),
         "branch_next_statuses": {k: dict(v) for k, v in sorted(branch_counts.items())},
         "error_count": len(errors), "errors": errors, "examples": examples,
+        **({"review_budget": review_limit, "review_statuses": dict(review_counts),
+            "reviewed_candidates": reviewed_candidates} if review_kwargs is not None else {}),
         "limits": ("One executed post-decision batch, with deterministic reports. "
                    "Alternate rechecks require an already eligible public conflict peer. "
                    "No reviewed continuation training rows or general OR paths."),
     }
+
+
+def _review_settings(root, config_path, max_rounds):
+    """Reuse the existing model endpoints and exact original prompt settings."""
+    from environment.untrusted.config import load_config
+    from environment.authoring.clients import review_clients
+    from environment.data_export.source_io import settings_for
+    cfg = load_config(config_path)
+    frozen = settings_for(root / "untrusted/main_turns.jsonl",
+                          root / "trusted/main/accepted_scenes.jsonl", "untrusted")
+    if max_rounds != frozen["max_attempts"]:
+        raise ValueError("review_recovery_prompt_budget_mismatch")
+    # The client constructor calls its author endpoint api_base.
+    def pair(prefix):
+        return review_clients(
+            api_base=cfg[prefix + "author_api_base"],
+            author_model=cfg[prefix + "author_model"],
+            critic_api_base=cfg[prefix + "critic_api_base"],
+            critic_model=cfg[prefix + "critic_model"],
+            api_key_env=cfg[prefix + "api_key_env"],
+            temperature=cfg[prefix + "temperature"],
+            author_max_tokens=cfg[prefix + "author_max_tokens"],
+            critic_max_tokens=cfg[prefix + "critic_max_tokens"],
+        )
+    author, critic = pair("")
+    report_author, report_critic = pair("report_")
+    return dict(author=author, critic=critic, report_author=report_author,
+                report_critic=report_critic, sub_model=frozen["sub_model"],
+                max_rounds=max_rounds, max_revisions=min(
+                    cfg["main_max_revisions"], cfg["report_max_revisions"]))
 
 
 def main():
@@ -90,11 +143,13 @@ def main():
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--max-cost", type=int, default=80)
     parser.add_argument("--max-rounds", type=int, default=16)
+    parser.add_argument("--review-config", help="Optional existing untrusted YAML for bounded LLM review")
     args = parser.parse_args()
     if args.limit is not None and args.limit < 1:
         parser.error("--limit must be positive")
     result = run(args.batch_dir, limit=args.limit, seed=args.seed,
-                 max_cost=args.max_cost, max_rounds=args.max_rounds)
+                 max_cost=args.max_cost, max_rounds=args.max_rounds,
+                 review_config=args.review_config)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     if result["status"] != "pass":
         raise SystemExit(1)
