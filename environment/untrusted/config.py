@@ -17,7 +17,7 @@ _REQUIRED = {
         "sub_model", "model_alias",
         "perturbation_operations", "max_candidates_per_round",
         "max_distractors_per_fault", "max_selected_per_round",
-        "target_main_turns", "diagnostics",
+        "target_main_turns", "diagnostics", "impact_partition",
     },
     "model": {
         "author_api_base", "author_model", "critic_api_base",
@@ -76,6 +76,7 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> dict:
         ),
         "target_main_turns": run.get("target_main_turns"),
         "diagnostics": run.get("diagnostics", False),
+        "impact_partition": run.get("impact_partition", "all"),
         "perturbation_operations": run.get("perturbation_operations", [
             "omission", "substitution", "misbinding", "misderivation", "distortion",
         ]),
@@ -156,6 +157,9 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> dict:
     if type(config["diagnostics"]) is not bool:
         raise ValueError("untrusted_invalid_diagnostics")
     variants_for(config["perturbation_operations"])
+    from .inspection.decision_impact import PARTITIONS
+    if config["impact_partition"] not in PARTITIONS:
+        raise ValueError("invalid_impact_partition")
     if config["workers"] > 64 or config["max_rounds"] > 64:
         raise ValueError("untrusted_worker_or_round_limit")
     for key in ("sub_model", "model_alias"):
