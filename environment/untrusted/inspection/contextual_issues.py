@@ -325,7 +325,7 @@ def _typed_mutations(parsed):
                              "record_key":list(record_key(c)),"path":list(path),"replacement":value})
         left,op,right=p["local"]
         # Omit a bound or a native attribute, leaving a declared null.
-        for field in [right,*sorted(set(v)&set(typed.NATIVE_TYPES))]:
+        for field in [right,*sorted((set(v)&set(typed.NATIVE_TYPES))-set(typed.note_fields(c)))]:
             if v[field] is not None:
                 emit("I1","omission",("records",index,"values",field),None)
         note_index=next(i for i,n in enumerate(parsed["notes"]) if record_key(n)==record_key(c))
@@ -339,8 +339,7 @@ def _typed_mutations(parsed):
         # creates more than one public issue, the shared sampler rejects it.
         for field in sorted({f for rel in c["reference_relations"] for f in rel["shared_fields"]}):
             if field in typed.note_fields(c):
-                # Change the standalone repeated assertion via I2 instead;
-                # do not manufacture mixed I2/II1 from one mutation.
+                # Avoid a mixed I2/II1 witness from one mutation.
                 continue
             for alt in typed.alternate(field,v[field],types[field]):
                 emit("II1","substitution",("records",index,"values",field),alt)

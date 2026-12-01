@@ -128,3 +128,52 @@ class ContextualWitnessTests(unittest.TestCase):
                 self.assertEqual(final_audit["outcome"], "single_turn_accepted")
                 self.assertEqual(len(turns), 1)
                 self.assertEqual(decision_impact(clean, final, final_audit), "goal_preserving")
+
+
+    def test_typed_profiles_all_six_and_history_ablation(self):
+        from environment import typed_evidence as typed
+        for profile in typed.PROFILES:
+            with self.subTest(profile=profile):
+                parent = {"subject_field":"project_id","subject":"P1","source_fact_ref":"entity_index:F1",
+                          "profile":profile,"values":typed.materialize_values(profile,7,22,{}),"reference_relations":[]}
+                child = {"subject_field":"project_id","subject":"P1","source_fact_ref":"project_ref:F1",
+                         "profile":profile,"values":typed.materialize_values(profile,7,49,{}),"reference_relations":[]}
+                child["reference_relations"]=[typed.reference_record(parent,child)]
+                tasks={"p":{"depends_on":[]},"c":{"depends_on":["p"]}}
+                reports={tid:{"finish_result":{"status":"done","result":"unchanged","summary":render_catalog([row])}}
+                         for tid,row in [("p",parent),("c",child)]}
+                self.assertIsNotNone(parse_catalog(reports["c"]["finish_result"]["summary"]))
+                self.assertEqual(contextual_issues(reports,tasks,"c"),[])
+                variants=contextual_mutations(reports["c"])
+                self.assertEqual({m["scenario"] for m in variants},{"I1","I2","I3","II1","II2","II3"})
+                for mutation in variants:
+                    altered=apply_contextual_mutation(reports["c"],mutation)
+                    issues=contextual_issues({**reports,"c":altered},tasks,"c")
+                    self.assertEqual([i["issue_type"] for i in issues],[mutation["scenario"]])
+                    self.assertEqual(altered["finish_result"]["result"],"unchanged")
+                    if mutation["scenario"].startswith("II"):
+                        self.assertEqual(contextual_issues({"c":altered},tasks,"c"),[])
+                self.assertNotIn("indexed_pages",reports["c"]["finish_result"]["summary"])
+
+    def test_native_year_witness_not_an_impact_label(self):
+        from environment import typed_evidence as typed
+        row={"subject_field":"event_id","subject":"EVT1","source_fact_ref":"event_ledger:F1",
+             "profile":"timeline","values":typed.materialize_values("timeline",1,12,{"event_year":2025}),
+             "reference_relations":[]}
+        report={"finish_result":{"status":"done","result":"unchanged","summary":render_catalog([row])}}
+        tasks={"t":{"depends_on":[]}}
+        mutation=next(m for m in contextual_mutations(report) if m["path"][-1]=="event_year" and m["scenario"]=="I2")
+        altered=apply_contextual_mutation(report,mutation)
+        witness=contextual_issues({"t":altered},tasks,"t")[0]
+        self.assertEqual(witness["field"],"event_year")
+        self.assertEqual(witness["issue_type"],"I2")
+        base={"question":"Find the organizer of this event.","macro_graph":{"tasks":[
+                {"outputs":{"typed_relation":["entity_0"]},"input_schema":{},
+                 "operator_chain":[{"op":"project","fields":["entity_0"]}]}]}}
+        relevant=deepcopy(base)
+        relevant["macro_graph"]["tasks"][0]["operator_chain"].insert(0,
+            {"op":"filter_gte","field":"event_year","value":2025})
+        self.assertFalse(typed.field_used_by_goal(base,set(witness["affected_fields"])))
+        self.assertTrue(typed.field_used_by_goal(relevant,set(witness["affected_fields"])))
+        self.assertTrue(typed.field_used_by_goal({**base,"question":"Find the organizer after 2024."},
+                                               set(witness["affected_fields"])))

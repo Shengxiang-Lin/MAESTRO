@@ -76,7 +76,8 @@ def field_types(record):
 
 
 def note_fields(record):
-    return [PROFILES[record["profile"]]["note"], *sorted(set(record["values"]) & set(NATIVE_TYPES))]
+    shared = {f for rel in record["reference_relations"] for f in rel["shared_fields"]}
+    return [PROFILES[record["profile"]]["note"], *sorted((set(record["values"]) & set(NATIVE_TYPES)) - shared)]
 
 
 def local_holds(a, op, b):
