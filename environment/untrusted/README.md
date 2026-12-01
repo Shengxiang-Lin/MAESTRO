@@ -186,6 +186,19 @@ SFT or GRPO. A failed review or unsupported next action is recorded as a
 rejection, rather than fabricating a recovery label. Alternate rechecks
 remain narrower than arbitrary OR evidence acquisition.
 
+A missing final source-free calculation can now be bypassed in a recovery
+continuation if the previously issued operation, publicly delivered
+operands, and supported deterministic calculation establish the answer.
+The proof fails closed if another evidence gap or public disagreement
+remains. It does not grant new source access, imply the failed task
+succeeded, or change the original single-turn counterfactual policy.
+This is a bounded alternative to a redundant terminal retry, not arbitrary
+OR acquisition across interchangeable external sources.
+
+Reviewed candidates can optionally be admitted by the SFT builder
+(`--recovery-audit`) with re-execution against the original batch and
+the frozen Scene split. No automatic Unified or GRPO ingestion occurs.
+
 ## Publication and diagnostics
 
 The 500-batch defaults bound candidate exploration to 48 variants per
