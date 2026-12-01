@@ -27,12 +27,14 @@ def audit_opportunities(scenes_path, reports_path=None):
     by_scene, details = {}, []
     comparable = defaultdict(list)
     relational = Counter()
+    contract_counts = Counter()
     for scene in scenes:
         sid = scene["task_id"]
         tasks = {task["task_id"]: task for task in scene["macro_graph"]["tasks"]}
         waves = {tid: i for i, wave in enumerate(scene["macro_graph"]["reference_waves"], 1) for tid in wave}
         facts = _fact_index(scene["world"])
         current = Counter()
+        scoped_contracts = {}
         # realize_scene performs strict replay, including context provenance
         # and complete goal-execution invariance, before using stored audit data.
         teacher = realize_scene(scene)
@@ -48,6 +50,16 @@ def audit_opportunities(scenes_path, reports_path=None):
         for record in teacher["macro_tasks"]:
             tid = record["macro_task_id"]
             task = tasks[tid]
+            from environment.generate_question.execution.field_contract import macro_field_contract
+            contract = macro_field_contract(scene, tid)
+            scoped_contracts[tid] = contract
+            contract_counts["macros_with_known_contract" if contract else "macros_with_unknown_contract"] += 1
+            if contract:
+                for scope in contract["sources"].values():
+                    contract_counts["source_scopes"] += 1
+                    for role in ("execution_required_fields", "handoff_required_fields", "constraint_required_fields",
+                                 "decision_required_fields", "optional_fields", "strictly_optional_fields"):
+                        contract_counts[role] += len(scope[role])
             context = analyze_record_context(scene, task, record["answer_with_provenance"],
                                               record["trace_summary"]["steps"], facts)
             consumers = static_consumer_requirements(tasks, tid, ExecutionState.required_parent_fields)
@@ -78,9 +90,21 @@ def audit_opportunities(scenes_path, reports_path=None):
                 roles[task.get("macro_role") or "unknown"] += 1
                 comparable[(sid, c["subject_field"], c["subject"], c["attribute"])].append(
                     (tid, c["fact_refs"][0].split(":", 1)[0], waves[tid]))
+            from environment.generate_question.execution.field_contract import contextual_field_role
+            contextual_roles = []
+            for catalog_record in record.get("catalog_records", []):
+                if "profile" not in catalog_record:
+                    continue
+                field_roles = {f: contextual_field_role(scene, tasks, tid, catalog_record, {f},
+                                     contracts=scoped_contracts) for f in sorted(catalog_record["values"])}
+                for role in field_roles.values():
+                    contract_counts["selected_context_" + role] += 1
+                contextual_roles.append({"source_fact_ref": catalog_record["source_fact_ref"],
+                                         "subject_field": catalog_record["subject_field"], "field_roles": field_roles})
             details.append({"scene_task_id": sid, "macro_task_id": tid, "feedback_round": waves[tid],
                 "consumer_requirements": consumers, "unused_handoff_fields": unused,
-                "existing_reviewed_report": old is not None, **context})
+                "existing_reviewed_report": old is not None, "field_contract": contract,
+                "selected_context_field_roles": contextual_roles, **context})
         by_scene[sid] = dict(current)
         counts.update(current)
     pairs = [items for items in comparable.values()
@@ -91,7 +115,8 @@ def audit_opportunities(scenes_path, reports_path=None):
                              **({"reports": file_digest(reports_path)} if reports_path is not None else {})},
             "projected_field_macro_counts": dict(projected_fields),
             "unused_handoff_field_macro_counts": dict(unused_fields),
-            "counts": dict(counts), "context_by_field": dict(fields), "context_by_macro_role": dict(roles),
+            "counts": dict(counts), "field_contract_counts": dict(contract_counts),
+            "context_by_field": dict(fields), "context_by_macro_role": dict(roles),
             **({"relational_context": dict(relational)} if relational else {}),
             "scenes_with_context_opportunity": sum(v["macros_with_context_opportunity"] > 0 for v in by_scene.values()),
             "scenes_with_acquired_context_alternatives": sum(v["context_claims_with_acquired_alternatives"] > 0 for v in by_scene.values()),

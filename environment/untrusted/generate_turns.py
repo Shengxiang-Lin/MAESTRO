@@ -171,6 +171,7 @@ def _signature(inputs: tuple[Path, Path], settings: dict) -> dict:
         "../decision_supervision.py", "../input_validation.py", "../persistence.py",
         "../authoring/clients.py", "../generate_question/authoring/backend.py",
         "../generate_question/execution/field_scope.py",
+        "../generate_question/execution/field_contract.py",
         "../trusted/main/generation_meta.py",
         "../trusted/subagent/reporting.py",
         "../trusted/subagent/report_prompts.py",

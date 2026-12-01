@@ -208,10 +208,9 @@ def contextual_report_impact(state, task_id):
     parsed = parse_catalog(state.public_reports[task_id]["finish_result"]["summary"])
     record = next(c for c in parsed["records"] if list(record_key(c)) == issue["record_key"])
     if "profile" in record:
-        # Only the affected semantic relation matters. Native attributes
-        # present in the same record do not make an unrelated issue critical.
+        from environment.generate_question.execution.field_contract import contextual_issue_role
         reserved = set(issue.get("affected_fields",[field]))
-        if typed.field_used_by_goal(scene,reserved):
+        if contextual_issue_role(scene, tasks, state.public_reports, issue) != "optional":
             return None
     else:
         reserved = set(FIELDS) | {"referenced_revision", "combined_indexed_pages"}
@@ -219,7 +218,10 @@ def contextual_report_impact(state, task_id):
     # predicate or acquisition binding. Reject rather than reinterpret them.
     if field not in reserved:
         return None
-    for task in tasks.values():
+    # Legacy catalog banks keep the original conservative proof. New typed
+    # records use the scoped contract above; do not reintroduce a global
+    # same-name field veto after the scoped analysis.
+    for task in (tasks.values() if "profile" not in record else []):
         if reserved & set(task["outputs"]["typed_relation"]):
             return None
         for schema in task.get("input_schema", {}).values():
@@ -255,7 +257,8 @@ def contextual_report_impact(state, task_id):
         b = state.origin_by_ref.get(matched[0]["source_fact_ref"])
         if not a or not b or a == b or state.public_report_rounds.get(parent_id, 0) >= state.public_report_rounds.get(task_id, 0):
             return None
-    consumers = static_consumer_requirements(tasks, task_id, state.required_parent_fields)
+    from environment.generate_question.execution.field_contract import scoped_consumer_requirements
+    consumers = scoped_consumer_requirements(state, task_id)
     if not consumers or any(not set(c["required_fields"]) <= set(state.current[task_id].available_fields)
                             for c in consumers):
         return None
@@ -351,3 +354,109 @@ def _typed_mutations(parsed):
             for alt in typed.alternate(joint,rel[joint],jtype):
                 emit("II3","misderivation",("records",index,"reference_relations",j,joint),alt)
     return variants
+
+
+def public_filter_boundary(instruction, step, values):
+    """Both disputed scalar values and the constraint must be public.
+
+    This is a deliberately narrow positive proof. A mere mention of the
+    field or a private filter node is not sufficient.
+    """
+    import re
+    field, limit = step.get("field"), step.get("value")
+    op = step.get("op")
+    if (op not in {"filter_eq", "filter_gte"} or not isinstance(field, str)
+            or type(limit) not in {str, int, float} or len(values) != 2
+            or any(type(v) is not type(limit) for v in values)):
+        return None
+    text = str(instruction or "").casefold().replace("_", " ")
+    name = re.escape(field.casefold().replace("_", " "))
+    literal = re.escape(str(limit).casefold().replace("_", " "))
+    if isinstance(limit, str):
+        literal = r'(?:"' + literal + r'"|\'' + literal + r"\'|" + literal + r")"
+    operators = (r"(?:>=|at least|greater than or equal to|no less than|not less than|minimum(?: of)?)"
+                 if op == "filter_gte" else r"(?:=|equals|equal to|is|must be)")
+    # Bind the field, comparator and value in one explicit clause.
+    pattern = r"(?<!\w)" + name + r"\s+(?:must be\s+)?" + operators + r"\s*" + literal + r"(?!\w|\.\d)"
+    if not re.search(pattern, text):
+        return None
+    outcomes = [v >= limit if op == "filter_gte" else v == limit for v in values]
+    if outcomes[0] == outcomes[1]:
+        return None
+    return {"field": field, "operator": op, "threshold": limit,
+            "observed_values": list(values), "satisfies_constraint": outcomes}
+
+
+def contextual_filter_impact(state, task_id, finding):
+    """Positive disruption proof for a cited native scalar at a live filter.
+
+    Restrict to one direct source, one selected record, and one local
+    filter applied to that source column without a preceding transformation.
+    Private provenance and the real handoff may veto, never supply operands.
+    No hypothetical future outcome or arbitrary repair is used as proof.
+    """
+    from environment.typed_evidence import NATIVE_TYPES
+    from environment.generate_question.execution.field_contract import macro_field_contract
+    from ..runtime.faults import relation_rows
+    if finding.get("issue_type") != "I2" or finding.get("parent_task_ids"):
+        return None
+    field = finding.get("field")
+    if field not in NATIVE_TYPES:
+        return None
+    task = state.tasks[task_id]
+    report = state.public_reports.get(task_id, {})
+    parsed = parse_catalog((report.get("finish_result") or {}).get("summary"))
+    if not parsed:
+        return None
+    rows = [row for row in parsed["records"] if list(record_key(row)) == finding.get("record_key")]
+    if len(rows) != 1:
+        return None
+    row = rows[0]
+    # One acquired source observation may describe both project and event
+    # identities. Bind a native event attribute to the event identity,
+    # not merely to a project that can contain several events.
+    if ("profile" not in row or field not in row["values"]
+            or (field.startswith("event_") and row["subject_field"] != "event_id")
+            or (field.startswith("project_") and row["subject_field"] != "project_id")):
+        return None
+    sid = row["source_fact_ref"].split(":",1)[0]
+    if task.get("source_ids") != [sid] or len(contextual_issues(state.public_reports,state.tasks,task_id)) != 1:
+        return None
+    contract = macro_field_contract(state.scene,task_id)
+    if not contract or field not in contract["sources"].get(sid,{}).get("constraint_required_fields",[]):
+        return None
+    chain = task["operator_chain"]
+    if not chain or chain[0]["op"] not in {"scan","lookup_by_key"} or chain[0].get("source_id") != sid:
+        return None
+    filters = []
+    predecessor = chain[0]["id"]
+    for step in chain[1:]:
+        if step.get("op") not in {"filter_eq","filter_gte"} or step.get("inputs") != [predecessor]:
+            break
+        if step.get("field") == field:
+            filters.append(step)
+        predecessor = step["id"]
+    if len(filters) != 1:
+        return None
+    values = [finding["reported_value"], finding["relation_implied_value"]]
+    proof = public_filter_boundary(report.get("task_instruction"), filters[0], values)
+    if not proof:
+        return None
+    current = state.current.get(task_id)
+    # Scheduling marks an otherwise complete attempt disputed before the
+    # repair focus and decision snapshot are captured. That private status
+    # transition must not invalidate the same public contradiction proof.
+    if (current is None or current.status not in {"done", "disputed"}
+            or state.public_status(task_id) != "done" or current.product is None
+            or (current.status == "disputed" and current.runtime.get("visible_issue") != issue_text(finding))
+            or state._goal_visible_discrepancy(task_id) or state.active_public_conflicts()):
+        return None
+    actual = relation_rows(state.communicated_product(task_id))
+    frozen = {r["task_id"]:r["workproduct"] for r in state.scene["task_feedback"]}
+    if len(actual) != 1 or actual != frozen.get(task_id) or not validate_context_acquisition(
+            task,report,actual,current.runtime.get("observed_operator_steps",[]),
+            state.scene["world"]["sources"],require_clean=False):
+        return None
+    return {"basis":"public_native_filter_boundary_conflict","task_id":task_id,
+            "contextual_issue":finding,"constraint":proof,
+            "impact_level":"goal_constraint_uncertain","decision_effect":"verification_required"}

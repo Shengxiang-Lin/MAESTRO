@@ -107,6 +107,8 @@ def alternate(field, value, kind):
     if value is None:
         return []
     if kind == "int":
+        if field == "event_year":
+            return [v for v in (value + 1, value - 1) if 0 <= v <= 1000000]
         return [value + 1] if value < 1000000 else [value - 1]
     if kind == "date":
         try:

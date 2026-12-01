@@ -90,9 +90,7 @@ def _field_sampling_hint(scene, tasks, task_id, kind, runtime):
     the later public proof, anomaly scope, goal and legal decision still
     have to be checked on the actual delivered reports.
     """
-    from ..inspection.goal_assessment import static_consumer_requirements
-    from ..state_machine import ExecutionState
-    import re
+    from environment.generate_question.execution.field_contract import output_field_role
 
     if kind in {"incomplete_retrieval", "done_but_incomplete"}:
         if runtime.get("delivery_fault_kind") != "field_not_delivered":
@@ -104,32 +102,8 @@ def _field_sampling_hint(scene, tasks, task_id, kind, runtime):
         fields = {field} if field else set()
     else:
         return "unknown"
-    task = tasks[task_id]
-    declared = set(task["outputs"]["typed_relation"])
-    if not fields or not fields <= declared:
-        return "unknown"
-    if task_id == scene["macro_graph"].get("terminal_task_id"):
-        return "critical_candidate"
-    consumers = static_consumer_requirements(
-        tasks, task_id, ExecutionState.required_parent_fields)
-    if consumers is None:
-        return "unknown"
-    live = {field for child in consumers for field in child["required_fields"]}
-    if fields & live:
-        return "critical_candidate"
-    # Producer-side predicate/ordering keys can change the meaning of a
-    # report even when its downstream projection drops that field.
-    keys = {step.get(k) for step in task.get("operator_chain", [])
-            for k in ("field", "left_field", "right_field", "input_key_field",
-                      "key_field", "left_on", "right_on")}
-    if fields & keys:
-        return "critical_candidate"
-    question = str(scene.get("question") or "")
-    if not question or any(re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)",
-                                      question, re.I)
-                           for field in fields for name in (field, field.replace("_", " "))):
-        return "unknown"
-    return "noncritical_candidate"
+    role = output_field_role(scene, task_id, fields)
+    return {"required": "critical_candidate", "optional": "noncritical_candidate"}.get(role, "unknown")
 
 
 def _prioritize_slots(ordered, hints, impact_partition):
@@ -249,6 +223,8 @@ def _enumerate_scenario_first(
     hints = {}
     from ..inspection.contextual_issues import KERNEL_SCENARIOS, kernel_mutations, apply_contextual_mutation, contextual_issues
     public_reports = {}
+    from environment.generate_question.execution.field_contract import contextual_issue_role
+    field_contracts = {}
     for action in (base_episode or {}).get("trajectory", []):
         rnd = action.get("attempt")
         if (action.get("action") != "delegate_task" or type(rnd) is not int
@@ -271,7 +247,10 @@ def _enumerate_scenario_first(
                 # The actual simulator will re-execute the handoff and
                 # validate acquisition, public witnesses and goal impact.
                 eligible[target].append((tid, kind, variant))
-                hints[(target, tid, kind, variant)] = "noncritical_candidate"
+                role = contextual_issue_role(scene, tasks, {**public_reports, tid: changed}, issues[0],
+                                             contracts=field_contracts)
+                hints[(target, tid, kind, variant)] = {"required": "critical_candidate",
+                    "optional": "noncritical_candidate"}.get(role, "unknown")
             continue
         if kind == "candidate_membership_substitution":
             # Explore the finite, source-backed domain before the cap. Use

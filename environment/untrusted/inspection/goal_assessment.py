@@ -207,8 +207,10 @@ def field_omission_impact(state, task_id: str) -> dict | None:
             or state._joint_witness(task_id)):
         return None
 
-    consumers = static_consumer_requirements(
-        state.tasks, task_id, state.required_parent_fields)
+    from environment.generate_question.execution.field_contract import scoped_consumer_requirements, output_role_veto
+    if output_role_veto(state, task_id, missing):
+        return None
+    consumers = scoped_consumer_requirements(state, task_id)
     if not consumers or any(
             not set(child["required_fields"]) <= available
             or not state.usable(task_id, required=set(child["required_fields"]))
@@ -342,7 +344,13 @@ def unused_display_field(state, task_id, field, values):
         if field in needed or not needed <= fields:
             return None
         consumers.append({"task_id": child_id, "required_fields": sorted(needed)})
-    return consumers or None
+    from environment.generate_question.execution.field_contract import scoped_consumer_requirements, output_role_veto
+    if output_role_veto(state, task_id, {field}):
+        return None
+    scoped = scoped_consumer_requirements(state, task_id)
+    if not scoped or any(field in child["required_fields"] for child in scoped):
+        return None
+    return scoped
 
 
 def cross_report_impact(state, task_ids, claim, values):
@@ -389,7 +397,10 @@ def projection_impact(state, task_id, witness=None):
     if any(step.get("op") == "join" and field in {step.get("left_on"), step.get("right_on")}
            for step in task["operator_chain"]):
         return None
-    consumers = static_consumer_requirements(state.tasks, task_id, state.required_parent_fields)
+    from environment.generate_question.execution.field_contract import scoped_consumer_requirements, output_role_veto
+    if output_role_veto(state, task_id, {field}):
+        return None
+    consumers = scoped_consumer_requirements(state, task_id)
     if not consumers:
         return None
     live = {f for child in consumers for f in child["required_fields"]}
