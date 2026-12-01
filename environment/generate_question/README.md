@@ -94,7 +94,7 @@ not yet arbitrary multiway relation generation.
 
 ## Source-context delivery
 
-New ungraded plans carry the frozen `grouped_source_context` delivery policy.
+New ungraded plans carry the frozen `relational_source_context` delivery policy.
 Project identification returns the already acquired project name together
 with its ID; event selection returns the already acquired event name
 alongside its ID. These descriptive fields come from the existing World
@@ -117,6 +117,19 @@ final synthesis consumes the grouped handoff once. This is complementary
 evidence, not proof of independent corroboration of the same fact or an OR
 alternative path. The policy is frozen in the ProblemSpec identity and replay;
 older `source_context` plans keep their separate measurement Macros.
+
+Nonterminal multi-hop relation Macros also retain the intermediate objects
+already acquired from their own keyed source lookups, alongside the original
+handoff. The source facts and their direct references are not regenerated
+or borrowed from later tasks. The terminal answer schema, Macro dependency
+graph, source scopes and required goal fields stay unchanged. The existing
+realized-evidence audit checks each retained object's value against its
+cited observation and verifies the object-to-subject link across successive
+relations. These are within-Macro dependency links, not independent votes
+for the same fact. This audit is private and does not prove that a reviewed
+Main-visible report exposes every relation or that every injected fault is
+actionable. Earlier frozen `grouped_source_context` plans retain their
+original projection.
 
 The existing decision-opportunity quality report now measures Macro count
 distribution, primitive operators, source scopes and delivered fields per
