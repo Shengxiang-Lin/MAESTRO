@@ -86,16 +86,20 @@ def decision_impact(canonical, episode, audit):
         # goal witness before entering the disruptive bank. For now abstain.
         contextual = [i for i in issues if i.get("contextual_issue")]
         if contextual:
-            repairs = {r["task_id"]: r for r in selected if r["kind"] == "repair"}
+            from ..orchestration.action_binding import mentions_field
+            repairs = {r["task_id"]: (r, assignment) for r, assignment in zip(selected, new["params"]["tasks"])
+                       if r["kind"] == "repair"}
             for issue in contextual:
                 proof = issue.get("goal_disruption") or {}
-                repair = repairs.get(issue.get("task_id")) or {}
+                repair, assignment = repairs.get(issue.get("task_id"), ({}, {}))
                 focus = repair.get("verification_focus") or {}
                 if (proof.get("basis") != "public_native_filter_boundary_conflict"
                         or proof.get("decision_effect") != "verification_required"
                         or proof.get("contextual_issue") != issue["contextual_issue"]
                         or repair.get("operation") != "verify_conflicting_evidence"
-                        or focus.get("attribute") != issue["contextual_issue"]["field"]):
+                        or focus.get("attribute") != issue["contextual_issue"]["field"]
+                        or focus.get("subject") != issue["contextual_issue"]["subject"]
+                        or not mentions_field(assignment.get("task_instruction", ""), focus["attribute"])):
                     return unknown
         return "goal_disrupting"
     if (old.get("action") != "delegate_task"

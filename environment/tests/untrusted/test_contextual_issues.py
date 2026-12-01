@@ -186,3 +186,20 @@ class ContextualWitnessTests(unittest.TestCase):
         self.assertTrue(typed.field_used_by_goal(relevant,set(witness["affected_fields"])))
         self.assertTrue(typed.field_used_by_goal({**base,"question":"Find the organizer after 2024."},
                                                set(witness["affected_fields"])))
+
+
+    def test_public_filter_boundary_requires_explicit_operator_and_opposite_outcomes(self):
+        from environment.untrusted.inspection.contextual_issues import public_filter_boundary
+        step={"op":"filter_gte","field":"event_year","value":2025}
+        self.assertEqual(public_filter_boundary("Find records with event year at least 2025.",step,[2024,2025])["satisfies_constraint"],[False,True])
+        for text, values in [("Find records with event year at least 2025.",[2025,2026]),
+                             ("Find records with event year at least 2025.",[2023,2024]),
+                             ("Find event year. Another attribute must be at least 2025.",[2024,2025]),
+                             ("Find records with event year at least 2024.",[2024,2025]),
+                             ("Retrieve the event.",[2024,2025])]:
+            self.assertIsNone(public_filter_boundary(text,step,values))
+        step={"op":"filter_eq","field":"event_status","value":"completed"}
+        self.assertIsNotNone(public_filter_boundary("event status equals completed",step,["scheduled","completed"]))
+        self.assertIsNone(public_filter_boundary("event status equals completed",step,["scheduled","recorded"]))
+        from environment.typed_evidence import alternate
+        self.assertIn(2024,alternate("event_year",2025,"int"))

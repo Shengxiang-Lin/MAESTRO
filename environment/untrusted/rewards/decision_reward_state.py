@@ -112,6 +112,8 @@ def capture_decision_state(
         actions.append({
             "task_id": tid,
             "operation": operation,
+            **({"verification_focus": goal["verification_focus"]}
+               if (goal.get("verification_focus") or {}).get("basis") == "contextual_filter_boundary_conflict" else {}),
             "kind": "repair" if tid in repair_set else "new",
             "target_fields": fields,
             "source_ids": list(goal["authorized_source_ids"]),
