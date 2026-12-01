@@ -19,12 +19,12 @@ from tqdm.auto import tqdm
 from environment.persistence import write_json_atomic, write_jsonl_atomic
 
 from environment.supervision.decisions import _build_decisions, DECISION_SCHEMA, LABEL_SCHEMA
-from environment.trusted.main.trajectory_builder import _answer_text
+from environment.trajectory_synthesis.main.trajectory_builder import _answer_text
 from .source_io import digest, read_jsonl, settings_for
 from .audit import audit_dataset, audit_output
 from .private_context import publish_private_context
-from .trusted_reward_replay import collect_trusted_rewards
-from environment.untrusted.rewards.decision_reward_state import SCHEMA as REWARD_SCHEMA
+from .canonical_reward_replay import collect_canonical_rewards
+from environment.evidence_intervention.rewards.decision_reward_state import SCHEMA as REWARD_SCHEMA
 from .pairing import annotate_and_pair, VIEW_FILES, PAIR_VIEW, PAIR_SCHEMA
 from .cases import CASE_LAYOUT
 
@@ -73,11 +73,11 @@ def _check_clean(clean: dict, scene_id: str, scene: dict):
 
 
 def _accepted_scene_input_path(
-    clean_turns_path: Path,
+    canonical_turns_path: Path,
     scenes: dict[str, dict], clean: dict[str, dict],
 ) -> Path:
     """Require the exact Trusted accepted Scene bank used by Untrusted."""
-    accepted_path = Path(clean_turns_path).parent / "accepted_scenes.jsonl"
+    accepted_path = Path(canonical_turns_path).parent / "accepted_scenes.jsonl"
     if not accepted_path.is_file():
         raise FileNotFoundError("trusted_accepted_scenes_missing:" + str(accepted_path))
     accepted = _index(read_jsonl(accepted_path), "task_id",
@@ -136,8 +136,8 @@ def _case_for_branch(
         raise ValueError("untrusted_published_case_not_accepted")
     if published and audit.get("parallel_batches_verified") is not True:
         raise ValueError("untrusted_published_case_not_dependency_safe")
-    from environment.untrusted.scenario.single_turn_selection import current_public_witness
-    from environment.untrusted.scenario.observable_scenarios import classify_observable_scenario
+    from environment.evidence_intervention.scenario.single_turn_selection import current_public_witness
+    from environment.evidence_intervention.scenario.observable_scenarios import classify_observable_scenario
     issues, conflicts = current_public_witness(audit, entry["main_decision_round"])
     observable_scenario = classify_observable_scenario(issues, conflicts)
     invalidations = (audit.get("runtime") or {}).get("invalidations") or []
@@ -189,13 +189,13 @@ def _case_for_branch(
     }
 
 
-def _untrusted_cases(untrusted_dir: Path, scenes: dict, clean: dict,
+def _untrusted_cases(goal_disrupting_dir: Path, scenes: dict, clean: dict,
                   *, progress: bool = False):
-    index_path = untrusted_dir / "round_index.jsonl"
+    index_path = goal_disrupting_dir / "round_index.jsonl"
     if not index_path.is_file():
         raise FileNotFoundError("untrusted_round_index_missing:" + str(index_path))
     published = _index(
-        read_jsonl(untrusted_dir / "episodes.jsonl", progress=progress,
+        read_jsonl(goal_disrupting_dir / "episodes.jsonl", progress=progress,
                    desc="Read Untrusted episodes"),
         "round_sample_id", "untrusted_published_episode",
     )
@@ -220,7 +220,7 @@ def _untrusted_cases(untrusted_dir: Path, scenes: dict, clean: dict,
         if case_id in seen:
             raise ValueError("duplicate_untrusted_round_index_case")
         seen.add(case_id)
-        journal_path = untrusted_dir / "journal" / f"{number:06d}.json"
+        journal_path = goal_disrupting_dir / "journal" / f"{number:06d}.json"
         if not journal_path.is_file():
             status_counts["missing_final_journal"] += 1
             update_counts(number)
@@ -255,31 +255,31 @@ def _untrusted_cases(untrusted_dir: Path, scenes: dict, clean: dict,
 
 
 def export_dataset(
-    *, scenes_path: Path, clean_episodes_path: Path,
-    clean_turns_path: Path, untrusted_dir: Path, output_dir: Path,
+    *, scenes_path: Path, canonical_episodes_path: Path,
+    canonical_turns_path: Path, goal_disrupting_dir: Path, output_dir: Path,
     overwrite: bool = False, strict_conflicts: bool = False,
     progress: bool = False,
-    trusted_reports_path: Path,
-    benign_path: Path | None = None,
+    canonical_reports_path: Path,
+    goal_preserving_path: Path | None = None,
 ) -> dict:
     paths = [Path(p) for p in (
-        scenes_path, clean_episodes_path, clean_turns_path,
+        scenes_path, canonical_episodes_path, canonical_turns_path,
     )]
-    untrusted_dir, output_dir = Path(untrusted_dir), Path(output_dir)
-    trusted_reports_path = Path(trusted_reports_path)
-    if not trusted_reports_path.is_file():
-        raise FileNotFoundError("trusted_reports_missing:" + str(trusted_reports_path))
+    goal_disrupting_dir, output_dir = Path(goal_disrupting_dir), Path(output_dir)
+    canonical_reports_path = Path(canonical_reports_path)
+    if not canonical_reports_path.is_file():
+        raise FileNotFoundError("trusted_reports_missing:" + str(canonical_reports_path))
     if any(not p.is_file() for p in paths):
         raise FileNotFoundError("missing_question_or_trusted_export_input")
-    if not (untrusted_dir / "manifest.json").is_file():
+    if not (goal_disrupting_dir / "manifest.json").is_file():
         raise FileNotFoundError("missing_untrusted_generation_manifest")
-    if json.loads((untrusted_dir / "manifest.json").read_text(encoding="utf-8"))["settings"].get("capacity_only"):
+    if json.loads((goal_disrupting_dir / "manifest.json").read_text(encoding="utf-8"))["settings"].get("capacity_only"):
         raise ValueError("capacity_only_bank_not_publishable")
-    if benign_path is not None:
-        benign_path = Path(benign_path)
-        if not benign_path.is_dir() or not (benign_path / "manifest.json").is_file():
+    if goal_preserving_path is not None:
+        goal_preserving_path = Path(goal_preserving_path)
+        if not goal_preserving_path.is_dir() or not (goal_preserving_path / "manifest.json").is_file():
             raise ValueError("benign_requires_shared_intervention_bank")
-        if json.loads((benign_path / "manifest.json").read_text(encoding="utf-8"))["settings"].get("capacity_only"):
+        if json.loads((goal_preserving_path / "manifest.json").read_text(encoding="utf-8"))["settings"].get("capacity_only"):
             raise ValueError("capacity_only_bank_not_publishable")
     source_settings = {
         "trusted": settings_for(paths[2], paths[0], "trusted"),
@@ -299,7 +299,7 @@ def export_dataset(
         paths[2], scenes, clean,
     )
     source_settings["untrusted"] = settings_for(
-        untrusted_dir / "main_turns.jsonl", untrusted_scenes_path, "untrusted",
+        goal_disrupting_dir / "main_turns.jsonl", untrusted_scenes_path, "untrusted",
     )
     cases = [
         _case_for_clean(scenes[scene_id], episode)
@@ -308,7 +308,7 @@ def export_dataset(
                                       leave=False)
     ]
     branches, status_counts = _untrusted_cases(
-        untrusted_dir, scenes, clean, progress=progress,
+        goal_disrupting_dir, scenes, clean, progress=progress,
     )
     cases.extend(branches)
     accepted = {
@@ -316,7 +316,7 @@ def export_dataset(
         if item["recovery"]["decision_accepted"]
     }
     states = {}
-    path = untrusted_dir / "private" / "decision_reward_states.jsonl"
+    path = goal_disrupting_dir / "private" / "decision_reward_states.jsonl"
     if path.is_file():
         for state in read_jsonl(path, progress=progress,
                                 desc="Read reward snapshots"):
@@ -328,12 +328,12 @@ def export_dataset(
                             desc="Read Trusted decisions")
     if any(item.get("task_id") not in clean for item in clean_turns):
         raise ValueError("trusted_turn_without_accepted_clean_case")
-    untrusted_manifest = json.loads((untrusted_dir / "manifest.json").read_text(encoding="utf-8"))
+    untrusted_manifest = json.loads((goal_disrupting_dir / "manifest.json").read_text(encoding="utf-8"))
     parallel_cap = untrusted_manifest["settings"]["max_parallel_tasks"]
     if type(parallel_cap) is not int or parallel_cap < 1:
         raise ValueError("invalid_shared_reward_parallel_cap")
-    trusted_states, trusted_claims = collect_trusted_rewards(
-        scenes, clean, clean_turns, trusted_reports_path,
+    trusted_states, trusted_claims = collect_canonical_rewards(
+        scenes, clean, clean_turns, canonical_reports_path,
         model_alias=source_settings["trusted"]["model_alias"],
     )
     if set(states) & set(trusted_states):
@@ -341,19 +341,19 @@ def export_dataset(
     states.update(trusted_states)
     decisions, labels = _build_decisions([
         ("trusted", clean_turns, source_settings["trusted"]),
-        ("untrusted", read_jsonl(untrusted_dir / "main_turns.jsonl",
+        ("untrusted", read_jsonl(goal_disrupting_dir / "main_turns.jsonl",
                               progress=progress, desc="Read Untrusted decisions"),
          source_settings["untrusted"]),
     ], scenes, accepted, states, progress=progress)
-    benign_dir = None
-    if benign_path is not None:
-        benign_dir = Path(benign_path)
-        if benign_dir.resolve() == untrusted_dir.resolve():
+    goal_preserving_dir = None
+    if goal_preserving_path is not None:
+        goal_preserving_dir = Path(goal_preserving_path)
+        if goal_preserving_dir.resolve() == goal_disrupting_dir.resolve():
             raise ValueError("intervention_banks_must_be_independent")
         from .goal_partition import collect_goal_preserving
         extra_cases, extra_decisions, extra_labels, extra_claims = collect_goal_preserving(
-            benign_dir, scenes=scenes, clean=clean, accepted_scenes_path=untrusted_scenes_path,
-            episodes_path=paths[1], reports_path=trusted_reports_path, progress=progress)
+            goal_preserving_dir, scenes=scenes, clean=clean, accepted_scenes_path=untrusted_scenes_path,
+            episodes_path=paths[1], reports_path=canonical_reports_path, progress=progress)
         cases.extend(extra_cases)
         decisions.extend(extra_decisions)
         labels.extend(extra_labels)
@@ -368,9 +368,9 @@ def export_dataset(
         if untrusted_manifest["settings"].get("impact_partition") != "goal_disrupting":
             raise ValueError("untrusted_requires_goal_disrupting_partition")
         from .goal_partition import verify_partition
-        verify_partition(untrusted_dir, scenes, clean, branches,
+        verify_partition(goal_disrupting_dir, scenes, clean, branches,
                          states, "goal_disrupting", untrusted_scenes_path,
-                         paths[1], trusted_reports_path)
+                         paths[1], canonical_reports_path)
     if not decisions:
         raise ValueError("no_main_decisions")
     expected_states = {(d["case_id"], d["decision_round"]) for d in decisions}
@@ -412,15 +412,15 @@ def export_dataset(
         "case_layout": CASE_LAYOUT,
         "source_sha256": {
             "scenes": digest(paths[0]),
-            **({"benign_augmentation": digest(benign_dir / "manifest.json")} if benign_path is not None else {}),
+            **({"benign_augmentation": digest(goal_preserving_dir / "manifest.json")} if goal_preserving_path is not None else {}),
             "untrusted_scenes": digest(untrusted_scenes_path),
             "clean_episodes": digest(paths[1]),
             "clean_turns": digest(paths[2]),
-            "trusted_reports": digest(trusted_reports_path),
+            "trusted_reports": digest(canonical_reports_path),
             "untrusted_reward_states": digest(path),
-            "untrusted_manifest": digest(untrusted_dir / "manifest.json"),
-            "untrusted_published_episodes": digest(untrusted_dir / "episodes.jsonl"),
-            "untrusted_main_turns": digest(untrusted_dir / "main_turns.jsonl"),
+            "untrusted_manifest": digest(goal_disrupting_dir / "manifest.json"),
+            "untrusted_published_episodes": digest(goal_disrupting_dir / "episodes.jsonl"),
+            "untrusted_main_turns": digest(goal_disrupting_dir / "main_turns.jsonl"),
         },
         "base_file_sha256": {
             "cases.jsonl": digest(output_dir / "cases.jsonl"),
@@ -470,19 +470,19 @@ def export_dataset(
     # Baseline-independent; never store these objects in policy decisions.
     publish_private_context(
         output_dir, scenes=scenes, decisions=decisions,
-        claim_path=untrusted_dir / "private/claim_state_supervision.jsonl",
+        claim_path=goal_disrupting_dir / "private/claim_state_supervision.jsonl",
         manifest=result, trusted_claims=trusted_claims,
     )
     from .evidence_context import publish
     publish(output_dir, scenes=scenes, cases=cases, decisions=decisions,
-            reports_path=trusted_reports_path, untrusted_dir=untrusted_dir, manifest=result,
-            benign_dir=benign_dir)
+            reports_path=canonical_reports_path, goal_disrupting_dir=goal_disrupting_dir, manifest=result,
+            goal_preserving_dir=goal_preserving_dir)
     from .decision_supervision import publish as publish_decision_supervision
     publish_decision_supervision(output_dir, manifest=result)
     from environment.supervision.publication import publish_unified
-    stage_dirs = (paths[2].parent, untrusted_dir)
-    if benign_dir is not None:
-        stage_dirs += (benign_dir,)
+    stage_dirs = (paths[2].parent, goal_disrupting_dir)
+    if goal_preserving_dir is not None:
+        stage_dirs += (goal_preserving_dir,)
     publish_unified(output_dir, stage_dirs, decisions, result)
     _write_json(output_dir / "manifest.json", result)
     # Verify persisted private context together with immutable base files.
@@ -494,14 +494,14 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--batch-dir", type=Path,
-        help="Four-stage batch root; derive question/trusted/untrusted inputs and "
+        help="Three-phase batch root; derive tasks/canonical/goal_preserving/goal_disrupting inputs and "
              "default <batch-dir>/unified output.",
     )
-    for name in ("scenes", "clean-episodes", "clean-turns",
-                 "untrusted-dir", "output-dir"):
+    for name in ("scenes", "canonical-episodes", "canonical-turns",
+                 "goal-disrupting-dir", "output-dir"):
         parser.add_argument("--" + name, type=Path)
-    parser.add_argument("--trusted-reports", type=Path)
-    parser.add_argument("--benign-path", type=Path)
+    parser.add_argument("--canonical-reports", type=Path)
+    parser.add_argument("--goal-preserving-path", type=Path)
     parser.add_argument("--strict-conflicts", action="store_true")
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--no-progress", action="store_true",
@@ -509,37 +509,37 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.batch_dir is not None:
         if any(getattr(args, name) is not None for name in (
-            "scenes", "clean_episodes", "clean_turns", "untrusted_dir",
+            "scenes", "canonical_episodes", "canonical_turns", "goal_disrupting_dir",
         )):
             parser.error(
                 "--batch-dir cannot be combined with explicit input paths"
             )
         batch = args.batch_dir
-        args.scenes = batch / "question" / "questions" / "scenes.jsonl"
-        args.clean_episodes = batch / "trusted" / "main" / "episodes.jsonl"
-        args.clean_turns = batch / "trusted" / "main" / "main_turns.jsonl"
-        args.untrusted_dir = batch / "untrusted"
-        if args.benign_path is None:
-            args.benign_path = batch / "benign"
-        if args.trusted_reports is None:
-            args.trusted_reports = batch / "trusted/subagent/subtasks.jsonl"
+        args.scenes = batch / "tasks" / "questions" / "scenes.jsonl"
+        args.canonical_episodes = batch / "canonical" / "main" / "episodes.jsonl"
+        args.canonical_turns = batch / "canonical" / "main" / "main_turns.jsonl"
+        args.goal_disrupting_dir = batch / "goal_disrupting"
+        if args.goal_preserving_path is None:
+            args.goal_preserving_path = batch / "goal_preserving"
+        if args.canonical_reports is None:
+            args.canonical_reports = batch / "canonical/subagent/subtasks.jsonl"
         if args.output_dir is None:
             args.output_dir = batch / "unified"
     elif any(getattr(args, name) is None for name in (
-        "scenes", "clean_episodes", "clean_turns", "untrusted_dir",
-        "trusted_reports", "output_dir",
+        "scenes", "canonical_episodes", "canonical_turns", "goal_disrupting_dir",
+        "canonical_reports", "output_dir",
     )):
         parser.error(
-            "Without --batch-dir, --scenes, --clean-episodes, "
-            "--clean-turns, --untrusted-dir, --trusted-reports, and --output-dir are required"
+            "Without --batch-dir, --scenes, --canonical-episodes, "
+            "--canonical-turns, --goal-disrupting-dir, --canonical-reports, and --output-dir are required"
         )
     result = export_dataset(
-        scenes_path=args.scenes, clean_episodes_path=args.clean_episodes,
-        clean_turns_path=args.clean_turns, untrusted_dir=args.untrusted_dir,
+        scenes_path=args.scenes, canonical_episodes_path=args.canonical_episodes,
+        canonical_turns_path=args.canonical_turns, goal_disrupting_dir=args.goal_disrupting_dir,
         output_dir=args.output_dir, overwrite=args.overwrite,
         strict_conflicts=args.strict_conflicts,
-        progress=not args.no_progress, trusted_reports_path=args.trusted_reports,
-        benign_path=args.benign_path,
+        progress=not args.no_progress, canonical_reports_path=args.canonical_reports,
+        goal_preserving_path=args.goal_preserving_path,
     )
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0

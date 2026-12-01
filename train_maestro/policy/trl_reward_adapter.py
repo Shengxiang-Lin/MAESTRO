@@ -10,7 +10,7 @@ from statistics import pstdev
 from typing import Any
 from uuid import uuid4
 
-from environment.untrusted.rewards.decision_reward_state import SCHEMA
+from environment.evidence_intervention.rewards.decision_reward_state import SCHEMA
 
 # Conservative normalization of Qwen3's reasoning envelope, *not* baseline's
 # permissive "find the first brace anywhere" parser. Multiple JSON objects or

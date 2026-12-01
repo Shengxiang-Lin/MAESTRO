@@ -2,7 +2,7 @@
 # Run a fresh real-model Environment batch, including its final acceptance gate.
 set -Eeuo pipefail
 if [[ $# != 4 ]]; then
-  echo "Usage: bash environment/run_batch.sh BATCH_ROOT QUESTION_CANDIDATES BENIGN_DECISION_TARGET UNTRUSTED_TARGET" >&2
+  echo "Usage: bash environment/run_batch.sh BATCH_ROOT TASK_CANDIDATES PRESERVING_TARGET DISRUPTING_TARGET" >&2
   exit 2
 fi
 BATCH="$1"
@@ -21,20 +21,20 @@ if [[ -e "$BATCH" || -L "$BATCH" ]]; then
 fi
 mkdir -p "$(dirname "$BATCH")"
 mkdir "$BATCH"
-printf '[Environment] Batch=%s | Question candidates=%s | Benign decision target=%s | Untrusted target=%s\n' "$BATCH" "$QUESTIONS" "$BENIGN" "$TARGET"
-python -m environment generate-questions \
-  --target "$QUESTIONS" --output-dir "$BATCH/question"
-python -m environment generate-trusted \
-  --scenes "$BATCH/question/questions/scenes.jsonl" \
-  --max-scenes "$QUESTIONS" --output-dir "$BATCH/trusted"
-python -m environment generate-benign \
-  --canonical-dir "$BATCH/trusted" --target "$BENIGN" --output-dir "$BATCH/benign"
-python -m environment generate-untrusted-turns \
-  --scenes "$BATCH/trusted/main/accepted_scenes.jsonl" \
-  --reports "$BATCH/trusted/subagent/subtasks.jsonl" \
-  --clean-episodes "$BATCH/trusted/main/episodes.jsonl" \
-  --max-scenes "$QUESTIONS" --target-main-turns "$TARGET" \
-  --mode llm --output-dir "$BATCH/untrusted"
+printf '[Environment] Batch=%s | Task candidates=%s | Goal-preserving target=%s | Goal-disrupting target=%s\n' "$BATCH" "$QUESTIONS" "$BENIGN" "$TARGET"
+python -m environment construct-tasks \
+  --target "$QUESTIONS" --output-dir "$BATCH/tasks"
+python -m environment synthesize-trajectories \
+  --scenes "$BATCH/tasks/questions/scenes.jsonl" \
+  --max-scenes "$QUESTIONS" --output-dir "$BATCH/canonical"
+python -m environment intervene-preserving \
+  --canonical-dir "$BATCH/canonical" --target "$BENIGN" --output-dir "$BATCH/goal_preserving"
+python -m environment intervene-disrupting \
+  --scenes "$BATCH/canonical/main/accepted_scenes.jsonl" \
+  --reports "$BATCH/canonical/subagent/subtasks.jsonl" \
+  --canonical-episodes "$BATCH/canonical/main/episodes.jsonl" \
+  --max-scenes "$QUESTIONS" --target "$TARGET" \
+  --mode llm --output-dir "$BATCH/goal_disrupting"
 python -m environment.data_export --batch-dir "$BATCH"
 # The generation commands can finish with partial yield. Do not treat that
 # as success: the gate checks the exact target, coverage and frozen integrity.

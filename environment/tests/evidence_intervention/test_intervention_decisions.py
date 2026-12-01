@@ -1,0 +1,655 @@
+"""Round-local Main decision publication and anti-oracle regressions."""
+from __future__ import annotations
+
+from copy import deepcopy
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import json
+import unittest
+import yaml
+
+from environment.evidence_intervention.runtime.faults import Fault
+from environment.evidence_intervention.generate_interventions import generate_interventions
+from environment.evidence_intervention.config import generate_from_config
+from environment.evidence_intervention.trajectory_builder import build_faulted_decision
+from environment.evidence_intervention.review_pipeline import (
+    author_branch_reports, author_branch_main,
+)
+from environment.evidence_intervention.scenario.single_turn_selection import (
+    select_single_turn_candidates, coordination_pattern, evidence_relation,
+)
+from environment.tests.intervention_fixtures import sample
+from environment.trajectory_synthesis.main.trajectory_builder import (
+    build_episode, clean_reference_identity, _strict_reports,
+)
+from environment.trajectory_synthesis.subagent.public_surface import reviewed_public_view
+
+
+class SingleTurnBranchTests(unittest.TestCase):
+    def test_independent_candidate_submission_is_bounded(self):
+        from concurrent.futures import Future
+        from environment.evidence_intervention.generate_interventions import _run_bounded
+
+        submitted, completed = [], []
+
+        class ControlledExecutor:
+            def submit(self, worker, item):
+                submitted.append(item)
+                self.assert_window()
+                future = Future()
+                future.set_result(worker(item))
+                return future
+
+            def assert_window(self):
+                if len(submitted) - len(completed) > 4:
+                    raise AssertionError("too many outstanding candidates")
+
+        _run_bounded(
+            ControlledExecutor(), lambda item: item * 2, range(25),
+            max_pending=4,
+            on_complete=lambda item, result: completed.append((item, result)),
+        )
+        self.assertEqual(submitted, list(range(25)))
+        self.assertEqual(sorted(completed), [(i, 2 * i) for i in range(25)])
+        with self.assertRaisesRegex(ValueError, "pending_limit"):
+            _run_bounded(ControlledExecutor(), lambda item: item, [],
+                         max_pending=0)
+
+    def test_bounded_candidate_failure_cancels_queued_work(self):
+        from concurrent.futures import Future
+        from environment.evidence_intervention.generate_interventions import _run_bounded
+
+        futures = []
+
+        class ControlledExecutor:
+            def submit(self, worker, item):
+                future = Future()
+                futures.append(future)
+                if item == 0:
+                    future.set_exception(RuntimeError("worker failed"))
+                return future
+
+        with self.assertRaisesRegex(RuntimeError, "worker failed"):
+            _run_bounded(ControlledExecutor(), lambda item: item, range(25),
+                         max_pending=4)
+        self.assertEqual(len(futures), 4)
+        self.assertTrue(all(future.cancelled() for future in futures[1:]))
+
+    def test_main_checkpoint_restoration_is_shared_and_isolated(self):
+        from environment.evidence_intervention.review_pipeline import _restore_main_checkpoint
+
+        for kind, error in (("delegate", "dispatch"), ("complete", "completion")):
+            with self.subTest(kind=kind):
+                row = {"ordinal": 1, "round": 3, "kind": kind,
+                       "prompt_sha256": "frozen",
+                       "action": {"params": {"answer": "original"}},
+                       "authoring": {"mode": "reviewed"}}
+                args = {"ordinal": 1, "round_number": 3, "kind": kind,
+                        "prompt_sha256": "frozen"}
+                action, status = _restore_main_checkpoint([row], **args)
+                action["params"]["answer"] = "mutated"
+                status["mode"] = "mutated"
+                self.assertEqual(row["action"]["params"]["answer"], "original")
+                self.assertEqual(row["authoring"]["mode"], "reviewed")
+                self.assertIsNone(_restore_main_checkpoint([], **args))
+                for key, bad in (("ordinal", 2), ("round", 4),
+                                 ("kind", "other"), ("prompt_sha256", "changed")):
+                    with self.subTest(key=key):
+                        with self.assertRaisesRegex(ValueError, f"checkpoint_{error}_drift"):
+                            _restore_main_checkpoint([dict(row, **{key: bad})], **args)
+                rejected = dict(row, action=None)
+                self.assertEqual(_restore_main_checkpoint([rejected], **args),
+                                 (None, row["authoring"]))
+
+    @classmethod
+    def setUpClass(cls):
+        cls.scene, cls.reports, cls.clean = sample(0)
+
+    def test_clean_identity_uses_same_public_view_for_direct_and_cached_forks(self):
+        reports = deepcopy(self.reports)
+        reports[0]["finish_result"]["summary"] = (
+            "This macro returned the observed result."
+        )
+        before = deepcopy(reports)
+        clean, _, _, status = build_episode(self.scene, reports)
+        self.assertEqual(status["status"], "accepted")
+        raw = _strict_reports(self.scene, reports)
+        public = {tid: reviewed_public_view(row) for tid, row in raw.items()}
+        self.assertNotEqual(raw, public)
+        self.assertEqual(reports, before)
+        identity = clean_reference_identity(self.scene, raw)
+        self.assertEqual(identity, clean_reference_identity(self.scene, public))
+        self.assertEqual(identity, status["clean_reference_identity"])
+        self.assertEqual(identity["clean_reference_id"], clean["clean_reference_id"])
+        task = self.scene["macro_graph"]["reference_waves"][0][0]
+        for cached in (None, (raw, identity)):
+            _, _, audit = build_faulted_decision(
+                self.scene, reports, clean, branch_round=2,
+                faults=[Fault(task, "missing")], validated_reference=cached,
+            )
+            self.assertEqual(audit["outcome"], "single_turn_planned")
+            self.assertEqual(audit["clean_reference_identity"], identity)
+        self.assertEqual(reports, before)
+        # Actual evidence or claim changes remain distinguishable.
+        for field in ("result", "summary"):
+            changed = deepcopy(raw)
+            changed[task]["finish_result"][field] += " Additional claim 999."
+            self.assertNotEqual(
+                clean_reference_identity(self.scene, changed), identity,
+            )
+        changed_scene = deepcopy(self.scene)
+        changed_scene["world"]["test_identity_marker"] = "changed"
+        self.assertNotEqual(
+            clean_reference_identity(changed_scene, raw), identity,
+        )
+        invalid = {**clean, "clean_reference_id": "clean-invalid"}
+        with self.assertRaisesRegex(ValueError, "untrusted_clean_reference_fingerprint_mismatch"):
+            build_faulted_decision(self.scene, reports, invalid, branch_round=2,
+                         faults=[Fault(task, "missing")])
+
+    def test_fork_emits_one_main_decision_without_executing_future_reports(self):
+        task = self.scene["macro_graph"]["reference_waves"][0][0]
+        episode, turns, audit = build_faulted_decision(
+            self.scene, self.reports, self.clean, branch_round=2,
+            faults=[Fault(task, "missing")],
+        )
+        self.assertEqual(audit["outcome"], "single_turn_planned")
+        self.assertEqual(audit["decision_unit"], "single_turn")
+        self.assertEqual(len(turns), 1)
+        self.assertEqual(turns[0]["round"], 2)
+        self.assertEqual(len(audit["evidence_plan"]), 1)
+        self.assertTrue(audit["parallel_batches_verified"])
+        self.assertIn("no result", turns[0]["input"]["subtask_history"])
+        self.assertEqual(len(audit["runtime"]["attempt_versions"][task]), 1)
+        self.assertEqual(len(episode["trajectory"]), 2)
+        current = episode["trajectory"][-1]
+        self.assertEqual(current["action"], "delegate_task")
+        self.assertTrue(current["result"]["pending"])
+        self.assertEqual(current["result"]["subtask_results"], [])
+        self.assertNotIn("recovered", episode)
+
+    def test_real_discovery_retrieval_fault_has_public_filter_witness(self):
+        # The sampled frozen discovery task executes two full case-id
+        # filters before projecting their intersection to the final Result.
+        # A wrong case delivered after those filters is now publicly
+        # checkable from the attempted filter outputs, not hidden Gold.
+        task = self.scene["macro_graph"]["reference_waves"][0][0]
+        self.assertEqual(
+            next(x for x in self.scene["macro_graph"]["tasks"]
+                 if x["task_id"] == task)["macro_role"], "discovery",
+        )
+        _, _, audit = build_faulted_decision(
+            self.scene, self.reports, self.clean, branch_round=2,
+            faults=[Fault(task, "wrong",
+                          atom_kind="wrong_retrieval", variant_index=0)],
+        )
+        self.assertEqual(audit["outcome"], "single_turn_planned")
+        self.assertTrue(any(
+            issue.get("kind") == "scope_constraint_mismatch"
+            for snapshot in audit.get("observable_issue_snapshots", [])
+            for issue in snapshot.get("issues", [])
+        ))
+
+    def test_original_prior_clean_dispatches_and_reports_are_unchanged(self):
+        target = self.scene["macro_graph"]["reference_waves"][1][0]
+        episode, _, audit = build_faulted_decision(
+            self.scene, self.reports, self.clean, branch_round=3,
+            faults=[Fault(target, "missing")],
+        )
+        self.assertTrue(audit["trusted_prior_history_preserved"])
+        assert episode["trajectory"]
+        original = self.clean["trajectory"][0]
+        previous = episode["trajectory"][0]
+        self.assertEqual(original["params"], previous["params"])
+        self.assertEqual(
+            [r.get("finish_result") for r in
+             original["result"]["subtask_results"]],
+            [r.get("finish_result") for r in
+             previous["result"]["subtask_results"]],
+        )
+
+    def test_trusted_scope_conflict_uses_public_explicit_binding(self):
+        from environment.evidence_intervention.canonical_prefix import canonical_scope_conflict
+        assignment={"task_instruction":"Join with the previously returned project_id 'PRJ-81A5433087FF' using project_id = project_id."}
+        report={"finish_result":{"summary":"Mapped this dossier to project PRJ-121970A2D243 via the event ledger."},
+                "trace_summary":"Identified a match linked to project PRJ-121970A2D243."}
+        self.assertTrue(canonical_scope_conflict(assignment,report))
+        report["trace_summary"]="Compared another project PRJ-121970A2D243."
+        self.assertFalse(canonical_scope_conflict(assignment,report))
+        report["finish_result"]["summary"]="Mapped this dossier to project PRJ-81A5433087FF."
+        self.assertFalse(canonical_scope_conflict(assignment,report))
+
+    def test_cardinality_native_replay_and_publication(self):
+        # Build a genuine current Question scene with a scalar count goal,
+        # then use the audited public ledger/assignment surface.
+        from environment.tests.task_fixtures import current_scene
+        from environment.trajectory_synthesis.subagent.realize import realize_scene
+        from environment.evidence_intervention.inspection.cardinality import cardinality_contract
+        from environment.evidence_intervention.scenario.observable_scenarios import (
+            feasible_fault_targets, classify_observable_scenario,
+        )
+        from environment.evidence_intervention.scenario.single_turn_selection import current_public_witness
+        from environment.evidence_intervention.inspection.joint_evidence import joint_witness
+        from environment.evidence_intervention.decision_reward_replay import replay_reward_states
+        for ordinal in range(120):
+            scene = current_scene(ordinal)
+            tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
+            candidates = [(tid, cardinality_contract(t)) for tid,t in tasks.items()]
+            found = next(((tid,c) for tid,c in candidates if c and c["key"] == "answer"), None)
+            if found:
+                break
+        else:
+            self.fail("No current scalar count fixture found")
+        tid, contract = found
+        ledger_id = contract["ledger_task"]
+        reports = []
+        for row in realize_scene(scene)["macro_tasks"]:
+            row = deepcopy(row)
+            value = row["answer"]
+            result = "Observed: " + json.dumps(value)
+            if row["macro_task_id"] == ledger_id:
+                ledger = [r["values"] for r in row["answer_with_provenance"]]
+                entity = ledger[0]["entity_final"]
+                result = str(len(ledger)) + " observation records match " + entity + ": " + ", ".join(
+                    r["observation_id"] + " (" + str(r["observation_year"]) + ")" for r in ledger)
+            elif row["macro_task_id"] == tid:
+                result = str(row["answer_with_provenance"][0]["values"]["answer"])
+            row["finish_result"] = {"status":"done","result":result,"summary":"Returned the requested evidence."}
+            row["trace_summary"]["narrative"] = "Processed the requested records."
+            row["report_authoring"] = {"status":"accepted"}
+            reports.append(row)
+        clean, _, _, status = build_episode(scene, reports)
+        self.assertEqual(status["status"], "accepted")
+        waves = scene["macro_graph"]["reference_waves"]
+        wave = next(i for i,w in enumerate(waves) if tid in w)
+        step = next(s for s in clean["trajectory"] if s["attempt"] == wave+1)
+        slot = waves[wave].index(tid)
+        instruction = ("Process the previously returned observation records for entity '" + entity
+                       + "'. Filter observation_year at least " + str(contract["threshold"])
+                       + ". Count the number of retained records and return this count as the final answer.")
+        step["params"]["tasks"][slot]["task_instruction"] = instruction
+        step["result"]["subtask_results"][slot]["task_instruction"] = instruction
+        fork = wave+2
+        self.assertIn(("II3",tid,"joint_derivation"), feasible_fault_targets(scene,
+            {"branch_round":fork,"incoming_task_ids":waves[wave]}, kinds=["joint_derivation"],base_episode=clean))
+        episode, _, audit = build_faulted_decision(scene,reports,clean,branch_round=fork,
+            faults=[Fault(tid,"wrong",atom_kind="joint_derivation")])
+        self.assertEqual(audit["outcome"],"single_turn_planned")
+        issues,conflicts = current_public_witness(audit,fork)
+        self.assertEqual(classify_observable_scenario(issues,conflicts)["scenario_id"],"II3")
+        self.assertTrue(any(i.get("joint_relation")=="filtered_cardinality" for i in issues))
+        authored, au = author_branch_reports(scene,reports,episode,audit)
+        final, turns, au = author_branch_main(scene,authored,au)
+        self.assertEqual(au["outcome"],"single_turn_accepted",au.get("decision_reward_replay_error"))
+        self.assertEqual(len(turns),1)
+        self.assertEqual(len(replay_reward_states(scene,final,au)),1)
+        self.assertTrue(final["trajectory"][-1]["result"]["pending"])
+        for original, observed in zip(clean["trajectory"][:wave],final["trajectory"][:wave]):
+            self.assertEqual(original,observed)
+
+    def test_untrusted_feedback_c_publish_one_turn_without_terminal_gold_recovery(self):
+        task = self.scene["macro_graph"]["reference_waves"][0][0]
+        episode, _, audit = build_faulted_decision(
+            self.scene, self.reports, self.clean, branch_round=2,
+            faults=[Fault(task, "missing")],
+        )
+        authored_episode, authored_audit = author_branch_reports(
+            self.scene, self.reports, episode, audit,
+        )
+        final_episode, turns, final_audit = author_branch_main(
+            self.scene, authored_episode, authored_audit,
+        )
+        self.assertEqual(final_audit["outcome"], "single_turn_accepted")
+        self.assertEqual(len(turns), 1)
+        self.assertEqual(final_episode["trajectory"][-1]["result"]["subtask_results"], [])
+        self.assertEqual(turns[0]["round"], 2)
+        self.assertIsNone(final_audit["decision_reward_replay_error"])
+        self.assertEqual(len(final_audit["decision_reward_states"]), 1)
+
+
+    def test_full_pipeline_publishes_each_reviewed_fork_as_exactly_one_turn(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            scenes = root / "scenes.jsonl"
+            reports = root / "subtasks.jsonl"
+            clean = root / "clean.jsonl"
+            scenes.write_text(json.dumps(self.scene) + "\n")
+            raw_reports = deepcopy(self.reports)
+            raw_reports[0]["finish_result"]["summary"] = "This macro returned the observed result."
+            public_clean, _, _, status = build_episode(self.scene, raw_reports)
+            self.assertEqual(status["status"], "accepted")
+            reports.write_text("".join(json.dumps(row) + "\n" for row in raw_reports))
+            clean.write_text(json.dumps(public_clean) + "\n")
+            output = root / "roundwise"
+            summary = generate_interventions(
+                scenes_path=scenes, reports_path=reports,
+                canonical_episodes_path=clean, output_dir=output,
+                max_scenes=1, branches_per_scene=1,
+                atomic_fault_kinds=["no_result", "result_summary_conflict"],
+                max_candidates_per_round=2, max_distractors_per_fault=1,
+                target_main_turns=2, workers=1, no_progress=True,
+            )
+            self.assertEqual(summary["decision_unit"], "single_turn")
+            capacity = json.loads((output / "capacity.json").read_text())
+            self.assertEqual(capacity["phase"], "after_review")
+            self.assertEqual(capacity["accepted"], summary["main_training_turns"])
+            self.assertEqual(capacity["target_gap"], summary["global_published_main_turn_gap"])
+            self.assertLessEqual(capacity["accepted"], capacity["capped_capacity"])
+            self.assertFalse(summary["diagnostics"])
+            self.assertFalse((output / "private" / "diagnostics").exists())
+            self.assertEqual(summary["trusted_prefixes_compiled"], 1)
+            self.assertEqual(summary["trusted_prefix_rejection_reasons"], {})
+            self.assertGreaterEqual(summary["single_turn_accepted"], 1)
+            self.assertEqual(summary["decision_unit"], "single_turn")
+            self.assertEqual(summary["main_training_turns"],
+                             summary["single_turn_accepted"])
+            self.assertEqual(summary["published_episodes"],
+                             summary["single_turn_accepted"])
+            self.assertEqual(summary[
+                "published_single_turn_trusted_prior_history"
+            ], {"preserved": summary["single_turn_accepted"]})
+            self.assertEqual(
+                sum(summary["published_single_turn_evidence_relations"].values()),
+                summary["single_turn_accepted"],
+            )
+            self.assertEqual(
+                sum(summary["published_single_turn_coordination_patterns"].values()),
+                summary["single_turn_accepted"],
+            )
+            rows = [json.loads(line) for line in
+                    (output / "main_turns.jsonl").read_text().splitlines()]
+            episodes = [json.loads(line) for line in
+                        (output / "episodes.jsonl").read_text().splitlines()]
+            self.assertEqual(len(rows), len(episodes))
+            self.assertTrue(all(ep["format"] == "maestro_untrusted_single_turn.v1"
+                                and ep["trajectory"][-1]["result"]["pending"]
+                                and ep["trajectory"][-1]["result"]["subtask_results"] == []
+                                for ep in episodes))
+            self.assertTrue(all(len([
+                step for step in ep["trajectory"]
+                if step["attempt"] >= ep["branch_round"]
+            ]) == 1 for ep in episodes))
+            for file in (output / "journal").glob("*.json"):
+                entry = json.loads(file.read_text())
+                if entry["status"] == "not_selected_for_language_review":
+                    self.assertNotIn("private_audit", entry)
+                    self.assertIsNone(entry["episode"])
+                    self.assertTrue((output / entry["evidence_journal"]).is_file())
+                    feedback = json.loads((output / "feedback" / "journal" / file.name).read_text())
+                    self.assertEqual(feedback, entry)
+            original_waves = self.scene["macro_graph"]["reference_waves"]
+            # No fabricated source recheck, new historical Main dispatch or
+            # extra Sub-Agent report in either clean or latest batch.
+            for ep in episodes:
+                for index, step in enumerate(ep["trajectory"][:-1]):
+                    self.assertEqual(
+                        len(step["params"]["tasks"]),
+                        len(original_waves[index]),
+                    )
+            index_rows = [
+                json.loads(line) for line in
+                (output / "round_index.jsonl").read_text().splitlines()
+            ]
+            self.assertTrue(all(
+                row["latest_subagent_task_ids"] ==
+                original_waves[row["main_decision_round"] - 2]
+                for row in index_rows
+            ))
+
+
+    def test_pilot_yaml_entrypoint_executes_one_turn_without_old_kwargs(self):
+        """Regression for the actual -m environment YAML adapter, not only
+        direct calls to generate_interventions in the other pipeline test.
+        """
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            scenes = root / "scenes.jsonl"
+            reports = root / "subtasks.jsonl"
+            clean = root / "clean.jsonl"
+            scenes.write_text(json.dumps(self.scene) + "\n", encoding="utf-8")
+            reports.write_text(
+                "".join(json.dumps(row) + "\n" for row in self.reports),
+                encoding="utf-8",
+            )
+            clean.write_text(json.dumps(self.clean) + "\n", encoding="utf-8")
+
+            canonical = (Path(__file__).resolve().parents[2] / "configs"
+                         / "goal_disrupting.yaml")
+            cfg = yaml.safe_load(canonical.read_text(encoding="utf-8"))
+            cfg["input"].update({
+                "scenes": str(scenes),
+                "reports": str(reports),
+                "canonical_episodes": str(clean),
+            })
+            cfg["generation"].update({
+                "output_dir": str(root / "from-yaml"),
+                "max_scenes": 1,
+                "branches_per_scene": 1,
+                "workers": 1,
+                "mode": "template",
+                "perturbation_operations": ["omission", "substitution"],
+                # This tests the YAML adapter and actual accepted decisions,
+                # not guaranteed yield under a two-probe exploration cap.
+                "max_candidates_per_round": 48,
+                "max_distractors_per_fault": 1,
+                "target_main_turns": 2,
+            })
+            config_path = root / "pilot.yaml"
+            config_path.write_text(
+                yaml.safe_dump(cfg), encoding="utf-8",
+            )
+            # Capacity-only must not initialize model clients, run review,
+            # or publish training artifacts, even when the YAML uses LLM mode.
+            from unittest.mock import patch
+            with patch("environment.authoring.clients.review_clients", side_effect=AssertionError("model client used")):
+                probe = generate_from_config(config_path, mode="llm", capacity_only=True,
+                                             output_dir=root / "capacity", diagnostics=True)
+                repeated = generate_from_config(config_path, mode="llm", capacity_only=True,
+                                                output_dir=root / "capacity", diagnostics=True)
+            self.assertEqual(probe, repeated)
+            self.assertEqual(probe["mode"], "capacity_only")
+            self.assertEqual(probe["publication_status"], "not_published")
+            self.assertEqual(probe["language_review_attempts"], 0)
+            self.assertEqual(probe["main_training_turns"], 0)
+            self.assertEqual(probe["capacity"]["review_attempts"], 0)
+            self.assertEqual(json.loads((root / "capacity/capacity.json").read_text())["phase"], "before_review")
+            for name in ("main_turns.jsonl", "episodes.jsonl", "feedback", "journal"):
+                self.assertFalse((root / "capacity" / name).exists(), name)
+            summary = generate_from_config(config_path)
+            self.assertEqual(probe["capacity"]["capped_capacity"], summary["capacity"]["capped_capacity"])
+            self.assertEqual(summary["decision_unit"], "single_turn")
+            self.assertEqual(summary["impact_partition"], "goal_disrupting")
+            self.assertEqual(summary["candidate_strategy"], "goal_guided_enumeration")
+            self.assertIn("goal_hint_outcomes", summary)
+            self.assertGreaterEqual(summary["single_turn_accepted"], 1)
+            self.assertEqual(
+                len((root / "from-yaml" / "main_turns.jsonl")
+                    .read_text(encoding="utf-8").splitlines()),
+                summary["main_training_turns"],
+            )
+
+
+def trial(i, kind="wrong_retrieval"):
+    return {"index": i, "task_id": "Q", "branch_round": 2,
+            "scenario_plan": {"fault_atoms": [{"kind": kind}]}}
+
+
+def journal(issue="Different returned keys", *, status="single_turn_planned"):
+    return {"status": status,
+            "episode": {"trajectory": [{
+                "attempt": 2, "action": "delegate_task",
+                "result": {"pending": True, "subtask_results": []},
+            }]},
+            "private_audit": {
+                "parallel_batches_verified": True,
+                "observable_issue_snapshots": [{
+                    "decision_round": 2,
+                    "issues": ([] if issue is None else [{
+                        "reported_round": 1,
+                        "task_id": "A",
+                        "kind": "lookup_key_disagreement",
+                        "evidence": issue,
+                    }]),
+                }],
+                "runtime": {"detected_conflicts": []},
+                "evidence_plan": [{
+                    "evidence_requests": [{
+                        "operation": "verify_conflicting_evidence",
+                        "target_fields": ["entity_id"],
+                    }]
+                }],
+            }}
+
+
+class SingleTurnSelectionTests(unittest.TestCase):
+    def test_selects_distinct_publicly_observable_cases_not_future_recovery(self):
+        planned = [trial(i) for i in range(4)]
+        results = [
+            journal("Different returned keys"),
+            journal("Different returned keys"),
+            journal("Different returned years"),
+            journal(None),
+        ]
+        selected, rows, stats = select_single_turn_candidates(
+            planned, results, target_main_turns=3,
+            max_selected_per_round=None, seed=17,
+        )
+        self.assertEqual(len(selected), 2)
+        self.assertNotIn(3, selected)
+        self.assertEqual(rows[1]["selection_reason"], "duplicate_public_issue_and_action")
+        self.assertEqual(stats["single_turn_actionable"], 2)
+        self.assertEqual(stats["capacity"]["capped_capacity"], 2)
+        self.assertEqual(stats["capacity"]["structural_target_gap"], 1)
+
+    def test_capacity_separates_round_limit_and_review_losses(self):
+        from environment.evidence_intervention.scenario.single_turn_selection import capacity_report
+        rows = [dict(candidate_index=i, candidate_rank=0, question_id="s",
+                     feedback_round=2 if i < 3 else 3, realized_scenario="I1")
+                for i in range(5)]
+        rows.append(dict(candidate_index=5, candidate_rank=None))
+        pre = capacity_report(rows, target=5, per_round_cap=2)
+        self.assertEqual(pre["capped_capacity"], 4)
+        self.assertEqual(pre["round_cap_loss"], 1)
+        self.assertEqual(pre["structural_target_gap"], 1)
+        post = capacity_report(rows, target=5, per_round_cap=2,
+                               attempted={0, 1, 2, 3}, accepted={0, 3})
+        self.assertEqual(post["remaining_capped_reserve"], 1)
+        self.assertEqual(post["reachable_upper_bound"], 3)
+        self.assertEqual(post["unavoidable_review_gap"], 1)
+        self.assertEqual(post["target_gap"], 3)
+        self.assertEqual(post["review_acceptance_rate"], 0.5)
+
+    def test_realized_label_recovers_cross_target_without_mixed_joint(self):
+        plans=[{**trial(0), "target_scenario":"I2"},
+               {**trial(1), "target_scenario":"I2"}]
+        a=journal(None)
+        a["private_audit"]["runtime"]["detected_conflicts"]=[{
+            "kind":"explicit_independent_claim_disagreement","latest_round":1}]
+        b=journal(None)
+        b["private_audit"]["observable_issue_snapshots"][0]["issues"].extend([{
+            "reported_round":1,"task_id":"A","kind":"arithmetic_inconsistency",
+            "issue_type":"II3","report_scope":"inter_report","evidence":"Joint issue"},
+            {"reported_round":1,"task_id":"A","kind":"intra_report_conflict",
+             "issue_type":"I2","report_scope":"intra_report","evidence":"Local disagreement"}])
+        chosen,rows,stats=select_single_turn_candidates(plans,[a,b],
+            target_main_turns=2,max_selected_per_round=None,seed=17)
+        self.assertIn(0,chosen)
+        self.assertEqual(rows[0]["realized_scenario"],"II1")
+        self.assertTrue(rows[0]["cross_target_realization"])
+        self.assertNotIn(1,chosen)
+        self.assertEqual(stats["recovered_cross_target_candidates"],{"I2->II1":1})
+
+    def test_context_diagnostic_distinguishes_report_and_assignment_copies(self):
+        from environment.evidence_intervention.scenario.single_turn_selection import joint_accessibility
+        issues=[{"task_id":"A","issue_type":"II3","calculation_operands":[319,80]}]
+        step={"action":"delegate_task","attempt":1,
+              "params":{"tasks":[{"task_instruction":"Compute ratio","context":"319 and 80"}]},
+              "result":{"subtask_results":[{"finish_result":{"result":"4.99","summary":"Computed ratio."}}]}}
+        ep={"trajectory":[step]}
+        def category():
+            return joint_accessibility(issues,ep,["A"],2)[0]["accessibility"]
+        self.assertEqual(category(),"history_dependent_candidate")
+        step["params"]["tasks"][0]["task_instruction"]="Compute ratio of 319 and 80"
+        self.assertEqual(category(),"latest_prompt_accessible")
+        step["params"]["tasks"][0]["task_instruction"]="Compute ratio"
+        step["params"]["tasks"][0]["context"]="319"
+        self.assertEqual(category(),"history_dependent_candidate")
+        step["result"]["subtask_results"][0]["finish_result"]["summary"]="319 / 80 = 4.99"
+        self.assertEqual(category(),"report_local")
+
+    def test_independent_cross_source_and_same_source_are_not_conflated(self):
+        independent = [{
+            "kind": "explicit_independent_claim_disagreement",
+            "latest_round": 1,
+            "claim": {"subject": "Project-X", "attribute": "owner"},
+        }]
+        same_source = [{
+            "kind": "cross_round_report_disagreement",
+            "latest_round": 1,
+            "comparison_kind": "same_query_result_set",
+        }]
+        self.assertEqual(
+            evidence_relation([], independent),
+            "independent_source_claim_conflict",
+        )
+        self.assertEqual(
+            evidence_relation([], same_source),
+            "same_source_repeated_query_conflict",
+        )
+        self.assertNotEqual(
+            evidence_relation([], independent),
+            evidence_relation([], same_source),
+        )
+
+    def test_utility_identifies_real_parallel_repair_and_continuation(self):
+        plan = [{"dispatch": [{"assignment_id": "a"}, {"assignment_id": "b"}],
+                 "evidence_requests": [
+                     {"operation": "verify_conflicting_evidence"},
+                     {"operation": "retrieve_required_evidence"},
+                 ]}]
+        self.assertEqual(coordination_pattern(plan)[0], "verify_and_advance")
+        self.assertEqual(coordination_pattern([]), ("no_dispatch", (), 0))
+        self.assertEqual(coordination_pattern([], complete=True), ("completion", (), 0))
+
+    def test_selector_balances_relations_before_repeating_easy_variants(self):
+        plans = [trial(i, "fabricated_claim") for i in range(4)]
+        audits = [journal(f"local variation {i}") for i in range(3)]
+        other = journal(None)
+        other["private_audit"]["runtime"]["detected_conflicts"] = [{
+            "kind": "explicit_independent_claim_disagreement",
+            "latest_round": 1,
+        }]
+        audits.append(other)
+        chosen, rows, stats = select_single_turn_candidates(
+            plans, audits, target_main_turns=2,
+            max_selected_per_round=None, seed=17,
+        )
+        selected_relations = {
+            row["evidence_relation"] for row in rows
+            if row["candidate_index"] in chosen
+        }
+        self.assertEqual(
+            selected_relations,
+            {"lookup_key_disagreement", "independent_source_claim_conflict"},
+        )
+        self.assertEqual(sum(stats["selected_evidence_relations"].values()), 2)
+
+    def test_budget_one_and_missing_reports_are_separate_faults(self):
+        planned = [trial(0, "no_result"), trial(1, "result_summary_conflict")]
+        results = [
+            journal("No result returned"),
+            journal("Result and Summary disagree"),
+        ]
+        selected, rows, stats = select_single_turn_candidates(
+            planned, results, target_main_turns=1,
+            max_selected_per_round=None, seed=17,
+        )
+        self.assertEqual(len(selected), 1)
+        self.assertEqual(stats["estimated_selected_main_turns"], 1)
+        self.assertEqual(
+            [r["selection_purpose"] for r in rows].count("budget_reserve"), 1
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -10,7 +10,7 @@ from environment.supervision.publication import (
 )
 from environment.supervision.thinking import construct
 from environment.tests.supervision.test_decision_thinking import example
-from environment.untrusted.storage import _atomic_json, _atomic_jsonl
+from environment.evidence_intervention.storage import _atomic_json, _atomic_jsonl
 from environment.data_export.source_io import digest
 
 
@@ -100,4 +100,4 @@ class StageThinkingPublicationTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             with self.assertRaisesRegex(ValueError, "incomplete_stage"):
-                publish_unified(root / "unified", (root / "trusted", root / "untrusted"), [], {})
+                publish_unified(root / "unified", (root / "canonical", root / "goal_disrupting"), [], {})

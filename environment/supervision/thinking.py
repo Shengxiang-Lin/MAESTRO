@@ -8,7 +8,7 @@ dispatch obligations; never serialize private evaluator state or Gold.
 from __future__ import annotations
 
 from environment.identifiers import unknown_public_identifiers
-from environment.untrusted.orchestration.action_binding import bind_tasks, _mentions, mentions_field
+from environment.evidence_intervention.orchestration.action_binding import bind_tasks, _mentions, mentions_field
 
 # Keep the established import surface while each responsibility owns its implementation.
 from .thinking_context import (

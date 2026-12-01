@@ -11,8 +11,8 @@ from pathlib import Path
 
 from .source_io import digest, read_jsonl
 from .private_context import _write_jsonl
-from environment.trusted.main.trajectory_builder import clean_reference_identity
-from environment.trusted.subagent.public_surface import reviewed_public_view
+from environment.trajectory_synthesis.main.trajectory_builder import clean_reference_identity
+from environment.trajectory_synthesis.subagent.public_surface import reviewed_public_view
 
 TRUSTED = "private/trusted_evidence.jsonl"
 UNTRUSTED = "private/untrusted_evidence.jsonl"
@@ -20,10 +20,10 @@ FILES = (TRUSTED, UNTRUSTED)
 SCHEMA = "maestro.private_evidence_products.v1"
 
 
-def collect(scenes, cases, decisions, reports_path, untrusted_dir, *, benign_dir=None):
+def collect(scenes, cases, decisions, reports_path, goal_disrupting_dir, *, goal_preserving_dir=None):
     """Only accepted Scenes and fault branches; join by explicit IDs."""
-    untrusted_dir = Path(untrusted_dir)
-    manifest = json.loads((untrusted_dir/"manifest.json").read_text(encoding="utf-8"))
+    goal_disrupting_dir = Path(goal_disrupting_dir)
+    manifest = json.loads((goal_disrupting_dir/"manifest.json").read_text(encoding="utf-8"))
     hashes = manifest.get("input_sha256", [])
     if len(hashes)<2 or digest(reports_path)!=hashes[1]:
         raise ValueError("evidence_trusted_source_hash_mismatch")
@@ -88,11 +88,11 @@ def collect(scenes, cases, decisions, reports_path, untrusted_dir, *, benign_dir
     needed = {d["case_id"]: d for d in decisions if d["case_id"] in branches}
     faulty = []
     seen = set()
-    banks = [untrusted_dir] + ([Path(benign_dir)] if benign_dir is not None else [])
+    banks = [goal_disrupting_dir] + ([Path(goal_preserving_dir)] if goal_preserving_dir is not None else [])
     for bank in banks:
         # The two independent runs enumerate the same candidate IDs.
         # Only consume the bank corresponding to the accepted partition.
-        bank_source = "untrusted" if bank == untrusted_dir else "benign"
+        bank_source = "untrusted" if bank == goal_disrupting_dir else "benign"
         bank_manifest = json.loads((bank / "manifest.json").read_text(encoding="utf-8"))
         if digest(reports_path) != bank_manifest["input_sha256"][1]:
             raise ValueError("evidence_trusted_source_hash_mismatch")
@@ -137,8 +137,8 @@ def collect(scenes, cases, decisions, reports_path, untrusted_dir, *, benign_dir
     return trusted, faulty
 
 
-def publish(root, *, scenes, cases, decisions, reports_path, untrusted_dir, manifest, benign_dir=None):
-    trusted, faulty = collect(scenes, cases, decisions, reports_path, untrusted_dir, benign_dir=benign_dir)
+def publish(root, *, scenes, cases, decisions, reports_path, goal_disrupting_dir, manifest, goal_preserving_dir=None):
+    trusted, faulty = collect(scenes, cases, decisions, reports_path, goal_disrupting_dir, goal_preserving_dir=goal_preserving_dir)
     for name, rows in zip(FILES, (trusted, faulty)):
         _write_jsonl(Path(root)/name, rows)
     manifest["evidence_context"] = {

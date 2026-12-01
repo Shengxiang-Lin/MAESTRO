@@ -72,7 +72,7 @@ class StructuredThinkingTests(unittest.TestCase):
 
     def test_nonblocking_omission_is_grounded_in_public_records_and_dispatch(self):
         from environment.supervision.thinking_progress import nonblocking_omission_lines
-        from environment.untrusted.reporting.surface import (
+        from environment.evidence_intervention.reporting.surface import (
             COMPLETE_ROW_PARTIAL_FIELDS, render_records,
         )
         report = {"round": 1, "slot": 1, "status": "partial",
@@ -311,7 +311,7 @@ class StructuredThinkingTests(unittest.TestCase):
         self.assertEqual(literal_identifier_list("Two dossiers: Dossier-A, Dossier-B."), ["Dossier-A", "Dossier-B"])
 
     def test_typed_plural_fields_do_not_relax_source_identity(self):
-        from environment.untrusted.orchestration.action_binding import bind_tasks, mentions_field, _mentions
+        from environment.evidence_intervention.orchestration.action_binding import bind_tasks, mentions_field, _mentions
         row, label, snap = example()
         task = row["reference_action"]["params"]["tasks"][0]
         task["task_instruction"] = task["task_instruction"].replace("date_a", "date_as")

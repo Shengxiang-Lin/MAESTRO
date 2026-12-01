@@ -8,11 +8,11 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from environment.__main__ import main
-from environment.config import DEFAULT_CONFIG as QUESTIONS, load_config as load_questions
-from environment.trusted.config import DEFAULT_CONFIG as TRUSTED, load_config as load_trusted
-from environment.untrusted.config import (
+from environment.task_construction.config import DEFAULT_CONFIG as QUESTIONS, load_config as load_questions
+from environment.trajectory_synthesis.config import DEFAULT_CONFIG as TRUSTED, load_config as load_trusted
+from environment.evidence_intervention.config import (
     DEFAULT_CONFIG as UNTRUSTED, load_config as load_untrusted,
-    generate_from_config as generate_untrusted_from_config,
+    generate_from_config as generate_disrupting_from_config,
 )
 
 
@@ -23,23 +23,23 @@ class CanonicalStagePathsTests(TestCase):
         untrusted = load_untrusted(UNTRUSTED)
         root = Path(__file__).resolve().parents[2] / "data"
         batch = root / "batches" / "final_500_10000"
-        self.assertEqual(QUESTIONS.name, "questions.yaml")
-        self.assertEqual(TRUSTED.name, "trusted.yaml")
-        self.assertEqual(UNTRUSTED.name, "untrusted.yaml")
+        self.assertEqual(QUESTIONS.name, "task_construction.yaml")
+        self.assertEqual(TRUSTED.name, "trajectory_synthesis.yaml")
+        self.assertEqual(UNTRUSTED.name, "goal_disrupting.yaml")
         self.assertEqual(stage1["generation"]["target"], 500)
         self.assertGreaterEqual(stage1["input"]["max_records"], 500)
         self.assertEqual(stage1["generation"]["output_dir"],
-                         "environment/data/batches/final_500_10000/question")
-        trusted = batch / "trusted"
+                         "environment/data/batches/final_500_10000/tasks")
+        trusted = batch / "canonical"
         self.assertEqual(cfg["output_dir"], trusted)
-        self.assertEqual(cfg["scenes_path"], batch / "question/questions/scenes.jsonl")
+        self.assertEqual(cfg["scenes_path"], batch / "tasks/questions/scenes.jsonl")
         self.assertEqual(untrusted["scenes_path"],
                          trusted / "main/accepted_scenes.jsonl")
         self.assertEqual(untrusted["reports_path"],
                          trusted / "subagent/subtasks.jsonl")
-        self.assertEqual(untrusted["clean_episodes_path"],
+        self.assertEqual(untrusted["canonical_episodes_path"],
                          trusted / "main/episodes.jsonl")
-        self.assertEqual(untrusted["output_dir"], batch / "untrusted")
+        self.assertEqual(untrusted["output_dir"], batch / "goal_disrupting")
         self.assertGreaterEqual(cfg["max_scenes"], untrusted["max_scenes"])
         self.assertEqual(untrusted["max_scenes"], 500)
         self.assertEqual(untrusted["target_main_turns"], 10000)
@@ -63,12 +63,12 @@ class CanonicalStagePathsTests(TestCase):
         Mock only the runner execution, not the config loader, so this
         catches stale translated options before expensive 4A enumeration.
         """
-        from environment.untrusted.generate_turns import (
-            generate_turns,
+        from environment.evidence_intervention.generate_interventions import (
+            generate_interventions,
         )
 
         def check_call(**kwargs):
-            signature(generate_turns).bind(**kwargs)
+            signature(generate_interventions).bind(**kwargs)
             self.assertEqual(kwargs["main_mode"], "template")
             self.assertEqual(kwargs["report_mode"], "template")
             self.assertNotIn("scenario_mode", kwargs)
@@ -78,14 +78,14 @@ class CanonicalStagePathsTests(TestCase):
         for config in (UNTRUSTED,):
             with self.subTest(config=config.name):
                 with TemporaryDirectory() as tmp, patch(
-                    "environment.untrusted.generate_turns.generate_turns",
+                    "environment.evidence_intervention.generate_interventions.generate_interventions",
                     side_effect=check_call,
                 ) as runner:
                     paths = {name: Path(tmp) / (name + ".jsonl") for name in
-                             ("scenes_path", "reports_path", "clean_episodes_path")}
+                             ("scenes_path", "reports_path", "canonical_episodes_path")}
                     for path in paths.values():
                         path.touch()
-                    summary = generate_untrusted_from_config(
+                    summary = generate_disrupting_from_config(
                         config, mode="template", workers=1, **paths,
                     )
                 self.assertEqual(summary, {"validated": True})
@@ -93,37 +93,37 @@ class CanonicalStagePathsTests(TestCase):
 
     def test_trusted_public_cli_routes_to_unified_runner(self):
         with patch(
-            "environment.__main__.generate_trusted_from_config",
+            "environment.__main__.synthesize_trajectories_from_config",
             return_value={"status": "done"},
         ) as generate:
             result = main([
-                "generate-trusted",
+                "synthesize-trajectories",
                 "--config", str(TRUSTED), "--max-scenes", "12",
-                "--output-dir", "environment/data/pilots/trusted",
+                "--output-dir", "environment/data/pilots/canonical",
             ])
         self.assertEqual(result, 0)
         self.assertEqual(generate.call_args.kwargs["max_scenes"], 12)
         self.assertEqual(
             generate.call_args.kwargs["output_dir"],
-            Path("environment/data/pilots/trusted"),
+            Path("environment/data/pilots/canonical"),
         )
 
     def test_untrusted_cli_accepts_explicit_matching_clean_episodes(self):
-        with patch("environment.__main__.generate_untrusted_from_config",
+        with patch("environment.__main__.generate_disrupting_from_config",
                    return_value={"status": "done"}) as generate:
             result = main([
-                "generate-untrusted-turns", "--config", str(UNTRUSTED),
-                "--scenes", "batch/trusted/main/accepted_scenes.jsonl",
-                "--reports", "batch/trusted/subagent/subtasks.jsonl",
-                "--clean-episodes", "batch/trusted/main/episodes.jsonl",
-                "--output-dir", "batch/untrusted",
+                "intervene-disrupting", "--config", str(UNTRUSTED),
+                "--scenes", "batch/canonical/main/accepted_scenes.jsonl",
+                "--reports", "batch/canonical/subagent/subtasks.jsonl",
+                "--canonical-episodes", "batch/canonical/main/episodes.jsonl",
+                "--output-dir", "batch/goal_disrupting",
             ])
         self.assertEqual(result, 0)
-        self.assertEqual(generate.call_args.kwargs["clean_episodes_path"],
-                         Path("batch/trusted/main/episodes.jsonl"))
+        self.assertEqual(generate.call_args.kwargs["canonical_episodes_path"],
+                         Path("batch/canonical/main/episodes.jsonl"))
 
     def test_batched_evidence_is_private_not_in_public_sft(self):
-        from environment.untrusted.inspection.visible_claim_state import (
+        from environment.evidence_intervention.inspection.visible_claim_state import (
             audit_visible_claim_states,
         )
         scene = {

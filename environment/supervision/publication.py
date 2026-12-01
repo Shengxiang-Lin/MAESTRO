@@ -9,7 +9,7 @@ from pathlib import Path
 from tqdm.auto import tqdm
 
 from environment.data_export.source_io import digest, read_jsonl
-from environment.untrusted.storage import _atomic_json, _atomic_jsonl
+from environment.evidence_intervention.storage import _atomic_json, _atomic_jsonl
 from .thinking import SCHEMA, _hash_json, _index, construct
 
 FILE = "thinking.jsonl"
@@ -52,7 +52,7 @@ def publish_stage(root, decisions, labels, snapshots, scenes, *, source, progres
     rows, _ = build(decisions, labels, scenes) if decisions else ([], {})
     output = []
     reasons, states, coverage = Counter(), Counter(), Counter()
-    with tqdm(rows, desc=f"{source} Thinking", unit="decision", disable=not progress) as bar:
+    with tqdm(rows, desc=f"[{dict(clean='Canonical', benign='Goal-preserving', untrusted='Goal-disrupting').get(source, source)}] Reasoning supervision", unit="decision", disable=not progress) as bar:
         for row in bar:
             label = label_index[row["decision_id"]]
             snapshot = snapshot_index.get((row["case_id"], row["decision_round"]))

@@ -3,8 +3,8 @@ from __future__ import annotations
 from collections import Counter
 from copy import deepcopy
 from tqdm.auto import tqdm
-from environment.trusted.main.prompt_renderer import o1_prompt_from_turn
-from environment.trusted.main.trajectory_builder import _answer_text
+from environment.trajectory_synthesis.main.prompt_renderer import o1_prompt_from_turn
+from environment.trajectory_synthesis.main.trajectory_builder import _answer_text
 
 DECISION_SCHEMA = "maestro.orchestration_decision"
 LABEL_SCHEMA = "maestro.decision_teacher"

@@ -11,11 +11,11 @@ The runner uses package-qualified unittest discovery, checks every
 
 | Package | Responsibility |
 | --- | --- |
-| `question/` | Question construction, replay, execution tools, quality |
-| `trusted/` | Trusted pipeline and configuration |
-| `trusted/main/` | Main actions, contracts, review and trajectory publication |
-| `trusted/subagent/` | Sub-Agent execution, reporting and review |
-| `untrusted/` | Faults, public evidence, conflicts, decisions, leakage guards |
+| `task_construction/` | Question construction, replay, execution tools, quality |
+| `trajectory_synthesis/` | Trusted pipeline and configuration |
+| `trajectory_synthesis/main/` | Main actions, contracts, review and trajectory publication |
+| `trajectory_synthesis/subagent/` | Sub-Agent execution, reporting and review |
+| `evidence_intervention/` | Faults, public evidence, conflicts, decisions, leakage guards |
 | `supervision/` | Decision supervision and structured Thinking |
 | `data_export/` | Dataset publication, evaluator context and acceptance gates |
 | `infrastructure/` | Input validation, persistence and streaming |
@@ -24,12 +24,12 @@ The runner uses package-qualified unittest discovery, checks every
 Target one package or one module using canonical names:
 
 ```bash
-python -m unittest discover -s environment/tests/untrusted -t . -p 'test_*.py' -v
-python -m unittest environment.tests.trusted.main.test_main_task_authoring -v
+python -m unittest discover -s environment/tests/goal_disrupting -t . -p 'test_*.py' -v
+python -m unittest environment.tests.trajectory_synthesis.main.test_main_task_authoring -v
 ```
 
-Shared fixtures remain in `question_fixtures.py` and
-`untrusted_fixtures.py`. The executable validation/smoke modules
+Shared fixtures remain in `task_fixtures.py` and
+`intervention_fixtures.py`. The executable validation/smoke modules
 `question_validation.py`, `orchestration_smoke.py` and
 `cross_source_validation.py` retain their current CLI paths.
 These are intentionally not collected by the unit-test pattern.

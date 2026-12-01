@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .audit import audit_output
 from .decision_supervision import _inputs, build
-from environment.untrusted.orchestration.action_binding import bind_tasks
+from environment.evidence_intervention.orchestration.action_binding import bind_tasks
 
 
 def maximum_legal_width(options, cap):

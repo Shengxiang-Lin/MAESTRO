@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from environment.untrusted.orchestration.action_binding import _mentions
-from environment.untrusted.runtime.evidence_operators import align_claims
+from environment.evidence_intervention.orchestration.action_binding import _mentions
+from environment.evidence_intervention.runtime.evidence_operators import align_claims
 
 from .thinking_context import _literal, _location, _report_key, _safe
 

@@ -19,10 +19,10 @@ from environment.streaming import (
 class StreamingTests(unittest.TestCase):
     def test_shared_jsonl_reader_limit_and_strict_objects(self):
         from environment.persistence import read_jsonl
-        from environment.generate_question.stages import read_jsonl as question_read
+        from environment.task_construction.construction import read_jsonl as question_read
         from environment.data_export.source_io import read_jsonl as export_read
-        from environment.trusted.main.generate_turns import read_jsonl as main_read
-        from environment.trusted.subagent.naturalize import read_jsonl as subagent_read
+        from environment.trajectory_synthesis.main.generate_turns import read_jsonl as main_read
+        from environment.trajectory_synthesis.subagent.naturalize import read_jsonl as subagent_read
 
         for reader in (question_read, export_read, main_read, subagent_read):
             self.assertIs(reader, read_jsonl)
@@ -58,7 +58,7 @@ class StreamingTests(unittest.TestCase):
         )
         from environment.streaming import file_digest as streaming_digest
         from environment.data_export.source_io import digest
-        from environment.untrusted.storage import _atomic_json, _atomic_jsonl
+        from environment.evidence_intervention.storage import _atomic_json, _atomic_jsonl
 
         value = {"name": "证据", "count": 2}
         with tempfile.TemporaryDirectory() as td:
@@ -87,7 +87,7 @@ class StreamingTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), b"")
 
     def test_subagent_clients_use_shared_transport_with_original_settings(self):
-        from environment.trusted.subagent.naturalize import _clients
+        from environment.trajectory_synthesis.subagent.naturalize import _clients
 
         with patch.dict("os.environ", {"MAESTRO_TEST_AUTHOR": "author-key",
                                       "MAESTRO_TEST_CRITIC": "critic-key"}):

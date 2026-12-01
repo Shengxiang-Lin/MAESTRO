@@ -1,13 +1,28 @@
-# MAESTRO evidence-generation environment
+# MAESTRO Environment
 
-The maintained data workflow has **four logical stages and four YAMLs**:
+Three functional phases:
 
-| Stage | Command | Canonical YAML | Output |
+| Phase | Python package | CLI |
+|---|---|---|
+| Executable Task Construction | task_construction | construct-tasks |
+| Canonical Trajectory Synthesis | trajectory_synthesis | synthesize-trajectories |
+| Goal-aware Evidence Intervention | evidence_intervention | intervene-preserving / intervene-disrupting |
+
+The two intervention entry points share one simulator and differ only in the
+requested goal-impact partition. Data export and maintenance are supporting
+operations. New batch directories are tasks, canonical, goal_preserving and goal_disrupting. Serialized sample labels and identity/schema versions remain stable for replay. Existing generated
+files are not moved; code-signature-bound incomplete journals must not be
+resumed across this source migration unless their existing checks permit it.
+
+
+The maintained data workflow has **three functional phases and four YAMLs**:
+
+| Phase / partition | Command | Canonical YAML | Output |
 | --- | --- | --- | --- |
-| Question | `generate-questions` | `questions.yaml` | `question/` |
-| Canonical | `generate-trusted` | `trusted.yaml` | `trusted/` |
-| Benign | `generate-benign` | `benign.yaml` | `benign/` |
-| Untrusted | `generate-untrusted-turns` | `untrusted.yaml` | `untrusted/` |
+| Task construction | `construct-tasks` | `task_construction.yaml` | `tasks/` |
+| Trajectory synthesis | `synthesize-trajectories` | `trajectory_synthesis.yaml` | `canonical/` |
+| Evidence intervention / preserving | `intervene-preserving` | `goal_preserving.yaml` | `goal_preserving/` |
+| Evidence intervention / disrupting | `intervene-disrupting` | `goal_disrupting.yaml` | `goal_disrupting/` |
 
 Question generation builds an executable Scene, World and Macro DAG. **One trusted
 stage** then runs the deterministic Macro Oracle, generates independently
@@ -19,7 +34,7 @@ Main trajectories. Benign and Untrusted independently use the same atomic interv
 First run the real-model pilot on a fresh root:
 
 ```bash
-bash environment/run_batch.sh environment/data/pilots/four_stage_50_250_250 50 250 250
+bash environment/run_batch.sh environment/data/pilots/phase_pilot_50_250_250 50 250 250
 ```
 
 The runner ends with the strict production acceptance gate. Review the output
@@ -31,11 +46,11 @@ From the repository root, with the YAGO corpus and the local
 `http://127.0.0.1:8809/v1` available:
 
 ```bash
-python -m environment generate-questions
+python -m environment construct-tasks
 python -m environment quality
-python -m environment generate-trusted
-python -m environment generate-benign
-python -m environment generate-untrusted-turns
+python -m environment synthesize-trajectories
+python -m environment intervene-preserving
+python -m environment intervene-disrupting
 python -m environment.data_export --batch-dir environment/data/batches/final_500_10000
 ```
 
@@ -49,14 +64,25 @@ decision budget, not a promise of eventual global recovery.
 
 ```text
 environment/
-  generate_question/    # Task/World/MacroGraph authoring and verification
-  trusted/
-    config.py            # sole trusted YAML schema
-    generate.py          # one-command trusted Stage orchestration
-    subagent/            # Oracle and reviewed Sub-Agent reports
-    main/                # frozen dispatch, reviewed clean Main Episodes
-  benign/                # goal-preserving atomic intervention entry point
-  untrusted/             # shared atomic simulator, review and impact assessment
+  task_construction/     # Goal, World, MacroGraph, execution and quality
+  trajectory_synthesis/  # Canonical evidence and Main trajectories
+    config.py
+    generate.py
+    subagent/
+    main/
+  evidence_intervention/ # Shared simulator, goal impact and decision review
+    goal_preserving.py   # Goal-preserving configuration adapter
+    config.py            # Goal-disrupting configuration and shared runner
+    runtime/
+    scenario/
+    inspection/
+    reporting/
+    orchestration/
+    rewards/
+  configs/
+  maintenance/
+  tests/
+  console.py             # Common CLI status and summary
   authoring/clients.py   # shared LLM Author/Critic client construction
   persistence.py         # strict JSONL reader, file hashes, atomic publication
   streaming.py           # durable ordered generation journals
@@ -64,10 +90,10 @@ environment/
   data_export/           # clean/fault decision views + same-round pairs
 ```
 
-`trusted/subagent/` and `trusted/main/` are **internal steps of the same
-trusted stage**, not separately configured public workflow stages. Their
+`trajectory_synthesis/subagent/` and `trajectory_synthesis/main/` are **internal steps of the same
+canonical trajectory synthesis phase**, not separately configured public workflow stages. Their
 private journals stay separate for checkpoint/resume and strict rejection
-diagnostics. Under `final_500_10000/trusted/` they publish
+diagnostics. Under `final_500_10000/canonical/` they publish
 `subagent/subtasks.jsonl` and `main/{episodes,main_turns,accepted_scenes}.jsonl`.
 Both benign and untrusted independently consume these exact reviewed canonical outputs; neither consumes the other. Both replay deterministic evidence to verify the clean reference.
 
@@ -119,7 +145,7 @@ files. Use `python -m environment.data_export.supervision_quality` for
 read-only supervision statistics; the temporary Pilot retry CLI is retired.
 Only the current dataset contract is supported. Use a fresh batch root.
 
-## Stage-owned Thinking supervision
+## Phase-owned reasoning supervision
 
 Trusted Main, Benign and Untrusted each publish a compact Thinking sidecar after reviewed decisions. Unified Export joins them by decision ID and verifies exact prompt/action hashes. Stage 1/Stage 2 sample selection belongs in train_maestro. The 10,000 target is a reviewed next-decision budget, not guaranteed yield; inspect the published gap and scenario coverage before training.
 
@@ -162,7 +188,7 @@ python -m environment.maintenance.audit_supervision --input-dir "$ROOT/unified"
 python -m environment.maintenance.validate_batch --batch-dir "$ROOT" --questions 500 --target 10000
 ```
 
-The Environment has four generation stages. Default Benign candidates are separately audited in benign/manifest.json and the intervention journal and admitted to Unified only after deterministic replay of the modified prefix, legal decision state, review contract and Thinking. Every decision carries sample_type (canonical, benign, untrusted), while the original clean/fault pair view remains unchanged. The acceptance gate reports the benign accepted-decision target gap and rejects an empty or inconsistent admitted bank. Unified Export and
+The Environment has three functional generation phases; evidence intervention has two independently sampled goal-impact partitions. Default Benign candidates are separately audited in goal_preserving/manifest.json and the intervention journal and admitted to Unified only after deterministic replay of the modified prefix, legal decision state, review contract and Thinking. Every decision carries sample_type (canonical, benign, untrusted), while the original clean/fault pair view remains unchanged. The acceptance gate reports the benign accepted-decision target gap and rejects an empty or inconsistent admitted bank. Unified Export and
 validation are not additional stages. Previous data formats and generation
 checkpoints are not supported; preserve them separately and regenerate in a
 fresh directory. Code symbols and serialized identifiers use functional names.
@@ -175,7 +201,7 @@ Complete-to-complete invariance is admitted only when the existing public termin
 
 ### Evidence opportunity audit and record context
 
-`python -m environment audit-evidence-opportunities --scenes ROOT/trusted/main/accepted_scenes.jsonl --reports ROOT/trusted/subagent/subtasks.jsonl --output ROOT/evidence_opportunities.json` replays the frozen scene without any model call. It distinguishes source schema, actually acquired fields, selected supporting observations, handoff fields and consumer requirements. The private per-Macro report includes potential display-attribute context and actual acquired alternatives. New Trusted report generation can retain up to two cited display attributes from a singleton selected directly acquired record, without changing Result, output schema, task DAG or answer. The public parser recognizes the context as cited Summary claims, not additional required handoff fields. Existing Canonical inputs are immutable; regenerate Trusted reports in a fresh directory to materialize the new context. This first step does not yet add new anomaly kernels or claim six-family Benign capacity; opportunity counts are not admission proofs.
+`python -m environment audit-evidence-opportunities --scenes ROOT/canonical/main/accepted_scenes.jsonl --reports ROOT/canonical/subagent/subtasks.jsonl --output ROOT/evidence_opportunities.json` replays the frozen scene without any model call. It distinguishes source schema, actually acquired fields, selected supporting observations, handoff fields and consumer requirements. The private per-Macro report includes potential display-attribute context and actual acquired alternatives. New Trusted report generation can retain up to two cited display attributes from a singleton selected directly acquired record, without changing Result, output schema, task DAG or answer. The public parser recognizes the context as cited Summary claims, not additional required handoff fields. Existing Canonical inputs are immutable; regenerate Trusted reports in a fresh directory to materialize the new context. This first step does not yet add new anomaly kernels or claim six-family Benign capacity; opportunity counts are not admission proofs.
 
 ### Relational contextual evidence (Question generation)
 

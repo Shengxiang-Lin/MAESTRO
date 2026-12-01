@@ -5,10 +5,10 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from environment.persistence import read_jsonl, file_digest
-from environment.trusted.subagent.realize import realize_scene, _fact_index
-from environment.trusted.subagent.auxiliary_evidence import analyze_record_context, visible_context_claims
-from environment.untrusted.inspection.goal_assessment import static_consumer_requirements
-from environment.untrusted.state_machine import ExecutionState
+from environment.trajectory_synthesis.subagent.realize import realize_scene, _fact_index
+from environment.trajectory_synthesis.subagent.auxiliary_evidence import analyze_record_context, visible_context_claims
+from environment.evidence_intervention.inspection.goal_assessment import static_consumer_requirements
+from environment.evidence_intervention.state_machine import ExecutionState
 
 
 def audit_opportunities(scenes_path, reports_path=None):
@@ -50,7 +50,7 @@ def audit_opportunities(scenes_path, reports_path=None):
         for record in teacher["macro_tasks"]:
             tid = record["macro_task_id"]
             task = tasks[tid]
-            from environment.generate_question.execution.field_contract import macro_field_contract
+            from environment.task_construction.execution.field_contract import macro_field_contract
             contract = macro_field_contract(scene, tid)
             scoped_contracts[tid] = contract
             contract_counts["macros_with_known_contract" if contract else "macros_with_unknown_contract"] += 1
@@ -90,7 +90,7 @@ def audit_opportunities(scenes_path, reports_path=None):
                 roles[task.get("macro_role") or "unknown"] += 1
                 comparable[(sid, c["subject_field"], c["subject"], c["attribute"])].append(
                     (tid, c["fact_refs"][0].split(":", 1)[0], waves[tid]))
-            from environment.generate_question.execution.field_contract import contextual_field_role
+            from environment.task_construction.execution.field_contract import contextual_field_role
             contextual_roles = []
             for catalog_record in record.get("catalog_records", []):
                 if "profile" not in catalog_record:

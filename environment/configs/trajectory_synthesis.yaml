@@ -1,0 +1,35 @@
+# Canonical trajectory generation: Oracle -> reviewed Sub-Agent feedback -> reviewed Main episodes.
+# Author/Critic model backend is shared; each role has its own prose and Guard.
+input:
+  scenes: environment/data/batches/final_500_10000/tasks/questions/scenes.jsonl
+
+generation:
+  output_dir: environment/data/batches/final_500_10000/canonical
+  max_scenes: 500
+  diagnostics: false  # optional per-Macro review projection
+  evidence_limit: 12
+  max_attempts: 16
+  sub_model: local-qwen3.5-9b-1
+  model_alias: model_1
+
+model:
+  api_base: http://127.0.0.1:8809/v1
+  author: local-qwen3.5-9b-1
+  critic: local-qwen3.5-9b-1
+  api_key_env: null
+  timeout: 180
+
+subagent:
+  workers: 16
+  max_revisions: 2
+  temperature: 0.55
+  author_max_tokens: 1100
+  critic_max_tokens: 800
+  flush_every: 1
+
+main:
+  workers: 16
+  max_revisions: 2
+  temperature: 0.1
+  author_max_tokens: 2800
+  critic_max_tokens: 1200

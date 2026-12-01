@@ -1,6 +1,6 @@
 """Shared LLM transport for independently reviewed generation contexts.
 
-This intentionally does NOT merge report/Main/question prompts, Guards or
+This intentionally does NOT merge report/Main/tasks prompts, Guards or
 review verdicts. An Author and an independent Critic are always separate
 requests, and the domain stage determines the acceptance contract.
 """
@@ -20,7 +20,7 @@ def review_clients(*, api_base: str, author_model: str,
                    critic_temperature: float = 0.0,
                    author_top_p: float | None = None,
                    critic_top_p: float | None = None) -> tuple:
-    from environment.generate_question.authoring.backend import OpenAICompatibleBackend
+    from environment.task_construction.authoring.backend import OpenAICompatibleBackend
     if not api_base or not author_model:
         raise ValueError("review_clients_missing_api_base_or_model")
     key = os.getenv(api_key_env) if api_key_env else None

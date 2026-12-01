@@ -6,8 +6,8 @@ from hashlib import sha256
 import json
 import re
 
-from environment.untrusted.inspection.visible_claim_extraction import extract_visible_claims
-from environment.untrusted.orchestration.action_binding import _mentions
+from environment.evidence_intervention.inspection.visible_claim_extraction import extract_visible_claims
+from environment.evidence_intervention.orchestration.action_binding import _mentions
 from environment.identifiers import unknown_public_identifiers
 
 SCHEMA = "maestro.structured_decision_analysis"
