@@ -278,6 +278,8 @@ def _typed_issues(reports,tasks,task_id,parsed):
     def add(scenario,c,field,observed,expected,related=(),parent=None):
         issues.append({"issue_type":scenario,"task_id":task_id,"record_key":list(record_key(c)),
                        "subject":c["subject"],"field":field,"reported_value":observed,
+                       "profile":c["profile"], "record_fields":sorted(c["values"]),
+                       "reference_count":len(c["reference_relations"]),
                        "relation_implied_value":expected,"affected_fields":sorted({field,*related}),
                        "parent_task_ids":[parent] if parent else []})
     for c in parsed["records"]:
@@ -351,3 +353,85 @@ def _typed_mutations(parsed):
             for alt in typed.alternate(joint,rel[joint],jtype):
                 emit("II3","misderivation",("records",index,"reference_relations",j,joint),alt)
     return variants
+
+
+def contextual_goal_disruption(state, task_id):
+    """Positive proof of a disputed, goal-required event eligibility predicate.
+
+    Only two public assertions about a single cited delivered event are
+    compared. A frozen operator confirms the explicitly assigned predicate;
+    private acquisition and handoff equality are vetoes, not evidence of
+    which of the two values is true. A live field alone is insufficient.
+    """
+    import re
+    from ..runtime.faults import relation_rows
+    from ..reporting.surface import delivered_records
+    from .goal_assessment import static_consumer_requirements
+
+    tasks, scene = state.tasks, state.scene
+    task = tasks.get(task_id)
+    current = state.current.get(task_id)
+    report = state.public_reports.get(task_id) or {}
+    if (not task or current is None or current.status not in {"done","disputed"}
+            or state.public_status(task_id)!="done"
+            or task_id == scene["macro_graph"]["terminal_task_id"]
+            or state.active_public_conflicts()):
+        return None
+    issues=contextual_issues(state.public_reports,tasks,task_id)
+    if len(issues)!=1:
+        return None
+    issue=issues[0]
+    field=issue["field"]
+    if (issue["issue_type"]!="I2" or issue.get("profile") is None
+            or issue["record_key"][1]!="event_id"
+            or field not in {"event_year","event_status"}
+            or issue.get("affected_fields")!=[field]):
+        return None
+    steps=[s for s in task["operator_chain"] if s.get("op") in {"filter_eq","filter_gte"}
+           and s.get("field")==field]
+    if len(steps)!=1:
+        return None
+    step=steps[0]
+    op,limit=step["op"],step.get("value")
+    instruction=str(report.get("task_instruction") or "").casefold().replace("_"," ")
+    if (field.replace("_"," ") not in instruction
+            or not re.search(r"(?<![\w.])"+re.escape(str(limit).casefold())+r"(?!\w|\.\d)",instruction)):
+        return None
+    if op=="filter_gte" and not any(x in instruction for x in (
+            "at least","greater than or equal","no less than","not less than",">=","or more","minimum")):
+        return None
+    if op=="filter_eq" and not any(x in instruction for x in ("equal to","equals","=")):
+        return None
+    # The public assignment must have the actual eligibility predicate.
+    # No repair label is created merely because the name occurs in Gold.
+    a,b=issue["reported_value"],issue["relation_implied_value"]
+    if op=="filter_gte":
+        if any(type(x) is not int for x in (a,b,limit)):
+            return None
+        outcomes=[a>=limit,b>=limit]
+    else:
+        if not all(type(x) is type(limit) for x in (a,b)):
+            return None
+        outcomes=[a==limit,b==limit]
+    if outcomes[0]==outcomes[1]:
+        return None
+    ref,subject_field=issue["record_key"]
+    rows=delivered_records(report["finish_result"].get("result",""))
+    if not rows or not any(row["values"].get(subject_field)==issue["subject"]
+                           and ref in row["source_fact_refs"] for row in rows):
+        return None
+    if not validate_context_acquisition(task,report,relation_rows(current.product),
+            current.runtime.get("observed_operator_steps",[]),scene["world"]["sources"],require_clean=False):
+        return None
+    consumers=static_consumer_requirements(tasks,task_id,state.required_parent_fields)
+    if consumers is None:
+        return None
+    pending=sorted(c["task_id"] for c in consumers
+                   if subject_field in c["required_fields"] and c["task_id"] not in state.current)
+    if not pending:
+        return None
+    return {"basis":"public_disputed_event_eligibility","task_id":task_id,
+            "contextual_issue":issue,"predicate":{"field":field,"op":op,"value":limit},
+            "observed_values":[a,b],"eligibility_outcomes":outcomes,
+            "pending_consumer_ids":pending,"impact_level":"required",
+            "decision_effect":"adaptation_required"}

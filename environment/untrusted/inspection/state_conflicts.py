@@ -447,6 +447,14 @@ class PublicConflictInspection:
         if not issue:
             return None
 
+        from .contextual_issues import contextual_goal_disruption, issue_text
+        if proof := contextual_goal_disruption(self, task_id):
+            finding = proof["contextual_issue"]
+            if issue == issue_text(finding):
+                return {"basis": "public_disputed_event_eligibility",
+                        "subject": finding["subject"], "attribute": finding["field"],
+                        "observed_round": self.public_report_rounds.get(task_id)}
+
         # Use the SAME typed public comparator as the runtime detector and
         # Untrusted Main review critic. An ambiguous multi-row summary gives no focus.
         from .claim_comparison import public_report_conflicts
@@ -625,11 +633,13 @@ class PublicConflictInspection:
                     issues[-1]["count_threshold"] = joint["cardinality"]["threshold"]
         # Contextual comparisons are separate from required goal fields,
         # yet remain genuine public issues even when no repair is necessary.
-        from .contextual_issues import contextual_issues, contextual_report_impact, issue_text
+        from .contextual_issues import (contextual_issues, contextual_report_impact,
+                                         contextual_goal_disruption, issue_text)
         for tid in sorted(self.public_reports):
             if tid not in self.current or tid not in self.tasks:
                 continue
             proof = contextual_report_impact(self, tid)
+            disruption = contextual_goal_disruption(self, tid)
             for finding in contextual_issues(self.public_reports, self.tasks, tid):
                 scenario = finding["issue_type"]
                 row = {"task_id": tid, "kind": {
@@ -646,6 +656,8 @@ class PublicConflictInspection:
                     row["joint_relation"] = "catalog_indexed_page_sum"
                 if proof and proof["contextual_issue"] == finding:
                     row["goal_impact"] = proof
+                if disruption and disruption["contextual_issue"] == finding:
+                    row["goal_disruption"] = disruption
                 issues.append(row)
         # Nonblocking conflicts remain observable, not silently resolved.
         for event in self.nonblocking_public_conflicts():

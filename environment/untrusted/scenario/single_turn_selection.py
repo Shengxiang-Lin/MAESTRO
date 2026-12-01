@@ -269,6 +269,7 @@ def select_single_turn_candidates(
     """
     from ..perturbation import describe
     from ..inspection.decision_impact import decision_impact, PARTITIONS
+    from ...maintenance.goal_contrast_pairs import contrast_key
     if impact_partition not in PARTITIONS or (impact_partition != "all" and canonical_episodes is None):
         raise ValueError("invalid_impact_partition")
     rows = []
@@ -383,6 +384,7 @@ def select_single_turn_candidates(
             ),
             "observable_issue_kinds": list(family) if issues or conflicts else [],
             "observable_witnesses": issues,
+            "goal_contrast_key": contrast_key(issues, conflicts, impact),
             "main_visible_justification": [i["evidence"] for i in issues],
             "execution_outcome": (data or {}).get("status"),
             "decision_rounds_post_fork": 1 if valid else 0,

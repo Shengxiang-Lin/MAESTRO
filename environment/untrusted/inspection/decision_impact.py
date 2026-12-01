@@ -82,10 +82,23 @@ def decision_impact(canonical, episode, audit):
     # repair in the teacher batch, not merely a change in scheduling order.
     if any(row["kind"] == "repair" for row in selected):
         # A failed nonblocking proof is not positive evidence of disruption.
-        # Typed supplemental issues need an independently established live
-        # goal witness before entering the disruptive bank. For now abstain.
+        # Require a positive eligibility witness and its actually selected repair.
         if any(i.get("contextual_issue") for i in issues):
-            return unknown
+            if conflicts or len(issues) != 1 or old.get("action") != "delegate_task":
+                return unknown
+            issue = issues[0]
+            proof = issue.get("goal_disruption") or {}
+            repairs = {r["task_id"] for r in selected if r["kind"] == "repair"
+                       and r["operation"] == "verify_conflicting_evidence"}
+            pending = set(proof.get("pending_consumer_ids", []))
+            if (proof.get("basis") != "public_disputed_event_eligibility"
+                    or proof.get("contextual_issue") != issue.get("contextual_issue")
+                    or proof.get("task_id") != issue.get("task_id")
+                    or proof.get("eligibility_outcomes") not in ([True, False], [False, True])
+                    or proof.get("decision_effect") != "adaptation_required"
+                    or repairs != {issue.get("task_id")}
+                    or not pending or not pending <= set(state.get("blocked_task_ids", []))):
+                return unknown
         return "goal_disrupting"
     if (old.get("action") != "delegate_task"
             or any(row["kind"] == "repair" for row in state["actionable"])

@@ -271,7 +271,11 @@ def _enumerate_scenario_first(
                 # The actual simulator will re-execute the handoff and
                 # validate acquisition, public witnesses and goal impact.
                 eligible[target].append((tid, kind, variant))
-                hints[(target, tid, kind, variant)] = "noncritical_candidate"
+                from environment.typed_evidence import field_used_by_goal
+                finding = issues[0]
+                fields = set(finding.get("affected_fields", [finding["field"]]))
+                hints[(target, tid, kind, variant)] = (
+                    "critical_candidate" if field_used_by_goal(scene, fields) else "noncritical_candidate")
             continue
         if kind == "candidate_membership_substitution":
             # Explore the finite, source-backed domain before the cap. Use
