@@ -12,9 +12,7 @@ The maintained data workflow has **four logical stages and four YAMLs**:
 Question generation builds an executable Scene, World and Macro DAG. **One trusted
 stage** then runs the deterministic Macro Oracle, generates independently
 reviewed Sub-Agent feedback and builds fully reviewed, dependency-safe clean
-Main trajectories. Benign independently edits one optional grounded assertion in the newest feedback batch of that same canonical trajectory, preserving the decision contract. The untrusted stage changes only the newest feedback batch
-of an accepted clean trajectory, identifies a genuinely Main-observable
-I1/I2/I3/II1/II2/II3 issue, and publishes one independently reviewed next decision.
+Main trajectories. Benign and Untrusted independently use the same atomic intervention simulator on the newest feedback batch of the original clean trajectory. Both classify Main-observable I1/I2/I3/II1/II2/II3 issues; Benign accepts proven nonblocking issues with unchanged legal dispatch, while Untrusted accepts goal-disrupting issues requiring adaptation. Unknown impact is excluded. Current nonblocking proofs cover unused-field omission and narrow display-attribute disagreement, not all six families.
 
 ## Run a canonical 500-candidate batch
 
@@ -57,8 +55,8 @@ environment/
     generate.py          # one-command trusted Stage orchestration
     subagent/            # Oracle and reviewed Sub-Agent reports
     main/                # frozen dispatch, reviewed clean Main Episodes
-  benign/                # truthful single-atom variants of canonical feedback
-  untrusted/             # one atomic fault, observable issue, next Main action
+  benign/                # goal-preserving atomic intervention entry point
+  untrusted/             # shared atomic simulator, review and impact assessment
   authoring/clients.py   # shared LLM Author/Critic client construction
   persistence.py         # strict JSONL reader, file hashes, atomic publication
   streaming.py           # durable ordered generation journals
@@ -71,8 +69,7 @@ trusted stage**, not separately configured public workflow stages. Their
 private journals stay separate for checkpoint/resume and strict rejection
 diagnostics. Under `final_500_10000/trusted/` they publish
 `subagent/subtasks.jsonl` and `main/{episodes,main_turns,accepted_scenes}.jsonl`.
-Both benign and untrusted independently consume these exact reviewed canonical outputs; neither consumes the other. The untrusted stage, and independently
-replays deterministic evidence to verify the clean reference.
+Both benign and untrusted independently consume these exact reviewed canonical outputs; neither consumes the other. Both replay deterministic evidence to verify the clean reference.
 
 ## Shared LLM framework, different review contracts
 
@@ -95,7 +92,7 @@ Do not resume old code-signature journals after this refactor; use a fresh
 output directory.
 
 The canonical exporter writes a compact pair index and supervision metadata.
-Decision IDs use `trusted:` and `untrusted:`; pair fields use
+Decision IDs use `trusted:`, `benign:` and `untrusted:`; pair fields use
 `trusted_decision_id` and `untrusted_decision_id`. Source subsets are filters
 on decisions.jsonl. Training/evaluation splits must be disjoint by Scene.
 
@@ -124,11 +121,11 @@ Only the current dataset contract is supported. Use a fresh batch root.
 
 ## Stage-owned Thinking supervision
 
-Trusted Main and Untrusted each publish a compact Thinking sidecar after reviewed decisions. Unified Export joins them by decision ID and verifies exact prompt/action hashes. Stage 1/Stage 2 sample selection belongs in train_maestro. The 10,000 target is a reviewed next-decision budget, not guaranteed yield; inspect the published gap and scenario coverage before training.
+Trusted Main, Benign and Untrusted each publish a compact Thinking sidecar after reviewed decisions. Unified Export joins them by decision ID and verifies exact prompt/action hashes. Stage 1/Stage 2 sample selection belongs in train_maestro. The 10,000 target is a reviewed next-decision budget, not guaranteed yield; inspect the published gap and scenario coverage before training.
 
 ## Validation
 
-New Unified exports require both Thinking stages to use the current complete
+New Unified exports require all participating Thinking stages to use the current complete
 constructor source digest map, and retain that map in the Unified manifest.
 Production integrity checks require the current Case/Pair layout and all
 private and supervision sidecars. To audit a frozen production dataset without
