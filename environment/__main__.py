@@ -7,13 +7,13 @@ from pathlib import Path
 
 from .console import TASK, TRAJECTORY, INTERVENTION, announce, summarize
 from environment.task_construction.config import DEFAULT_CONFIG, args_from_config, load_config
-from .task_construction.pipeline import generate_questions, audit_questions
+from .task_construction.pipeline import construct_tasks, audit_questions
 from .trajectory_synthesis.config import DEFAULT_CONFIG as TRUSTED_CONFIG, load_config as load_trusted_config
-from .trajectory_synthesis.generate import generate_from_config as generate_trusted_from_config
+from .trajectory_synthesis.generate import generate_from_config as synthesize_trajectories_from_config
 from .evidence_intervention.config import (
     DEFAULT_CONFIG as UNTRUSTED_CONFIG,
     load_config as load_untrusted_config,
-    generate_from_config as generate_untrusted_from_config,
+    generate_from_config as generate_disrupting_from_config,
 )
 
 
@@ -76,14 +76,14 @@ def parser() -> argparse.ArgumentParser:
     untrusted.add_argument("--config", type=Path, default=UNTRUSTED_CONFIG)
     untrusted.add_argument("--scenes", type=Path)
     untrusted.add_argument("--reports", type=Path)
-    untrusted.add_argument("--clean-episodes", type=Path,
+    untrusted.add_argument("--canonical-episodes", type=Path,
                            help="Matching reviewed Trusted Main episodes")
     untrusted.add_argument("--output-dir", type=Path)
     untrusted.add_argument("--max-scenes", type=int)
     untrusted.add_argument("--branches-per-scene", type=int)
     untrusted.add_argument("--workers", type=int)
     untrusted.add_argument(
-        "--target-main-turns", type=int,
+        "--target", dest="target_main_turns", type=int,
         help="Global budget of publishable Main decisions; evidence simulation remains exhaustive",
     )
     untrusted.add_argument("--mode", choices=("template", "llm"))
@@ -139,13 +139,13 @@ def main(argv: list[str] | None = None) -> int:
             cli.config
         )["output_dir"]
         announce(TRAJECTORY, config=cli.config, output=out)
-        summary = generate_trusted_from_config(cli.config, **overrides)
+        summary = synthesize_trajectories_from_config(cli.config, **overrides)
         summarize(TRAJECTORY, summary, Path(out) / "summary.json")
         return 0 if summary["status"] in {"done", "partial"} else 1
     if cli.command == "intervene-disrupting":
         overrides = _cli_overrides(cli, (
             ("scenes", "scenes_path"), ("reports", "reports_path"),
-            ("clean_episodes", "clean_episodes_path"),
+            ("canonical_episodes", "canonical_episodes_path"),
             ("output_dir", "output_dir"), ("max_scenes", "max_scenes"),
             ("branches_per_scene", "branches_per_scene"),
             ("workers", "workers"), ("mode", "mode"),
@@ -157,7 +157,7 @@ def main(argv: list[str] | None = None) -> int:
         )["output_dir"]
         phase = INTERVENTION + " / Goal-disrupting"
         announce(phase, config=cli.config, output=out, mode="capacity-only" if cli.capacity_only else "generation")
-        summary = generate_untrusted_from_config(cli.config, **overrides)
+        summary = generate_disrupting_from_config(cli.config, **overrides)
         summarize(phase, summary, Path(out) / "summary.json")
         return 0 if summary["status"] in {"done", "partial"} else 1
     config = load_config(cli.config)
@@ -171,7 +171,7 @@ def main(argv: list[str] | None = None) -> int:
         if cli.diagnostics is not None:
             options.diagnostics = cli.diagnostics
         announce(TASK, config=cli.config, output=options.output_dir)
-        result = generate_questions(options)
+        result = construct_tasks(options)
         report_location = options.output_dir / "summary.json"
     else:
         config_args = args_from_config(config)

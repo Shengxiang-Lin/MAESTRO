@@ -35,10 +35,10 @@ task dependencies.
 
 ## Outputs and acceptance
 
-`question/constructed/scenes.jsonl` is the deterministic frozen corpus.
-`question/questions/scenes.jsonl` contains **only accepted LLM-reviewed**
+`tasks/constructed/scenes.jsonl` is the deterministic frozen corpus.
+`tasks/questions/scenes.jsonl` contains **only accepted LLM-reviewed**
 questions. Canonical trajectory synthesis must consume the latter. Check
-`question/summary.json` and `question/quality_report.json` for acceptance,
+`tasks/summary.json` and `tasks/quality_report.json` for acceptance,
 rejection reasons, replay correctness and structural diversity.
 
 The defaults use the local `local-qwen3.5-9b` OpenAI-compatible server at

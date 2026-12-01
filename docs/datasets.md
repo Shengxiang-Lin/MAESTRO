@@ -7,7 +7,7 @@ step before starting model backends. Their existing entrypoint names are retaine
 ## Frozen pretest / final evaluation splits
 
 Three **fixed one-ID-per-line files** are versioned under the associated
-dataset folders. The original question/answer/attachment files remain ignored.
+dataset folders. The original tasks/answer/attachment files remain ignored.
 
 | Evaluation | ID file | Selection |
 | --- | --- | --- |

@@ -57,7 +57,7 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> dict:
     config = {
         "scenes_path": _path(source.get("scenes")),
         "reports_path": _path(source.get("reports")),
-        "clean_episodes_path": _path(source.get("clean_episodes")),
+        "canonical_episodes_path": _path(source.get("clean_episodes")),
         "output_dir": _path(run.get("output_dir")),
         "max_scenes": run.get("max_scenes"),
         "branches_per_scene": run.get("branches_per_scene"),
@@ -189,16 +189,16 @@ def generate_from_config(
             raise ValueError("unknown_untrusted_override:" + key)
         if value is not None:
             cfg[key] = value
-    for key in ("scenes_path", "reports_path", "clean_episodes_path", "output_dir"):
+    for key in ("scenes_path", "reports_path", "canonical_episodes_path", "output_dir"):
         cfg[key] = _path(cfg[key])
 
     from environment.input_validation import require_input_files
     require_input_files("untrusted", trusted_scenes=cfg["scenes_path"],
                         trusted_reports=cfg["reports_path"],
-                        trusted_episodes=cfg["clean_episodes_path"])
+                        trusted_episodes=cfg["canonical_episodes_path"])
 
     from environment.authoring.clients import review_clients
-    from .generate_turns import generate_turns
+    from .generate_interventions import generate_interventions
 
     main_mode = report_mode = "template" if cfg["capacity_only"] else cfg["mode"]
     author = critic = report_author = report_critic = None
@@ -238,7 +238,7 @@ def generate_from_config(
         "report_critic_max_tokens", "report_api_key_env",
     ):
         cfg.pop(key)
-    result = generate_turns(
+    result = generate_interventions(
         **cfg, overwrite=False, no_progress=False,
         author=author, critic=critic,
         report_author=report_author, report_critic=report_critic,

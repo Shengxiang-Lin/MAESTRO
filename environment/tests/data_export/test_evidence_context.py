@@ -43,7 +43,7 @@ class EvidenceContextTests(unittest.TestCase):
                      "m":[{"version":1,"status":"done","used_parent_versions":{},
                            "runtime":{},"rows":[{"values":{"answer":4},"source_fact_refs":["src:F1"]}]}]}}}}
         with TemporaryDirectory() as tmp:
-            root=Path(tmp); reports=root/"reports.jsonl"; stage4=root/"untrusted"
+            root=Path(tmp); reports=root/"reports.jsonl"; stage4=root/"goal_disrupting"
             write(reports,[report]); write(stage4/"round_index.jsonl",[{"round_sample_id":"f"}])
             (stage4/"manifest.json").write_text(json.dumps({"input_sha256":["scene",digest(reports)]}))
             jp=stage4/"journal/000000.json"; jp.parent.mkdir()
@@ -52,7 +52,7 @@ class EvidenceContextTests(unittest.TestCase):
             write(root/"decisions.jsonl",decisions)
             write(root/"cases.jsonl",cases)
             publish(root,scenes={"s":scene},cases=cases,decisions=decisions,
-                    reports_path=reports,untrusted_dir=stage4,manifest=manifest)
+                    reports_path=reports,goal_disrupting_dir=stage4,manifest=manifest)
             self.assertEqual(verify(root,manifest)["untrusted_attempts"],1)
             self.assertEqual(report["finish_result"]["summary"],"This macro returned 3.")
             journal["episode"]={"trajectory":["changed"]}

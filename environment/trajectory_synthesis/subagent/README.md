@@ -5,11 +5,11 @@ Its settings are in `environment/configs/trajectory_synthesis.yaml`, not a separ
 `subagent_reports.yaml`.
 
 The code deterministically realizes each accepted Question Macro Task under
-`trusted/subagent/oracle/`, then runs the independent Author/Critic to
+`canonical/subagent/oracle/`, then runs the independent Author/Critic to
 naturalize `answer`, `summary` and `trace_summary`. The exact typed
 WorkProduct, supporting FactRefs and source-scope execution are immutable.
 Only complete Scenes whose reports pass the strict Guard and Critic are
-published to `trusted/subagent/subtasks.jsonl`.
+published to `canonical/subagent/subtasks.jsonl`.
 
 The private per-Macro journal is resumable. A failed or fallback report is
 never treated as LLM-reviewed-positive feedback for the trusted Main

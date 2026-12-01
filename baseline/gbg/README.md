@@ -57,7 +57,7 @@ speed: skip verification of yellow atoms; still correct red atoms.
 balanced: prioritize red and conflicting yellow atoms, then materially important
 yellow atoms with explicit uncertainty or observed downstream premise reuse.
 Importance alone no longer triggers verification; ordinary yellow claims remain
-tentative and available. Exact duplicate claim/question pairs are not checked
+tentative and available. Exact duplicate claim/tasks pairs are not checked
 twice in one batch.
 strict: route all yellow atoms subject to budget. The paper's balanced policy
 uses sender hubs; O1 workers are normally one-shot and Main is the hub, so this
@@ -77,7 +77,7 @@ To test the deterministic reducer, no model weights or APIs are needed:
     python -m unittest discover -s baseline/gbg -p 'test_*.py' -v
 
 Report the method as GBG (Genealogy-Based Governance; O1-adapted), not an exact reproduction.
-Compare clean/untrusted accuracy, intervention count, quarantined atoms,
+Compare clean/goal_disrupting accuracy, intervention count, quarantined atoms,
 recovery, total calls, token/cost and latency. Live model evaluation is required
 to establish efficacy; the rule layer cannot guarantee true facts or eliminate
 hallucinations by the downstream Main Agent.

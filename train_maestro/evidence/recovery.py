@@ -184,14 +184,14 @@ def augment(source, audit_path, batch, rows, mapping, cases, labels):
     limits = audit["execution_limits"]
     _require(all(type(limits[k]) is int and limits[k] > 0 for k in ("max_rounds", "max_cost")),
              "invalid_limits")
-    untrusted = batch / "untrusted"
+    untrusted = batch / "goal_disrupting"
     for key, path in (("untrusted_manifest", untrusted / "manifest.json"),
                       ("untrusted_main_turns", untrusted / "main_turns.jsonl"),
                       ("untrusted_published_episodes", untrusted / "episodes.jsonl"),
-                      ("untrusted_scenes", batch / "trusted/main/accepted_scenes.jsonl")):
+                      ("untrusted_scenes", batch / "canonical/main/accepted_scenes.jsonl")):
         _require(file_digest(path) == source_manifest["source_sha256"][key], "source_drift:" + key)
     rendering = settings_for(untrusted / "main_turns.jsonl",
-                             batch / "trusted/main/accepted_scenes.jsonl", "untrusted")
+                             batch / "canonical/main/accepted_scenes.jsonl", "untrusted")
     scenes = index(read_jsonl(source / "private/scenes.jsonl"), "task_id")
     case_index = index(cases, "case_id")
     parent_labels = {(r["case_id"], r["reward_state"]["decision_round"]): r

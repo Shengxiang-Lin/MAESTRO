@@ -7,7 +7,7 @@ python -m environment synthesize-trajectories --config environment/configs/traje
 ```
 
 ```text
-trusted/
+canonical/
   summary.json
   subagent/
     oracle/                 # private executable Macro WorkProducts

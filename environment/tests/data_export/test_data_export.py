@@ -249,20 +249,20 @@ class BatchCLIContractTests(unittest.TestCase):
         root = Path("environment/data/batches/final_500_2000")
         kwargs = exported.call_args.kwargs
         self.assertEqual(kwargs["scenes_path"],
-                         root / "question/questions/scenes.jsonl")
-        self.assertEqual(kwargs["clean_episodes_path"],
-                         root / "trusted/main/episodes.jsonl")
-        self.assertEqual(kwargs["clean_turns_path"],
-                         root / "trusted/main/main_turns.jsonl")
-        self.assertEqual(kwargs["untrusted_dir"], root / "untrusted")
-        self.assertEqual(kwargs["trusted_reports_path"], root / "trusted/subagent/subtasks.jsonl")
+                         root / "tasks/questions/scenes.jsonl")
+        self.assertEqual(kwargs["canonical_episodes_path"],
+                         root / "canonical/main/episodes.jsonl")
+        self.assertEqual(kwargs["canonical_turns_path"],
+                         root / "canonical/main/main_turns.jsonl")
+        self.assertEqual(kwargs["goal_disrupting_dir"], root / "goal_disrupting")
+        self.assertEqual(kwargs["canonical_reports_path"], root / "canonical/subagent/subtasks.jsonl")
         self.assertEqual(kwargs["output_dir"], root / "unified")
         self.assertIs(kwargs["progress"], False)
 
     def test_explicit_export_requires_trusted_reports(self):
         with self.assertRaises(SystemExit):
-            main(["--scenes", "scenes.jsonl", "--clean-episodes", "episodes.jsonl",
-                  "--clean-turns", "turns.jsonl", "--untrusted-dir", "untrusted",
+            main(["--scenes", "scenes.jsonl", "--canonical-episodes", "episodes.jsonl",
+                  "--canonical-turns", "turns.jsonl", "--goal-disrupting-dir", "untrusted",
                   "--output-dir", "unified"])
 
     def test_batch_directory_rejects_ambiguous_input_override(self):

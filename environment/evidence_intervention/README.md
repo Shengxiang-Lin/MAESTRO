@@ -5,9 +5,9 @@ python -m environment intervene-disrupting \
   --config environment/configs/goal_disrupting.yaml
 ```
 
-Both partitions independently require a reviewed canonical bank. Goal-preserving generation uses `intervene-preserving --canonical-dir ROOT/trusted`; see [goal_preserving.md](goal_preserving.md). Goal-disrupting generation **requires** `trusted/main/accepted_scenes.jsonl`, reviewed
-`trusted/subagent/subtasks.jsonl` and matching reviewed `trusted/main/episodes.jsonl`.
-For a custom batch root, pass `--scenes`, `--reports`, `--clean-episodes` and
+Both partitions independently require a reviewed canonical bank. Goal-preserving generation uses `intervene-preserving --canonical-dir ROOT/canonical`; see [goal_preserving.md](goal_preserving.md). Goal-disrupting generation **requires** `canonical/main/accepted_scenes.jsonl`, reviewed
+`canonical/subagent/subtasks.jsonl` and matching reviewed `canonical/main/episodes.jsonl`.
+For a custom batch root, pass `--scenes`, `--reports`, `--canonical-episodes` and
 `--output-dir` together; all three inputs must belong to the same Trusted run.
 The code still independently recompiles Question and Trusted Sub-Agent execution to **validate**
 the supplied Trusted Main dispatch waves and returned evidence; this is not a
@@ -39,7 +39,7 @@ fault or Gold value never establishes an observable witness.
 
 ## Runtime modules
 
-- `trusted_prefix.py`: validates the supplied Trusted Episode against
+- `canonical_prefix.py`: validates the supplied Trusted Episode against
   independently compiled Question and Trusted Sub-Agent evidence
 - `scenario/`: I1/I2/I3/II1/II2/II3 feasibility, one-fault candidates,
   round sampling and scenario-first selection

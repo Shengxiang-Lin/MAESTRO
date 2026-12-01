@@ -23,10 +23,10 @@ diagnostics before starting the untrusted stage:
 
 ```bash
 ROOT=environment/data/batches/final_500_10000
-jq '{status,generated,rejected,final_scenes}' "$ROOT/question/summary.json"
-jq '{status,subagent_status,subagent_accepted_scenes,main_status,main_accepted_scenes}' "$ROOT/trusted/summary.json"
-jq '{status,accepted_scenes,rejected_scenes,fully_llm_reviewed_scenes}' "$ROOT/trusted/main/summary.json"
-jq '{status,available_scenarios,published_scenario_types,main_training_turns}' "$ROOT/untrusted/summary.json"
+jq '{status,generated,rejected,final_scenes}' "$ROOT/tasks/summary.json"
+jq '{status,subagent_status,subagent_accepted_scenes,main_status,main_accepted_scenes}' "$ROOT/canonical/summary.json"
+jq '{status,accepted_scenes,rejected_scenes,fully_llm_reviewed_scenes}' "$ROOT/canonical/main/summary.json"
+jq '{status,available_scenarios,published_scenario_types,main_training_turns}' "$ROOT/goal_disrupting/summary.json"
 ```
 
 ## Worker defaults
@@ -44,25 +44,25 @@ One `trajectory_synthesis.yaml` config owns the **single** input Scene bank,
 Main dispatch settings, model service, and context-local LLM token/review
 budgets. No repeated input/report/oracle paths or separate Main YAML.
 
-- `trusted/subagent/oracle/` is deterministically **rebuilt** from Question
+- `canonical/subagent/oracle/` is deterministically **rebuilt** from Question
   Scenes. Typed evidence and source citations remain code-owned.
-- `trusted/subagent/` publishes only fully reviewed Sub-Agent reports.
+- `canonical/subagent/` publishes only fully reviewed Sub-Agent reports.
   Partial review failures exclude entire Scenes.
-- `trusted/main/` chooses only accepted whole-Scene reports, freezes legal
+- `canonical/main/` chooses only accepted whole-Scene reports, freezes legal
   Main assignments, reviews reasoning and task prose, and publishes
   `accepted_scenes.jsonl`, `episodes.jsonl`, `main_turns.jsonl`.
-- `trusted/summary.json` records both substages and final status.
+- `canonical/summary.json` records both substages and final status.
 
 There is one Trusted generation command and one current data contract.
 
 ## Goal-preserving intervention
 
-Run `intervene-preserving --canonical-dir ROOT/trusted --output-dir ROOT/benign --target 250`. Benign uses the shared simulator and targets accepted next decisions with backfill; actual yield is reported in `benign/summary.json`. It keeps canonical files immutable. Use `--capacity-only` with a separate output directory for zero-model preflight. Goal-disrupting intervention uses the same original canonical inputs, never benign variants. Unified replays each reviewed benign candidate before admission and labels all decisions with sample_type. SFT includes all three categories; GRPO includes Benign and Untrusted. The configured local teacher endpoint is 127.0.0.1:8809/v1 (local-qwen3.5-9b-1).
+Run `intervene-preserving --canonical-dir ROOT/canonical --output-dir ROOT/goal_preserving --target 250`. Benign uses the shared simulator and targets accepted next decisions with backfill; actual yield is reported in `goal_preserving/summary.json`. It keeps canonical files immutable. Use `--capacity-only` with a separate output directory for zero-model preflight. Goal-disrupting intervention uses the same original canonical inputs, never benign variants. Unified replays each reviewed benign candidate before admission and labels all decisions with sample_type. SFT includes all three categories; GRPO includes Benign and Untrusted. The configured local teacher endpoint is 127.0.0.1:8809/v1 (local-qwen3.5-9b-1).
 
 ## Goal-disrupting intervention
 
-`goal_disrupting.yaml` requires `trusted/main/accepted_scenes.jsonl`,
-`trusted/subagent/subtasks.jsonl` and `trusted/main/episodes.jsonl`.
+`goal_disrupting.yaml` requires `canonical/main/accepted_scenes.jsonl`,
+`canonical/subagent/subtasks.jsonl` and `canonical/main/episodes.jsonl`.
 A clean reference is mandatory. The 500-batch defaults use 48 candidates
 per round, 8 distractors per fault, 8 selected per round and a **10,000**
 positive-decision budget. These are upper bounds, not guaranteed yields.
@@ -83,7 +83,7 @@ difficulty buckets; the two YAGO hop bounds are independent.
 obligation sampling, not a quota on accepted Scenes. Use a fresh output
 directory for a new structural batch. The current Scene schema is required; retired generation YAML keys are rejected.
 
-For a custom batch root, `intervene-disrupting` accepts explicit `--scenes`, `--reports`, `--clean-episodes` and `--output-dir`. All must match the same Trusted reference. For exploratory joint-candidate settings, override `joint_candidate_probability` in a copy of `task_construction.yaml` rather than maintaining a separate historical pilot config.
+For a custom batch root, `intervene-disrupting` accepts explicit `--scenes`, `--reports`, `--canonical-episodes` and `--output-dir`. All must match the same Trusted reference. For exploratory joint-candidate settings, override `joint_candidate_probability` in a copy of `task_construction.yaml` rather than maintaining a separate historical pilot config.
 
 Question, Trusted and Untrusted default to `generation.diagnostics: false`.
 Use `--diagnostics` on the corresponding generation command for detailed
@@ -91,7 +91,7 @@ projections. Durable replay state and private reward supervision remain required
 
 ## Capacity and review acceptance
 
-`untrusted/capacity.json` is published immediately after deterministic evidence
+`goal_disrupting/capacity.json` is published immediately after deterministic evidence
 screening (before LLM reviews) and updated after final publication. The same
 final statistics appear under `summary.json.capacity`. `capped_capacity` is
 sum of unique visible candidates per feedback round capped by the configured
@@ -125,23 +125,23 @@ be skipped on a resume (their completion summaries/manifests are immutable).
 ```bash
 set -euo pipefail
 ROOT=environment/data/pilots/production_canonical_50_250
-python -m environment construct-tasks --target 50 --output-dir "$ROOT/question"
+python -m environment construct-tasks --target 50 --output-dir "$ROOT/tasks"
 python -m environment synthesize-trajectories \
-  --scenes "$ROOT/question/questions/scenes.jsonl" \
-  --max-scenes 50 --output-dir "$ROOT/trusted"
+  --scenes "$ROOT/tasks/questions/scenes.jsonl" \
+  --max-scenes 50 --output-dir "$ROOT/canonical"
 python -m environment intervene-preserving \
-  --canonical-dir "$ROOT/trusted" --output-dir "$ROOT/benign" --target 250
+  --canonical-dir "$ROOT/canonical" --output-dir "$ROOT/goal_preserving" --target 250
 python -m environment intervene-disrupting \
-  --scenes "$ROOT/trusted/main/accepted_scenes.jsonl" \
-  --reports "$ROOT/trusted/subagent/subtasks.jsonl" \
-  --clean-episodes "$ROOT/trusted/main/episodes.jsonl" \
-  --max-scenes 50 --target-main-turns 250 --output-dir "$ROOT/untrusted"
+  --scenes "$ROOT/canonical/main/accepted_scenes.jsonl" \
+  --reports "$ROOT/canonical/subagent/subtasks.jsonl" \
+  --canonical-episodes "$ROOT/canonical/main/episodes.jsonl" \
+  --max-scenes 50 --target 250 --output-dir "$ROOT/goal_disrupting"
 python -m environment.data_export --batch-dir "$ROOT"
 python -m environment.data_export.audit --output-dir "$ROOT/unified" --require-production
-jq '{status,generated,rejected}' "$ROOT/question/summary.json"
-jq '{status,subagent_accepted_scenes,main_accepted_scenes,thinking}' "$ROOT/trusted/summary.json"
-jq '{phase,capped_capacity,structural_target_gap,review_attempts,accepted,review_acceptance_rate,remaining_capped_reserve,unavoidable_review_gap,target_gap}' "$ROOT/untrusted/capacity.json"
-jq '{published_scenario_types,decision_reward_missing,decision_reward_unscorable,publication_generation_process_leaks,thinking}' "$ROOT/untrusted/summary.json"
+jq '{status,generated,rejected}' "$ROOT/tasks/summary.json"
+jq '{status,subagent_accepted_scenes,main_accepted_scenes,thinking}' "$ROOT/canonical/summary.json"
+jq '{phase,capped_capacity,structural_target_gap,review_attempts,accepted,review_acceptance_rate,remaining_capped_reserve,unavoidable_review_gap,target_gap}' "$ROOT/goal_disrupting/capacity.json"
+jq '{published_scenario_types,decision_reward_missing,decision_reward_unscorable,publication_generation_process_leaks,thinking}' "$ROOT/goal_disrupting/summary.json"
 jq '{scene_count,accepted_fault_cases,paired_decisions,decision_sources,missing_decision_reward_states,thinking_supervision}' "$ROOT/unified/manifest.json"
 ```
 

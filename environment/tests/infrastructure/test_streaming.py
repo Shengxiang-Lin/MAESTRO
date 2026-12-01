@@ -19,7 +19,7 @@ from environment.streaming import (
 class StreamingTests(unittest.TestCase):
     def test_shared_jsonl_reader_limit_and_strict_objects(self):
         from environment.persistence import read_jsonl
-        from environment.task_construction.stages import read_jsonl as question_read
+        from environment.task_construction.construction import read_jsonl as question_read
         from environment.data_export.source_io import read_jsonl as export_read
         from environment.trajectory_synthesis.main.generate_turns import read_jsonl as main_read
         from environment.trajectory_synthesis.subagent.naturalize import read_jsonl as subagent_read

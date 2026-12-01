@@ -26,7 +26,7 @@ def _summary(path: Path, result: dict) -> None:
     os.replace(temp, path)
 
 
-def generate_trusted(*, scenes_path: Path, output_dir: Path,
+def synthesize_trajectories(*, scenes_path: Path, output_dir: Path,
                      max_scenes: int | None, evidence_limit: int,
                      max_attempts: int, sub_model: str, model_alias: str,
                      api_base: str, author_model: str, critic_model: str,
@@ -152,4 +152,4 @@ def generate_from_config(path: str | Path = DEFAULT_CONFIG, **overrides) -> dict
             options[key] = value
     for key in ("scenes_path", "output_dir"):
         options[key] = _path(options[key])
-    return generate_trusted(**options)
+    return synthesize_trajectories(**options)

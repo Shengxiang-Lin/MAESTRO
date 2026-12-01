@@ -7,7 +7,7 @@ from pathlib import Path
 
 from tqdm.auto import tqdm
 
-from environment.task_construction.stages import read_jsonl
+from environment.task_construction.construction import read_jsonl
 from .realize import realize_scene
 
 

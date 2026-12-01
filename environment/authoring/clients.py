@@ -1,6 +1,6 @@
 """Shared LLM transport for independently reviewed generation contexts.
 
-This intentionally does NOT merge report/Main/question prompts, Guards or
+This intentionally does NOT merge report/Main/tasks prompts, Guards or
 review verdicts. An Author and an independent Critic are always separate
 requests, and the domain stage determines the acceptance contract.
 """

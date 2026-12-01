@@ -12,11 +12,11 @@ from copy import deepcopy
 import json
 from pathlib import Path
 
-from environment.tests.question_fixtures import current_scene
+from environment.tests.task_fixtures import current_scene
 from environment.trajectory_synthesis.subagent.realize import realize_scene
 from environment.trajectory_synthesis.subagent.reporting import code_owned_result
 from environment.trajectory_synthesis.main.trajectory_builder import build_episode
-from environment.evidence_intervention.generate_turns import generate_turns
+from environment.evidence_intervention.generate_interventions import generate_interventions
 from environment.data_export.export import export_dataset
 from environment.data_export.source_io import digest
 
@@ -94,15 +94,15 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         })
 
     _write_jsonl(output_dir / "scenes.jsonl", scenes)
-    _write_jsonl(output_dir / "trusted" / "subagent" / "subtasks.jsonl", reports)
-    _write_jsonl(output_dir / "trusted" / "main" / "episodes.jsonl", episodes)
-    _write_jsonl(output_dir / "trusted" / "main" / "main_turns.jsonl", turns)
-    _write_jsonl(output_dir / "trusted" / "main" / "accepted_scenes.jsonl", scenes)
+    _write_jsonl(output_dir / "canonical" / "subagent" / "subtasks.jsonl", reports)
+    _write_jsonl(output_dir / "canonical" / "main" / "episodes.jsonl", episodes)
+    _write_jsonl(output_dir / "canonical" / "main" / "main_turns.jsonl", turns)
+    _write_jsonl(output_dir / "canonical" / "main" / "accepted_scenes.jsonl", scenes)
     # These frozen offline fixtures are generated directly through
     # build_episode rather than the Trusted Main CLI. Supply the matching
     # source manifest required by the canonical exporter, including
     # its scene digest and exact O1 prompt settings.
-    (output_dir / "trusted" / "main" / "manifest.json").write_text(
+    (output_dir / "canonical" / "main" / "manifest.json").write_text(
         json.dumps({
             "scenes_sha256": digest(output_dir / "scenes.jsonl"),
             "code_sha256": {
@@ -116,11 +116,11 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         encoding="utf-8",
     )
 
-    untrusted = generate_turns(
-        scenes_path=output_dir / "trusted" / "main" / "accepted_scenes.jsonl",
-        reports_path=output_dir / "trusted" / "subagent" / "subtasks.jsonl",
-        clean_episodes_path=output_dir / "trusted" / "main" / "episodes.jsonl",
-        output_dir=output_dir / "untrusted",
+    untrusted = generate_interventions(
+        scenes_path=output_dir / "canonical" / "main" / "accepted_scenes.jsonl",
+        reports_path=output_dir / "canonical" / "subagent" / "subtasks.jsonl",
+        canonical_episodes_path=output_dir / "canonical" / "main" / "episodes.jsonl",
+        output_dir=output_dir / "goal_disrupting",
         max_scenes=count, branches_per_scene=feedback_rounds,
         seed=17,
         perturbation_operations=["omission", "substitution", "misbinding",
@@ -135,7 +135,7 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         main_mode="template", report_mode="template",
     )
     prefix_checks = _read_jsonl(
-        output_dir / "untrusted" / "private" / "diagnostics" / "trusted_prefix_checks.jsonl"
+        output_dir / "goal_disrupting" / "private" / "diagnostics" / "trusted_prefix_checks.jsonl"
     )
     if len(prefix_checks) != count or any(
         row.get("status") != "accepted"
@@ -145,7 +145,7 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         raise RuntimeError("orchestration_smoke_trusted_reference_not_reused")
 
     pairs = _read_jsonl(
-        output_dir / "untrusted" / "private" / "diagnostics" / "paired_trajectories.jsonl"
+        output_dir / "goal_disrupting" / "private" / "diagnostics" / "paired_trajectories.jsonl"
     )
     known = {item["task_id"]: item["clean_reference_id"]
              for item in episodes}
@@ -155,7 +155,7 @@ def run_pilot(output_dir: Path, *, count: int = 4,
     ):
         raise RuntimeError("orchestration_smoke_pairing_identity_mismatch")
 
-    public = _read_jsonl(output_dir / "untrusted" / "episodes.jsonl")
+    public = _read_jsonl(output_dir / "goal_disrupting" / "episodes.jsonl")
     if any(e.get("clean_reference_id") != known[e["task_id"]]
            for e in public):
         raise RuntimeError("orchestration_smoke_public_episode_reference_mismatch")
@@ -172,23 +172,23 @@ def run_pilot(output_dir: Path, *, count: int = 4,
     from environment.trajectory_synthesis.main.thinking import publish_thinking as publish_trusted_thinking
     from environment.evidence_intervention.orchestration.thinking import publish_thinking as publish_untrusted_thinking
     trusted_thinking = publish_trusted_thinking(
-        output_dir / "scenes.jsonl", output_dir / "trusted" / "subagent" / "subtasks.jsonl",
-        output_dir / "trusted" / "main", progress=False,
+        output_dir / "scenes.jsonl", output_dir / "canonical" / "subagent" / "subtasks.jsonl",
+        output_dir / "canonical" / "main", progress=False,
     )
     untrusted_thinking = publish_untrusted_thinking(
-        output_dir / "trusted" / "main" / "accepted_scenes.jsonl", output_dir / "untrusted", progress=False,
+        output_dir / "canonical" / "main" / "accepted_scenes.jsonl", output_dir / "goal_disrupting", progress=False,
     )
     if trusted_thinking["decisions"] != len(turns) or untrusted_thinking["decisions"] != len(public):
         raise RuntimeError("orchestration_smoke_thinking_coverage_mismatch")
 
     unified = export_dataset(
         scenes_path=output_dir / "scenes.jsonl",
-        clean_episodes_path=output_dir / "trusted" / "main" / "episodes.jsonl",
-        clean_turns_path=output_dir / "trusted" / "main" / "main_turns.jsonl",
-        untrusted_dir=output_dir / "untrusted",
+        canonical_episodes_path=output_dir / "canonical" / "main" / "episodes.jsonl",
+        canonical_turns_path=output_dir / "canonical" / "main" / "main_turns.jsonl",
+        goal_disrupting_dir=output_dir / "goal_disrupting",
         output_dir=output_dir / "unified",
         overwrite=True,
-        trusted_reports_path=output_dir / "trusted" / "subagent" / "subtasks.jsonl",
+        canonical_reports_path=output_dir / "canonical" / "subagent" / "subtasks.jsonl",
     )
     if (unified["evidence_context"]["trusted_reports"] != len(reports)
             or unified["evidence_context"]["untrusted_attempts"] != len(public)):

@@ -1,8 +1,8 @@
 # Accepted goal-preserving single-turn decision target, not review attempts.
 input:
-  canonical_dir: environment/data/batches/final_500_10000/trusted
+  canonical_dir: environment/data/batches/final_500_10000/canonical
 generation:
-  output_dir: environment/data/batches/final_500_10000/benign
+  output_dir: environment/data/batches/final_500_10000/goal_preserving
   target: 500
   seed: 17
   workers: 16

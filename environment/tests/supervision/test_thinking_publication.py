@@ -100,4 +100,4 @@ class StageThinkingPublicationTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             with self.assertRaisesRegex(ValueError, "incomplete_stage"):
-                publish_unified(root / "unified", (root / "trusted", root / "untrusted"), [], {})
+                publish_unified(root / "unified", (root / "canonical", root / "goal_disrupting"), [], {})

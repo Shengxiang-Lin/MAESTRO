@@ -9,7 +9,7 @@ import copy
 import json
 from pathlib import Path
 
-from environment.task_construction.stages import (
+from environment.task_construction.construction import (
     construct_scenes, review_questions, read_jsonl,
     _construction_identity, _question_signature,
 )
@@ -189,7 +189,7 @@ def _generate_batch(args) -> dict:
     return summary
 
 
-def generate_questions(args) -> dict:
+def construct_tasks(args) -> dict:
     """Review exactly one fixed candidate batch; retain every valid Scene.
 
     The Macro budget constrains feasible plans, not a difficulty quota.

@@ -55,7 +55,7 @@ def generate_from_config(path=DEFAULT_CONFIG, **overrides):
     return generate_interventions(
         scenes_path=root / "main/accepted_scenes.jsonl",
         reports_path=root / "subagent/subtasks.jsonl",
-        clean_episodes_path=root / "main/episodes.jsonl",
+        canonical_episodes_path=root / "main/episodes.jsonl",
         output_dir=output, target_main_turns=cfg["target"], max_scenes=None,
         seed=cfg["seed"], workers=cfg["workers"], mode="llm",
         impact_partition="goal_preserving", capacity_only=cfg.get("capacity_only", False),

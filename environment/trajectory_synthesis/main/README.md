@@ -11,7 +11,7 @@ Guards reject hidden evidence, invented actions/identifiers and invalid
 completion claims. A rejected Delegate or Completion revision rejects the
 whole Scene; a template is never a reviewed positive fallback.
 
-`trusted/main/` publishes `episodes.jsonl`, `main_turns.jsonl`,
+`canonical/main/` publishes `episodes.jsonl`, `main_turns.jsonl`,
 `accepted_scenes.jsonl`, private teacher alignment and rejection audits.
 A `clean_reference_id` is computed from the frozen World/DAG and reviewed
 Sub-Agent Finish Results; styling does not change it. The untrusted Stage

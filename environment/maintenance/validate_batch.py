@@ -121,16 +121,16 @@ def run(root, *, questions, target, benign_target=None):
                            require_production=True, progress=True)
     benign = None
     if benign_target is not None:
-        shared = read("benign/summary.json")
+        shared = read("goal_preserving/summary.json")
         if shared.get("impact_partition") != "goal_preserving":
             raise ValueError("benign_summary_missing_goal_preserving_partition")
-        bcap = read("benign/capacity.json")
+        bcap = read("goal_preserving/capacity.json")
         if (bcap.get("phase") != "after_review"
                 or shared.get("capacity") != {k: v for k, v in bcap.items() if k != "phase"}):
             raise ValueError("benign_capacity_summary_mismatch")
         benign = {**shared, "accepted": shared["main_training_turns"]}
-    return evaluate(read("question/summary.json"), read("trusted/summary.json"),
-                    read("untrusted/summary.json"), read("untrusted/capacity.json"),
+    return evaluate(read("tasks/summary.json"), read("canonical/summary.json"),
+                    read("goal_disrupting/summary.json"), read("goal_disrupting/capacity.json"),
                     read("unified/manifest.json"), quality,
                     questions=questions, target=target, benign_target=benign_target,
                     benign=benign)
