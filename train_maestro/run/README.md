@@ -29,6 +29,10 @@ separately normalized NLL for each span. Defaults are reasoning_weight=1.0
 and action_weight=1.0. Adjust them in the YAML for ablations. The token
 cache is keyed by the source, Scene split, tokenizer and schema. Preflight
 checks train/val/test token lengths and refuses silent truncation.
+`training.skip_overlong: true` opts into whole-row length filtering across all
+three splits; the phase pilot enables it. The complete cache is retained and the
+selection report and checkpoint manifests record the effective subset. Unnamed
+shell invocations may override `EVIDENCE_SKIP_OVERLONG=0` or `1`.
 The Qwen3.5-9B profile retains its Stage1-only UNSLOTH_BLOCK_COMPILE=0
 workaround. Named profiles use the YAML; background mode logs to the
 model-specific experiment directory. Native checkpoints support resuming

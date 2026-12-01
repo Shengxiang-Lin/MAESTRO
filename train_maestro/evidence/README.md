@@ -16,7 +16,15 @@ unchanged reference Action JSON and assistant terminator. Reasoning and
 Action NLLs are each normalized over their own token span, default equal
 weights. The Thinking closure belongs to the Reasoning span and the
 assistant terminator to the Action span. Prompt tokens receive no loss.
-Long sequences fail preflight rather than being silently truncated.
+Long sequences fail preflight by default. Set `training.skip_overlong: true` to
+exclude whole overlong responses from train, validation and test, never truncate.
+The phase pilot enables this at 12288 tokens. All original JSONL files and the
+full token cache remain unchanged. Preflight and training report retained counts,
+source/scenario/action coverage before and after, missing groups, and excluded
+IDs and token lengths in `stage1_sft/token_cache/length_filter-<digest>.json`.
+An empty split fails closed. Filtered evaluation is a length-conditioned subset;
+compare models with the same retained IDs. Checkpoints bind the effective selection
+and policy; use fresh output directories for runs started before this change.
 The original frozen LM head and checkpointed backbone avoid storing
 full-vocabulary prompt logits. Only LoRA parameters are trainable.
 

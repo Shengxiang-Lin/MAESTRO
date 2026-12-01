@@ -60,7 +60,7 @@ def publish_checkpoint(directory, manifest):
     write_manifest(directory, manifest)
 
 
-def resume_signature(args, tokenizer, total):
+def resume_signature(args, tokenizer, total, *, selection_digest=None):
     """Bind the optimization schedule and data; allow only retention changes."""
     data_root = Path(args.train_file).resolve().parent
     paths = {"train": args.train_file, "val": args.val_file,
@@ -76,10 +76,14 @@ def resume_signature(args, tokenizer, total):
     tokenizer_hash = hashlib.sha256(json.dumps(identity, sort_keys=True,
                                    ensure_ascii=False).encode()).hexdigest()
     model_config = Path(cfg["model"]) / "config.json"
-    return {"schema": RESUME_SCHEMA, "config": cfg, "total_steps": total,
-            "data_sha256": {k: file_identity(p)[0] for k, p in paths.items()},
-            "tokenizer_sha256": tokenizer_hash,
-            "model_config_sha256": file_identity(model_config)[0]}
+    result = {"schema": RESUME_SCHEMA, "config": cfg, "total_steps": total,
+              "data_sha256": {k: file_identity(p)[0] for k, p in paths.items()},
+              "tokenizer_sha256": tokenizer_hash,
+              "model_config_sha256": file_identity(model_config)[0]}
+    if selection_digest is not None:
+        result["length_filter_sha256"] = selection_digest
+        result["data_sha256"]["test"] = file_identity(data_root / "test.jsonl")[0]
+    return result
 
 
 def select_resume(output, requested):
