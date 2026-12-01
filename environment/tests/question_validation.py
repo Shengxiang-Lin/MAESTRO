@@ -62,6 +62,7 @@ def run_pilot(output_dir: Path, *, target: int = 100,
         "constructed": construction["generated"],
         "macro_task_histogram": construction.get("macro_task_histogram", {}),
         "realized_evidence_relations": report.get("realized_evidence_relations", {}),
+        "contextual_evidence": report.get("contextual_evidence", {}),
         "construction_rejection_reasons": dict(Counter(
             row.get("error", "unknown") for row in (json.loads(line) for line in
             (output_dir / "constructed" / "failed.jsonl").read_text().splitlines())
@@ -104,6 +105,9 @@ def run_pilot(output_dir: Path, *, target: int = 100,
     if (result["constructed"] < min_accepted or
             result["strict_replay_pass"] != result["constructed"] or
             result["strict_replay_fail"] != 0 or
+            result["contextual_evidence"].get("audited_scenes") != result["constructed"] or
+            result["contextual_evidence"].get("goal_execution_invariant_scenes") != result["constructed"] or
+            result["contextual_evidence"].get("passed") != result["constructed"] or
             not result["grounded_evidence"]["all_grounding_checks_pass"] or
             result["questions_leaking_relation_program"] or
             result["answer_shortcut_warning_fields"]):

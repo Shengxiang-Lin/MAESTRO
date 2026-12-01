@@ -187,6 +187,8 @@ class QuestionSession:
                 for key in ("knowledge_fact", "evidence_origin_id",
                             "claim_status"):
                     item.pop(key, None)
+                for context in item.get("contextual_records", []):
+                    context.pop("observation_origin_id", None)
         return view
 
     def run_task(self, task_id: str) -> dict:

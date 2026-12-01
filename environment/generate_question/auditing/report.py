@@ -884,6 +884,20 @@ def quality_report(scenes: list[dict], *, no_progress: bool = False) -> dict:
             data.get("answer_value_diversity", {}).pop("by_difficulty", None)
             data.get("knowledge_world_grounding", {}).get("single_task_plan", {}).pop(
                 "calibrated_difficulty_profiles", None)
+    context_audits = [s.get("difficulty_audit", {}).get("contextual_evidence_audit") for s in scenes]
+    context_audits = [a for a in context_audits if a is not None]
+    if context_audits:
+        data["contextual_evidence"] = {
+            "audited_scenes": len(context_audits),
+            "passed": sum(a["passed"] for a in context_audits),
+            "goal_execution_invariant_scenes": sum(a["goal_execution_invariant"] for a in context_audits),
+            "scenes_with_selected_context": sum(a["selected_context_records"] > 0 for a in context_audits),
+            "scenes_with_selected_cross_report_relations": sum(a["selected_cross_report_relation_anchors"] > 0 for a in context_audits),
+            **{k: sum(a[k] for a in context_audits) for k in (
+                "records", "acquired_context_records", "selected_context_records",
+                "selected_cross_report_relation_anchors", "macros_with_selected_context")},
+            "scope": "private_acquired_relational_context_not_public_witness_or_benign_capacity",
+        }
     return data
 
 def production_report(report: dict) -> dict:
@@ -894,7 +908,7 @@ def production_report(report: dict) -> dict:
         "first_failures", "goal_family_distribution",
         "semantic_reasoning_pattern_distribution", "source_modality_distribution",
         "scenario_authoring", "question_review", "question_rejections",
-        "macro_first", "realized_evidence_relations", "interpretation_limits",
+        "macro_first", "realized_evidence_relations", "contextual_evidence", "interpretation_limits",
     )
     result = {k: report[k] for k in fields if k in report}
     sections = {
