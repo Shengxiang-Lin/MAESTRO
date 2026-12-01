@@ -156,7 +156,8 @@ def _compact_relations(scene):
             if a["source_id"] == b["source_id"]:
                 continue
             relation = relate_claims(a, b)["relation"]
-            if relation not in {"corroborates", "contradicts", "dependent_duplicate"}:
+            if relation not in {"corroborates", "contradicts", "dependent_duplicate",
+                                "dependent_disagreement"}:
                 continue
             pkey = (left, right, key[1])
             pair = pairs.setdefault(pkey, {
@@ -170,10 +171,67 @@ def _compact_relations(scene):
             })
             field = {"corroborates": "independent_agreements",
                      "contradicts": "independent_contradictions",
-                     "dependent_duplicate": "shared_origin_claims"}[relation]
-            pair[field] += 1
+                     "dependent_duplicate": "shared_origin_claims",
+                     "dependent_disagreement": "shared_origin_disagreements"}[relation]
+            pair[field] = pair.get(field, 0) + 1
             pair["witness_claim_ids"].append([a["claim_id"], b["claim_id"]])
     return counts, list(pairs.values())
+
+
+def audit_scoped_observation_delivery(scene):
+    """Measure actual temporal evidence without changing frozen replay audits.
+
+    An observation identifier establishes the scope of its reported year.
+    Several observations of the same entity need not describe the same
+    event, even if their years coincide. This is a private delivery audit,
+    not proof that the natural-language report was published to Main.
+    """
+    source = scene["world"]["sources"].get("observation_log")
+    if source is None:
+        return None
+    direct = {ref: obs for obs in source["observations"] for ref in obs["fact_refs"]}
+    tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
+    periods = defaultdict(set)
+    observations = defaultdict(set)
+    roots = set()
+    issues = []
+    checked = 0
+    for feedback in scene["task_feedback"]:
+        tid = feedback["task_id"]
+        if "observation_log" not in tasks[tid]["source_ids"]:
+            continue
+        for row in feedback["workproduct"]:
+            values = row["values"]
+            refs = set(row["source_fact_refs"]) & direct.keys()
+            if len(refs) != 1:
+                issues.append("observation_scope_requires_one_direct_record")
+                continue
+            source_row = direct[next(iter(refs))]
+            required = ("entity_final", "observation_id", "observation_year")
+            if (any(f not in values or f not in source_row["values"]
+                    or values[f] != source_row["values"][f] for f in required)
+                    or not isinstance(values["entity_final"], str)
+                    or not isinstance(values["observation_id"], str)
+                    or type(values["observation_year"]) is not int
+                    or not source_row.get("evidence_origin_id")):
+                issues.append("observation_scope_or_provenance_mismatch")
+                continue
+            subject = values["entity_final"]
+            scope = values["observation_id"]
+            year = values["observation_year"]
+            observations[subject].add(scope)
+            periods[subject].add(year)
+            roots.add(source_row["evidence_origin_id"])
+            checked += 1
+    return {
+        "passed": not issues and checked > 0,
+        "checked_observation_rows": checked,
+        "distinct_observation_scopes": sum(len(v) for v in observations.values()),
+        "entities_with_multiple_observations": sum(len(v) > 1 for v in observations.values()),
+        "entities_with_multiple_years": sum(len(v) > 1 for v in periods.values()),
+        "distinct_cited_origins": len(roots),
+        "issues": issues,
+    }
 
 
 def audit_delivered_relation_chains(scene):
@@ -351,7 +409,8 @@ def audit_realized_relations(scene):
     return {
         **extra,
         "passed": (overlap_passed and joint_passed is not False
-                   and not any(r["independent_contradictions"] for r in comparable)
+                   and not any(r["independent_contradictions"] or r.get("shared_origin_disagreements", 0)
+                               for r in comparable)
                    and (chains is None or chains["passed"])),
         "validation_scope": "private_executed_clean_relations_not_public_witness",
         "claim_overlap_requested": requested_overlap,
