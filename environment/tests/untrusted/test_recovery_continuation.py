@@ -95,12 +95,14 @@ class RecoveryContinuationTests(unittest.TestCase):
         module = "environment.untrusted.recovery_review"
         # Mock the external review boundary, not execution, history rendering,
         # reward binding or the deterministic Thinking constructor.
-        with patch(module + "._reviewed_report", side_effect=report_review), \\
-             patch(module + ".author_delegate_action", side_effect=main_review), \\
-             patch(module + ".reasoning_evidence_issues", return_value=[]), \\
-             patch(module + ".reasoning_action_issues", return_value=[]), \\
-             patch(module + ".visible_history_reasoning_issues", return_value=[]), \\
-             patch(module + ".reasoning_source_attribution_issues", return_value=[]):
+        with (
+            patch(module + "._reviewed_report", side_effect=report_review),
+            patch(module + ".author_delegate_action", side_effect=main_review),
+            patch(module + ".reasoning_evidence_issues", return_value=[]),
+            patch(module + ".reasoning_action_issues", return_value=[]),
+            patch(module + ".visible_history_reasoning_issues", return_value=[]),
+            patch(module + ".reasoning_source_attribution_issues", return_value=[]),
+        ):
             candidate = review_recovery_continuation(
                 self.scene, episode, audit, parent_case_id="sample-fork",
                 author=object(), critic=object(), report_author=object(),
