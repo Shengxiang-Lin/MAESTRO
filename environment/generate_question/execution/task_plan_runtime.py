@@ -517,7 +517,7 @@ def compile_macro_solvers(spec: dict) -> dict:
                 "lookup_by_key", unique, source_id="entity_index",
                 input_key_field="case_id", source_key_field="case_id",
             )
-            terminal = add("project", indexed, fields=["project_id"])
+            terminal = add("project", indexed, fields=list(task["output_schema"]))
         elif op == "reference":
             lookup = add(
                 "lookup_by_key", parents[0], source_id="project_ref",
@@ -553,9 +553,9 @@ def compile_macro_solvers(spec: dict) -> dict:
                     "join", parents[0], filtered,
                     left_on="project_id", right_on="project_id",
                 )
-            fields = ["event_id"] if op == "qualifying_event" else [
+            fields = (list(task["output_schema"]) if op == "qualifying_event" else [
                 "motif_object"
-            ]
+            ])
             terminal = add("project", linked, fields=fields)
         elif op == "event_reference":
             lookup = add(
