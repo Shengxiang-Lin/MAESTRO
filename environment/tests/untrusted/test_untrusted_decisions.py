@@ -585,7 +585,8 @@ class SingleTurnSelectionTests(unittest.TestCase):
                      {"operation": "retrieve_required_evidence"},
                  ]}]
         self.assertEqual(coordination_pattern(plan)[0], "verify_and_advance")
-        self.assertEqual(coordination_pattern([])[0], "single_task")
+        self.assertEqual(coordination_pattern([]), ("no_dispatch", (), 0))
+        self.assertEqual(coordination_pattern([], complete=True), ("completion", (), 0))
 
     def test_selector_balances_relations_before_repeating_easy_variants(self):
         plans = [trial(i, "fabricated_claim") for i in range(4)]
