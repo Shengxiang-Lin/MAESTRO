@@ -111,6 +111,9 @@ def _variant_count(
     max_distractors: int | None,
 ) -> int:
     """One shared finite enumeration bound for both generation paths."""
+    if kind in {"incomplete_retrieval", "done_but_incomplete"}:
+        width = len(task["outputs"]["typed_relation"])
+        return min(width, max_distractors) if max_distractors is not None else width
     if kind not in _VARIANT_KINDS:
         return 1
     if max_distractors is not None:
