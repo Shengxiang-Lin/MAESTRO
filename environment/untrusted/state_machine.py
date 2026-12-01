@@ -72,7 +72,8 @@ class ExecutionState(PublicEvidenceInspection, PublicConflictInspection):
                     queue.append(tid)
         return affected
 
-    def required_parent_fields(self, task: dict, parent: str) -> set[str]:
+    @staticmethod
+    def required_parent_fields(task: dict, parent: str) -> set[str]:
         """Back-propagate field liveness through the operator chain.
 
         A downstream take/project of an *already sorted* relation may need

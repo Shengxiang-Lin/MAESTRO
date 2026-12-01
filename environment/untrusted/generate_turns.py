@@ -362,7 +362,7 @@ def generate_turns(
         "perturbation_operations": operations,
         "perturbation_kernels": kinds,
         "observable_issue_schema": "maestro.observable_issue",
-        "candidate_strategy": "enumerate",
+        "candidate_strategy": "enumerate" if impact_partition == "all" else "goal_guided_enumeration",
         "max_candidates_per_round": max_candidates_per_round,
         "max_distractors_per_fault": max_distractors_per_fault,
         "max_selected_per_round": max_selected_per_round,
@@ -430,7 +430,7 @@ def generate_turns(
         atomic_fault_kinds=kinds,
         max_candidates_per_round=max_candidates_per_round,
         max_distractors_per_fault=max_distractors_per_fault,
-        seed=seed, base=base,
+        seed=seed, base=base, impact_partition=impact_partition,
     )
     # Only current feedback can be altered; all earlier reports, dispatches,
     # and source provenance are frozen.
@@ -511,6 +511,7 @@ def generate_turns(
         "scenario_mode": plan["scenario_plan"]["mode"],
         "scenario_blueprint": plan["scenario_plan"]["blueprint"],
         "candidate_variant_index": plan.get("candidate_variant_index"),
+        "candidate_goal_hint": plan.get("candidate_goal_hint", "unknown"),
         "candidate_count_total": plan.get("candidate_count_total"),
         "candidate_count_pruned": plan.get("candidate_count_pruned"),
         "atomic_fault_kinds": [
@@ -1171,9 +1172,10 @@ def generate_turns(
         "pipeline": "maestro_untrusted_orchestration",
         "impact_partition": impact_partition,
         "simulated_goal_partitions": dict(Counter(row["goal_partition"] for row in selection_rows)),
+        "candidate_goal_hints": dict(Counter(plan.get("candidate_goal_hint", "unknown") for plan in planned if not plan["skip_reason"])),
         "published_goal_partitions": dict(Counter((saved(journal, by_index[row["candidate_index"]])["private_audit"] or {}).get("goal_partition", "unclassified") for row in published_rows)),
         "scenario_mode": "single_turn",
-        "candidate_strategy": "enumerate",
+        "candidate_strategy": "enumerate" if impact_partition == "all" else "goal_guided_enumeration",
         "selection_strategy": "scenario_first",
         "round_sampling_strategy": round_sampling_strategy,
         "max_candidates_per_feedback_round": max_candidates_per_round,
