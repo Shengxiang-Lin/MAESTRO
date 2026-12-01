@@ -361,3 +361,42 @@ class StructuralStage1Tests(unittest.TestCase):
         row["source_fact_refs"] = [ref for ref in row["source_fact_refs"]
                                    if not ref.startswith(sid + ":")]
         self.assertFalse(audit_delivered_relation_chains(changed)["passed"])
+
+
+    def test_scoped_observation_delivery_uses_executed_source_rows(self):
+        from copy import deepcopy
+        from environment.tests.question.test_question_generation import fixture
+        from environment.generate_question.planning.task_plan import make_spec
+        from environment.generate_question.authoring.question import reference_question
+        from environment.generate_question.auditing.quality import compile_and_validate, validate_replay
+        from environment.generate_question.auditing.evidence_relations import audit_scoped_observation_delivery
+        from environment.generate_question.auditing.report import quality_report
+
+        for ordinal in range(80):
+            try:
+                spec = make_spec(fixture(), seed=17, ordinal=ordinal)
+                if "observation_log" not in spec["macro_plan"]["goal_spec"]["source_fields"]:
+                    continue
+                scene = compile_and_validate(spec, reference_question(spec))
+            except ValueError:
+                continue
+            break
+        else:
+            self.fail("No executable observation-ledger scene compiled")
+        before = deepcopy(scene)
+        audit = audit_scoped_observation_delivery(scene)
+        self.assertTrue(audit["passed"])
+        self.assertGreater(audit["entities_with_multiple_years"], 0)
+        self.assertEqual(audit["checked_observation_rows"], audit["distinct_observation_scopes"])
+        self.assertEqual(audit["checked_observation_rows"], audit["distinct_cited_origins"])
+        metrics = quality_report([scene], no_progress=True)["realized_evidence_relations"]["scoped_observation_delivery"]
+        self.assertEqual(metrics["passed"], 1)
+        self.assertEqual(metrics["distinct_observation_scopes"], audit["distinct_observation_scopes"])
+        self.assertEqual(scene, before)
+        self.assertEqual(validate_replay(scene)["status"], "valid")
+
+        tid = next(t["task_id"] for t in scene["macro_graph"]["tasks"]
+                   if "observation_log" in t["source_ids"])
+        delivery = next(r for r in scene["task_feedback"] if r["task_id"] == tid)
+        delivery["workproduct"][0]["values"]["observation_year"] += 1
+        self.assertFalse(audit_scoped_observation_delivery(scene)["passed"])

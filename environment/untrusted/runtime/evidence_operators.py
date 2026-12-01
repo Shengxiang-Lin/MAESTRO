@@ -99,7 +99,10 @@ def relate_claims(a: dict, b: dict) -> dict:
             "superseded_claim_id": older["claim_id"],
         }
     if same_origin:
-        relation = "dependent_duplicate"
+        # A copied assertion can disagree with its original. Shared lineage
+        # rules out independent confirmation, not observable inconsistency.
+        relation = ("dependent_duplicate" if a.get("value") == b.get("value")
+                    else "dependent_disagreement")
     else:
         relation = ("corroborates" if a.get("value") == b.get("value")
                     else "contradicts")

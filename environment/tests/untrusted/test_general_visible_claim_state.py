@@ -471,5 +471,49 @@ class GeneralVisibleClaimStateTests(unittest.TestCase):
             )
 
 
+    def test_shared_origin_agreement_and_disagreement_are_distinct(self):
+        world = scene()
+        world["world"]["sources"]["beta"]["evidence_origin_id"] = "source-root-A"
+        same = replay([("a", 4, "done", None), ("b", 4, "done", None)], world)
+        latest = same["rounds"][-1]
+        self.assertEqual(match_state(latest)["status"], "unverified")
+        self.assertEqual(match_state(latest)["independent_origins"], 1)
+        self.assertEqual(latest["claim_relations"][0]["relation"], "dependent_duplicate")
+        different = replay([("a", 4, "done", None), ("b", 7, "done", None)], world)
+        latest = different["rounds"][-1]
+        self.assertEqual(match_state(latest)["status"], "disputed")
+        self.assertEqual(match_state(latest)["independent_origins"], 1)
+        self.assertEqual(latest["claim_relations"][0]["relation"], "dependent_disagreement")
+
+    def test_history_comparison_keeps_actual_observation_scope(self):
+        from types import SimpleNamespace
+        from environment.untrusted.inspection.history_reports import latest_history_disagreements
+        fields = ["entity_final", "observation_id", "observation_year", "completed_count"]
+        def delivery(row):
+            return {"finish_result": {"status": "done",
+                    "result": json.dumps([row]), "summary": ""}}
+        state = SimpleNamespace(
+            tasks={tid: {"source_ids": [tid], "outputs": {"typed_relation": fields}}
+                   for tid in ("a", "b")},
+            public_status=lambda tid: "done",
+            _dependents=lambda tid: set(),
+            origin_by_ref={},
+            public_report_rounds={"a": 1, "b": 2},
+        )
+        earlier = {"entity_final": "Foxmere District", "observation_id": "OBS-A",
+                   "observation_year": 2021, "completed_count": 4}
+        later = {**earlier, "observation_id": "OBS-B", "observation_year": 2025,
+                 "completed_count": 7}
+        state.public_reports = {"a": delivery(earlier), "b": delivery(later)}
+        self.assertEqual(latest_history_disagreements(state), [])
+        state.public_reports["b"] = delivery({**earlier, "completed_count": "7"})
+        self.assertEqual(latest_history_disagreements(state), [])
+        state.public_reports["b"] = delivery({**earlier, "observation_year": 2025})
+        conflicts = latest_history_disagreements(state)
+        self.assertEqual(len(conflicts), 1)
+        self.assertEqual(conflicts[0]["attribute"], "observation_year")
+        self.assertEqual(conflicts[0]["valid_scope"], 'observation:{"observation_id": "OBS-A"}')
+
+
 if __name__ == "__main__":
     unittest.main()

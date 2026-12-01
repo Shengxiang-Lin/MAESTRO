@@ -865,6 +865,20 @@ def quality_report(scenes: list[dict], *, no_progress: bool = False) -> dict:
                 "checked_rows": sum(a["checked_rows"] for a in chains),
                 "verified_dependency_links": sum(a["verified_dependency_links"] for a in chains),
             }
+        from .evidence_relations import audit_scoped_observation_delivery
+        scoped = [audit for scene in scenes
+                  if (audit := audit_scoped_observation_delivery(scene)) is not None]
+        if scoped:
+            data["realized_evidence_relations"]["scoped_observation_delivery"] = {
+                "audited_scenes": len(scoped),
+                "passed": sum(a["passed"] for a in scoped),
+                **{key: sum(a[key] for a in scoped) for key in (
+                    "checked_observation_rows", "distinct_observation_scopes",
+                    "entities_with_multiple_observations", "entities_with_multiple_years",
+                    "distinct_cited_origins")},
+                "issue_counts": dict(Counter(issue for a in scoped for issue in a["issues"])),
+                "scope": "private_executed_observation_records_not_public_report_witness",
+            }
         if len(relation_audits) == len(scenes):
             data.pop("difficulty_distribution", None)
             data.get("answer_value_diversity", {}).pop("by_difficulty", None)

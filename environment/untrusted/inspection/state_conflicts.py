@@ -102,6 +102,7 @@ class PublicConflictInspection:
             key = (
                 conflict["older_task"], conflict["latest_task"],
                 conflict["subject"], conflict["attribute"],
+                conflict["valid_scope"],
             )
             if any(event.get("history_pair_key") == key
                    and event.get("recheck_task_id") == target
@@ -131,7 +132,7 @@ class PublicConflictInspection:
                 "claim": {
                     "subject": conflict["subject"],
                     "attribute": conflict["attribute"],
-                    "valid_scope": "same_record",
+                    "valid_scope": conflict["valid_scope"],
                 },
                 "observed_values": [
                     conflict["earlier_value"], conflict["latest_value"],
