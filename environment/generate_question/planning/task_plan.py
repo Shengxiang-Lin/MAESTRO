@@ -574,8 +574,12 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
         delivery_policy=RELATIONAL_DELIVERY if difficulty is None else None,
         acquisition_policy=DIVERSE_ACQUISITION if difficulty is None else None,
     )
+    from environment.generate_question.execution.alternative_access import frozen_alternative, POLICY as ALTERNATIVE_POLICY
     if difficulty is None:
         plan["claim_policy"] = COMPACT_CLAIMS
+        alternative = frozen_alternative(seed, ordinal)
+        if alternative is not None:
+            plan["alternative_acquisition"] = alternative
     plan["semantic_grounding_policy"] = SEMANTIC_GOALS
     plan["knowledge_world_mode"] = "compose"
     plan["question_surface_policy"] = MACRO_GOAL_QUESTION
@@ -639,7 +643,7 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
         "task_id": f"question-tp-{ordinal:06d}-"+digest(
             seed, ordinal, plan["mode"], hops,
             *([relation_profile] if relation_profile != "mixed_access" else []),
-            *(["macro_budget_v1", list(macro_task_range), COMPACT_CLAIMS, RELATIONAL_DELIVERY, DIVERSE_ACQUISITION] if difficulty is None else [])
+            *(["macro_budget_v1", list(macro_task_range), COMPACT_CLAIMS, RELATIONAL_DELIVERY, DIVERSE_ACQUISITION, ALTERNATIVE_POLICY] if difficulty is None else [])
         )[:8],
         "scene_id": f"task-plan-{ordinal:06d}",
         "source_anchor": {
@@ -699,6 +703,11 @@ def validate_spec(spec: dict) -> list[str]:
             plan, witness, spec["seed"], spec["ordinal"], SALT,
         ):
             return ["task_plan_frozen_hash_mismatch"]
+        from environment.generate_question.execution.alternative_access import frozen_alternative
+        if ("alternative_acquisition" in plan and
+                (plan.get("macro_task_range") is None or plan["alternative_acquisition"] is None
+                 or plan["alternative_acquisition"] != frozen_alternative(spec["seed"], spec["ordinal"]))):
+            return ["task_plan_alternative_acquisition_not_frozen"]
         claim_policy = plan.get("claim_policy")
         if claim_policy not in (None, COMPACT_CLAIMS) or (
                 claim_policy is not None and plan.get("macro_task_range") is None):
