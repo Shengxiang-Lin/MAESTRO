@@ -41,7 +41,7 @@ def replay_snapshot(case, scene, decision_round, old_snapshots):
     cid = case["case_id"]
     clean_id = "clean:" + case["scene_id"]
     episode = (case["clean"] if case["kind"] == "clean" else
-               {"trajectory": case["benign"]["received_prefix"]} if case["kind"] == "benign"
+               {"trajectory": case["benign"]["received_prefix"]} if case["kind"] == "benign" and not case.get("untrusted")
                else case["untrusted"]["episode"])
     steps = [step for step in episode["trajectory"] if step["attempt"] < decision_round]
     bindings = {}
@@ -93,7 +93,7 @@ def run(root, *, sample_limit=6):
         case = by_case[cid]
         scene = by_scene[row["scene_id"]]
         group = ("clean" if row["source"] == "clean"
-                 else "benign" if row["source"] == "benign"
+                 else "benign" if row["source"] == "benign" and not case.get("untrusted")
                  else case["untrusted"]["observable_scenario"]["scenario_id"])
         snap = replay_snapshot(case, scene, rnd, old_snapshots)
         if snap is not None:
