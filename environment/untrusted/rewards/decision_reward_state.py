@@ -107,6 +107,8 @@ def capture_decision_state(
         fields = list(dict.fromkeys(goal["target_fields"]))
         if not fields:
             raise ValueError("scorable goal needs an explicit evidence field")
+        from environment.generate_question.execution.alternative_access import route_options
+        routes = route_options(state.scene, task, catalog)
         actions.append({
             "task_id": tid,
             "operation": operation,
@@ -118,6 +120,7 @@ def capture_decision_state(
             "depends_on": list(task["depends_on"]),
             "descendants": sorted(dependents(tid)),
             "tools": list(contract["tools"]),
+            **({"acquisition_routes": routes} if routes else {}),
             "model": contract["model"],
             "priority": priority,
             "evidence_units": [f"{tid}::{field}" for field in fields],

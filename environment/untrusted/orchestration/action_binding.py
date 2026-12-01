@@ -88,7 +88,16 @@ def bind_tasks(tasks: list[dict], state: dict) -> dict:
             return {"valid": False, "reason": f"slot_{i}_invalid_o1_contract"}
         matched = []
         for option in options:
-            if model != option["model"] or tools != option["tools"]:
+            if model != option["model"]:
+                continue
+            routes = option.get("acquisition_routes") or []
+            if routes:
+                from environment.generate_question.execution.alternative_access import choose_route
+                route = choose_route(routes, instruction, tools)
+                if route is None:
+                    continue
+                option = {**option, "selected_acquisition_route": route}
+            elif tools != option["tools"]:
                 continue
             if not all(_mentions(instruction, sid)
                        for sid in option["source_ids"]):

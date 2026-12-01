@@ -91,6 +91,8 @@ def audit_scene(scene: dict, *, strict: bool = True) -> dict:
         if graph != scene["macro_graph"]:
             issues.append("macro_graph_not_program_compiled")
         issues.extend(validate_scene_evidence_tools(scene))
+        from environment.generate_question.execution.alternative_access import audit_alternative_access
+        issues.extend(audit_alternative_access(scene))
         if spec.get("version") == VERSION:
             try:
                 macro_question_contract(spec, graph)
