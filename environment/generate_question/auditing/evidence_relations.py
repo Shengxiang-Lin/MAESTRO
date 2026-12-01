@@ -231,14 +231,25 @@ def audit_delivered_relation_chains(scene):
                 if len(matches) != 1:
                     ok = False
                     break
-                fact = direct[sid][next(iter(matches))].get("knowledge_fact")
+                observation = direct[sid][next(iter(matches))]
+                fact = observation.get("knowledge_fact")
+                source_values = observation["values"]
                 field = (last_field if i == len(scope) - 1
                          else "entity_" + sid.rsplit("_", 1)[-1])
+                subject_field = "entity_" + str(int(sid.rsplit("_", 1)[-1]) - 1)
+                # The last relation source projects an entity label for
+                # entity_final, whereas intermediate handoff keys are URIs.
+                # Check the actual source projection and the canonical
+                # subject/object chain independently, not label == URI.
                 if (not isinstance(fact, dict)
                         or not isinstance(fact.get("subject"), str)
                         or not isinstance(fact.get("object"), str)
                         or not isinstance(fact.get("predicate"), str)
-                        or values.get(field) != fact["object"]
+                        or source_values.get(subject_field) != fact["subject"]
+                        or field not in source_values
+                        or values.get(field) != source_values[field]
+                        or (field != "entity_final"
+                            and source_values[field] != fact["object"])
                         or (previous_object is not None
                             and fact["subject"] != previous_object)):
                     ok = False
