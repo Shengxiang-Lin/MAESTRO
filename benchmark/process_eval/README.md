@@ -127,3 +127,14 @@ evidence rather than all reports. Numeric evidence candidates require numeric
 content, without filtering by the hidden reference value. Failed scoring writes
 an explicit error detail, replacing stale successful output; dry runs remain
 read-only.
+
+Reference repairs re-extract short exact text spans without retaining an invalid
+compound expected value. Punctuation spacing is normalized without changing
+content. Currency abbreviations such as `$100M` retain the money dimension;
+a scale-only observed unit is completed only when an explicitly monetary
+quantity in its cited report proves that same amount. This does not use the
+expected amount or apply a numeric tolerance.
+
+Numeric results retain `reported_observed_value` and `reported_observed_unit`
+alongside canonical quantities, so saved evidence can be checked again after
+unit conversion. Score protocol revision 10 invalidates earlier score caches.

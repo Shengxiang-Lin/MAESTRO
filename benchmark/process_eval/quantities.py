@@ -82,6 +82,9 @@ def quantity(value, unit=''):
             scale = Decimal(factor)
             suffix = suffix[len(label):].strip()
             break
+    if currency and suffix in ('k', 'm', 'b', 't'):
+        scale *= Decimal({'k':'1000','m':'1000000','b':'1000000000','t':'1000000000000'}[suffix])
+        suffix = ''
     if currency:
         if not suffix:
             suffix = currency
@@ -156,3 +159,35 @@ def normalize_goal_value(expected, kind, unit):
     if kind in {'count', 'year'} and value != value.to_integral_value():
         raise ValueError('Noninteger year/count')
     return (decimal_text(value), kind, canonical)
+
+
+def infer_currency_observation(value, unit, reference_unit, quotes):
+    """Complete a scale-only monetary unit only when actual quoted money proves it."""
+    currency = unit_info(reference_unit)[0]
+    markers = {'USD':r'\$|\busd\b|\bdollars?\b','INR':r'₹|\binr\b|\brupees?\b'}
+    if currency not in markers:
+        return value, unit
+    scales = {**SCALES, 'k':'1000','m':'1000000','b':'1000000000','t':'1000000000000'}
+    match = re.fullmatch('('+NUMBER+r')\s*([a-z]+)?', norm(value))
+    label = norm(unit)
+    if not match or label not in {'', *scales}:
+        return value, unit
+    embedded = match[2] or ''
+    if embedded and embedded not in scales:
+        return value, unit
+    if embedded and label and scales[embedded] != scales[label]:
+        return value, unit
+    scale = embedded or label
+    if scale not in scales:
+        return value, unit
+    candidate = Decimal(match[1].replace(',','')) * Decimal(scales[scale])
+    for quote in quotes:
+        text = re.sub(r'\busd\s+(?=[0-9])', '$', norm(quote))
+        text = re.sub(r'\binr\s+(?=[0-9])', '₹', text)
+        for mention in MENTION.finditer(text):
+            try:
+                if quantity(mention[0]) == (candidate, currency):
+                    return decimal_text(candidate), currency
+            except ValueError:
+                pass
+    return value, unit

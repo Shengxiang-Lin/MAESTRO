@@ -1,7 +1,7 @@
 """Validate public trajectory quotations before computing process scores."""
 from __future__ import annotations
 import re
-from .quantities import quantity, contains_quantity, decimal_text, GROUPS
+from .quantities import quantity, contains_quantity, decimal_text, GROUPS, infer_currency_observation
 from .references import normalized, contains_text_value
 REPORT = re.compile('^reports\\[\\d+\\]\\.(?:finish_result\\.(?:result|summary)|trace_summary)$')
 
@@ -87,6 +87,9 @@ def validate_scores(obj, goals, history):
             if type(row.get(name)) is not int or row[name] not in (0, 1):
                 raise ValueError(f'Invalid binary judgment: {name}')
         value, unit = (row.get('observed_value'), row.get('observed_unit'))
+        if goal['value_type'] in ('number', 'count', 'year') and 'reported_observed_unit' in row:
+            value = row.get('reported_observed_value', value)
+            unit = row['reported_observed_unit']
         if type(value) in (int, float):
             value = str(value)
         if unit is None:
@@ -105,6 +108,9 @@ def validate_scores(obj, goals, history):
         if row['confirmation'] and (not confirmation):
             raise ValueError('Confirmation requires literal Main acceptance citations')
         numeric = goal['value_type'] in ('number', 'count', 'year')
+        reported_value, reported_unit = value, unit
+        if numeric and value is not None:
+            value, unit = infer_currency_observation(value, unit, goal['unit'], [ev['quote'] for ev in support])
         if row['grounding'] and value is not None:
             if numeric:
                 supported = any((contains_quantity(ev['quote'], value, unit) for ev in support))
@@ -134,7 +140,8 @@ def validate_scores(obj, goals, history):
                     expected = (expected[0], 'year')
                 if goal['value_type'] == 'count' and not expected[1] and observed[1] not in {g[0] for g in GROUPS if g[0]}:
                     observed = (observed[0], '')
-                result['reported_observed_value'] = row.get('observed_value')
+                result['reported_observed_value'] = reported_value
+                result['reported_observed_unit'] = reported_unit
                 result['observed_value'] = decimal_text(observed[0])
                 result['observed_unit'] = observed[1]
                 if observed != expected:

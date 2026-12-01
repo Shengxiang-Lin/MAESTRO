@@ -187,7 +187,12 @@ async def construct_reference(llm, payload, dataset, cfg):
         try:
             part = validate_reference(obj, passages, dataset, require_coverage=False)
         except Exception as exc:
-            data = {**payload, 'goal_to_repair': goal, 'validation_error': f'{type(exc).__name__}: {exc}'[:3000]}
+            repair_goal = goal
+            error = f'{type(exc).__name__}: {exc}'[:3000]
+            if isinstance(goal, dict) and goal.get('value_type') in ('text', 'date'):
+                repair_goal = {k:v for k,v in goal.items() if k != 'expected_value'}
+                error = 'The previous compound value was not verbatim. Re-extract short exact source spans. Split independent names, roles, addresses, coordinates or dates into separate factual goals; do not concatenate a paraphrase.'
+            data = {**payload, 'goal_to_repair': repair_goal, 'validation_error': error}
             def validate_part(repaired):
                 if repaired.get('subgoals') == [] and not repaired.get('unverifiable'):
                     raise ValueError('An unsupported goal requires an explicit source omission reason')
@@ -344,7 +349,7 @@ async def evaluate(args, cfg):
     extraction_identity["retry_policy"] = {"revision": 3, "attempts": ref_cfg.get("format_attempts", 3), "previous_chars": ref_cfg.get("retry_previous_chars", 2000)}
     extraction_identity["registry_entry"] = registry.get(ref_cfg["model"])
     extraction_identity["reference_revision"] = cfg.get("reference_revision", "default")
-    protocol = digest({"judge": JUDGE, "config": cfg, "judge_registry": registry.get(cfg["model"]), "dataset": dataset, "reference_revision": REFERENCE_REVISION, "score_revision": 9, "blind_comparison_revision": 1, "grammar_revision": 2, "goal_repair_revision": 1, "reference_repair_revision": 1, "retry_revision": 3})
+    protocol = digest({"judge": JUDGE, "config": cfg, "judge_registry": registry.get(cfg["model"]), "dataset": dataset, "reference_revision": REFERENCE_REVISION, "score_revision": 10, "blind_comparison_revision": 1, "grammar_revision": 2, "goal_repair_revision": 1, "reference_repair_revision": 1, "retry_revision": 3})
     llm = None if args.dry_run or args.references_only else model_factory(cfg)
     ref_llm = None
     semaphore = asyncio.Semaphore(args.workers or cfg["workers"])

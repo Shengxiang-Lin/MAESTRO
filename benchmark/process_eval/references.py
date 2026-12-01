@@ -22,6 +22,7 @@ Return only JSON {"subgoals":[{"objective":"Which photographer is named in the r
 def normalized(value):
     text = unicodedata.normalize("NFKC", str(value)).casefold()
     text = text.translate(str.maketrans({c: "-" for c in "‐‑‒–—−"} | {"‘":"'", "’":"'", "“":'"', "”":'"'}))
+    text = re.sub(r"\s*([,;()])\s*", r"\1", text)
     return " ".join(text.split())
 
 def source_passages(row, dataset):

@@ -362,3 +362,62 @@ class BlindTextComparisonTests(unittest.IsolatedAsyncioTestCase):
         await self.check_pipeline('Alice','Bob',0)
     async def test_semantic_alias_is_compared_only_after_literal_evidence_validation(self):
         await self.check_pipeline('CEO','Chief Executive Officer',1)
+
+class FinalFormatRegressionTests(unittest.TestCase):
+    def test_money_abbreviations_preserve_physical_meters(self):
+        from .quantities import infer_currency_observation as infer
+        self.assertEqual(quantity('$100M'), quantity('100000000','USD'))
+        self.assertEqual(quantity('100m'), quantity('100','m'))
+        self.assertEqual(infer('500','M','USD',['$500 million']),('500000000','USD'))
+        self.assertEqual(infer('250','million','USD',['Midpoint $250M']),('250000000','USD'))
+        self.assertEqual(infer('500','M','USD',['$5 million; population 500 million']),('500','M'))
+        self.assertEqual(infer('500','M','m',['$500 million']),('500','M'))
+        self.assertEqual(infer('500','M','USD',['500 million people']),('500','M'))
+    def test_currency_completion_does_not_change_wrong_amount(self):
+        goals,history,row=GroundingTests.fixture(self)
+        goals[0].update(expected_value='107000000',unit='USD')
+        history[0]['reports'][0]['finish_result']['result']='$500 million'
+        history[1]['reasoning']='I accept the $500 million valuation.'
+        row.update(observed_value='500',observed_unit='M',supporting_evidence=['T1:reports[0].finish_result.result'],confirmation_evidence=['T2:reasoning'])
+        result=validate_scores({'subgoal_results':[row]},goals,history)[0]
+        self.assertEqual(result['observed_value'],'500000000');self.assertEqual(result['score'],0)
+        goals[0]['expected_value']='500000000'
+        self.assertEqual(validate_scores({'subgoal_results':[row]},goals,history)[0]['score'],1)
+    def test_punctuation_spacing_cannot_change_coordinate_values(self):
+        from .references import contains_text_value
+        self.assertTrue(contains_text_value('(39.5, -105.2)','Coordinates: (39.5,-105.2).','text'))
+        self.assertFalse(contains_text_value('(39.5, -105.3)','Coordinates: (39.5,-105.2).','text'))
+
+class AtomicTextRepairTests(unittest.IsolatedAsyncioTestCase):
+    async def test_repair_reextracts_exact_span_without_bad_compound_anchor(self):
+        import json
+        from .__main__ import construct_reference
+        passages=source_passages({'annotated_solution':'Bob is CEO of X.'},'omnigaia')
+        goal={'objective':'Identify the speaker.','expected_value':'Bob, CEO of X','value_type':'text','unit':'','evidence':[{'source_id':'S1'}]}
+        prompts=[]
+        async def fake(prompt,**kwargs):
+            prompts.append(prompt)
+            if len(prompts)>1:
+                data=json.loads(prompt.split('DATA:\n',1)[1])
+                self.assertNotIn('expected_value',data['goal_to_repair'])
+                self.assertNotIn('Bob, CEO of X',prompt)
+            return json.dumps({'subgoals':[goal if len(prompts)==1 else {**goal,'expected_value':'Bob'}],'unverifiable':[]})
+        result=await construct_reference(fake,{'question':'Who is speaking?','sources':passages},'omnigaia',{'format_attempts':2,'max_completion_tokens':1000,'temperature':0})
+        self.assertEqual(len(prompts),2);self.assertEqual(result['subgoals'][0]['expected_value'],'Bob')
+
+class QuantityReplayTests(unittest.TestCase):
+    def test_canonical_conversion_preserves_original_value_and_unit_on_replay(self):
+        for value,unit,expected,expected_unit in [('68','mm','0.068','m'),('70','lb','31751.46590','g'),('636300','ha','6363000000','m2')]:
+            with self.subTest(unit=unit):
+                goals,history,row=GroundingTests.fixture(self)
+                goals[0].update(expected_value=expected,unit=expected_unit)
+                history[0]['reports'][0]['finish_result']['result']=value
+                history[1]['reasoning']='I accept '+value+' '+unit+'.'
+                row.update(observed_value=value,observed_unit=unit,supporting_evidence=['T1:reports[0].finish_result.result'],confirmation_evidence=['T2:reasoning'])
+                first=validate_scores({'subgoal_results':[row]},goals,history)[0]
+                second=validate_scores({'subgoal_results':[first]},goals,history)[0]
+                for key in ('observed_value','observed_unit','reported_observed_value','reported_observed_unit','score','supporting_turns','confirmation_turns'):
+                    self.assertEqual(first[key],second[key])
+                self.assertEqual(second['score'],1)
+                self.assertEqual(second['reported_observed_value'],value)
+                self.assertEqual(second['reported_observed_unit'],unit)
