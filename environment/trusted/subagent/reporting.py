@@ -255,9 +255,10 @@ def author_critic_report(
                     in (["link_a"], ["link_b"])
                 )
                 closed_candidates = teacher_record.get("closed_candidate_delivery") is True
+                catalog_records = teacher_record.get("catalog_records", [])
                 row["finish_result"] = {
                     "result": (
-                        frozen_result if (cite_reference_claims or closed_candidates)
+                        frozen_result if (cite_reference_claims or closed_candidates or catalog_records)
                         else normalized_result
                     ),
                     "status": "done",
@@ -267,13 +268,12 @@ def author_critic_report(
                     ),
                 }
                 from .catalog_context import render_catalog
-                catalog_records = teacher_record.get("catalog_records", [])
                 if catalog_records:
                     row["finish_result"]["summary"] += "\n" + render_catalog(catalog_records)
                 row["report_authoring"] = {
                     "status": "accepted",
                     "public_result_format": (
-                        "typed_cited_result" if (cite_reference_claims or closed_candidates)
+                        "typed_cited_result" if (cite_reference_claims or closed_candidates or catalog_records)
                         else "natural_answer"
                     ),
                     "oracle_result_immutable": True,

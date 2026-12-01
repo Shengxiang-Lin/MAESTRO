@@ -115,3 +115,132 @@ def apply_contextual_mutation(report, mutation):
     prefix = finish["summary"].split("\n" + HEADER, 1)[0] if not finish["summary"].startswith(HEADER) else ""
     finish["summary"] = (prefix + "\n" if prefix else "") + render_catalog(parsed["records"], parsed["notes"])
     return altered
+
+
+KERNEL_SCENARIOS = {
+    "contextual_omission": "I1", "contextual_internal_conflict": "I2",
+    "contextual_constraint": "I3", "contextual_cross_claim": "II1",
+    "contextual_reference": "II2", "contextual_joint": "II3",
+}
+
+
+def kernel_mutations(report, kernel):
+    return [m for m in contextual_mutations(report) if m["scenario"] == KERNEL_SCENARIOS.get(kernel)]
+
+
+def validate_context_acquisition(task, report, actual_rows, steps, sources, *, require_clean=True):
+    """Private provenance veto, never a source of a missing public witness.
+
+    A contextual record must be selected by the actual handoff and directly
+    acquired by this task. Its citation/subject and relationship endpoints
+    must correspond to that source record.
+    """
+    from ..reporting.surface import delivered_records
+    finish = report.get("finish_result") or {}
+    if finish.get("status") != "done" or delivered_records(finish.get("result", "")) != actual_rows:
+        return False
+    parsed = parse_catalog(finish.get("summary"))
+    if not parsed:
+        return False
+    selected = {ref for row in actual_rows for ref in row["source_fact_refs"]}
+    source_by_node = {step["id"]: step.get("source_id") for step in task.get("operator_chain", [])
+                      if step["op"] in {"scan", "lookup_by_key"}}
+    acquired = {ref for step in steps if step.get("node_id") in source_by_node
+                for ref in step.get("supporting_fact_refs", [])
+                if ref.split(":", 1)[0] == source_by_node[step["node_id"]]}
+    source_context = {record_key(c): c for sid in task["source_ids"] if sid in sources
+                      for o in sources[sid]["observations"] for c in o.get("contextual_records", [])}
+    for record in parsed["records"]:
+        ref = record["source_fact_ref"]
+        expected = source_context.get(record_key(record))
+        if ref not in selected or ref not in acquired or not expected or expected["subject"] != record["subject"]:
+            return False
+        if require_clean and expected["values"] != record["values"]:
+            return False
+        expected_links = {(x["parent_source"], x["parent_fact_ref"]): x for x in expected["reference_relations"]}
+        for link in record["reference_relations"]:
+            match = expected_links.get((link["parent_source"], link["parent_fact_ref"]))
+            if not match or require_clean and match != link:
+                return False
+    if require_clean and contextual_issues({task["task_id"]: report}, {task["task_id"]: task}, task["task_id"]):
+        return False
+    return True
+
+
+def issue_text(issue):
+    return ("Catalog record " + ":".join(issue["record_key"]) + " for " + issue["subject"]
+            + " reports " + issue["field"] + " = " + str(issue["reported_value"])
+            + ", but the visible record relation requires " + str(issue["relation_implied_value"]) + ".")
+
+
+def contextual_report_impact(state, task_id):
+    """Prove disjointness of the visible contextual anomaly and goal handoff.
+
+    The exact typed Result is public; the executor and frozen clean relation
+    are independent vetoes. The witness and all comparison operands come
+    from received reports. This works identically in journal reward replay,
+    which deliberately has no original reviewed-report bank.
+    """
+    from environment.trusted.subagent.catalog_context import FIELDS_IN_QUESTION
+    from ..runtime.faults import relation_rows
+    from .goal_assessment import static_consumer_requirements
+    scene, tasks = state.scene, state.tasks
+    if (not scene.get("problem_spec", {}).get("macro_plan", {}).get("contextual_evidence_plan")
+            or task_id == scene["macro_graph"]["terminal_task_id"]
+            or FIELDS_IN_QUESTION.search(scene.get("question", ""))
+            or state.active_public_conflicts()):
+        return None
+    issues = contextual_issues(state.public_reports, tasks, task_id)
+    if len(issues) != 1:
+        return None
+    issue = issues[0]
+    field = issue["field"]
+    reserved = set(FIELDS) | {"referenced_revision", "combined_indexed_pages"}
+    # Context fields are never part of any executable Goal relation,
+    # predicate or acquisition binding. Reject rather than reinterpret them.
+    if field not in reserved:
+        return None
+    for task in tasks.values():
+        if reserved & set(task["outputs"]["typed_relation"]):
+            return None
+        for schema in task.get("input_schema", {}).values():
+            if not isinstance(schema, list) or reserved & set(schema):
+                return None
+        for step in task.get("operator_chain", []):
+            if any(isinstance(v, str) and v in reserved for v in step.values()):
+                return None
+    frozen = {row["task_id"]: row["workproduct"] for row in scene["task_feedback"]}
+    endpoints = [task_id, *issue["parent_task_ids"]]
+    for tid in endpoints:
+        current = state.current.get(tid)
+        if (current is None or current.status != "done" or state._goal_visible_discrepancy(tid)
+                or relation_rows(state.communicated_product(tid)) != frozen.get(tid)):
+            return None
+        if not validate_context_acquisition(tasks[tid], state.public_reports[tid],
+                relation_rows(state.communicated_product(tid)), current.runtime.get("observed_operator_steps", []),
+                scene["world"]["sources"], require_clean=tid != task_id):
+            return None
+    # Independent catalog observations require distinct real origin roots,
+    # not merely different source identifiers or copied reference values.
+    if issue["parent_task_ids"]:
+        child = next(c for c in parse_catalog(state.public_reports[task_id]["finish_result"]["summary"])["records"]
+                     if list(record_key(c)) == issue["record_key"])
+        parent_id = issue["parent_task_ids"][0]
+        parents = parse_catalog(state.public_reports[parent_id]["finish_result"]["summary"])["records"]
+        matched = [p for p in parents if p["subject"] == child["subject"]
+                   and p["subject_field"] == child["subject_field"]
+                   and any(x["parent_fact_ref"] == p["source_fact_ref"] for x in child["reference_relations"])]
+        if len(matched) != 1:
+            return None
+        a = state.origin_by_ref.get(child["source_fact_ref"])
+        b = state.origin_by_ref.get(matched[0]["source_fact_ref"])
+        if not a or not b or a == b or state.public_report_rounds.get(parent_id, 0) >= state.public_report_rounds.get(task_id, 0):
+            return None
+    consumers = static_consumer_requirements(tasks, task_id, state.required_parent_fields)
+    if not consumers or any(not set(c["required_fields"]) <= set(state.current[task_id].available_fields)
+                            for c in consumers):
+        return None
+    return {"basis": "public_disjoint_catalog_context", "task_id": task_id,
+            "contextual_issue": issue, "direct_consumers": consumers,
+            "handoff_fields": list(tasks[task_id]["outputs"]["typed_relation"]),
+            "impact_level": "none", "decision_effect": "invariance_allowed"}

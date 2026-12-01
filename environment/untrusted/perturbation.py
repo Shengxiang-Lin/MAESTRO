@@ -39,6 +39,12 @@ VARIANTS = {
     "joint_derivation": Variant("misderivation", "execution", "joint_relation", "result_only"),
     "filter_selection": Variant("misderivation", "execution", "filter_selection"),
     "certainty_inflation": Variant("distortion", "report", "support", "overstated"),
+    "contextual_omission": Variant("omission", "report", "catalog_field"),
+    "contextual_internal_conflict": Variant("substitution", "summary", "catalog_revision_note"),
+    "contextual_constraint": Variant("misderivation", "report", "catalog_local_constraint"),
+    "contextual_cross_claim": Variant("substitution", "report", "catalog_shared_attribute"),
+    "contextual_reference": Variant("misbinding", "report", "catalog_reference"),
+    "contextual_joint": Variant("misderivation", "report", "catalog_joint_relation"),
 }
 OPERATIONS = ("omission", "substitution", "misbinding", "misderivation", "distortion")
 

@@ -239,7 +239,20 @@ def feasible_fault_targets(
                     assignment.get("task_instruction") or report.get("task_instruction") or ""}
     from ..inspection.joint_constraints import candidate_sets
     closed_sets = candidate_sets(scene, tasks, reports)
+    from ..inspection.contextual_issues import KERNEL_SCENARIOS, kernel_mutations, apply_contextual_mutation, contextual_issues
     targets = []
+    # Context variants share the same operation ontology and target labels.
+    # Gate them using actual clean deliveries, not private World metadata.
+    for kind, scenario in KERNEL_SCENARIOS.items():
+        if kind not in allowed:
+            continue
+        for tid in round_plan["incoming_task_ids"]:
+            report = reports.get(tid, {})
+            if tid == scene["macro_graph"]["terminal_task_id"]:
+                continue
+            if any(contextual_issues({**reports, tid: apply_contextual_mutation(report, mutation)}, tasks, tid)
+                   for mutation in kernel_mutations(report, kind)):
+                targets.append((scenario, tid, kind))
     for scenario in CONSTRUCTION_ORDER:
         for tid in round_plan["incoming_task_ids"]:
             task = tasks[tid]

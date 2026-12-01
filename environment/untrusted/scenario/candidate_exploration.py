@@ -247,7 +247,32 @@ def _enumerate_scenario_first(
     )
     eligible = defaultdict(list)
     hints = {}
+    from ..inspection.contextual_issues import KERNEL_SCENARIOS, kernel_mutations, apply_contextual_mutation, contextual_issues
+    public_reports = {}
+    for action in (base_episode or {}).get("trajectory", []):
+        rnd = action.get("attempt")
+        if (action.get("action") != "delegate_task" or type(rnd) is not int
+                or not 1 <= rnd < round_plan["branch_round"]):
+            continue
+        wave = scene["macro_graph"]["reference_waves"][rnd - 1]
+        returned = (action.get("result") or {}).get("subtask_results") or []
+        if len(wave) == len(returned):
+            public_reports.update(zip(wave, returned))
     for target, tid, kind in targets:
+        if kind in KERNEL_SCENARIOS:
+            report = public_reports.get(tid, {})
+            for variant, mutation in enumerate(kernel_mutations(report, kind)):
+                if max_distractors is not None and variant >= max_distractors:
+                    break
+                changed = apply_contextual_mutation(report, mutation)
+                issues = contextual_issues({**public_reports, tid: changed}, tasks, tid)
+                if len(issues) != 1 or issues[0]["issue_type"] != target:
+                    continue
+                # The actual simulator will re-execute the handoff and
+                # validate acquisition, public witnesses and goal impact.
+                eligible[target].append((tid, kind, variant))
+                hints[(target, tid, kind, variant)] = "noncritical_candidate"
+            continue
         if kind == "candidate_membership_substitution":
             # Explore the finite, source-backed domain before the cap. Use
             # the clean prefix's actual delivered sets to balance both

@@ -589,15 +589,25 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                 if pre_states and pre_states[0].get("goal_impact"):
                     # Only public field names and proved dependency semantics,
                     # never private task IDs or unavailable values.
-                    omissions = [{"missing_fields": item["missing_fields"],
-                                  "required_fields": sorted({f for consumer in item["direct_consumers"]
-                                                             for f in consumer["required_fields"]})}
-                                 for item in pre_states[0]["goal_impact"]]
-                    decision_contract["nonblocking_omissions"] = omissions
-                    author_system += ("\nThe returned record set is complete. Explain why the explicitly "
-                                      "missing fields in nonblocking_omissions are unnecessary for "
-                                      "the remaining evidence requests. Do not assert they were recovered.\n"
-                                      + json.dumps(omissions, ensure_ascii=False))
+                    guidance = []
+                    for item in pre_states[0]["goal_impact"]:
+                        field_names = item.get("missing_fields", [])
+                        if item.get("basis") == "public_disjoint_catalog_context":
+                            finding = item["contextual_issue"]
+                            guidance.append({"observed_issue": {k: finding[k] for k in (
+                                "subject", "field", "reported_value", "relation_implied_value")},
+                                "required_handoff_fields": item["handoff_fields"]})
+                        else:
+                            guidance.append({"affected_fields": field_names or
+                                             [item.get("disputed_field") or item.get("changed_field")
+                                              or (item.get("claim") or {}).get("attribute")],
+                                             "required_fields": sorted({f for consumer in item.get("direct_consumers", [])
+                                                                         for f in consumer["required_fields"]})})
+                    decision_contract["nonblocking_evidence_issues"] = guidance
+                    author_system += ("\nRecognize the observed discrepancy and explain why the remaining "
+                                      "goal-required handoff is sufficient. Continue the required investigation "
+                                      "without unnecessary repair or claiming the anomaly was resolved.\n"
+                                      + json.dumps(guidance, ensure_ascii=False))
                 if any(goal.get("verification_focus") for goal in visible_goals):
                     author_system += (
                         "\nWhen a request identifies a public verification_focus,"

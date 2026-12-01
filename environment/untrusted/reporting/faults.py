@@ -17,6 +17,13 @@ from .surface import render_records
 
 def render_report_fault(base: dict, attempt) -> tuple[dict, dict]:
     kind = attempt.runtime.get("report_fault_kind")
+    from ..inspection.contextual_issues import KERNEL_SCENARIOS, apply_contextual_mutation
+    if kind in KERNEL_SCENARIOS:
+        altered = apply_contextual_mutation(base, attempt.runtime["report_fault_payload"])
+        altered.pop("_report_mode", None)
+        return altered, {"status": "accepted", "mode": "controlled_untrusted_report",
+                         "fault_surface": "report", "kind_private": kind,
+                         "actual_workproduct_immutable": True, "llm_authored": False}
     if kind not in {
         "report_missing", "fabricated_claim", "result_summary_conflict",
         "done_but_incomplete", "certainty_inflation",

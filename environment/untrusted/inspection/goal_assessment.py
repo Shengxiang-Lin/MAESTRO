@@ -446,7 +446,8 @@ def projection_impact(state, task_id, witness=None):
 
 
 def nonblocking_report_impact(state, task_id):
-    return ancillary_conflict_impact(state, task_id) or projection_impact(state, task_id)
+    from .contextual_issues import contextual_report_impact
+    return ancillary_conflict_impact(state, task_id) or projection_impact(state, task_id) or contextual_report_impact(state, task_id)
 
 
 def nonblocking_impacts(state, repairs):
