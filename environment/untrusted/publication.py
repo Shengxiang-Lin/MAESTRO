@@ -556,6 +556,10 @@ def _publish(output: Path, planned: list[dict],
             published_single_turn_patterns
         ),
         "published_action_types": dict(Counter(turn["output"]["action"] for turn in positive_turns)),
+        "published_decision_effects": dict(Counter(
+            "invariance_allowed" if row["state"].get("goal_impact") else "unclassified"
+            for row in decision_reward_states)),
+
         "published_single_turn_parallelism": dict(
             published_single_turn_parallel
         ),
