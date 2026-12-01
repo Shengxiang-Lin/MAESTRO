@@ -77,6 +77,36 @@ class GoalAssessmentTests(unittest.TestCase):
         self.assertEqual(state.public_reports, before)
         self.assertEqual(scheduling["repair"], ["t"])
 
+    def test_missing_calculation_can_use_public_operands_in_continuation(self):
+        state, scheduling = fixture()
+        state.public_reports["t"]["finish_result"] = None
+        state.public_status = lambda tid: (
+            "missing" if tid == "t" else "done" if tid in state.public_reports else "not_returned")
+        before = deepcopy(state.public_reports)
+        self.assertIsNone(terminal_derivation(state, scheduling))
+        proof = terminal_derivation(state, scheduling, allow_missing=True)
+        self.assertIsNotNone(proof)
+        self.assertTrue(proof["missing_terminal_delivery"])
+        self.assertEqual(proof["derived_answer"], "2.75")
+        self.assertIn("did not return a result", completion_template(proof, state.public_reports)["reasoning"])
+        self.assertEqual(state.public_reports, before)
+        for change in ("unknown_operation", "missing_operand", "wrong_gold", "conflict", "other_gap"):
+            state, scheduling = fixture()
+            state.public_reports["t"]["finish_result"] = None
+            state.public_status = lambda tid: (
+                "missing" if tid == "t" else "done" if tid in state.public_reports else "not_returned")
+            if change == "unknown_operation":
+                state.public_reports["t"]["task_instruction"] = "Return a finding."
+            elif change == "missing_operand":
+                state.public_reports.pop("p")
+            elif change == "wrong_gold":
+                state.scene["gold_answer"] = [{"answer": 275.0}]
+            elif change == "conflict":
+                state.active_public_conflicts = lambda: [{"compared_parent_tasks": ["p", "q"]}]
+            else:
+                scheduling["repair"].append("p")
+            self.assertIsNone(terminal_derivation(state, scheduling, allow_missing=True), change)
+
     def test_missing_operand_wrong_goal_and_conflicting_source_fail_closed(self):
         for change in ("missing", "ambiguous", "wrong_gold", "conflict",
                        "other_gap", "already_correct", "unbound_operation",
