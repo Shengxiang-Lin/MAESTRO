@@ -434,6 +434,10 @@ def action_issues(action: dict, assignments: list[dict],
             errors.append(f"task_{i}_model_mismatch")
         if tools != expected["tools"]:
             errors.append(f"task_{i}_tool_scope_mismatch")
+        mirror = expected.get("archive_mirror")
+        if mirror and isinstance(instruction, str):
+            if (mirror["endpoint"] in instruction) != mirror["selected"]:
+                errors.append(f"task_{i}_acquisition_endpoint_mismatch")
         if isinstance(instruction, str) and expected["source_ids"]:
             if not all(sid in instruction + " " + str(context)
                        for sid in expected["source_ids"]):
