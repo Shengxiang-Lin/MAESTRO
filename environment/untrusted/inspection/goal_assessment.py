@@ -7,7 +7,7 @@ answer. Unsupported relations retain the ordinary recovery policy.
 """
 from __future__ import annotations
 
-from .joint_evidence import joint_expected
+from .joint_evidence import joint_expected, joint_result_rows, public_rows
 
 _LOCAL_RELATIONS = {
     "absolute_difference", "ratio", "percentage", "compare_select",
@@ -59,6 +59,14 @@ def terminal_derivation(state, scheduling: dict) -> dict | None:
             or not set(proof["relation"].split("+")) <= _LOCAL_RELATIONS
             or len(proof["expected"]) != 1
             or set(proof["operands"]) != set(task["depends_on"])):
+        return None
+    # Do not infer an inconsistent output from a generic repair flag.
+    # The wrong terminal answer must itself be observable and parseable.
+    report = state.public_reports[tid]
+    fields = task["outputs"]["typed_relation"]
+    returned = (joint_result_rows(report, fields, proof.get("structured"))
+                or public_rows(report, fields))
+    if not returned or returned == proof["expected"]:
         return None
     # The proof is a public calculation; Gold is only a fail-closed validator.
     if proof["expected"] != state.scene["gold_answer"]:
