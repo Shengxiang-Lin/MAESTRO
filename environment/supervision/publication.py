@@ -99,7 +99,7 @@ def verify_rows(rows, decisions):
             raise ValueError("thinking_invalid_status:" + did)
 
 
-def publish_unified(root, stage_dirs, decisions, manifest):
+def publish_unified(root, stage_dirs, decisions, manifest, *, benign_rows=(), benign_path=None):
     """Aggregate stage records; never generate Thinking in the exporter."""
     stage_dirs = tuple(stage_dirs)
     if len(stage_dirs) != 2 or not all(
@@ -128,6 +128,10 @@ def publish_unified(root, stage_dirs, decisions, manifest):
         verify_rows(stage_rows, [d for d in decisions if d["source"] == source])
         rows.extend(stage_rows)
         source_manifests[source] = digest(directory / MANIFEST)
+    if benign_path is not None:
+        verify_rows(benign_rows, [d for d in decisions if d["source"] == "benign"])
+        rows.extend(benign_rows)
+        source_manifests["benign"] = digest(benign_path)
     verify_rows(rows, decisions)
     root = Path(root)
     _atomic_jsonl(root / VIEW, rows)
@@ -149,7 +153,7 @@ def verify_unified(root, manifest, decisions, *, require_constructor=False):
         # recorded constructor identity, not equality with the current checkout.
         _validate_constructor_sources(meta.get("constructor_source_sha256"))
         sources = meta.get("source_manifests")
-        if (not isinstance(sources, dict) or set(sources) != {"clean", "untrusted"}
+        if (not isinstance(sources, dict) or set(sources) != ({"clean", "untrusted", "benign"} if "benign_augmentation" in manifest.get("source_sha256", {}) else {"clean", "untrusted"})
                 or not all(_valid_digest(value) for value in sources.values())):
             raise ValueError("thinking_stage_source_manifest_invalid")
     rows = read_jsonl(path)
