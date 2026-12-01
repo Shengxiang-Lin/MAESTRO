@@ -215,3 +215,96 @@ def omission_impacts(state, repairs) -> list[dict]:
         return []
     return [proof for tid in sorted(state.public_reports)
             if (proof := field_omission_impact(state, tid)) is not None]
+
+
+def ancillary_conflict_impact(state, task_id):
+    """Prove a narrow I2 exception: a display-only Result/Summary conflict.
+
+    The full typed Result is available and the only discrepancy is an
+    explicitly localized display attribute. Neither claim is declared true.
+    Unknown operators, ambiguous scope, a live downstream field or another
+    visible issue veto the exception. This deliberately does not resolve
+    cross-report disputes or ignore unrecognized fields.
+    """
+    from .claim_comparison import public_report_conflicts
+    from ..reporting.surface import delivered_records
+    from ..reporting.work_evidence import visible_work_discrepancy
+    import re
+
+    task = state.tasks[task_id]
+    report = state.public_reports.get(task_id) or {}
+    finish = report.get("finish_result") or {}
+    current = state.current.get(task_id)
+    if (task_id == state.scene["macro_graph"]["terminal_task_id"]
+            or getattr(current, "status", None) != "done"
+            or finish.get("status") != "done"
+            or state.active_public_conflicts()):
+        return None
+    conflicts = public_report_conflicts(report)
+    # Permit explicitly display-only attributes, not identities, dates,
+    # measurements, filter predicates or arbitrary numeric values.
+    if (len(conflicts) != 1 or conflicts[0]["kind"] != "result_summary_disagreement"
+            or conflicts[0]["field"] not in {"project_name", "description"}):
+        return None
+    conflict = conflicts[0]
+    field = conflict["field"]
+    fields = set(task["outputs"]["typed_relation"])
+    rows = delivered_records(finish.get("result") or "")
+    if (field not in fields or not rows
+            or any(set(r["values"]) != fields or any(v is None for v in r["values"].values())
+                   for r in rows)):
+        return None
+    # The question must not request or use the disputed display value.
+    question = str(state.scene.get("question") or "")
+    if not question:
+        return None
+    if any(re.search(r"(?<!\w)" + re.escape(x) + r"(?!\w)", question, re.I)
+           for x in (field.replace("_", " "), field, conflict["result_value"],
+                     conflict["summary_value"]) if x):
+        return None
+    if re.search(r"\b(name|title|description|corroborat\w*|independent|verify|verification)\b",
+                 question, re.I):
+        return None
+    # The field must not serve as a predicate/key within the originating
+    # macro. Retain the ordinary planner for any unsupported calculation.
+    if any(step.get("op") not in _FIELD_SAFE_OPS | {"scan", "attach_evidence"}
+           or step.get("rename_fields")
+           or field in {step.get(k) for k in ("field", "left_field", "right_field",
+                                             "input_key_field", "key_field")}
+           for step in task.get("operator_chain", [])):
+        return None
+    if (state._visible_done_field_gap(task_id) or state._visible_scope_issue(task_id)
+            or state._visible_filter_issue(task_id) or state._visible_lookup_issue(task_id)
+            or state._visible_passthrough_issue(task_id) or state._joint_witness(task_id)
+            or state._visible_arithmetic_issue(task_id)
+            or visible_work_discrepancy(" ".join(str(x or "") for x in
+                (finish.get("summary"), report.get("trace_summary"))))):
+        return None
+    consumers = []
+    for child_id, child in state.tasks.items():
+        if task_id not in child["depends_on"]:
+            continue
+        idx = child["depends_on"].index(task_id)
+        schema = child.get("input_schema", {}).get("input_" + str(idx))
+        chain = child.get("operator_chain", [])
+        if not isinstance(schema, list) or not set(schema) <= fields or not chain:
+            return None
+        needed = (state.required_parent_fields(child, task_id)
+                  if all(step["op"] in _FIELD_SAFE_OPS and not step.get("rename_fields")
+                         for step in chain) else set(schema))
+        if field in needed or not needed <= fields:
+            return None
+        consumers.append({"task_id": child_id, "required_fields": sorted(needed)})
+    if not consumers:
+        return None
+    return {"task_id": task_id, "basis": "public_unused_display_claim_conflict",
+            "disputed_field": field, "direct_consumers": consumers,
+            "impact_level": "none", "decision_effect": "invariance_allowed"}
+
+
+def nonblocking_impacts(state, repairs):
+    if repairs or not hasattr(state, "public_reports"):
+        return []
+    return omission_impacts(state, repairs) + [
+        proof for tid in sorted(state.public_reports)
+        if (proof := ancillary_conflict_impact(state, tid)) is not None]
