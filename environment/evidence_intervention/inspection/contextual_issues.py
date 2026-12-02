@@ -565,9 +565,12 @@ def public_filter_clause(instruction, step):
     if (op not in {"filter_eq", "filter_gte"} or not isinstance(field, str)
             or type(limit) not in {str, int, float}):
         return None
-    text = str(instruction or "").casefold().replace("_", " ")
-    name = re.escape(field.casefold().replace("_", " "))
-    literal = re.escape(str(limit).casefold().replace("_", " "))
+    # Keep identifier boundaries intact. Normalizing the entire text
+    # turned another_event_year into "another event year", admitting
+    # an unrelated identifier as the requested field.
+    text = str(instruction or "").casefold()
+    name = re.escape(field.casefold()).replace("_", "[_ ]").replace(r"\ ", "[_ ]")
+    literal = re.escape(str(limit).casefold()).replace("_", "[_ ]").replace(r"\ ", "[_ ]")
     if isinstance(limit, str):
         literal = r'(?:"' + literal + r'"|\'' + literal + r"\'|" + literal + r")"
     # A copula is grammatical, not a different comparison operator.
