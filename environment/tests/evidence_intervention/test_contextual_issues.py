@@ -618,6 +618,35 @@ class NativePriorConstraintSupportTests(unittest.TestCase):
             )
             clean = deepcopy(original[tid])
             clean["finish_result"]["summary"] = compact_event_clause(records[tid]["compact_event_claim"])
+            # The audit counts the same native-only pair once, separates
+            # selected from delivered, and never counts the disputed value
+            # as the clean canonical opportunity.
+            from environment.maintenance.audit_evidence_opportunities import (
+                _native_selected_pair, _native_pair_visible, audit_opportunities,
+            )
+            from tempfile import TemporaryDirectory
+            from pathlib import Path
+            import json
+            selected = _native_selected_pair(contract, records[pid], records[tid])
+            self.assertIsNotNone(selected)
+            self.assertTrue(_native_pair_visible(contract, selected, original[pid], clean))
+            self.assertFalse(_native_pair_visible(contract, selected, original[pid], original[tid]))
+            self.assertFalse(_native_pair_visible(contract, selected, {}, clean))
+            self.assertIsNone(_native_selected_pair(contract, {**records[pid], "catalog_records": [{}]}, records[tid]))
+            with TemporaryDirectory() as tmp:
+                scene_path, report_path = Path(tmp) / "scenes.jsonl", Path(tmp) / "reports.jsonl"
+                scene_path.write_text(json.dumps(scene) + "\n", encoding="utf-8")
+                reviewed = [{**records[key], "scene_task_id": scene["task_id"],
+                             "finish_result": deepcopy(rep["finish_result"]),
+                             "report_authoring": {"status": "accepted"}}
+                            for key, rep in ((pid, original[pid]), (tid, clean))]
+                report_path.write_text("".join(json.dumps(rep) + "\n" for rep in reviewed), encoding="utf-8")
+                selected_only = audit_opportunities(scene_path)["goal_support"]
+                self.assertEqual(selected_only["by_surface"]["native_compact"]["selected_record_pairs"], 1)
+                self.assertEqual(selected_only["cited_visible_pairs"], 0)
+                published = audit_opportunities(scene_path, report_path)["goal_support"]
+                self.assertEqual(published["by_surface"]["native_compact"]["cited_visible_pairs"], 1)
+                self.assertEqual(published["cited_visible_pairs"], 1)
             omitted = apply_contextual_mutation(clean, kernel_mutations(clean, "contextual_omission")[0])
             # An omission after an already observed disagreement is not
             # resolution: a previously disputed value may not be hidden.
