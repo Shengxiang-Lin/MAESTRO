@@ -390,11 +390,12 @@ def _bind_sources(plan, grounding, *, seed: int, ordinal: int):
                schema, key="project_id" if keyed_event else None)
     if mode == "event":
         reference_schema = {"event_id": "str", "entity_0": "str"}
-        # One contextual assertion, already meaningful to the goal. It is
-        # accessible only after the event ID is obtained, never a new lookup.
+        # Both are native attributes of the event-specific record. One
+        # may define the requested qualification; the other may be redundant
+        # or irrelevant to this particular goal. No extra query is added.
         if plan.get("claim_policy") == COMPACT_CLAIMS:
-            field = plan["condition"]["field"]
-            reference_schema[field] = schema[field]
+            reference_schema.update({field: schema[field]
+                                     for field in ("event_status", "event_year")})
         source("event_ref", "text",
                "Event-specific subject reference",
                "Follow the selected event's independently indexed entity",
@@ -734,9 +735,16 @@ def validate_spec(spec: dict) -> list[str]:
             return ["task_plan_unknown_claim_policy"]
         if claim_policy == COMPACT_CLAIMS and plan["mode"] == "event":
             field = plan["condition"]["field"]
-            expected = {"event_id": "str", "entity_0": "str",
+            required = {"event_id": "str", "entity_0": "str",
                         field: "str" if field == "event_status" else "int"}
-            if plan["source_schemas"].get("event_ref") != expected:
+            allowed = {"event_id": "str", "entity_0": "str",
+                       "event_status": "str", "event_year": "int"}
+            actual = plan["source_schemas"].get("event_ref", {})
+            # Frozen earlier records may expose only the selected qualifier.
+            # Materialization follows the declared fields in either case.
+            if (not isinstance(actual, dict)
+                    or any(actual.get(k) != v for k, v in required.items())
+                    or any(allowed.get(k) != v for k, v in actual.items())):
                 return ["task_plan_event_claim_schema_mismatch"]
         question_policy = plan.get("question_surface_policy")
         if question_policy == MACRO_GOAL_QUESTION:

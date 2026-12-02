@@ -84,13 +84,16 @@ def observation_claims(sid, observation, plan):
         triples = [(v["project_id"], "entity_0", v["entity_0"])]
     elif sid in {"link_a", "link_b"}:
         triples = [(v["route_key"], "entity_0", v["entity_0"])]
-    elif sid == "event_ledger":
-        triples = [(v["project_id"], "has_event", v["event_id"]),
-                   (v["event_id"], condition, v[condition])]
-    elif sid == "event_ref":
-        triples = [(v["event_id"], "entity_0", v["entity_0"])]
-        if condition in v:
-            triples.append((v["event_id"], condition, v[condition]))
+    elif sid in {"event_ledger", "event_ref"}:
+        triples = ([(v["project_id"], "has_event", v["event_id"])]
+                   if sid == "event_ledger" else [(v["event_id"], "entity_0", v["entity_0"])])
+        # Count only native claims actually available at both source scopes.
+        # Old frozen banks keep their original single-qualifier projection.
+        fields = [condition] if condition in v else []
+        reference_schema = plan.get("source_schemas", {}).get("event_ref", {})
+        fields.extend(field for field in ("event_status", "event_year")
+                      if field != condition and field in reference_schema and field in v)
+        triples.extend((v["event_id"], field, v[field]) for field in fields)
     elif sid.startswith("relation_") or sid == "real_fork":
         fact = observation["knowledge_fact"]
         triples = [(fact["subject"], fact["predicate"], fact["object"])]

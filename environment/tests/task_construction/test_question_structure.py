@@ -96,8 +96,11 @@ class StructuralStage1Tests(unittest.TestCase):
         field = plan["condition"]["field"]
         audit = scene["difficulty_audit"]["realized_evidence_relations"]
         self.assertTrue(audit["passed"])
-        self.assertEqual(audit["cross_wave_overlap_pairs"], 1)
-        self.assertEqual(audit["independent_shared_claims"], 1)
+        self.assertEqual(audit["cross_wave_overlap_pairs"], 2)
+        self.assertEqual(audit["independent_shared_claims"], 2)
+        self.assertTrue({"event_year", "event_status"} <= {
+            pair["claim_attribute"] for pair in audit["claim_overlap_pairs"]})
+        self.assertTrue({"event_year", "event_status"} <= set(plan["source_schemas"]["event_ref"]))
         pair = next(p for p in audit["claim_overlap_pairs"]
                     if p["claim_attribute"] == field)
         self.assertEqual(len(pair["witness_claim_ids"]), 1)
@@ -116,7 +119,15 @@ class StructuralStage1Tests(unittest.TestCase):
         obs = next(o for o in changed["world"]["sources"]["event_ref"]["observations"]
                    if refs.intersection(o["fact_refs"]))
         atoms = observation_claims("event_ref", obs, plan)
-        self.assertEqual(len(atoms), 2)
+        self.assertEqual(len(atoms), 3)
+        self.assertTrue({"event_year", "event_status", "entity_0"} ==
+                        {atom["attribute"] for atom in atoms})
+        # Both claims originate in the selected source record, but only
+        # the explicitly requested predicate is a goal obligation.
+        from environment.task_construction.execution.field_contract import prior_constraint_support
+        other_field = "event_year" if field == "event_status" else "event_status"
+        self.assertIsNotNone(prior_constraint_support(scene, task["task_id"], field))
+        self.assertIsNone(prior_constraint_support(scene, task["task_id"], other_field))
         obs["values"][field] = "wrong" if field == "event_status" else -1
         self.assertFalse(audit_realized_relations(changed)["passed"])
         self.assertEqual(validate_replay(changed)["status"], "invalid")

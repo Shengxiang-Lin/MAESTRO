@@ -196,15 +196,19 @@ is introduced. Discovery sets and aggregate ledgers retain their existing
 set semantics. Only meaningful identity, association, eligibility,
 relationship and count/date assertions are projected.
 
-In event routes, the keyed event-reference record also records exactly
-one eligibility attribute (status OR year) drawn from the canonical
-fictional event. Both clean source records are independently modeled
-within the simulator. The new field is not a Macro output or input to
-Gold derivation: it is accessible only after the existing event handoff.
-The private audit checks cross-wave corroboration using the existing
-semantic claim comparator, never inherited provenance. This is not yet
-proof that Stage 2 publishes the claim or Stage 3 can observe a fault.
-Historical frozen Worlds keep their original replay and audit shape.
+In event routes, the ledger and the keyed event-reference record both
+carry the native status and year of the canonical fictional event.
+Both sources are actually required for their distinct event-selection and
+subject-resolution obligations. The chosen predicate alone determines
+eligibility; the other native attribute is not automatically goal-critical.
+The reference record is acquired only after the existing event handoff.
+Both attributes are checked by the same direct-origin claim comparator,
+and available in the existing typed record publication and perturbation
+mechanism. The compact eligibility assertion still projects only the
+requested predicate. This adds no Macro, tool, or second evidence store.
+Historical frozen Worlds with one attribute replay their declared schema.
+Actual received support and nonblocking intervention capacity still require
+a fresh reviewed Canonical pilot.
 
 Per-Scene audit fields remain in the frozen Scene records and strict aggregate
 quality report. The duplicate diagnostic projection is disabled by default;
