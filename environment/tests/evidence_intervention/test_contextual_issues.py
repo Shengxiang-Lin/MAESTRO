@@ -12,14 +12,13 @@ from environment.evidence_intervention.inspection.contextual_issues import (
 
 class ContextualWitnessTests(unittest.TestCase):
     def fixture(self):
+        from environment import typed_evidence as typed
+        profile = "attendance"
         p = {"subject_field": "project_id", "subject": "P1", "source_fact_ref": "entity_index:F1",
-             "values": {"catalog_section": "General catalog", "catalog_revision": 3,
-                        "document_pages": 20, "indexed_pages": 12}, "reference_relations": []}
+             "profile": profile, "values": typed.materialize_values(profile, 7, 22, {}), "reference_relations": []}
         c = {"subject_field": "project_id", "subject": "P1", "source_fact_ref": "project_ref:F1",
-             "values": {"catalog_section": "General catalog", "catalog_revision": 6,
-                        "document_pages": 15, "indexed_pages": 8},
-             "reference_relations": [{"parent_source": "entity_index", "parent_fact_ref": "entity_index:F1",
-                                     "referenced_revision": 3, "combined_indexed_pages": 20}]}
+             "profile": profile, "values": typed.materialize_values(profile, 7, 49, {}), "reference_relations": []}
+        c["reference_relations"] = [typed.reference_record(p, c)]
         def report(tid, row):
             return {"macro_task_id": tid, "finish_result": {"status": "done", "result": "unchanged goal result",
                         "summary": "Returned the requested identifier.\n" + render_catalog([row])},
@@ -44,6 +43,16 @@ class ContextualWitnessTests(unittest.TestCase):
                 self.assertEqual(issues[0]["parent_task_ids"], ["p"])
         self.assertEqual(reports, before)
 
+    def test_retired_catalog_surface_is_not_admitted(self):
+        from environment.trajectory_synthesis.subagent.catalog_context import HEADER, PREFIX
+        report = {"finish_result": {"status": "done", "result": "unchanged",
+                  "summary": HEADER + "\n" + PREFIX + '{"values":{"indexed_pages":1}}'},
+                  "macro_task_id": "c"}
+        self.assertIsNone(parse_catalog(report["finish_result"]["summary"]))
+        self.assertEqual(contextual_mutations(report), [])
+        with self.assertRaisesRegex(ValueError, "catalog_context_drift"):
+            validate_catalog_publication(report, [])
+
     def test_publication_detects_missing_or_forged_context(self):
         reports, _ = self.fixture()
         c = reports["c"]
@@ -64,17 +73,11 @@ class ContextualWitnessTests(unittest.TestCase):
         self.assertEqual(contextual_issues(reports, tasks, "c"), [])
 
 
-    def test_generated_scene_contextual_fault_replays_through_shared_decision(self):
-        self._check_generated_scene_contextual_faults(typed_profile=False)
-
     def test_generated_typed_scene_contextual_fault_replays_through_shared_decision(self):
-        self._check_generated_scene_contextual_faults(typed_profile=True)
-
-    def _check_generated_scene_contextual_faults(self, *, typed_profile):
         from environment.tests.task_fixtures import current_scene
         from environment.schema import digest
         from environment.task_construction.planning.task_plan import SALT
-        from environment.task_construction.planning.contextual_evidence import contextual_evidence_plan, typed_contextual_evidence_plan
+        from environment.task_construction.planning.contextual_evidence import typed_contextual_evidence_plan
         from environment.task_construction.auditing.quality import compile_and_validate
         from environment.trajectory_synthesis.subagent.realize import realize_scene
         from environment.trajectory_synthesis.subagent.report_rendering import code_owned_result
@@ -90,8 +93,7 @@ class ContextualWitnessTests(unittest.TestCase):
         old = current_scene(0)
         spec = deepcopy(old["problem_spec"])
         spec["macro_plan"]["contextual_evidence_plan"] = (
-            typed_contextual_evidence_plan(spec["macro_plan"], spec["seed"], spec["ordinal"])
-            if typed_profile else contextual_evidence_plan(spec["macro_plan"]))
+            typed_contextual_evidence_plan(spec["macro_plan"], spec["seed"], spec["ordinal"]))
         spec["knowledge_contract_hash"] = digest(spec["macro_plan"], spec["knowledge_witness"],
                                                  spec["seed"], spec["ordinal"], SALT)
         scene = compile_and_validate(spec, old["question"])
@@ -123,7 +125,7 @@ class ContextualWitnessTests(unittest.TestCase):
                 # For inter-report variants choose a record with an actual parent reference.
                 index = next(i for i, m in enumerate(variants)
                              if (not scenario.startswith("II") or report["catalog_records"][m["record_index"]]["reference_relations"])
-                             and (not typed_profile or m["path"][-1] not in {"event_year","event_status","project_name","event_name"}))
+                             and m["path"][-1] not in {"event_year","event_status","project_name","event_name"})
                 episode, _, audit = build_faulted_decision(scene, reports, clean,
                     branch_round=branch_round, faults=[Fault(tid, "report", atom_kind=kind, variant_index=index)])
                 self.assertEqual(audit["outcome"], "single_turn_planned", audit.get("stopped_reason"))
@@ -616,6 +618,35 @@ class NativePriorConstraintSupportTests(unittest.TestCase):
             )
             clean = deepcopy(original[tid])
             clean["finish_result"]["summary"] = compact_event_clause(records[tid]["compact_event_claim"])
+            # The audit counts the same native-only pair once, separates
+            # selected from delivered, and never counts the disputed value
+            # as the clean canonical opportunity.
+            from environment.maintenance.audit_evidence_opportunities import (
+                _native_selected_pair, _native_pair_visible, audit_opportunities,
+            )
+            from tempfile import TemporaryDirectory
+            from pathlib import Path
+            import json
+            selected = _native_selected_pair(contract, records[pid], records[tid])
+            self.assertIsNotNone(selected)
+            self.assertTrue(_native_pair_visible(contract, selected, original[pid], clean))
+            self.assertFalse(_native_pair_visible(contract, selected, original[pid], original[tid]))
+            self.assertFalse(_native_pair_visible(contract, selected, {}, clean))
+            self.assertIsNone(_native_selected_pair(contract, {**records[pid], "catalog_records": [{}]}, records[tid]))
+            with TemporaryDirectory() as tmp:
+                scene_path, report_path = Path(tmp) / "scenes.jsonl", Path(tmp) / "reports.jsonl"
+                scene_path.write_text(json.dumps(scene) + "\n", encoding="utf-8")
+                reviewed = [{**records[key], "scene_task_id": scene["task_id"],
+                             "finish_result": deepcopy(rep["finish_result"]),
+                             "report_authoring": {"status": "accepted"}}
+                            for key, rep in ((pid, original[pid]), (tid, clean))]
+                report_path.write_text("".join(json.dumps(rep) + "\n" for rep in reviewed), encoding="utf-8")
+                selected_only = audit_opportunities(scene_path)["goal_support"]
+                self.assertEqual(selected_only["by_surface"]["native_compact"]["selected_record_pairs"], 1)
+                self.assertEqual(selected_only["cited_visible_pairs"], 0)
+                published = audit_opportunities(scene_path, report_path)["goal_support"]
+                self.assertEqual(published["by_surface"]["native_compact"]["cited_visible_pairs"], 1)
+                self.assertEqual(published["cited_visible_pairs"], 1)
             omitted = apply_contextual_mutation(clean, kernel_mutations(clean, "contextual_omission")[0])
             # An omission after an already observed disagreement is not
             # resolution: a previously disputed value may not be hidden.

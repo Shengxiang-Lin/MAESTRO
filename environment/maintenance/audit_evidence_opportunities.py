@@ -11,6 +11,54 @@ from environment.evidence_intervention.inspection.goal_assessment import static_
 from environment.evidence_intervention.state_machine import ExecutionState
 
 
+def _native_selected_pair(contract, parent, child):
+    """One selected compact-only pair, using the same subject/handoff scope.
+
+    A proposed pair is not a visible report or a nonblocking proof.
+    Avoid double-counting typed records that repeat the compact claim.
+    """
+    if parent.get("catalog_records") or child.get("catalog_records"):
+        return None
+    field = contract["condition"]["field"]
+    selected = []
+    for record, source in zip((parent, child), (contract["parent_source"], contract["source"])):
+        claim = record.get("compact_event_claim") or {}
+        rows = record.get("answer_with_provenance") or []
+        refs = claim.get("fact_refs") or []
+        if (len(rows) != 1 or len(refs) != 1 or not refs[0].startswith(source + ":")
+                or refs[0] not in rows[0]["source_fact_refs"]
+                or claim.get("attribute") != field or claim.get("value") is None):
+            return None
+        selected.append(claim)
+    p, c = selected
+    if (p["subject"] != c["subject"] or p["value"] != c["value"]
+            or parent["answer_with_provenance"][0]["values"].get(contract["subject_field"]) != p["subject"]
+            or not child["answer_with_provenance"][0]["values"].get("entity_0")
+            or p["fact_refs"][0] not in child["answer_with_provenance"][0]["source_fact_refs"]):
+        return None
+    return selected
+
+
+def _native_pair_visible(contract, selected, parent, child):
+    """Rebind both proposed assertions to reviewed, actually cited Results."""
+    from environment.evidence_intervention.inspection.goal_support import _compact_prior_claims
+    from environment.evidence_intervention.reporting.surface import delivered_records
+    rows = []
+    for report in (parent, child):
+        finish = (report or {}).get("finish_result") or {}
+        records = delivered_records(finish.get("result"))
+        if finish.get("status") != "done" or not records or len(records) != 1:
+            return False
+        rows.append(records[0])
+    if (rows[0]["values"].get(contract["subject_field"]) != selected[0]["subject"]
+            or not rows[1]["values"].get("entity_0")):
+        return False
+    actual = _compact_prior_claims(contract, parent, child, rows, selected[0]["subject"])
+    return bool(actual and all(all(witness.get(k) == claim[k] for k in
+                    ("subject", "attribute", "value", "fact_refs"))
+                    for witness, claim in zip(actual, selected)))
+
+
 def audit_opportunities(scenes_path, reports_path=None, episodes_path=None):
     scenes = read_jsonl(Path(scenes_path))
     if not scenes or len({s["task_id"] for s in scenes}) != len(scenes):
@@ -29,6 +77,7 @@ def audit_opportunities(scenes_path, reports_path=None, episodes_path=None):
     relational = Counter()
     contract_counts = Counter()
     support_counts = Counter()
+    support_by_surface = defaultdict(Counter)
     from environment.task_construction.execution.alternative_access import (
         descriptor, alternative_route, alternative_source_id, INDEPENDENT,
     )
@@ -88,6 +137,24 @@ def audit_opportunities(scenes_path, reports_path=None, episodes_path=None):
             support_counts["structural_contracts"]+=1
             pid=contract["parent_task_id"]
             field=condition["field"]
+            parent_record, child_record = record_by_task[pid], record_by_task[tid]
+            native = _native_selected_pair(contract, parent_record, child_record)
+            if native:
+                surface = support_by_surface["native_compact"]
+                surface["selected_record_pairs"] += 1
+                support_counts["selected_record_pairs"] += 1
+                refs = {c["fact_refs"][0] for c in native}
+                roots = {obs.get("evidence_origin_id") for source in scene["world"]["sources"].values()
+                         for obs in source["observations"] if set(obs["fact_refs"]) & refs}
+                if len(roots) == 2 and None not in roots:
+                    surface["distinct_origin_selected_pairs"] += 1
+                    support_counts["distinct_origin_selected_pairs"] += 1
+                    if _native_pair_visible(contract, native, reports.get((sid,pid), {}),
+                                            reports.get((sid,tid), {})):
+                        surface["cited_visible_pairs"] += 1
+                        support_counts["cited_visible_pairs"] += 1
+                        current["cited_goal_support_pairs"] += 1
+                continue
             def pairs_for(a,b):
                 return [(p,c) for p in a for c in b
                         if p["subject_field"]==c["subject_field"]=="event_id"
@@ -98,6 +165,8 @@ def audit_opportunities(scenes_path, reports_path=None, episodes_path=None):
                                 for link in c["reference_relations"])]
             pairs=pairs_for(record_by_task[pid].get("catalog_records",[]),
                             record_by_task[tid].get("catalog_records",[]))
+            surface = support_by_surface["typed_context"]
+            surface["selected_record_pairs"]+=len(pairs)
             support_counts["selected_record_pairs"]+=len(pairs)
             for p,c in pairs:
                 roots={obs.get("evidence_origin_id") for source in scene["world"]["sources"].values()
@@ -106,6 +175,7 @@ def audit_opportunities(scenes_path, reports_path=None, episodes_path=None):
                 if len(roots)!=2 or None in roots:
                     continue
                 support_counts["distinct_origin_selected_pairs"]+=1
+                surface["distinct_origin_selected_pairs"]+=1
                 def public_record(tid,record):
                     old=reports.get((sid,tid)) or {}
                     finish=old.get("finish_result") or {}
@@ -115,6 +185,7 @@ def audit_opportunities(scenes_path, reports_path=None, episodes_path=None):
                             and bool(rows and any(record["source_fact_ref"] in row.get("source_fact_refs",[]) for row in rows)))
                 if public_record(pid,p) and public_record(tid,c):
                     support_counts["cited_visible_pairs"]+=1
+                    surface["cited_visible_pairs"]+=1
                     current["cited_goal_support_pairs"]+=1
         for record in teacher["macro_tasks"]:
             tid = record["macro_task_id"]
@@ -162,8 +233,6 @@ def audit_opportunities(scenes_path, reports_path=None, episodes_path=None):
             from environment.task_construction.execution.field_contract import contextual_field_role
             contextual_roles = []
             for catalog_record in record.get("catalog_records", []):
-                if "profile" not in catalog_record:
-                    continue
                 field_roles = {f: contextual_field_role(scene, tasks, tid, catalog_record, {f},
                                      contracts=scoped_contracts) for f in sorted(catalog_record["values"])}
                 for role in field_roles.values():
@@ -193,7 +262,10 @@ def audit_opportunities(scenes_path, reports_path=None, episodes_path=None):
             "counts": dict(counts), "field_contract_counts": dict(contract_counts),
             "goal_support": {**{k:support_counts[k] for k in ("structural_contracts","selected_record_pairs",
                        "distinct_origin_selected_pairs","cited_visible_pairs")},
-                       "limits":"Prior event eligibility support for a later redundant native assertion; not independent replacement of the original acquisition or an accepted intervention."},
+                       "by_surface": {name: {k: support_by_surface[name][k] for k in (
+                           "selected_record_pairs", "distinct_origin_selected_pairs", "cited_visible_pairs")}
+                           for name in ("native_compact", "typed_context")},
+                       "limits":"Selected and cited prior eligibility opportunities, not accepted interventions or evidence of general multi-Macro substitution. Compact-only and typed surfaces are counted once."},
             "alternative_acquisition": {
                 **{k: route_counts[k] for k in (
                     "scenes_with_routes", "independent_scenes",
