@@ -62,3 +62,16 @@ class PublicGoalTests(unittest.TestCase):
                           {"entity_final":"City of Westmere","metric_a":65,"metric_b":135}])
         r["finish_result"]["result"]="Three records were extracted: City of Alderwick (87, 55), City of Westmere (65, 135)."
         self.assertIsNone(parse_goal_rows(r,["entity_final","metric_a","metric_b"]))
+
+    def test_full_input_set_is_not_replaced_by_a_hidden_row(self):
+        scene,reports=fixture()
+        scene["task_feedback"][1]["workproduct"].append({"values":{"entity_final":"Another Province","metric_b":90}})
+        # The missing row is not needed for the numeric result, but this
+        # strict first production policy does not assume list completeness.
+        self.assertEqual(replay_public_goal(scene,reports)["status"],"public_parent_validation_failed")
+
+    def test_complexity_policy_is_separate_from_replay(self):
+        scene,reports=fixture()
+        terminal=scene["macro_graph"]["tasks"][-1]
+        terminal["source_ids"]=["external"]
+        self.assertEqual(replay_public_goal(scene,reports)["status"],"requires_source")

@@ -283,9 +283,15 @@ def audit_public_goals(scenes, episodes):
             rows.append({"scene_id":sid,"status":"episode_missing_or_incomplete"})
             continue
         delegates = [s for s in ep["trajectory"] if s.get("action")=="delegate_task"]
-        for wave, step in zip(graph["reference_waves"],delegates):
+        waves = graph["reference_waves"]
+        if (len(delegates) not in {len(waves), len(waves)-1}
+                or len(delegates)+1 != len(ep["trajectory"])
+                or (len(delegates)==len(waves)-1 and waves[-1]!=[graph["terminal_task_id"]])):
+            rows.append({"scene_id":sid,"status":"episode_wave_alignment_failed"})
+            continue
+        for ordinal,(wave, step) in enumerate(zip(waves,delegates),1):
             batch = (step.get("result") or {}).get("subtask_results",[])
-            if len(wave)!=len(batch):
+            if step.get("attempt")!=ordinal or len(wave)!=len(batch):
                 break
             for pid,report in zip(wave,batch):
                 reports[pid] = report

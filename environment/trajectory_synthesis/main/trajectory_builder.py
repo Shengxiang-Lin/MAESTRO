@@ -629,8 +629,21 @@ def build_episode(
             delivered, shortcut=visible_answer_shortcut,
             main_compute=main_compute,
         ),
-        "params": {"answer": _answer_text(scene)},
+        "params": {"answer": (_answer_text({"gold_answer": public_goal_proof["expected"]})
+                              if public_goal_proof is not None else _answer_text(scene))},
     }
+    if public_goal_proof is not None:
+        # Use the actually returned supporting reports, including earlier
+        # operands not in the final wave. The proof is private; no schema
+        # metadata or future report is exposed to the model.
+        excerpts = [delivered[tid]["finish_result"]["result"].strip()
+                    for tid in public_goal_proof["supporting_task_ids"]]
+        completion_template["reasoning"] = (
+            "The received findings establish the requested operands: "
+            + "; ".join(excerpts)
+            + ". The requested comparison or arithmetic can be completed "
+              "using these findings without another retrieval."
+        )
     prior_final = (saved_rounds[completion_round - 1]
                    if completion_round <= len(saved_rounds) else None)
     if prior_final is not None:
