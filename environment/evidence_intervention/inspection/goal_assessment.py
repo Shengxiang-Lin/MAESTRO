@@ -33,9 +33,11 @@ def terminal_derivation(state, scheduling: dict, *, allow_missing=False) -> dict
     tid = state.scene["macro_graph"]["terminal_task_id"]
     task = state.tasks[tid]
     status = state.public_status(tid)
-    # A missing retry may still leave sufficient, already delivered operands.
-    # Opt in only for executed continuations; the original fork policy is unchanged.
-    missing = (allow_missing and status == "missing"
+    current_goal = bool(state.scene.get("problem_spec", {}).get("macro_plan", {}).get("goal_spec"))
+    # Current Goal Plans may finish after a missing delegated calculation
+    # when the same simple public replay independently proves sufficiency.
+    # The existing continuation opt-in remains unchanged for older contracts.
+    missing = ((allow_missing or current_goal) and status == "missing"
                and tid in state.public_reports
                and state.public_reports[tid].get("finish_result") is None)
     if (tid not in scheduling["repair"] or tid not in state.public_reports
@@ -59,21 +61,48 @@ def terminal_derivation(state, scheduling: dict, *, allow_missing=False) -> dict
                     state.tasks[parent]["outputs"]["typed_relation"]))
                 or state.visible_discrepancy(parent)):
             return None
-    proof = joint_expected(task, state.tasks, state.public_reports)
-    if (not proof or proof.get("cardinality")
-            or not set(proof["relation"].split("+")) <= _LOCAL_RELATIONS
-            or len(proof["expected"]) != 1
-            or set(proof["operands"]) != set(task["depends_on"])):
-        return None
-    # Do not infer an inconsistent output from a generic repair flag.
-    # The wrong terminal answer must itself be observable and parseable.
     report = state.public_reports[tid]
     fields = task["outputs"]["typed_relation"]
-    if not missing:
-        returned = (joint_result_rows(report, fields, proof.get("structured"))
-                    or public_rows(report, fields))
-        if not returned or returned == proof["expected"]:
+    if current_goal:
+        from .public_goal import replay_public_goal, public_comparison_witness, compare_verify_contract
+        from .joint_evidence import _relation_spec, joint_witness
+        # Verify the actual public operation/assignment separately from the
+        # frozen admission contract. A generic repair flag is not a witness.
+        public = replay_public_goal(state.scene, state.public_reports)
+        if not public.get("completion_supported"):
             return None
+        if missing:
+            if not public.get("main_local_recommended"):
+                return None
+            relation = _relation_spec(task, report, tasks=state.tasks, reports=state.public_reports)
+            if relation is None and compare_verify_contract(state.scene, task, report):
+                relation = "compare_select"
+            if relation is None:
+                return None
+        else:
+            witness = (joint_witness(task, state.tasks, state.public_reports)
+                       or public_comparison_witness(state.scene, tid, state.public_reports))
+            if (not witness or witness.get("cardinality")
+                    or witness.get("expected") != public["expected"]
+                    or witness.get("returned") == public["expected"]):
+                return None
+            relation = witness["relation"]
+        if not set(relation.split("+")) <= _LOCAL_RELATIONS:
+            return None
+        proof = {"expected":public["expected"], "operands":public["public_operands"],
+                 "relation":relation}
+    else:
+        proof = joint_expected(task, state.tasks, state.public_reports)
+        if (not proof or proof.get("cardinality")
+                or not set(proof["relation"].split("+")) <= _LOCAL_RELATIONS
+                or len(proof["expected"]) != 1
+                or set(proof["operands"]) != set(task["depends_on"])):
+            return None
+        if not missing:
+            returned = (joint_result_rows(report, fields, proof.get("structured"))
+                        or public_rows(report, fields))
+            if not returned or returned == proof["expected"]:
+                return None
     # The proof is a public calculation; Gold is only a fail-closed validator.
     if proof["expected"] != state.scene["gold_answer"]:
         return None
@@ -84,6 +113,7 @@ def terminal_derivation(state, scheduling: dict, *, allow_missing=False) -> dict
     return {
         "status": "satisfied",
         "basis": "public_terminal_rederivation",
+        **({"resolution_engine": "public_goal_replay"} if current_goal else {}),
         **({"missing_terminal_delivery": True} if missing else {}),
         "completion_supported": True,
         "terminal_task_id": tid,

@@ -124,24 +124,96 @@ def _closed_tuples(text, fields):
 
 
 def _observation_rows(text, fields):
-    # Closed enumeration with a single explicitly stated subject. Only
-    # accept a complete list, never a count or a sample of hidden records.
-    head, delim, body = text.partition(":")
-    if not delim:
+    """Parse only complete inline or enumerated observation deliveries.
+
+    The subject is taken from a closed header grammar, not a greedy capture
+    of a whole sentence. Count, list numbering, declared years and row
+    identity must agree; a malformed or incomplete list is not a witness.
+    """
+    head, delimiter, body = text.partition("\n")
+    multiline = bool(delimiter)
+    if multiline:
+        head, body = head.strip().removesuffix("."), body.strip()
+    else:
+        head, delimiter, body = text.partition(":")
+        if not delimiter:
+            return None
+        head, body = head.strip(), body.strip()
+    count_prefix = r"(?P<count>\d+|" + "|".join(_COUNT_WORDS) + r")"
+    prefix = (count_prefix + r"\s+(?:distinct\s+)?observation records\s+"
+              r"(?:were retrieved for|for|from|match the field|link to)\s+")
+    match = re.fullmatch(prefix + r"(?P<tail>.+)", head, re.I)
+    count, declared_years = None, None
+    if match:
+        token = match["count"].casefold()
+        count = int(token) if token.isdigit() else _COUNT_WORDS[token]
+        tail = match["tail"].strip()
+        years = re.fullmatch(r"(.+?)(?:,\s*spanning years|\s+with years)\s+"
+                             r"(\d{4}(?:,\s*(?:and\s+)?\d{4}|\s+and\s+\d{4})*)",
+                             tail, re.I)
+        if years:
+            tail = years[1].strip()
+            declared_years = {int(v) for v in re.findall(r"\d{4}", years[2])}
+        tail = re.sub(r"\s+were retrieved$", "", tail, flags=re.I).strip()
+        if tail.casefold().startswith("the "):
+            tail = tail[4:]
+        if tail.startswith(("'", '"')):
+            if len(tail) < 3 or tail[-1] != tail[0]:
+                return None
+            tail = tail[1:-1]
+        elif tail.endswith(("'", '"')):
+            return None
+        subject = tail
+    else:
+        if multiline:
+            return None
+        subject = head
+    if not re.fullmatch(_NAME, subject) or _UNCERTAIN.search(subject):
         return None
-    match = re.fullmatch(r"(?:\d+|[A-Za-z]+)\s+observation records (?:for|from|match the field)\s+(?:the )?['\"]?(" + _NAME + r")['\"]?(?: were retrieved)?", head)
-    subject = match[1].strip() if match else head.strip()
-    if not re.fullmatch(_NAME, subject):
-        return None
-    pieces = re.split(r",\s*(?:and\s+)?|;\s*", body.strip())
+    if multiline:
+        lines = [line.strip() for line in body.splitlines() if line.strip()]
+        numbered = [re.fullmatch(r"(\d+)\.\s+(.+)", line) for line in lines]
+        bullets = [re.fullmatch(r"[-*]\s+(.+)", line) for line in lines]
+        if lines and all(numbered):
+            if [int(m[1]) for m in numbered] != list(range(1, len(lines)+1)):
+                return None
+            pieces = [m[2] for m in numbered]
+        elif lines and all(bullets):
+            pieces = [m[1] for m in bullets]
+        else:
+            return None
+    else:
+        pieces = re.split(r",\s*(?:and\s+)?|;\s*|\s+and\s+", body)
     rows = []
     for piece in pieces:
-        m = re.fullmatch(r"(OBS-[A-Za-z0-9-]+)\s*\((\d{4})\)", piece)
+        pattern = (r"(OBS-[A-Za-z0-9-]+)\s*(?:\((\d{4})\)|,\s*(\d{4}))"
+                   if multiline else r"(OBS-[A-Za-z0-9-]+)\s*\((\d{4})\)")
+        m = re.fullmatch(pattern, piece.strip())
         if not m:
             return None
-        rows.append(dict(zip(fields,[subject,m[1],int(m[2])])))
-    count = _count_in_header(head)
-    return rows if count is None or count == len(rows) else None
+        rows.append(dict(zip(fields, [subject, m[1], int(m[2] or m[3] if multiline else m[2])])))
+    if (not rows or (count is not None and count != len(rows))
+            or len({r["observation_id"] for r in rows}) != len(rows)
+            or (declared_years is not None
+                and declared_years != {r["observation_year"] for r in rows})):
+        return None
+    return rows
+
+
+def _paired_entity_ids(report, text, fields):
+    """Accept a compact two-ID binding only with an explicit ordered request."""
+    if fields != ["entity_final", "entity_1", "entity_2"]:
+        return None
+    instruction = str(report.get("task_instruction") or "")
+    # A single ordered list of requested fields gives the positional meaning.
+    if not re.search(r"\b(?:return|report|extract)\b[^.!?]*\bentity_final\b"
+                     r"[^.!?]*\bentity_1\b[^.!?]*\bentity_2\b", instruction, re.I):
+        return None
+    m = re.fullmatch(r"(" + _NAME + r")\s*\((ENT-[A-Za-z0-9-]+)\)\s+and\s+"
+                     r"(ENT-[A-Za-z0-9-]+)", text)
+    if not m or m[2] == m[3]:
+        return None
+    return [dict(zip(fields, [m[1].strip(), m[2], m[3]]))]
 
 
 def parse_goal_rows(report, fields):
@@ -158,7 +230,7 @@ def parse_goal_rows(report, fields):
             if _UNCERTAIN.search(text) or "..." in text or "…" in text:
                 return None
             rows = (_observation_rows(text, fields) if fields == ["entity_final","observation_id","observation_year"]
-                    else _closed_tuples(text, fields))
+                    else (_closed_tuples(text, fields) or _paired_entity_ids(report, text, fields)))
         if not rows or any(set(r) != set(fields) for r in rows) or len(_bag(rows)) != len(rows):
             return None
         for row in rows:
@@ -179,7 +251,12 @@ def parse_goal_rows(report, fields):
 
 
 def replay_public_goal(scene, reports):
-    """Return an auditable result; no guessed fallback or executor acquisition."""
+    """Public replay with a private negative-only admission check."""
+    return _replay_public_goal(scene, reports, validate_frozen=True)
+
+
+def _replay_public_goal(scene, reports, *, validate_frozen):
+    """Public calculation; the witness path never reads frozen rows or Gold."""
     def reject(reason, **details):
         return {"status": reason, "completion_supported": False, **details}
     try:
@@ -253,12 +330,13 @@ def replay_public_goal(scene, reports):
         # Private checks occur only AFTER public parsing and execution.
         # Full input-set equality deliberately rejects missing, reordered
         # value bindings, and wrong-but-answer-preserving operands.
-        frozen = {r["task_id"]:[v["values"] for v in r["workproduct"]] for r in scene["task_feedback"]}
-        for pid, actual in operands.items():
-            if _bag(actual) != _bag(frozen[pid]):
-                return reject("public_parent_validation_failed",parent=pid)
-        if _bag(rows) != _bag(scene["gold_answer"]):
-            return reject("independent_answer_validation_failed")
+        if validate_frozen:
+            frozen = {r["task_id"]:[v["values"] for v in r["workproduct"]] for r in scene["task_feedback"]}
+            for pid, actual in operands.items():
+                if _bag(actual) != _bag(frozen[pid]):
+                    return reject("public_parent_validation_failed",parent=pid)
+            if _bag(rows) != _bag(scene["gold_answer"]):
+                return reject("independent_answer_validation_failed")
         simple = bool(kinds) and set(kinds) <= _SIMPLE and not any(s["op"] in {"group_count","filter_gte","filter_eq"} for s in chain)
         return {"status":"satisfied","completion_supported":True,"terminal_task_id":tid,
                 "supporting_task_ids":parents,"public_operands":operands,"expected":rows,
@@ -266,6 +344,105 @@ def replay_public_goal(scene, reports):
                 "main_local_recommended":simple}
     except (ProgramError, KeyError, TypeError, ValueError, IndexError, ZeroDivisionError, OverflowError):
         return reject("invalid_or_unreplayable_goal_contract")
+
+
+
+def compare_verify_contract(scene, task, report):
+    """Recognize a publicly requested, ordered comparison explanation.
+
+    This is deliberately limited to the current three-field Goal Plan.
+    An ambiguous or semantically shifted delegation is not a correction
+    witness, even when the compiler can compute the intended answer.
+    """
+    chain = task.get("operator_chain", [])
+    if not chain or chain[-1].get("op") != "goal_format":
+        return False
+    fmt = chain[-1]
+    if (fmt.get("output_kind") != "evidence_based_explanation"
+            or fmt.get("field_types") != {"conclusion":"str","first_count":"int","second_count":"int"}
+            or fmt.get("bindings") != {"conclusion":"conclusion","first_count":"metric_a","second_count":"metric_b"}):
+        return False
+    nodes = [s.get("goal_operation", {}) for s in chain if s["op"] == "goal_compute"]
+    if (len(nodes) != 2 or nodes[0].get("op") != "compare_select"
+            or nodes[0].get("direction") != "higher" or nodes[1].get("op") != "verify"
+            or nodes[1].get("relation") != "higher_count"):
+        return False
+    question = str(scene.get("question", "")).casefold()
+    instruction = str((report or {}).get("task_instruction", "")).casefold()
+    for text in (question, instruction):
+        if not all(re.search(r"\b" + key.replace("_", "[ _]") + r"\b", text)
+                   for key in ("conclusion","first_count","second_count")):
+            return False
+        if not re.search(r"\bcompar(?:e|ing|ison)\b", text):
+            return False
+    # Never treat first/second as sorted lower/higher values.
+    if re.search(r"\b(?:first|second)[ _]count\s*\(\s*(?:the\s+)?(?:lower|higher|smaller|larger)", instruction):
+        return False
+    return not task.get("source_ids")
+
+
+def _comparison_answer(report, task):
+    from .joint_evidence import joint_result_rows
+    fmt = task["operator_chain"][-1]
+    rows = joint_result_rows(report, ["answer"],
+                             {"bindings":fmt["bindings"],"types":fmt["field_types"]})
+    if rows is None:
+        raw = (report.get("finish_result") or {}).get("result")
+        if not isinstance(raw, str):
+            return None
+        # Attested report form, with explicit first/second labels.
+        m = re.fullmatch(r"The count comparison conclude[sd]\s+['\"]?(first|second|equal)['\"]?"
+                         r"\s+with a first_count of (\d+) and a second_count of (\d+)",
+                         raw.strip().removesuffix("."), re.I)
+        if not m:
+            return None
+        rows = [{"answer":{"conclusion":m[1].lower(),"first_count":int(m[2]),"second_count":int(m[3])}}]
+    if len(rows)!=1:
+        return None
+    value = rows[0]["answer"]
+    if value["conclusion"] not in {"first","second","equal"}:
+        return None
+    return rows
+
+
+def public_comparison_witness(scene, task_id, reports):
+    """Detect a wrong comparison from earlier received operands, never Gold.
+
+    Only a single wrong derived conclusion is supported. Changed source
+    counts, unresolved binding, or an unparseable Result must not use this
+    shortcut. The execution admission path separately validates all inputs.
+    """
+    graph = scene["macro_graph"]
+    if task_id != graph["terminal_task_id"]:
+        return None
+    task = next(t for t in graph["tasks"] if t["task_id"] == task_id)
+    report = reports.get(task_id) or {}
+    if ((report.get("finish_result") or {}).get("status") != "done"
+            or not compare_verify_contract(scene, task, report)):
+        return None
+    returned = _comparison_answer(report, task)
+    if not returned:
+        return None
+    value = returned[0]["answer"]
+    first, second = value["first_count"], value["second_count"]
+    implied = "first" if first>second else "second" if second>first else "equal"
+    if value["conclusion"] == implied:
+        return None
+    proof = _replay_public_goal(scene, reports, validate_frozen=False)
+    if not proof.get("completion_supported") or not proof.get("main_local_recommended"):
+        return None
+    expected = proof["expected"][0]["answer"]
+    if expected != {**value, "conclusion":implied}:
+        return None
+    return {"relation":"compare_select", "field":"answer",
+            "expected":proof["expected"], "returned":returned,
+            "operands":proof["public_operands"],
+            "calculation_operands":[first,second], "changed_field":"conclusion",
+            "parent_task_ids":proof["supporting_task_ids"],
+            "evidence":("The returned conclusion is " + value["conclusion"]
+                        + ", but the earlier returned first_count " + str(first)
+                        + " and second_count " + str(second)
+                        + " imply " + implied + " under the requested comparison.")}
 
 
 def audit_public_goals(scenes, episodes):

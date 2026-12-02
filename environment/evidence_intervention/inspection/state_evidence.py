@@ -341,8 +341,10 @@ class PublicEvidenceInspection:
     def _joint_witness(self, task_id):
         from .joint_evidence import joint_witness
         from .joint_constraints import constraint_witness
+        from .public_goal import public_comparison_witness
         return (constraint_witness(self.scene, task_id, self.tasks, self.public_reports)
-                or joint_witness(self.tasks[task_id], self.tasks, self.public_reports))
+                or joint_witness(self.tasks[task_id], self.tasks, self.public_reports)
+                or public_comparison_witness(self.scene, task_id, self.public_reports))
 
     def _visible_arithmetic_issue(self, task_id: str) -> str | None:
         # Compatibility name; the public check now covers joint set and
