@@ -224,6 +224,24 @@ class CompletionSupplyTests(unittest.TestCase):
         self.assertEqual(changed["trace_summary"],reports["t"]["trace_summary"])
         witness=public_comparison_witness(scene,"t",{**reports,"t":changed})
         self.assertEqual(witness["issue_type"],"I2")
+        # Exercise the production delivery adapter, not just its surface helper.
+        from types import SimpleNamespace
+        from environment.evidence_intervention.reporting.joint_delivery import render_comparison_delivery
+        reviewed = {
+            "answer_with_provenance": [{"values": {"answer": old}, "source_fact_refs": ["a", "b"]}],
+            "finish_result": deepcopy(reports["t"]["finish_result"]),
+            "trace_summary": {"narrative": reports["t"]["trace_summary"]},
+            "report_authoring": {"status": "accepted"},
+        }
+        frozen = deepcopy(reviewed)
+        delivered, authoring = render_comparison_delivery(
+            reports["t"], task, SimpleNamespace(product=product), reviewed,
+        )
+        self.assertEqual(authoring["status"], "accepted")
+        self.assertEqual(delivered["finish_result"], changed["finish_result"])
+        self.assertEqual(delivered["trace_summary"], changed["trace_summary"])
+        self.assertEqual(reviewed, frozen)
+        self.assertEqual(public_comparison_witness(scene, "t", {**reports, "t": delivered}), witness)
         self.assertIsNone(comparison_delivery_surface(reports["t"],task,old,{**new,"second_count":267}))
 
     def test_attested_list_headers(self):
