@@ -264,3 +264,79 @@ class CompletionSupplyTests(unittest.TestCase):
         self.assertEqual(len({r["question_id"] for r in picked}),2)
         self.assertTrue(all(r["candidate_index"]<4 for r in picked))
         self.assertEqual(completion_priority(rows,budget=0,per_round_cap=1,seed=17),[])
+
+
+class NativeGoalInvarianceTests(unittest.TestCase):
+    def example(self, replacement=100):
+        from environment.evidence_intervention.reporting.surface import render_records
+        scene, reports = fixture()
+        scene["question"] = "Which source has the higher observation count (first or second)? Return one label."
+        scene["macro_graph"]["tasks"][0]["source_ids"] = ["metric_a"]
+        reports["a"]["finish_result"] = {
+            "status": "done",
+            "result": render_records([{"values": {"entity_final": "Ravenfield Province", "metric_a": 38},
+                                       "source_fact_refs": ["metric_a:F001"]}]),
+            "summary": "Record 1: metric a = " + str(replacement) + ".",
+        }
+        return scene, reports
+
+    def test_same_goal_under_both_public_values(self):
+        from environment.evidence_intervention.inspection.public_goal import replay_goal_invariant_claim
+        scene, reports = self.example()
+        before = deepcopy(reports)
+        proof = replay_goal_invariant_claim(scene, reports, "a")
+        self.assertIsNotNone(proof)
+        self.assertEqual(proof["expected"], [{"answer": "second"}])
+        self.assertEqual(proof["claim_invariance"]["observed_values"], [38, 100])
+        self.assertEqual(proof["claim_invariance"]["expected_under_each"],
+                         [[{"answer": "second"}], [{"answer": "second"}]])
+        self.assertEqual(reports, before)
+
+    def test_crossing_boundary_exact_count_or_hidden_value_abstain(self):
+        from environment.evidence_intervention.inspection.public_goal import replay_goal_invariant_claim
+        for replacement in (266, 300):
+            scene, reports = self.example(replacement)
+            self.assertIsNone(replay_goal_invariant_claim(scene, reports, "a"))
+        scene, reports = self.example()
+        scene["question"] += " Also return both counts."
+        self.assertIsNone(replay_goal_invariant_claim(scene, reports, "a"))
+        scene, reports = self.example()
+        scene["task_feedback"][0]["workproduct"][0]["values"]["metric_a"] = 120
+        self.assertIsNone(replay_goal_invariant_claim(scene, reports, "a"))
+        scene, reports = self.example()
+        reports["a"]["finish_result"]["summary"] = "Record 1: metric a = 100. Record 1: metric a = 200."
+        self.assertIsNone(replay_goal_invariant_claim(scene, reports, "a"))
+        scene, reports = self.example()
+        reports.pop("b")
+        self.assertIsNone(replay_goal_invariant_claim(scene, reports, "a"))
+
+    def test_final_assessment_does_not_repair_the_disputed_report(self):
+        from types import SimpleNamespace
+        from environment.evidence_intervention.inspection.goal_assessment import assess_completion, completion_template
+        scene, reports = self.example()
+        tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
+        state = SimpleNamespace(
+            scene=scene, tasks=tasks, public_reports=reports, current={"a": object(), "b": object()},
+            public_report_rounds={"a": 2, "b": 1}, active_public_conflicts=lambda: [],
+            public_status=lambda tid: "done" if tid in reports else "not_returned",
+            usable=lambda tid, required=None: tid == "b",
+            visible_discrepancy=lambda tid: "conflict" if tid == "a" else None,
+            observable_issues=lambda: [{"task_id": "a", "kind": "intra_report_conflict",
+                                        "issue_type": "I2", "reported_round": 2, "changed_field": "metric_a"}],
+        )
+        # Existing terminal_derivation inspects the terminal status and exits
+        # before consulting its product. The native proof is independent of it.
+        scheduling = {"repair": ["a"], "ready": [], "blocked": ["t"]}
+        before = deepcopy(reports)
+        diagnostics = {}
+        proof = assess_completion(state, scheduling, diagnostics=diagnostics)
+        self.assertEqual(proof["basis"], "public_terminal_goal_invariance")
+        self.assertEqual(proof["bypassed_repairs"], ["a"])
+        self.assertEqual(proof["derived_answer"], "second")
+        self.assertEqual(diagnostics["nonblocking_completion"], "public_goal_claim_invariance")
+        self.assertIn("exact count remains unresolved", completion_template(proof, reports)["reasoning"])
+        self.assertEqual(reports, before)
+        self.assertNotIn("t", state.current)
+        self.assertIsNone(assess_completion(state, {**scheduling, "blocked": ["t", "extra"]}))
+        state.active_public_conflicts = lambda: [{"kind": "unresolved"}]
+        self.assertIsNone(assess_completion(state, scheduling))

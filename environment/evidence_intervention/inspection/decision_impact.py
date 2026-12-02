@@ -60,6 +60,27 @@ def decision_impact(canonical, episode, audit):
                 and old.get("params") == new.get("params") == {"answer": proof.get("derived_answer")}
                 and state.get("expected_completion_answer") == proof.get("derived_answer")):
             return "goal_preserving"
+        if (old.get("action") == "complete"
+                and proof.get("basis") == "public_terminal_goal_invariance"
+                and state.get("can_complete") is True and proof.get("completion_supported") is True
+                and not state.get("actionable") and not state.get("blocked_task_ids")
+                and not state.get("event_pending") and not state.get("public_conflict_blocked_task_ids")
+                and len(issues) == 1 and not conflicts):
+            claim = proof.get("claim_invariance") or {}
+            if (claim.get("hypothesis_count") == 2
+                    and len(claim.get("observed_values", [])) == 2
+                    and claim["observed_values"][0] != claim["observed_values"][1]
+                    and claim.get("expected_under_each") == [
+                        [{"answer": proof.get("derived_answer")}],
+                        [{"answer": proof.get("derived_answer")}]]
+                    and proof.get("bypassed_repairs") == [claim.get("task_id")]
+                    and issues[0].get("task_id") == claim.get("task_id")
+                    and issues[0].get("kind") == "intra_report_conflict"
+                    and issues[0].get("issue_type") == "I2"
+                    and issues[0].get("changed_field") == claim.get("field")
+                    and old.get("params") == new.get("params") == {"answer": proof.get("derived_answer")}
+                    and state.get("expected_completion_answer") == proof.get("derived_answer")):
+                return "goal_preserving"
         # A final arithmetic report can be wrong while the already
         # received operands still independently establish the same answer.
         # The public derivation must cover the actual terminal anomaly.

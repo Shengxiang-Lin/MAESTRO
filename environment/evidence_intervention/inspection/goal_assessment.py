@@ -203,6 +203,51 @@ def _local_final_operands(state, tid):
     return [r["values"] for r in out.rows], operands, kind
 
 
+def terminal_claim_invariance(state, scheduling):
+    """Release only a final source-free goal whose disputed input is invariant.
+
+    Do not mark the disputed report as correct, register a synthetic task,
+    or change the execution ledger. Other required work/conflicts still block.
+    """
+    tid = state.scene["macro_graph"]["terminal_task_id"]
+    repairs = scheduling.get("repair", [])
+    if (len(repairs) != 1 or tid in state.public_reports
+            or tid in state.current or repairs[0] == tid
+            or (set(scheduling.get("ready", [])) | set(scheduling.get("blocked", []))) - {tid}
+            or tid not in (set(scheduling.get("ready", [])) | set(scheduling.get("blocked", [])))
+            or state.active_public_conflicts() or not hasattr(state, "observable_issues")):
+        return None
+    affected = repairs[0]
+    issues = state.observable_issues()
+    if (len(issues) != 1 or issues[0].get("task_id") != affected
+            or issues[0].get("kind") != "intra_report_conflict"
+            or issues[0].get("issue_type") != "I2"
+            or issues[0].get("reported_round") != max(state.public_report_rounds.values(), default=0)):
+        return None
+    for parent, task in state.tasks.items():
+        if parent == tid:
+            continue
+        if state.public_status(parent) != "done":
+            return None
+        if parent != affected and (not state.usable(parent, required=set(task["outputs"]["typed_relation"]))
+                                   or state.visible_discrepancy(parent)):
+            return None
+    from .public_goal import replay_goal_invariant_claim
+    proof = replay_goal_invariant_claim(state.scene, state.public_reports, affected)
+    if not proof or issues[0].get("changed_field") != proof["claim_invariance"]["field"]:
+        return None
+    from environment.trajectory_synthesis.main.trajectory_builder import _answer_text
+    answer = _answer_text({"gold_answer": proof["expected"]})
+    if not answer:
+        return None
+    return {"status": "satisfied", "basis": "public_terminal_goal_invariance",
+            "completion_route": "main_local", "completion_supported": True,
+            "terminal_task_id": tid, "supporting_task_ids": proof["supporting_task_ids"],
+            "public_operands": proof["public_operands"], "relation": proof["relation"],
+            "derived_answer": answer, "claim_invariance": proof["claim_invariance"],
+            "bypassed_repairs": [affected]}
+
+
 def terminal_nonblocking_completion(state, scheduling, *, diagnostics=None):
     """Prove sufficient goal evidence at the final feedback, not a task ID.
 
@@ -279,9 +324,32 @@ def terminal_nonblocking_completion(state, scheduling, *, diagnostics=None):
             "nonblocking_proofs": proofs}
 
 
+COMPLETION_BASES = frozenset({
+    "public_terminal_rederivation", "public_terminal_nonblocking_context",
+    "public_terminal_goal_invariance",
+})
+
+
+def assess_completion(state, scheduling, *, diagnostics=None):
+    """One completion admission entrypoint shared by generation and replay."""
+    proof = terminal_derivation(state, scheduling)
+    if proof is None:
+        proof = terminal_claim_invariance(state, scheduling)
+    if proof is not None:
+        if diagnostics is not None:
+            diagnostics["nonblocking_completion"] = (
+                "public_goal_claim_invariance" if proof["basis"] == "public_terminal_goal_invariance"
+                else ("public_goal_missing_terminal_resolution" if proof.get("missing_terminal_delivery")
+                      else "public_goal_terminal_rederivation")
+                if proof.get("resolution_engine") == "public_goal_replay"
+                else "legacy_terminal_rederivation")
+        return proof
+    return terminal_nonblocking_completion(state, scheduling, diagnostics=diagnostics)
+
+
 def completion_template(assessment: dict, reports: dict) -> dict:
     """Explain the public derivation without treating the faulty result as true."""
-    if (assessment.get("basis") not in {"public_terminal_rederivation", "public_terminal_nonblocking_context"}
+    if (assessment.get("basis") not in COMPLETION_BASES
             or not assessment.get("completion_supported")):
         raise ValueError("completion_requires_public_goal_proof")
     quotes = []
@@ -292,6 +360,18 @@ def completion_template(assessment: dict, reports: dict) -> dict:
             quotes.append(quote)
     if not quotes:
         raise ValueError("completion_requires_visible_operands")
+    if assessment["basis"] == "public_terminal_goal_invariance":
+        claim = assessment["claim_invariance"]
+        values = claim["observed_values"]
+        reason = ("The returned Result and Summary disagree on "
+                  + claim["field"].replace("_", " ") + " for " + claim["subject"]
+                  + ": " + str(values[0]) + " versus " + str(values[1]) + ". "
+                  "Under either reported value, comparison against the other returned "
+                  "count yields the same requested label, " + assessment["derived_answer"]
+                  + ". The exact count remains unresolved; it is not necessary to choose "
+                  "between these values to answer the question. No further dispatch is required.")
+        return {"action": "complete", "reasoning": reason,
+                "params": {"answer": assessment["derived_answer"]}}
     if assessment["basis"] == "public_terminal_nonblocking_context":
         disputed = sorted({field for p in assessment["nonblocking_proofs"]
                            for field in ([p["contextual_issue"]["field"]] if p.get("contextual_issue")
@@ -489,7 +569,6 @@ def ancillary_conflict_impact(state, task_id):
     if (state._visible_done_field_gap(task_id) or state._visible_scope_issue(task_id)
             or state._visible_filter_issue(task_id) or state._visible_lookup_issue(task_id)
             or state._visible_passthrough_issue(task_id) or state._joint_witness(task_id)
-            or state._visible_arithmetic_issue(task_id)
             or visible_work_discrepancy(" ".join(str(x or "") for x in
                 (finish.get("summary"), report.get("trace_summary"))))):
         return None
