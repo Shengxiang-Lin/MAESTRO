@@ -19,7 +19,7 @@ _REQUIRED = {
         "sub_model", "model_alias",
         "perturbation_operations", "max_candidates_per_round",
         "max_distractors_per_fault", "max_selected_per_round",
-        "target_main_turns", "diagnostics", "impact_partition", "capacity_only",
+        "target_main_turns", "diagnostics", "impact_partition", "capacity_only", "contrast_reference",
     },
     "model": {
         "author_api_base", "author_model", "critic_api_base",
@@ -87,6 +87,7 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> dict:
         "target_main_turns": run.get("target_main_turns"),
         "diagnostics": run.get("diagnostics", False),
         "capacity_only": run.get("capacity_only", False),
+        "contrast_reference": _path(run["contrast_reference"]) if run.get("contrast_reference") else None,
         "impact_partition": run.get("impact_partition", "all"),
         "perturbation_operations": run.get("perturbation_operations", [
             "omission", "substitution", "misbinding", "misderivation", "distortion",
@@ -201,7 +202,7 @@ def generate_from_config(
     cfg = load_config(path)
     # Input files are always derived together from one reviewed Canonical bank.
     allowed = {"canonical_dir", "output_dir", "max_scenes", "branches_per_scene",
-               "workers", "mode", "target_main_turns", "diagnostics", "capacity_only"}
+               "workers", "mode", "target_main_turns", "diagnostics", "capacity_only", "contrast_reference"}
     for key, value in overrides.items():
         if key not in allowed:
             raise ValueError("unknown_intervention_override:" + key)
@@ -219,6 +220,8 @@ def generate_from_config(
         raise ValueError("intervention_requires_accepted_canonical")
     cfg.update(_canonical_paths(root))
     cfg["output_dir"] = output
+    if cfg.get("contrast_reference") is not None:
+        cfg["contrast_reference"] = _path(cfg["contrast_reference"])
     _validate_config(cfg)
 
     from environment.input_validation import require_input_files

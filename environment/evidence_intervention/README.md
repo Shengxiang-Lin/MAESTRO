@@ -324,3 +324,28 @@ Candidate diversity includes action transition and impact proof basis; capacity
 reports expose eligible and accepted transition/proof counts. These are actual
 available candidates, not guaranteed quotas. Run a new output directory for
 each changed intervention pipeline; do not resume older journals.
+
+
+### Cross-goal contrast coverage
+
+Every partition writes a compact private `contrast_catalog.json` under
+`private/`. Capacity-only catalogs contain deduplicated eligible candidates;
+generation catalogs contain accepted candidates and descriptors re-extracted
+after review. Use `--contrast-reference PATH` on the opposite partition; both
+commands support it, and the batch runner uses the preserving bank as the
+reference for disrupting generation. The exact canonical input digests and
+reference catalog digest are checked; production requires an accepted
+reference. Matches require different scenes and distinct question digests.
+The selector prefers strong same-field/same-scenario/same-operation and
+same-witness-surface matches, then exact field/scenario/operation matches,
+then explicitly mapped coarse semantic families. Semantic matches do not
+count as same-field coverage. Scenario, action and round diversity remain
+in force; unmatched legal candidates can fill the budget. The private
+`contrast_pairs.json` records deterministic one-to-one greedy pairs with no
+reused reference candidate. It is a diagnostic, not a maximum matching,
+counterfactual pair, preference label, or train input. Report zero overlap
+honestly rather than manufacturing a goal-dependent witness.
+
+For capacity probes, run the preserving probe first and supply its
+`private/contrast_catalog.json` to the disrupting probe. For production use
+the actual reviewed preserving bank, not the capacity-only catalog.
