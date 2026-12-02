@@ -9,7 +9,7 @@ from copy import deepcopy
 from .goal_support import (
     _bound_event_clauses, _event_surface_values, _independent_prior,
     public_filter_clause, public_filter_evaluation, public_filter_boundary,
-    public_prior_constraint_support,
+    public_prior_constraint_support, public_delivery_refs, received_handoff,
 )
 from environment.trajectory_synthesis.subagent.catalog_context import (
     FIELDS, HEADER, parse_catalog, record_key, render_catalog,
@@ -171,25 +171,21 @@ def validate_context_acquisition(task, report, actual_rows, steps, sources, *, r
     acquired by this task. Its citation/subject and relationship endpoints
     must correspond to that source record.
     """
-    from ..reporting.surface import delivered_records
-    finish = report.get("finish_result") or {}
-    if finish.get("status") != "done" or delivered_records(finish.get("result", "")) != actual_rows:
-        return False
-    parsed = parse_catalog(finish.get("summary"))
+    refs = public_delivery_refs(task, report, actual_rows, steps)
+    return refs is not None and _validate_context_records(
+        task, report, refs, sources, require_clean=require_clean)
+
+
+def _validate_context_records(task, report, direct_refs, sources, *, require_clean):
+    parsed = parse_catalog((report.get("finish_result") or {}).get("summary"))
     if not parsed:
         return False
-    selected = {ref for row in actual_rows for ref in row["source_fact_refs"]}
-    source_by_node = {step["id"]: step.get("source_id") for step in task.get("operator_chain", [])
-                      if step["op"] in {"scan", "lookup_by_key"}}
-    acquired = {ref for step in steps if step.get("node_id") in source_by_node
-                for ref in step.get("supporting_fact_refs", [])
-                if ref.split(":", 1)[0] == source_by_node[step["node_id"]]}
     source_context = {record_key(c): c for sid in task["source_ids"] if sid in sources
                       for o in sources[sid]["observations"] for c in o.get("contextual_records", [])}
     for record in parsed["records"]:
         ref = record["source_fact_ref"]
         expected = source_context.get(record_key(record))
-        if ref not in selected or ref not in acquired or not expected or expected["subject"] != record["subject"]:
+        if ref not in direct_refs or not expected or expected["subject"] != record["subject"]:
             return False
         if expected.get("profile") != record.get("profile") or set(expected["values"]) != set(record["values"]):
             return False
@@ -243,21 +239,14 @@ def same_contextual_event_conflict(scene,tasks,reports,earlier,later):
 
 def _context_endpoint_valid(state, tid, *, affected, allow_disputed=False, single_record=False):
     """One acquisition/handoff validator for both impact directions."""
-    from ..runtime.faults import relation_rows
-    current=state.current.get(tid)
-    if (current is None or current.status not in ({"done","disputed"} if allow_disputed else {"done"})
-            or state._goal_visible_discrepancy(tid)):
+    handoff = received_handoff(state, tid, allow_disputed=allow_disputed,
+                               require_unchanged=True, single_record=single_record)
+    if handoff is None or state._goal_visible_discrepancy(tid):
         return False
-    product=state.communicated_product(tid)
-    if product is None:
-        return False
-    actual=relation_rows(product)
-    if single_record and len(actual)!=1:
-        return False
-    frozen=next((r["workproduct"] for r in state.scene["task_feedback"] if r["task_id"]==tid),None)
-    return (actual==frozen and validate_context_acquisition(state.tasks[tid],state.public_reports[tid],
-            actual,current.runtime.get("observed_operator_steps",[]),state.scene["world"]["sources"],
-            require_clean=not affected))
+    from environment.task_construction.execution.alternative_access import evidence_sources
+    return _validate_context_records(handoff["task"], state.public_reports[tid],
+        handoff["direct_fact_refs"], evidence_sources(state.scene["world"]),
+        require_clean=not affected)
 
 
 def _prior_constraint_witness(state, task_id, issue):

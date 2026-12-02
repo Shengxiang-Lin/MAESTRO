@@ -230,6 +230,31 @@ class IndependentSubjectAcquisitionTests(unittest.TestCase):
         broken["world"]["acquisition_alternatives"][REGISTRY]["observations"][0]["values"]["entity_0"] = "forged"
         self.assertTrue(audit_alternative_access(broken))
 
+    def test_received_handoff_binds_actual_independent_producer(self):
+        from environment.task_construction.execution.alternative_access import INDEPENDENT, REGISTRY
+        from environment.evidence_intervention.inspection.goal_support import received_handoff
+        state, rnd = self.prefix()
+        # An authorized alternative in the source catalog is not acquired.
+        self.assertIsNone(received_handoff(state, self.tid))
+        attempt = state.register(self.tid, acquisition_route=INDEPENDENT)
+        self.assertIsNone(received_handoff(state, self.tid))
+        report = deterministic_report(self.task, attempt,
+                                      instruction="Retrieve from subject registry.",
+                                      model_alias="model_1")
+        state.set_public_report(self.tid, report, round_number=rnd)
+        witness = received_handoff(state, self.tid)
+        self.assertIsNotNone(witness)
+        self.assertEqual(witness["task"]["source_ids"], [REGISTRY])
+        self.assertTrue(witness["direct_fact_refs"])
+        self.assertTrue(all(ref.startswith(REGISTRY + ":") for ref in witness["direct_fact_refs"]))
+        # The separate source is valid evidence, but not the same frozen
+        # provenance. Do not use it as an unchanged-handoff proof.
+        self.assertIsNone(received_handoff(state, self.tid, require_unchanged=True))
+        altered = deepcopy(report)
+        altered["finish_result"]["result"] = "Uncited replacement result."
+        state.set_public_report(self.tid, altered, round_number=rnd)
+        self.assertIsNone(received_handoff(state, self.tid))
+
     def test_missing_delivery_switches_to_independent_acquisition(self):
         from environment.task_construction.execution.alternative_access import INDEPENDENT, REGISTRY
         state, rnd = self.prefix()

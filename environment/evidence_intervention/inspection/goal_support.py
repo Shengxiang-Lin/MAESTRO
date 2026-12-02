@@ -10,6 +10,71 @@ from environment.trajectory_synthesis.subagent.catalog_context import (
     HEADER, PREFIX, TYPED_HEADER, TYPED_RECORD, parse_catalog, record_key,
 )
 
+def public_delivery_refs(task, report, actual_rows, steps):
+    """Bind a complete public handoff to its actually acquired source roots.
+
+    An upstream inherited FactRef is not a direct observation of this
+    producer. Return only cited refs acquired by a scan/keyed lookup in
+    the selected task's source scope, or None for an unsupported delivery.
+    This is a private admission veto, not a source of public claim values.
+    """
+    from ..reporting.surface import delivered_records
+    finish = (report or {}).get("finish_result") or {}
+    if (finish.get("status") != "done" or not actual_rows
+            or delivered_records(finish.get("result", "")) != actual_rows):
+        return None
+    selected = {ref for row in actual_rows for ref in row["source_fact_refs"]}
+    authorized = set(task.get("source_ids", []))
+    sources = {node["id"]: node["source_id"] for node in task.get("operator_chain", [])
+               if node["op"] in {"scan", "lookup_by_key"}
+               and node.get("source_id") in authorized}
+    return {ref for step in steps if step.get("node_id") in sources
+            for ref in step.get("supporting_fact_refs", [])
+            if ref in selected and ref.split(":", 1)[0] == sources[step["node_id"]]}
+
+
+def received_handoff(state, task_id, *, allow_disputed=False,
+                     require_unchanged=False, single_record=False):
+    """Use the executed producer (including an authorized OR route).
+
+    Availability in the World is insufficient. The current communicated
+    relation must match the actually returned Result, with direct source
+    citations bound to the actual operator trace. Callers may additionally
+    demand exact frozen-handoff equality when proving that a contextual
+    mutation changed no goal evidence. No frozen values are returned.
+    """
+    from ..runtime.faults import relation_rows
+    from environment.task_construction.execution.alternative_access import (
+        PRIMARY, task_for_route,
+    )
+    current = state.current.get(task_id)
+    if (current is None or task_id not in state.tasks
+            or current.status not in ({"done", "disputed"} if allow_disputed else {"done"})):
+        return None
+    product = state.communicated_product(task_id)
+    if product is None:
+        return None
+    actual = relation_rows(product)
+    if single_record and len(actual) != 1:
+        return None
+    if require_unchanged:
+        expected = next((r["workproduct"] for r in state.scene.get("task_feedback", [])
+                         if r["task_id"] == task_id), None)
+        if actual != expected:
+            return None
+    try:
+        task = task_for_route(state.scene, state.tasks[task_id],
+                              current.runtime.get("acquisition_route", PRIMARY))
+    except (KeyError, TypeError, ValueError):
+        return None
+    report = state.public_reports.get(task_id, {})
+    refs = public_delivery_refs(task, report, actual,
+                               current.runtime.get("observed_operator_steps", []))
+    if refs is None:
+        return None
+    return {"task": task, "rows": actual, "direct_fact_refs": refs}
+
+
 def public_filter_clause(instruction, step):
     """Recognize the same explicitly assigned predicate in public text."""
     import re
@@ -194,9 +259,6 @@ def native_constraint_conflict_impact(state, task_ids, claim, values):
     from environment.task_construction.execution.field_contract import (
         prior_constraint_support, scoped_consumer_requirements,
     )
-    from ..reporting.surface import delivered_records
-    from ..runtime.faults import relation_rows
-
     if len(task_ids) != 2 or claim.get("valid_scope") != "event_eligibility":
         return None
     pid, tid = task_ids
@@ -216,25 +278,13 @@ def native_constraint_conflict_impact(state, task_ids, claim, values):
             or support["constraint"]["satisfies_constraint"] != [True, True]
             or not _independent_prior(state, pid, tid, support["parent_fact_ref"], support["record_key"][0])):
         return None
-    frozen = {r["task_id"]: r["workproduct"] for r in state.scene["task_feedback"]}
     endpoints = []
     for k, ref in zip(task_ids, (support["parent_fact_ref"], support["record_key"][0])):
-        current = state.current.get(k)
-        if (current is None or current.status != "done"
+        handoff = received_handoff(state, k, require_unchanged=True, single_record=True)
+        if (handoff is None or ref not in handoff["direct_fact_refs"]
                 or state.visible_discrepancy(k)):
             return None
-        actual = relation_rows(state.communicated_product(k))
-        public = delivered_records(state.public_reports[k]["finish_result"]["result"])
-        if not actual or actual != public or actual != frozen.get(k):
-            return None
-        task = state.tasks[k]
-        direct_nodes = {op["id"] for op in task["operator_chain"]
-                        if op["op"] in {"scan", "lookup_by_key"}
-                        and op.get("source_id") == ref.split(":", 1)[0]}
-        if not any(step.get("node_id") in direct_nodes
-                   and ref in step.get("supporting_fact_refs", [])
-                   for step in current.runtime.get("observed_operator_steps", [])):
-            return None
+        current = state.current[k]
         consumers = scoped_consumer_requirements(state, k)
         if (not consumers or any(field in c["required_fields"] for c in consumers)
                 or any(not set(c["required_fields"]) <= set(current.available_fields) for c in consumers)):
