@@ -105,6 +105,39 @@ def contextual_mutations(report):
     return variants
 
 
+def _bound_event_clauses(text, record, field):
+    """Reuse the existing literal claim parser and its exact cited spans."""
+    from environment.trajectory_synthesis.subagent.visible_evidence import visible_event_claims
+    if record["subject_field"] != "event_id" or field not in {"event_year","event_status"}:
+        return []
+    ref=record["source_fact_ref"]
+    return [claim for claim in visible_event_claims(text,ref.split(":",1)[0],with_spans=True)
+            if claim["subject"]==record["subject"] and claim["attribute"]==field
+            and claim["fact_refs"]==[ref]]
+
+
+def _rewrite_event_clauses(text, record, field, replacement):
+    """Change a repeated expression of the same fact, not a second fact."""
+    from environment.trajectory_synthesis.subagent.visible_evidence import compact_event_clause
+    if not isinstance(text,str):
+        return text
+    claims=_bound_event_clauses(text,record,field)
+    for claim in reversed(claims):
+        if claim["value"]!=record["values"][field]:
+            # Never erase an independent pre-existing disagreement.
+            continue
+        a,b=claim["grounded_span"]
+        literal="" if replacement is None else compact_event_clause({**claim,"value":replacement})
+        text=text[:a]+literal+text[b:]
+    return text.strip()
+
+
+def _event_surface_values(report, record, field):
+    finish=report.get("finish_result") or {}
+    return [c["value"] for text in (finish.get("summary"),finish.get("result"),report.get("trace_summary"))
+            for c in _bound_event_clauses(text,record,field)]
+
+
 def apply_contextual_mutation(report, mutation):
     """Replay only enumerated legal transforms; Result and status stay immutable."""
     if mutation not in contextual_mutations(report):
@@ -115,10 +148,19 @@ def apply_contextual_mutation(report, mutation):
     ptr = parsed
     for part in mutation["path"][:-1]:
         ptr = ptr[part]
-    ptr[mutation["path"][-1]] = mutation["replacement"]
     from environment.trajectory_synthesis.subagent.catalog_context import TYPED_HEADER
     header = TYPED_HEADER if "profile" in parsed["records"][0] else HEADER
     prefix = finish["summary"].split("\n" + header, 1)[0] if not finish["summary"].startswith(header) else ""
+    path=mutation["path"]
+    if len(path)==4 and path[0]=="records" and path[2]=="values":
+        record=parsed["records"][path[1]]
+        field=path[-1]
+        if record["subject_field"]=="event_id" and field in {"event_year","event_status"}:
+            prefix=_rewrite_event_clauses(prefix,record,field,mutation["replacement"])
+            if isinstance(altered.get("trace_summary"),str):
+                altered["trace_summary"]=_rewrite_event_clauses(
+                    altered["trace_summary"],record,field,mutation["replacement"])
+    ptr[path[-1]] = mutation["replacement"]
     finish["summary"] = (prefix + "\n" if prefix else "") + render_catalog(parsed["records"], parsed["notes"])
     return altered
 
@@ -219,6 +261,9 @@ def public_prior_constraint_support(contract, parent, child, *, issue_type="I1")
         return None
     p,c=p[0],c[0]
     value, reported = p["values"][field], c["values"][field]
+    if (any(v!=value for v in _event_surface_values(parent,p,field))
+            or any(v!=reported for v in _event_surface_values(child,c,field))):
+        return None
     if issue_type=="I1":
         if reported is not None:
             return None
@@ -237,6 +282,35 @@ def public_prior_constraint_support(contract, parent, child, *, issue_type="I1")
             "value":value,"parent_fact_ref":p["source_fact_ref"],
             "record_key":list(record_key(c)),"condition":condition,
             **({"reported_value":reported,"constraint":evaluation} if issue_type=="II1" else {})}
+
+
+def same_contextual_event_conflict(scene,tasks,reports,earlier,later):
+    """Use one inspector for an exact duplicated cross-report witness.
+
+    Keep general compact-claim conflict handling for non-contextual,
+    mismatched, ambiguous, or independently requested verification cases.
+    This is deduplication of an observed relation, not an impact label.
+    """
+    from environment.task_construction.execution.field_contract import prior_constraint_support
+    if earlier["valid_scope"]!="event_eligibility" or later["valid_scope"]!="event_eligibility":
+        return False
+    pid,tid=earlier["task_id"],later["task_id"]
+    field=earlier["attribute"]
+    if field!=later["attribute"] or earlier["subject"]!=later["subject"]:
+        return False
+    contract=prior_constraint_support(scene,tid,field)
+    if not contract or contract["parent_task_id"]!=pid:
+        return False
+    support=public_prior_constraint_support(contract,reports.get(pid,{}),reports.get(tid,{}),issue_type="II1")
+    if (not support or support["subject"]!=earlier["subject"]
+            or [support["parent_fact_ref"]]!=earlier["fact_refs"]
+            or [support["record_key"][0]]!=later["fact_refs"]
+            or support["value"]!=earlier["value"] or support["reported_value"]!=later["value"]):
+        return False
+    issues=contextual_issues(reports,tasks,tid)
+    return len(issues)==1 and issues[0]["issue_type"]=="II1" and issues[0]["field"]==field and (
+        issues[0]["record_key"]==support["record_key"] and issues[0]["parent_task_ids"]==[pid]
+        and issues[0]["reported_value"]==later["value"] and issues[0]["relation_implied_value"]==earlier["value"])
 
 
 def _independent_prior(state, parent_id, child_id, parent_ref, child_ref):
@@ -406,8 +480,16 @@ def _typed_issues(reports,tasks,task_id,parsed):
         p=typed.PROFILES[c["profile"]]
         v=c["values"]
         for field,value in v.items():
+            duplicates=_event_surface_values(reports[task_id],c,field)
             if value is None:
-                add("I1",c,field,None,"declared evidence field")
+                # The record may lack a field, but a cited explicit value
+                # elsewhere in the same delivery is not missing evidence.
+                if not duplicates:
+                    add("I1",c,field,None,"declared evidence field")
+            else:
+                for other in sorted(set(duplicates)):
+                    if other!=value:
+                        add("I2",c,field,other,value)
         for field,value in notes[record_key(c)].items():
             if value is not None and v[field] is not None and value!=v[field]:
                 add("I2",c,field,value,v[field])

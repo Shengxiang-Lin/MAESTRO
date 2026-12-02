@@ -223,7 +223,8 @@ def _enumerate_scenario_first(
     hints = {}
     from ..inspection.contextual_issues import KERNEL_SCENARIOS, kernel_mutations, apply_contextual_mutation, contextual_issues
     public_reports = {}
-    from environment.task_construction.execution.field_contract import contextual_issue_role
+    from environment.task_construction.execution.field_contract import contextual_issue_role, prior_constraint_support
+    from ..inspection.contextual_issues import public_prior_constraint_support
     from environment.typed_evidence import NATIVE_TYPES
     field_contracts = {}
     for action in (base_episode or {}).get("trajectory", []):
@@ -234,7 +235,10 @@ def _enumerate_scenario_first(
         wave = scene["macro_graph"]["reference_waves"][rnd - 1]
         returned = (action.get("result") or {}).get("subtask_results") or []
         if len(wave) == len(returned):
-            public_reports.update(zip(wave, returned))
+            assignments=(action.get("params") or {}).get("tasks") or []
+            for index,(tid,report) in enumerate(zip(wave,returned)):
+                public_reports[tid]=({**report,"task_instruction":assignments[index].get("task_instruction","")}
+                    if len(assignments)==len(wave) else report)
     for target, tid, kind in targets:
         if kind in KERNEL_SCENARIOS:
             report = public_reports.get(tid, {})
@@ -250,6 +254,19 @@ def _enumerate_scenario_first(
                 field = issues[0]["field"]
                 role = contextual_issue_role(scene, tasks, {**public_reports, tid: changed}, issues[0],
                                              contracts=field_contracts)
+                # A required attribute can be goal-invariant under an
+                # already observed predicate. This is a ranking hint only;
+                # full acquisition, issue, action and reward replay remain
+                # the sole admission checks.
+                issue=issues[0]
+                if target in {"I1","II1"} and role!="optional":
+                    contract=prior_constraint_support(scene,tid,field)
+                    if contract:
+                        support=public_prior_constraint_support(
+                            contract,public_reports.get(contract["parent_task_id"],{}),changed,issue_type=target)
+                        if support:
+                            role=("optional" if target=="I1" or
+                                  support["constraint"]["satisfies_constraint"]==[True,True] else "required")
                 buckets[(field, role)].append(variant)
             preferred = {"goal_preserving": "optional", "goal_disrupting": "required"}.get(impact_partition)
             order = sorted(buckets, key=lambda k: (k[1] != preferred, k[0] not in NATIVE_TYPES, k))
