@@ -44,6 +44,49 @@ class MacroFieldContractTests(unittest.TestCase):
         self.assertIn("event_name",a["optional_fields"])
         self.assertEqual(macro_field_contract(scene,"b")["output_lineage"]["other_id"],[["source","events_b","event_id"]])
 
+    def test_native_report_conflict_uses_scoped_output_contract(self):
+        from types import SimpleNamespace
+        from environment.evidence_intervention.inspection.goal_assessment import unused_display_field
+        from environment.evidence_intervention.state_machine import ExecutionState
+        from environment.evidence_intervention.reporting.surface import render_records
+        scene = fixture()
+        tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
+        # A native year is delivered by b but neither its own acquisition
+        # nor its sole consumer depends on it.
+        b = tasks["b"]
+        b["operator_chain"][-1]["fields"].append("event_year")
+        b["outputs"]["typed_relation"].append("event_year")
+        next(n for n in scene["gold_trace"] if n["node_id"] == "p2")["schema"].append("event_year")
+        end = tasks["end"]
+        end["input_schema"]["input_1"].append("event_year")
+        next(n for n in scene["gold_trace"] if n["node_id"] == "j")["schema"].append("event_year")
+        end["operator_chain"].append({"id": "final", "op": "project", "inputs": ["j"],
+                                      "fields": ["event_id", "other_id"]})
+        end["program_node_id"] = "final"
+        scene["gold_trace"].append({"node_id": "final", "schema": ["event_id", "other_id"]})
+        # No renamed projection in the tested producer: the existing
+        # conservative guard intentionally rejects those.
+        b["operator_chain"][-1].pop("rename_fields")
+        b["operator_chain"][-1]["fields"][0] = "event_id"
+        b["outputs"]["typed_relation"][0] = "event_id"
+        next(n for n in scene["gold_trace"] if n["node_id"] == "p2")["schema"][0] = "event_id"
+        end["operator_chain"][0]["right_on"] = "event_id"
+        end["input_schema"]["input_1"][0] = "event_id"
+        next(n for n in scene["gold_trace"] if n["node_id"] == "j")["schema"] = ["event_id", "event_year"]
+        end["operator_chain"][-1]["fields"] = ["event_id"]
+        end["outputs"]["typed_relation"] = ["event_id"]
+        scene["gold_trace"][-1]["schema"] = ["event_id"]
+        state = SimpleNamespace(scene=scene, tasks=tasks,
+                    current={"b": SimpleNamespace(status="done")},
+                    public_reports={"b": {"finish_result": {"status": "done",
+                         "result": render_records([{"values": {"event_id": "B", "event_year": 2025}}]),
+                         "summary": ""}}})
+        state.required_parent_fields = lambda task, tid: ExecutionState.required_parent_fields(task, tid)
+        self.assertIsNotNone(unused_display_field(state, "b", "event_year", ["2025", "2024"]))
+        scene["question"] = "Find the organizer for an event after 2024."
+        self.assertIsNone(unused_display_field(state, "b", "event_year", ["2025", "2024"]))
+        self.assertIsNone(unused_display_field(state, "b", "event_id", ["A", "B"]))
+
     def test_same_name_other_subject_is_optional_but_same_subject_vetoes(self):
         scene=fixture()
         tasks={t["task_id"]:t for t in scene["macro_graph"]["tasks"]}

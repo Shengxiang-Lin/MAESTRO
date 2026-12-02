@@ -100,6 +100,71 @@ class GoalAssessmentTests(unittest.TestCase):
         issue["goal_impact"]["impact_level"] = "required"
         self.assertIsNone(terminal_nonblocking_completion(state, scheduling))
 
+    def test_final_feedback_nonblocking_local_comparison(self):
+        from environment.evidence_intervention.inspection.goal_assessment import terminal_nonblocking_completion
+        state, _ = fixture()
+        terminal = state.tasks["t"]
+        terminal["outputs"]["typed_relation"] = ["higher_count_source"]
+        terminal["operator_chain"][-1].update(op="derive_comparison", output_field="higher_count_source")
+        state.scene.update(question="Which count is higher, the first or second source?",
+                           gold_answer=[{"higher_count_source": "first"}],
+                           problem_spec={"macro_plan": {"goal_resolution": {"kind": "comparison"},
+                                         "goal": {"answer_field": "higher_count_source"}}})
+        state.public_reports.pop("t")
+        state.current.pop("t")
+        state.usable = lambda tid, required=None: tid in state.public_reports
+        state.ready = lambda tid: tid == "t"
+        state.visible_discrepancy = lambda tid: "Optional contextual discrepancy" if tid == "q" else None
+        impact = {"task_id": "q", "basis": "public_disjoint_catalog_context",
+                  "decision_effect": "invariance_allowed", "impact_level": "none",
+                  "contextual_issue": {"field": "review_status"},
+                  "direct_consumers": [{"task_id": "t", "required_fields": ["case_id", "metric_b"]}]}
+        state.observable_issues = lambda: [{"task_id": "q", "goal_impact": impact}]
+        scheduling = {"repair": [], "ready": ["t"], "blocked": []}
+        diagnostics = {}
+        before = deepcopy(state.public_reports)
+        proof = terminal_nonblocking_completion(state, scheduling, diagnostics=diagnostics)
+        self.assertIsNotNone(proof)
+        self.assertEqual(diagnostics["nonblocking_completion"], "supported")
+        self.assertEqual(proof["completion_route"], "main_local")
+        self.assertEqual(proof["derived_answer"], "first")
+        self.assertEqual(set(proof["public_operands"]), {"p", "q"})
+        self.assertEqual(state.public_reports, before)
+        self.assertNotIn("t", state.current)
+        self.assertIn("review_status", completion_template(proof, state.public_reports)["reasoning"])
+        with patch("environment.evidence_intervention.inspection.goal_assessment.nonblocking_impacts",
+                   return_value=[impact]):
+            snapshot = capture_decision_state(state, round_number=3, repairs=[], ready=[], blocked=[],
+                         max_parallel_tasks=4, catalog={}, model_alias="model_1",
+                         event_pending=False, can_complete=True, goal_assessment=proof)
+        self.assertTrue(snapshot["scorable"])
+        self.assertEqual(snapshot["actionable"], [])
+        self.assertEqual(snapshot["unobservable_event_held_ready"], [])
+        for change, expected in (("wrong_question", "local_goal_not_publicly_replayable"),
+                                 ("missing_operand", "local_goal_not_publicly_replayable"),
+                                 ("wrong_join_key", "local_goal_not_publicly_replayable"),
+                                 ("wrong_gold", "independent_answer_validation_failed"),
+                                 ("required", "missing_nonblocking_proof")):
+            with self.subTest(change=change):
+                old_question = state.scene["question"]
+                old_gold = state.scene["gold_answer"]
+                old_result = state.public_reports["q"]["finish_result"]["result"]
+                if change == "wrong_question":
+                    state.scene["question"] = "Retrieve both counts."
+                elif change == "missing_operand":
+                    state.public_reports["q"]["finish_result"]["result"] = "Not yet retrieved."
+                elif change == "wrong_join_key":
+                    state.public_reports["q"]["finish_result"]["result"] = "Dossier-b (76)"
+                elif change == "wrong_gold":
+                    state.scene["gold_answer"] = [{"higher_count_source": "second"}]
+                else:
+                    impact["impact_level"] = "required"
+                self.assertIsNone(terminal_nonblocking_completion(state, scheduling, diagnostics=diagnostics))
+                self.assertEqual(diagnostics["nonblocking_completion"], expected)
+                state.scene["question"], state.scene["gold_answer"] = old_question, old_gold
+                state.public_reports["q"]["finish_result"]["result"] = old_result
+                impact["impact_level"] = "none"
+
     def test_missing_calculation_can_use_public_operands_in_continuation(self):
         state, scheduling = fixture()
         state.public_reports["t"]["finish_result"] = None
