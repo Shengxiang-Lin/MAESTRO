@@ -38,7 +38,7 @@ def decision_impact(canonical, episode, audit):
     old, new, state = old[0], new[0], states[0]
     if state.get("scorable") is not True or state.get("decision_round") != rnd:
         return unknown
-    from .goal_assessment import bound_nonblocking_conflict
+    from .goal_assessment import bind_nonblocking_witnesses
     from ..scenario.single_turn_selection import current_public_witness
     issues, conflicts = current_public_witness(audit, rnd)
     if not issues and not conflicts:
@@ -56,10 +56,7 @@ def decision_impact(canonical, episode, audit):
                 and state.get("can_complete") is True and proof.get("completion_supported") is True
                 and not state.get("actionable") and not state.get("blocked_task_ids")
                 and not state.get("event_pending") and not state.get("public_conflict_blocked_task_ids")
-                and issues and proof.get("nonblocking_proofs")
-                and all(i.get("goal_impact") in proof["nonblocking_proofs"] for i in issues)
-                and all(bound_nonblocking_conflict(event, proof["nonblocking_proofs"])
-                        for event in conflicts)
+                and bind_nonblocking_witnesses(issues, conflicts, proof.get("nonblocking_proofs", []))
                 and old.get("params") == new.get("params") == {"answer": proof.get("derived_answer")}
                 and state.get("expected_completion_answer") == proof.get("derived_answer")):
             return "goal_preserving"
@@ -140,15 +137,7 @@ def decision_impact(canonical, episode, audit):
             or any(row["kind"] == "repair" for row in state["actionable"])
             or state.get("public_conflict_blocked_task_ids")):
         return unknown
-    proofs = state.get("goal_impact") or []
-    if not proofs or any(p.get("impact_level") != "none"
-                         or p.get("decision_effect") != "invariance_allowed"
-                         for p in proofs):
-        return unknown
-    # Each observed issue must have its own verified nonblocking proof.
-    if any(not any(i.get("goal_impact") == p for p in proofs) for i in issues):
-        return unknown
-    if any(not bound_nonblocking_conflict(event, proofs) for event in conflicts):
+    if not bind_nonblocking_witnesses(issues, conflicts, state.get("goal_impact") or []):
         return unknown
     original = bind_tasks(old.get("params", {}).get("tasks", []), state)
     if not original.get("valid") or set(original["task_ids"]) != set(binding["task_ids"]):
