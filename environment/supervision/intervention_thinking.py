@@ -106,7 +106,7 @@ def _prior_support(proof, reports, scene):
     for parent in reports:
         if parent["round"]>=child["round"]:
             continue
-        support=public_prior_constraint_support(contract,_finish(parent),_finish(child))
+        support=public_prior_constraint_support(contract,_finish(parent),_finish(child),issue_type=issue["issue_type"])
         if support is not None and support==proof.get("support"):
             matches.append(parent)
     if len(matches)!=1:
@@ -115,10 +115,18 @@ def _prior_support(proof, reports, scene):
     if base is None:
         return None
     support=proof["support"]
-    evidence=(f"- {_report_name(child)} omits {support['field']} for {support['subject']}; "
-              f"{_report_name(matches[0])} already returned {_literal(support['value'])} "
-              f"for the same event under the assigned eligibility condition. "
-              "The earlier evidence supports eligibility; the missing repeated assertion is not filled in.")
+    if issue["issue_type"]=="II1":
+        if support["constraint"]["satisfies_constraint"]!=[True,True]:
+            return None
+        evidence=(f"- {_report_name(child)} reports {support['field']} = {_literal(support['reported_value'])} "
+                  f"for {support['subject']}, while {_report_name(matches[0])} reports {_literal(support['value'])}. "
+                  "Both satisfy the assigned eligibility condition. The exact attribute remains disputed; "
+                  "the qualifying event and required handoff remain supported.")
+    else:
+        evidence=(f"- {_report_name(child)} omits {support['field']} for {support['subject']}; "
+                  f"{_report_name(matches[0])} already returned {_literal(support['value'])} "
+                  f"for the same event under the assigned eligibility condition. "
+                  "The earlier evidence supports eligibility; the missing repeated assertion is not filled in.")
     return ImpactWitness(evidence,base.endpoints)
 
 
