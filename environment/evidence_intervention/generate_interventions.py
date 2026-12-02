@@ -921,6 +921,9 @@ def generate_interventions(
             "eligible_visible_attributes_by_scenario": {k: dict(v) for k,v in sorted(eligible_attributes.items())},
             "capacity": pre_review_capacity,
             "would_select_for_review": len(selected_indices),
+            "would_select_by_action_transition": selection_stats["selected_action_transitions"],
+            "would_select_by_impact_proof": selection_stats["selected_impact_proofs"],
+            "terminal_priority_selected": selection_stats["terminal_priority_selected"],
             "language_review_attempts": 0, "main_training_turns": 0,
             "limits": "Capacity is a deduplicated pre-review upper bound for the sampled partition; scenario-partition counts are raw simulated trials, not accepted or jointly additive capacity.",
         }
@@ -1075,7 +1078,7 @@ def generate_interventions(
         # fault mechanisms are implementation details, not scene classes.
         failed_keys = {
             (row["question_id"], row["feedback_round"],
-             row["realized_scenario"], row["coordination_pattern"])
+             row["realized_scenario"], row["coordination_pattern"],row["action_transition"])
             for row in selection_rows
             if row["candidate_index"] in attempted
             and row.get("selection_purpose") == "positive"
@@ -1087,7 +1090,7 @@ def generate_interventions(
                     and row["candidate_index"] not in attempted):
                 key = (
                     row["question_id"], row["feedback_round"],
-                    row["realized_scenario"], row["coordination_pattern"],
+                    row["realized_scenario"], row["coordination_pattern"], row["action_transition"],
                 )
                 pools[key].append(row)
         for pool in pools.values():
@@ -1104,6 +1107,7 @@ def generate_interventions(
             and published_decision(row["candidate_index"])
         )
         keys = sorted(pools, key=lambda key: (
+            not (key in failed_keys and key[4].startswith("complete->")),
             accepted_by_scenario[key[2]], key not in failed_keys,
             pools[key][0]["contrast_priority"], accepted_by_round[key[:2]], key
         ))

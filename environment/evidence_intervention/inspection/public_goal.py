@@ -114,8 +114,12 @@ def _closed_tuples(text, fields):
     if rows:
         return rows
     header, sep_token, body = text.partition(":")
+    if not sep_token or not re.search(r"\b(?:records|entries|entities|observations|measurements|coordinates|dates|data)\b", header,re.I):
+        matched = re.fullmatch(r"(.+?\bentries were successfully aligned),\s*pairing\s+(.+)", text, re.I)
+        if matched:
+            header, sep_token, body = matched[1] + " paired", ":", matched[2]
     if (sep_token and re.search(r"\b(?:records|entries|entities|observations|measurements|coordinates|dates|data)\b", header, re.I)
-            and re.search(r"\b(?:extracted|retrieved|returned|identified|compiled|merged|matched|paired|recovered|contains|includes|are|with)\b",header,re.I)):
+            and re.search(r"\b(?:extracted|retrieved|returned|identified|compiled|merged|matched|paired|recovered|reconciled|contains|includes|are|with)\b",header,re.I)):
         rows = consume(body.strip())
         count = _count_in_header(header)
         if rows and (count is None or len(rows) == count):
@@ -227,6 +231,21 @@ def parse_goal_rows(report, fields):
         rows = public_rows(report, fields)
         if rows is None:
             text = raw.strip().removesuffix(".")
+            # Some reviewed Results include explicit Summary/Trace Summary
+            # headings. Accept a closed entity/date list only when the
+            # appended narration has no additional date or ID assertions.
+            if fields == ["entity_final", "date_a"] and "\n\nSummary:" in text:
+                body, _, footer = text.partition("\n\nSummary:")
+                note, marker, trace = footer.partition("\n\nTrace Summary:")
+                if (not marker or not note.strip() or not trace.strip()
+                        or re.search(_DATE + r"|\b(?:ENT|OBS)-", footer)
+                        or _UNCERTAIN.search(footer)):
+                    return None
+                preliminary = _closed_tuples(body.strip().removesuffix("."), fields)
+                counts = [int(v) for v in re.findall(r"\b(\d+)\s+(?:distinct\s+)?(?:entity-date pairs|entries)\b", footer, re.I)]
+                if not preliminary or not counts or any(c != len(preliminary) for c in counts):
+                    return None
+                text = body.strip().removesuffix(".")
             if _UNCERTAIN.search(text) or "..." in text or "…" in text:
                 return None
             rows = (_observation_rows(text, fields) if fields == ["entity_final","observation_id","observation_year"]
@@ -347,13 +366,8 @@ def _replay_public_goal(scene, reports, *, validate_frozen):
 
 
 
-def compare_verify_contract(scene, task, report):
-    """Recognize a publicly requested, ordered comparison explanation.
-
-    This is deliberately limited to the current three-field Goal Plan.
-    An ambiguous or semantically shifted delegation is not a correction
-    witness, even when the compiler can compute the intended answer.
-    """
+def comparison_conclusion_node(task):
+    """Bound final verification output; never corrupt its input operands."""
     chain = task.get("operator_chain", [])
     if not chain or chain[-1].get("op") != "goal_format":
         return False
@@ -366,6 +380,19 @@ def compare_verify_contract(scene, task, report):
     if (len(nodes) != 2 or nodes[0].get("op") != "compare_select"
             or nodes[0].get("direction") != "higher" or nodes[1].get("op") != "verify"
             or nodes[1].get("relation") != "higher_count"):
+        return None
+    verify = [s for s in chain if s.get("op") == "goal_compute"
+              and s.get("goal_operation", {}).get("op") == "verify"]
+    if (task.get("source_ids") or len(verify) != 1
+            or chain[-2] != verify[0] or fmt.get("inputs") != [verify[0].get("id")]
+            or verify[0].get("output_field") != "conclusion"):
+        return None
+    return verify[0]["id"]
+
+
+def compare_verify_contract(scene, task, report):
+    """Require the current comparison contract and its actual public request."""
+    if not comparison_conclusion_node(task):
         return False
     question = str(scene.get("question", "")).casefold()
     instruction = str((report or {}).get("task_instruction", "")).casefold()
@@ -391,12 +418,19 @@ def _comparison_answer(report, task):
         if not isinstance(raw, str):
             return None
         # Attested report form, with explicit first/second labels.
-        m = re.fullmatch(r"The count comparison conclude[sd]\s+['\"]?(first|second|equal)['\"]?"
-                         r"\s+with a first_count of (\d+) and a second_count of (\d+)",
+        m = re.fullmatch(r"The (?:(?:count|source) )?comparison conclude[sd]\s+['\"]?(first|second|equal)['\"]?"
+                         r"\s+with (?:a first_count of (\d+) and a second_count of (\d+)|"
+                         r"counts of (\d+) and (\d+)|a count of (\d+) versus (\d+))",
                          raw.strip().removesuffix("."), re.I)
-        if not m:
-            return None
-        rows = [{"answer":{"conclusion":m[1].lower(),"first_count":int(m[2]),"second_count":int(m[3])}}]
+        if m:
+            first, second = (m[2],m[3]) if m[2] else (m[4],m[5]) if m[4] else (m[6],m[7])
+            rows = [{"answer":{"conclusion":m[1].lower(),"first_count":int(first),"second_count":int(second)}}]
+        else:
+            m = re.fullmatch(r"The first source provides a count of (\d+), while the second source provides a count of (\d+); the conclusion is ['\"]?(first|second|equal)['\"]?",
+                             raw.strip().removesuffix("."), re.I)
+            if not m:
+                return None
+            rows = [{"answer":{"conclusion":m[3].lower(),"first_count":int(m[1]),"second_count":int(m[2])}}]
     if len(rows)!=1:
         return None
     value = rows[0]["answer"]
@@ -442,15 +476,62 @@ def public_comparison_witness(scene, task_id, reports):
     expected = proof["expected"][0]["answer"]
     if expected != {**value, "conclusion":implied}:
         return None
-    return {"relation":"compare_select", "field":"answer",
+    return {"relation":"compare_select", "field":"answer", "issue_type":"I2",
             "expected":proof["expected"], "returned":returned,
             "operands":proof["public_operands"],
             "calculation_operands":[first,second], "changed_field":"conclusion",
             "parent_task_ids":proof["supporting_task_ids"],
             "evidence":("The returned conclusion is " + value["conclusion"]
-                        + ", but the earlier returned first_count " + str(first)
+                        + ", but the same report's first_count " + str(first)
                         + " and second_count " + str(second)
-                        + " imply " + implied + " under the requested comparison.")}
+                        + " imply " + implied + " under the requested comparison."
+                        + " The counts also agree with the earlier received source reports.")}
+
+
+def replace_comparison_conclusion(text, old, new):
+    """Replace only an explicitly labelled conclusion, never source ordinals."""
+    pattern = (r"(\b(?:conclusion['\"]?\s*(?::|=|\bis\b|\bwas\b|\bas\b)"
+               r"|conclude[sd])\s*['\"]?)(" + re.escape(old) + r")(?=['\"]?(?:\s|[,.;}]|$))")
+    return re.sub(pattern, lambda m: m[1]+new, text, flags=re.I)
+
+
+def comparison_delivery_surface(report, task, old_answer, new_answer):
+    """Keep the reviewed surface and mutate the one verified output literal."""
+    from copy import deepcopy
+    if (not comparison_conclusion_node(task) or not isinstance(old_answer,dict)
+            or not isinstance(new_answer,dict)
+            or set(old_answer)!= {"conclusion","first_count","second_count"}
+            or set(new_answer)!=set(old_answer)
+            or any(new_answer[k]!=old_answer[k] for k in ("first_count","second_count"))
+            or old_answer["conclusion"]==new_answer["conclusion"]
+            or new_answer["conclusion"] not in {"first","second","equal"}):
+        return None
+    if _comparison_answer(report,task)!=[{"answer":old_answer}]:
+        return None
+    result=deepcopy(report)
+    old,new=old_answer["conclusion"],new_answer["conclusion"]
+    for key in ("result","summary"):
+        if isinstance(result["finish_result"].get(key),str):
+            result["finish_result"][key]=replace_comparison_conclusion(result["finish_result"][key],old,new)
+    if isinstance(result.get("trace_summary"),str):
+        result["trace_summary"]=replace_comparison_conclusion(result["trace_summary"],old,new)
+    if _comparison_answer(result,task)!=[{"answer":new_answer}]:
+        return None
+    return result
+
+
+def comparison_fault_surface_available(scene,task,reports):
+    """Preflight one report-local calculation fault from the actual prefix."""
+    report=reports.get(task["task_id"]) or {}
+    if not compare_verify_contract(scene,task,report):
+        return False
+    proof=replay_public_goal(scene,reports)
+    if not proof.get("completion_supported") or not proof.get("main_local_recommended"):
+        return False
+    old=proof["expected"][0]["answer"]
+    new={**old,"conclusion":"first" if old["conclusion"]!="first" else "second"}
+    altered=comparison_delivery_surface(report,task,old,new)
+    return bool(altered and public_comparison_witness(scene,task["task_id"],{**reports,task["task_id"]:altered}))
 
 
 def audit_public_goals(scenes, episodes):

@@ -23,6 +23,33 @@ def _rank(row: dict, seed: int) -> str:
 
 
 
+def completion_priority(rows, *, budget, per_round_cap, seed):
+    """Reserve bounded review budget for distinct eligible terminal decisions."""
+    if budget <= 0:
+        return []
+    groups=defaultdict(deque)
+    for row in sorted(rows,key=lambda r:(r["contrast_priority"],_rank(r,seed))):
+        if row.get("candidate_rank") is None or not row.get("action_transition","").startswith("complete->"):
+            continue
+        groups[(row["question_id"],row["feedback_round"])].append(row)
+    keys=sorted(groups,key=lambda k:(groups[k][0]["contrast_priority"],_rank(groups[k][0],seed)))
+    chosen=[]
+    counts=Counter()
+    while len(chosen)<budget and keys:
+        next_keys=[]
+        for key in keys:
+            if len(chosen)>=budget:
+                break
+            if per_round_cap is not None and counts[key]>=per_round_cap:
+                continue
+            chosen.append(groups[key].popleft())
+            counts[key]+=1
+            if groups[key]:
+                next_keys.append(key)
+        keys=next_keys
+    return chosen
+
+
 def evidence_relation(issues: list[dict], conflicts: list[dict]) -> str:
     """Categorize only an observable, current-feedback evidence relationship.
 
@@ -461,7 +488,20 @@ def select_single_turn_candidates(
     # preserve the original source-relation, fault, action, and round
     # diversity. Infeasible classes naturally produce zero candidates;
     # no quota creates synthetic facts or silently rewrites Trusted Main.
-    queues = {key: list(value) for key, value in pools.items()}
+    total_budget = target_main_turns if target_main_turns is not None else sum(len(v) for v in pools.values())
+    completion_budget = (max(1,total_budget//5) if target_main_turns is not None
+                         else total_budget) if total_budget else 0
+    prioritized = completion_priority(rows,budget=completion_budget,
+                                      per_round_cap=max_selected_per_round,seed=seed)
+    for row in prioritized:
+        row["selection_purpose"]="positive"
+        row["selected_for_language_review"]=True
+        row["selection_reason"]="rare_terminal_decision_coverage"
+        chosen.add(row["candidate_index"])
+        per_round[(row["question_id"],row["feedback_round"])]+=1
+    queues = {key: [r for r in value if r["candidate_index"] not in chosen]
+              for key,value in pools.items()}
+    queues = {key:value for key,value in queues.items() if value}
     scenario_keys = defaultdict(list)
     for key in queues:
         scenario_keys[key[0]].append(key)
@@ -494,8 +534,7 @@ def select_single_turn_candidates(
                         del by_pattern[pattern]
             groups[scenario][op] = ordered
         operation_order[scenario] = deque(sorted(per_operation))
-    remaining = (target_main_turns if target_main_turns is not None else
-                 sum(len(queue) for queue in queues.values()))
+    remaining = total_budget - len(chosen)
     while remaining > 0:
         changed = False
         for scenario in scenario_order:
@@ -583,6 +622,7 @@ def select_single_turn_candidates(
         "available_action_types": dict(Counter(row["decision_action"] for row in available)),
         "selected_action_types": dict(Counter(row["decision_action"] for row in selected)),
         "selected_action_transitions": dict(Counter(row["action_transition"] for row in selected)),
+        "terminal_priority_selected": len(prioritized),
         "selected_impact_proofs": dict(Counter(p for row in selected for p in row["impact_proof_bases"])),
         "available_decision_effects": dict(Counter(row["decision_effect"] for row in available)),
         "selected_decision_effects": dict(Counter(row["decision_effect"] for row in selected)),

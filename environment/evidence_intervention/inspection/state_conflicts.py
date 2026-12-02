@@ -625,8 +625,15 @@ class PublicConflictInspection:
             if joint:
                 kind = ("joint_set_incompatibility" if joint["relation"] in {"intersection", "candidate_uniqueness"}
                         else "arithmetic_inconsistency")
-                add(kind, joint["evidence"], "II3", joint["parent_task_ids"])
+                # A fully returned comparison contains its own two operands.
+                # Its mismatch is intra-report (I2), even when earlier
+                # reports independently corroborate the counts.
+                issue_type = joint.get("issue_type", "II3")
+                add(kind, joint["evidence"], issue_type,
+                    joint["parent_task_ids"] if issue_type == "II3" else ())
                 issues[-1]["joint_relation"] = joint["relation"]
+                if joint.get("changed_field"):
+                    issues[-1]["changed_field"] = joint["changed_field"]
                 if joint.get("constraint_outcome"):
                     issues[-1]["constraint_outcome"] = joint["constraint_outcome"]
                 issues[-1]["observed_operands"] = joint["operands"]
