@@ -256,7 +256,7 @@ def _wrong_computation(
     if step["op"] == "goal_compute" and step.get(
         "goal_operation", {}
     ).get("op") not in {"arithmetic", "temporal_difference", "temporal_midpoint",
-                         "geographic_distance", "compare_select"}:
+                         "geographic_distance", "compare_select", "verify"}:
         return None
     field = (
         "count" if step["op"] in {"count", "group_count"}
@@ -265,7 +265,7 @@ def _wrong_computation(
     if not isinstance(field, str) or field not in clean.columns:
         return None
     if step["op"] == "derive_comparison" or (step["op"] == "goal_compute"
-            and step.get("goal_operation", {}).get("op") == "compare_select"):
+            and step.get("goal_operation", {}).get("op") in {"compare_select", "verify"}):
         if len(clean.rows) != 1 or variant_index > 1:
             return None
         row = clean.rows[0]
@@ -777,12 +777,16 @@ def run_attempt(
             ordered = [(step, relation) for step, relation in clean_steps
                        if step["op"] == "join"]
     elif fault.atom_kind == "computation_error":
+        from ..inspection.public_goal import comparison_conclusion_node
+        conclusion_node = comparison_conclusion_node(task)
         ordered = [
             (step, relation) for step, relation in clean_steps
             if step["op"] in {
                 "count", "group_count", "derive_percentage",
                 "derive_arithmetic", "derive_date_gap", "goal_compute",
             }
+            and (step.get("id")==conclusion_node if conclusion_node
+                 else step.get("goal_operation",{}).get("op")!="verify")
         ]
     elif fault.atom_kind == "lookup_key_binding":
         ordered = [(step, relation) for step, relation in clean_steps
@@ -868,6 +872,8 @@ def run_attempt(
         "primitive": target["id"],
         "observed_operator_steps": observed_actual,
         **({"delivery_presentation": "joint_result"} if fault.atom_kind == "joint_derivation" else {}),
+        **({"delivery_presentation":"comparison_conclusion"}
+           if fault.atom_kind=="computation_error" and target.get("goal_operation",{}).get("op")=="verify" else {}),
         "source_fact_refs": sorted({
             ref for row in final.rows for ref in row["support"]
         }),

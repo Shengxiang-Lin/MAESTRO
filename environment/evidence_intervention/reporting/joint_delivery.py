@@ -73,6 +73,27 @@ def render_joint_delivery(base, task, attempt, reviewed):
                     "same_reviewed_surface": True}
 
 
+def render_comparison_delivery(base, task, attempt, reviewed):
+    """Render a misderived conclusion without changing first/second counts."""
+    from ..inspection.public_goal import comparison_delivery_surface
+    if reviewed is None:
+        raise FaultUnsupported("comparison_delivery_requires_reviewed_surface")
+    old_rows = reviewed.get("answer_with_provenance") or []
+    new_rows = relation_rows(attempt.product)
+    if len(old_rows)!=1 or len(new_rows)!=1:
+        raise FaultUnsupported("comparison_delivery_requires_single_answer")
+    public = reviewed_public_view(reviewed)
+    result = deepcopy(base)
+    result.pop("_report_mode",None)
+    result["finish_result"] = deepcopy(public["finish_result"])
+    result["trace_summary"] = public.get("trace_summary",{}).get("narrative") or result["finish_result"]["summary"]
+    result = comparison_delivery_surface(result,task,old_rows[0]["values"]["answer"],new_rows[0]["answer"])
+    if result is None:
+        raise FaultUnsupported("comparison_delivery_unbound_conclusion")
+    return sanitize_public_report(result), {"status":"accepted","mode":"controlled_untrusted_report",
+                    "fault_surface":"execution","llm_authored":False,"same_reviewed_surface":True}
+
+
 def _render_cardinality(base, reviewed, old_answer, new_answer, contract):
     """Same reviewed surface; only the count may change."""
     from ..inspection.cardinality import count_result, _count_matches

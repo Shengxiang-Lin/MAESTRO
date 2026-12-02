@@ -195,3 +195,54 @@ class ComparisonWitnessScopeTests(unittest.TestCase):
         scene,reports=comparison_fixture()
         self.assertIsNotNone(public_comparison_witness(scene,"t",reports))
         self.assertIsNone(public_comparison_witness(scene,"a",reports))
+
+
+class CompletionSupplyTests(unittest.TestCase):
+    def test_comparison_fault_changes_only_bound_conclusion(self):
+        from environment.evidence_intervention.inspection.public_goal import (
+            comparison_delivery_surface, comparison_fault_surface_available, public_comparison_witness)
+        from environment.evidence_intervention.runtime.faults import Fault, run_attempt
+        from environment.task_construction.execution.program_ir import Relation
+        scene,reports=comparison_fixture()
+        task=scene["macro_graph"]["tasks"][-1]
+        reports["t"]["finish_result"]["result"]="The count comparison concludes 'second' with a first_count of 38 and a second_count of 266."
+        reports["t"]["finish_result"]["summary"]="The second source count is 266. The conclusion is 'second'."
+        reports["t"]["trace_summary"]="Retrieved second source count 266."
+        self.assertTrue(comparison_fault_surface_available(scene,task,reports))
+        parents=[Relation(("entity_final",field),({"values":{"entity_final":"Ravenfield Province",field:val},"support":(pid,)},))
+                 for field,val,pid in (("metric_a",38,"a"),("metric_b",266,"b"))]
+        # execute_task requires only this source-free boundary and its schema.
+        product, runtime=run_attempt(task,parents=parents,sources={},
+                                    fault=Fault("t","wrong",atom_kind="computation_error"))
+        old=scene["gold_answer"][0]["answer"]
+        new=product.rows[0]["values"]["answer"]
+        self.assertEqual(new,{**old,"conclusion":"first"})
+        self.assertEqual(runtime["delivery_presentation"],"comparison_conclusion")
+        changed=comparison_delivery_surface(reports["t"],task,old,new)
+        self.assertIn("second source count is 266",changed["finish_result"]["summary"])
+        self.assertIn("conclusion is 'first'",changed["finish_result"]["summary"])
+        self.assertEqual(changed["trace_summary"],reports["t"]["trace_summary"])
+        witness=public_comparison_witness(scene,"t",{**reports,"t":changed})
+        self.assertEqual(witness["issue_type"],"I2")
+        self.assertIsNone(comparison_delivery_surface(reports["t"],task,old,{**new,"second_count":267}))
+
+    def test_attested_list_headers(self):
+        for header, fields, body in (
+            ("Two biographical measurements were reconciled across two sources:",
+             ["entity_final","metric_a","metric_b"],"City of Alderwick (87, 55), and City of Westmere (65, 135)."),
+            ("Two biographical entries were successfully aligned, pairing",
+             ["entity_final","date_a","date_b"],"City of Alderwick (2025-01-01, 2025-02-01), and City of Westmere (2024-01-01, 2025-01-01).")):
+            text=header+" "+body
+            self.assertEqual(len(parse_goal_rows({"finish_result":{"status":"done","result":text}},fields)),2)
+            self.assertIsNone(parse_goal_rows({"finish_result":{"status":"done","result":text.replace("Two","Three")}},fields))
+
+    def test_completion_priority_spreads_rounds_and_respects_budget(self):
+        from environment.evidence_intervention.scenario.single_turn_selection import completion_priority
+        rows=[{"candidate_index":i,"question_id":"s"+str(i//2),"feedback_round":3,
+               "contrast_priority":3,"candidate_rank":0,
+               "action_transition":"complete->complete" if i<4 else "delegate_task->delegate_task"} for i in range(6)]
+        picked=completion_priority(rows,budget=2,per_round_cap=1,seed=17)
+        self.assertEqual(len(picked),2)
+        self.assertEqual(len({r["question_id"] for r in picked}),2)
+        self.assertTrue(all(r["candidate_index"]<4 for r in picked))
+        self.assertEqual(completion_priority(rows,budget=0,per_round_cap=1,seed=17),[])

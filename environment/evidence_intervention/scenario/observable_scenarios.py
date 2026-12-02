@@ -290,11 +290,13 @@ def feasible_fault_targets(
                     continue
                 if atom == "lookup_key_binding" and "lookup_by_key" not in operations:
                     continue
-                if atom == "computation_error" and not operations & {
-                    "count", "group_count", "derive_percentage",
-                    "derive_arithmetic", "derive_date_gap", "goal_compute",
-                }:
-                    continue
+                if atom == "computation_error":
+                    if not operations & {"count", "group_count", "derive_percentage",
+                                          "derive_arithmetic", "derive_date_gap", "goal_compute"}:
+                        continue
+                    from ..inspection.public_goal import comparison_conclusion_node, comparison_fault_surface_available
+                    if comparison_conclusion_node(task) and not comparison_fault_surface_available(scene,task,reports):
+                        continue
                 if atom == "wrong_retrieval" and not operations & {
                     "scan", "lookup_by_key", "filter_eq", "filter_gte",
                     "take", "project", "sort", "unique",
