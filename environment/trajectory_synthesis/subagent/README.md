@@ -20,3 +20,7 @@ The per-Macro `private/diagnostics/review_audit.jsonl` is opt-in through
 `generation.diagnostics: true` or `synthesize-trajectories --diagnostics`.
 The accepted/rejected journal, complete Scene publication, rejection file,
 and aggregate summary remain mandatory; disabling diagnostics does not skip review.
+
+## Public handoff contract
+
+After the natural-language answer, Summary and Trace have passed Guard and Critic, every intermediate task publishes its exact complete locally delivered relation with the existing `values` / `source_fact_refs` representation in `finish_result.result`. This is the same format previously reserved for certain cited tasks. It does not depend on the anomaly label or presence of Context. Summary and public Trace remain natural language; concise terminal answers retain their existing policy. The private trace, unused source rows and future answers are never inserted into the public result. Canonical replay checks the new cited delivery against its frozen handoff, and the opportunity audit reads only the public trace narrative. Old Canonical banks are not silently rewritten. Rebuild Canonical in a fresh directory from the same accepted tasks before measuring new capacity; historical parsers can still replay old banks. No change to task planning, fault families, goal labels or sampling proportions.

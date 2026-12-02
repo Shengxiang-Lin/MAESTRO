@@ -570,6 +570,35 @@ class NativePriorConstraintSupportTests(unittest.TestCase):
                 continue
             pid = contract["parent_task_id"]
             records = {row["macro_task_id"]: row for row in realize_scene(scene)["macro_tasks"]}
+            # Exercise actual reviewed compact-only publication, rather than
+            # manufacturing its Result directly in a fixture. Short IDs
+            # and multi-field natural drafts both retain cited handoffs.
+            from environment.tests.trajectory_synthesis.subagent.test_subtask_reporting import ReportAuthor, ReportCritic
+            from environment.trajectory_synthesis.subagent.reporting import author_critic_report
+            from environment.trajectory_synthesis.main.trajectory_builder import _main_report, _strict_reports
+            from environment.maintenance.audit_evidence_opportunities import _native_selected_pair, _native_pair_visible
+            from environment.evidence_intervention.inspection.goal_support import native_event_assertions
+            reviewed = {}
+            for key in (pid, tid):
+                accepted, info = author_critic_report(records[key], question=None,
+                    author=ReportAuthor(), critic=ReportCritic(), max_revisions=0)
+                self.assertEqual(info["status"], "accepted", info)
+                self.assertEqual(info["public_result_format"], "typed_cited_result")
+                self.assertEqual(accepted["finish_result"]["result"], code_owned_result(records[key]))
+                reviewed[key] = accepted
+                public = _main_report(accepted, {"task_instruction": "Retrieve the requested records."},
+                                      0, model_alias="model_1")
+                self.assertTrue(native_event_assertions(public))
+            chosen_pair = _native_selected_pair(contract, records[pid], records[tid])
+            self.assertIsNotNone(chosen_pair)
+            self.assertTrue(_native_pair_visible(contract, chosen_pair, reviewed[pid], reviewed[tid]))
+            tampered = deepcopy(reviewed[tid])
+            tampered["finish_result"]["result"] = records[tid]["answer"][0]["entity_0"]
+            self.assertFalse(_native_pair_visible(contract, chosen_pair, reviewed[pid], tampered))
+            # Validate each report before the complete-scene check: a
+            # changed public handoff cannot be accepted on private evidence.
+            with self.assertRaisesRegex(ValueError, "trusted_main_public_delivery_drift"):
+                _strict_reports(scene, [tampered])
             state = ExecutionState(scene, {})
             state.cross_source_checks_enabled = True
             for wave, ids in enumerate(scene["macro_graph"]["reference_waves"], 1):

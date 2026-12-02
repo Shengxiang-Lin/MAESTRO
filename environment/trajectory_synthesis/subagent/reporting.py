@@ -25,7 +25,7 @@ from .report_validation import (
     _o1_answer_issues, _guard,
 )
 
-PRESENTATION = "o1_answer_and_trace_v4"
+PRESENTATION = "o1_cited_handoff_and_trace"
 
 
 def author_critic_report(
@@ -240,25 +240,19 @@ def author_critic_report(
                 if context_claims:
                     witnessed = " ".join(filter(None, [witnessed, *(
                         render_context_claim(claim) for claim in context_claims)]))
-                # For independently corroborated reference Macros the
-                # route -> entity mapping must be independently observable
-                # by Main. Free-form LLM answers can preserve every literal
-                # while still losing record boundaries and source citations.
-                # Publish the EXACT code-owned, cited rows after the Author
-                # and Critic pass; the LLM still authors Summary and trace.
-                # Upstream project references remain contextual provenance,
-                # not additional votes for the local directory observation.
-                cite_reference_claims = (
-                    set(teacher_record.get("output_schema", []))
-                    == {"route_key", "entity_0"}
-                    and teacher_record.get("authorized_source_ids")
-                    in (["link_a"], ["link_b"])
-                )
-                closed_candidates = teacher_record.get("closed_candidate_delivery") is True
+                # Every intermediate handoff is a closed, cited relation.
+                # Review the natural answer first; publish the same local
+                # delivered values with their actual citations, regardless
+                # of whether Catalog context or redundancy was selected.
+                # Keep concise terminal answers unless an existing explicit
+                # context or closed-set contract requires cited records.
                 catalog_records = teacher_record.get("catalog_records", [])
+                publish_cited = (not is_terminal
+                                 or teacher_record.get("closed_candidate_delivery") is True
+                                 or bool(catalog_records))
                 row["finish_result"] = {
                     "result": (
-                        frozen_result if (cite_reference_claims or closed_candidates or catalog_records)
+                        frozen_result if publish_cited
                         else normalized_result
                     ),
                     "status": "done",
@@ -273,7 +267,7 @@ def author_critic_report(
                 row["report_authoring"] = {
                     "status": "accepted",
                     "public_result_format": (
-                        "typed_cited_result" if (cite_reference_claims or closed_candidates or catalog_records)
+                        "typed_cited_result" if publish_cited
                         else "natural_answer"
                     ),
                     "oracle_result_immutable": True,

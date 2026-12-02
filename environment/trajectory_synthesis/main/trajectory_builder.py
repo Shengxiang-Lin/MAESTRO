@@ -125,6 +125,20 @@ def _strict_reports(scene: dict, rows: list[dict]) -> dict[str, dict]:
                 or not finish["result"].strip()
                 or not finish["summary"].strip()):
             raise ValueError("trusted_main_report_lacks_public_result:" + tid)
+        # New reports are bound to the exact received relation, not merely
+        # the separate frozen answer. Historical fixtures remain replayable
+        # under their existing public parser; no missing citation is filled
+        # from private trace metadata.
+        from environment.trajectory_synthesis.subagent.reporting import PRESENTATION, code_owned_result
+        authoring = row["report_authoring"]
+        if authoring.get("presentation") == PRESENTATION:
+            cited = (tid != scene["macro_graph"]["terminal_task_id"]
+                     or oracle.get("closed_candidate_delivery") is True
+                     or bool(oracle.get("catalog_records")))
+            if (authoring.get("public_result_format") !=
+                    ("typed_cited_result" if cited else "natural_answer")
+                    or (cited and finish["result"] != code_owned_result(oracle))):
+                raise ValueError("trusted_main_public_delivery_drift:" + tid)
         from environment.trajectory_synthesis.subagent.auxiliary_evidence import validate_published_context
         validate_published_context(row, oracle.get("record_context_claims", []))
         from environment.trajectory_synthesis.subagent.catalog_context import validate_catalog_publication

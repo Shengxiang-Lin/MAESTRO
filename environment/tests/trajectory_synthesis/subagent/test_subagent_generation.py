@@ -138,10 +138,17 @@ class CombinedStage2Tests(unittest.TestCase):
                     {"answer_required_literals":
                      _o1_answer_requirements(before)},
                 ), [])
-                self.assertFalse(after["finish_result"]["result"].startswith("[{"))
                 self.assertEqual(after["report_authoring"]["status"], "accepted")
-                self.assertEqual(after["report_authoring"]["public_result_format"],
-                                 "natural_answer")
+                if before["output_schema"] != ["answer"] or before.get("catalog_records") or before.get("closed_candidate_delivery"):
+                    self.assertEqual(after["report_authoring"]["public_result_format"],
+                                     "typed_cited_result")
+                    self.assertEqual(after["finish_result"]["result"], code_owned_result(before))
+                    from environment.evidence_intervention.reporting.surface import delivered_records
+                    self.assertEqual(delivered_records(after["finish_result"]["result"]),
+                                     before["answer_with_provenance"])
+                else:
+                    self.assertEqual(after["report_authoring"]["public_result_format"],
+                                     "natural_answer")
                 self.assertIn(
                     "matching records",
                     after["finish_result"]["summary"],

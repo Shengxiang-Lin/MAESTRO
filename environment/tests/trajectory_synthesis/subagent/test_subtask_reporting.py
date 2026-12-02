@@ -443,7 +443,7 @@ class ReportingUnitTests(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(text, "No records matched the assigned task.")
 
-    def test_current_task_plan_publishes_complete_natural_answer(self):
+    def test_current_task_plan_publishes_complete_cited_handoff(self):
         record = realize_scene(scene(42, "medium"))["macro_tasks"][0]
         class O1Author:
             def complete_json(self, system_prompt, user_prompt):
@@ -457,13 +457,14 @@ class ReportingUnitTests(unittest.TestCase):
             max_revisions=0,
         )
         self.assertEqual(info["status"], "accepted", info)
-        self.assertEqual(info["public_result_format"], "natural_answer")
+        self.assertEqual(info["public_result_format"], "typed_cited_result")
         self.assertEqual(reviewed["answer_text"], code_owned_result(record))
-        self.assertFalse(reviewed["finish_result"]["result"].startswith("[{"))
+        from environment.evidence_intervention.reporting.surface import delivered_records
+        self.assertEqual(delivered_records(reviewed["finish_result"]["result"]),
+                         record["answer_with_provenance"])
         self.assertIn("assigned investigation returned",
-                      reviewed["finish_result"]["result"])
-        for literal in author.contract["answer_required_literals"]:
-            self.assertIn(str(literal), reviewed["finish_result"]["result"])
+                      critic.calls[0]["candidate_finish"]["result"])
+        self.assertEqual(reviewed["finish_result"]["result"], code_owned_result(record))
         self.assertEqual(
             reviewed["trace_summary"]["steps"],
             record["trace_summary"]["steps"],
@@ -1098,7 +1099,8 @@ class ReportingUnitTests(unittest.TestCase):
         )
         self.assertEqual(info["status"], "accepted", info)
         self.assertEqual(info["attempts"], 1)
-        self.assertEqual(published["finish_result"]["result"], expected)
+        self.assertEqual(published["finish_result"]["result"], code_owned_result(record))
+        self.assertEqual(critic.calls[0]["candidate_finish"]["result"], expected)
         self.assertEqual(published["answer"], record["answer"])
         self.assertEqual(published["answer_with_provenance"],
                          record["answer_with_provenance"])
@@ -1368,8 +1370,12 @@ class ReportingUnitTests(unittest.TestCase):
                          reviewed["finish_result"]["result"])
         self.assertEqual(delivered["trace_summary"],
                          reviewed["trace_summary"]["narrative"])
-        self.assertNotIn("source_fact_refs",
-                         delivered["finish_result"]["result"])
+        from environment.evidence_intervention.reporting.surface import delivered_records
+        self.assertEqual(delivered_records(delivered["finish_result"]["result"]),
+                         record["answer_with_provenance"])
+        self.assertIsInstance(delivered["trace_summary"], str)
+        self.assertNotIn("evidence_atoms", delivered)
+        self.assertNotIn("answer_with_provenance", delivered)
         self.assertIn("trace_summary",
                       critic.calls[0]["candidate_finish"])
 

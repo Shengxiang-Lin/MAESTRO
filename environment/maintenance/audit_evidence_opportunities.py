@@ -43,9 +43,14 @@ def _native_pair_visible(contract, selected, parent, child):
     """Rebind both proposed assertions to reviewed, actually cited Results."""
     from environment.evidence_intervention.inspection.goal_support import _compact_prior_claims
     from environment.evidence_intervention.reporting.surface import delivered_records
-    rows = []
+    rows, public = [], []
     for report in (parent, child):
         finish = (report or {}).get("finish_result") or {}
+        # The reviewed artifact stores a private trace object; Main receives
+        # only its narrative. Audit exactly that narrative, not private atoms.
+        trace = report.get("trace_summary")
+        narrative = trace.get("narrative") if isinstance(trace, dict) else trace
+        public.append({"finish_result": finish, "trace_summary": narrative})
         records = delivered_records(finish.get("result"))
         if finish.get("status") != "done" or not records or len(records) != 1:
             return False
@@ -53,7 +58,7 @@ def _native_pair_visible(contract, selected, parent, child):
     if (rows[0]["values"].get(contract["subject_field"]) != selected[0]["subject"]
             or not rows[1]["values"].get("entity_0")):
         return False
-    actual = _compact_prior_claims(contract, parent, child, rows, selected[0]["subject"])
+    actual = _compact_prior_claims(contract, *public, rows, selected[0]["subject"])
     return bool(actual and all(all(witness.get(k) == claim[k] for k in
                     ("subject", "attribute", "value", "fact_refs"))
                     for witness, claim in zip(actual, selected)))
