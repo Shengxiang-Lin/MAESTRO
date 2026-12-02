@@ -370,3 +370,39 @@ class FieldOmissionImpactTests(unittest.TestCase):
         with self.assertRaises(FaultUnsupported):
             run_attempt(projection, parents=[original], sources={},
                 fault=Fault("p", "partial", atom_kind="incomplete_retrieval", variant_index=2))
+
+
+class CrossReportCompletionTests(unittest.TestCase):
+    def test_completion_requires_current_two_endpoint_proof(self):
+        from environment.evidence_intervention.inspection.goal_assessment import terminal_nonblocking_completion
+        state, _ = fixture()
+        state.public_reports["t"]["finish_result"]["result"] = "2.75"
+        state.usable = lambda tid, required=None: True
+        state.effective_answer = lambda: [{"answer": 2.75}]
+        state.visible_discrepancy = lambda tid: None
+        claim = {"subject": "E1", "attribute": "event_year", "valid_scope": "event_eligibility"}
+        impact = {"basis": "public_prior_constraint_invariant_conflict",
+                  "impact_level": "none", "decision_effect": "invariance_allowed",
+                  "claim": claim, "observed_values": [2025, 2026],
+                  "endpoints": [{"task_id": "p", "direct_consumers": [
+                      {"task_id": "t", "required_fields": ["case_id", "metric_a"]}]},
+                      {"task_id": "q", "direct_consumers": [
+                      {"task_id": "t", "required_fields": ["case_id", "metric_b"]}]}]}
+        event = {"compared_parent_tasks": ["p", "q"], "claim": claim,
+                 "observed_values": [2025, 2026], "goal_impact": impact}
+        state.nonblocking_public_conflicts = lambda: [event]
+        state.observable_issues = lambda: [{"task_id": "p", "issue_type": "II1", "goal_impact": impact}]
+        scheduling = {"repair": [], "ready": [], "blocked": []}
+        proof = terminal_nonblocking_completion(state, scheduling)
+        self.assertIsNotNone(proof)
+        self.assertEqual(proof["derived_answer"], "2.75")
+        self.assertEqual(proof["nonblocking_proofs"], [impact])
+        action = completion_template(proof, state.public_reports)
+        self.assertIn("2025 and 2026", action["reasoning"])
+        for altered in ({"observed_values": [2025, 2024]}, {"compared_parent_tasks": ["p", "t"]}):
+            state.nonblocking_public_conflicts = lambda: [{**event, **altered}]
+            self.assertIsNone(terminal_nonblocking_completion(state, scheduling))
+        state.nonblocking_public_conflicts = lambda: []
+        self.assertIsNone(terminal_nonblocking_completion(state, scheduling))
+        state.nonblocking_public_conflicts = lambda: [event]
+        self.assertIsNone(terminal_nonblocking_completion(state, {**scheduling, "repair": ["q"]}))
