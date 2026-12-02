@@ -23,7 +23,7 @@ from .thinking_witnesses import (
     historical_witnesses, direct_result_evidence,
 )
 from .thinking_progress import output_goal_lines, progress_lines, dependency_impact_lines
-from .thinking_progress import nonblocking_omission_lines
+from .intervention_thinking import render_impact
 
 
 def construct(row, label, snapshot, *, scene=None):
@@ -115,10 +115,24 @@ def construct(row, label, snapshot, *, scene=None):
         [task["context"] for task in tasks])
     goals = output_goal_lines(question, scene, selected, not selected, public)
 
-    # Render only populated sections. Preserve reviewed rationale exactly once
-    # within Thinking for complex semantics we cannot deterministically replay.
-    # The native Action remains unchanged, including its own rationale.
-    lines = ["Evidence reasoning:"]
+    # Bind impact proofs before rendering, regardless of source partition.
+    # The proof must agree with the actual received evidence and current
+    # selected action; it is not a label-conditioned post-processing pass.
+    impact_proofs = state.get("goal_impact") or []
+    rendered_impacts = [render_impact(p, reports, selected, tasks, action, public,
+                              scene=scene, anchored=anchored,
+                              completion_proof=state.get("goal_assessment")) for p in impact_proofs]
+    if any(x is None for x in rendered_impacts):
+        return rejected("nonblocking_witness_not_publicly_bound")
+    impact_evidence = [e for e, _, _ in rendered_impacts]
+    nonblocking = [line for _, lines, _ in rendered_impacts for line in lines]
+    nonblocking_locations = {loc for _, _, locations in rendered_impacts for loc in locations}
+    # The same three sections cover planning, normal progress, recovery
+    # and termination. No future dispatch or hidden fault label is needed.
+    lines = ["Goal Impact Assessment:", *goals,
+             "- The requested outcome still requires evidence or synthesis." if selected
+             else "- The current evidence supports the requested outcome.",
+             "Evidence Assessment:"]
     if rnd == 1:
         lines.append("- No Sub-Agent reports yet.")
     else:
@@ -129,19 +143,20 @@ def construct(row, label, snapshot, *, scene=None):
         lines.extend(repair_joints)
         lines.extend(historical_joints)
         lines.extend(historical_links)
-    if len(lines) == 1:
+    lines.extend(impact_evidence)
+    if lines[-1] == "Evidence Assessment:":
         lines.append("- Assess the previously returned evidence using the rationale below.")
-    progress_start = len(lines)
-    lines.extend(["Task progress:", *goals])
     # Keep only specific input dependencies/status problems from the old
     # report status projection. Do not repeat generic ready/remaining prose.
     concrete_progress = [line for line in progress if
                          " requires " in line or "partial delivery" in line
                          or "reported status" in line or "conflicting reported values" in line]
+    concrete_progress = [line for line in concrete_progress if not any(
+        line == f"- {loc}: conflicting reported values; reconcile before relying on them."
+        for loc in nonblocking_locations)]
     lines.extend(concrete_progress[:5])
     impacts = dependency_impact_lines(selected, reports, anchored, state, public)
     lines.extend(impacts)
-    nonblocking = nonblocking_omission_lines(state, reports, selected, tasks, public)
     lines.extend(nonblocking)
     if selected:
         ready = [", ".join(o["target_fields"]) for o in selected if o["operation"] not in REPAIR]
@@ -152,11 +167,7 @@ def construct(row, label, snapshot, *, scene=None):
             lines.append("- Needs verification or repair: " + "; ".join(repair) + ".")
     else:
         lines.append("- Final synthesis supported by the current decision; no further dispatch.")
-    # Initial planning does not need a separate progress recap if the
-    # only content is the ready list. Preserve all explicit constraints.
-    if rnd == 1 and not goals and not concrete_progress and not impacts and not nonblocking:
-        del lines[progress_start:progress_start + 1]
-    lines.extend(["Orchestration plan:", "- " + action["reasoning"].strip()])
+    lines.extend(["Action Decision:", "- " + action["reasoning"].strip()])
     repair_needs = []
     if selected:
         for i, (opt, task) in enumerate(zip(selected, tasks), 1):
@@ -212,7 +223,9 @@ def construct(row, label, snapshot, *, scene=None):
                 "emitted_joint_repair_witnesses": len(repair_joints),
                 "task_requirements": bool(goals), "progress_statements": len(concrete_progress) + len(impacts) + 1,
                 "dependency_impact_statements": len(impacts),
-                "nonblocking_omission_statements": len(nonblocking),
+                "nonblocking_impact_statements": len(nonblocking),
+                **{"impact_proof_" + basis: sum(p["basis"] == basis for p in impact_proofs)
+                   for basis in sorted({p["basis"] for p in impact_proofs})},
                 "duplicate_lines_removed": len(lines) - len(rendered),
                 "emitted_direct_results": len(direct),
                 "emitted_literal_results": sum(kind == "literal_result" for _, kind in direct),

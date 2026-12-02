@@ -430,3 +430,29 @@ class SharedWitnessAdmissionTests(unittest.TestCase):
             [], [context]))
         self.assertIsNone(bind_nonblocking_witnesses([issue], [], []))
         self.assertIsNone(bind_nonblocking_witnesses([], [], [base]))
+
+
+class DecisionTimeImpactTests(unittest.TestCase):
+    def test_production_optional_scalar_uses_contract_not_name(self):
+        from environment.evidence_intervention.inspection.goal_assessment import _optional_scalar_field
+        state = SimpleNamespace(scene={"problem_spec": {}})
+        path = "environment.task_construction.execution.field_contract.output_field_role"
+        with patch(path, return_value="optional"):
+            self.assertTrue(_optional_scalar_field(state, "p", "metric_b", (12, 18)))
+            self.assertTrue(_optional_scalar_field(state, "p", "collection_date", ("2025-01-01", "2025-01-02")))
+            for field in ("project_id", "entity_final", "observation_year", "record_key_1"):
+                self.assertFalse(_optional_scalar_field(state, "p", field, (12, 18)))
+        for role in ("required", "unknown"):
+            with patch(path, return_value=role):
+                self.assertFalse(_optional_scalar_field(state, "p", "metric_b", (12, 18)))
+
+    def test_snapshot_cannot_publish_partial_nonblocking_proof(self):
+        from environment.evidence_intervention.inspection.goal_assessment import nonblocking_impacts
+        state = FieldOmissionImpactTests().state()
+        state.scheduling_state()
+        proof = state.observable_issues()[0]["goal_impact"]
+        self.assertEqual(nonblocking_impacts(state, []), [proof])
+        self.assertEqual(nonblocking_impacts(state, ["p"]), [])
+        original = state.observable_issues()
+        state.observable_issues = lambda: original + [{"task_id": "p", "issue_type": "I2"}]
+        self.assertEqual(nonblocking_impacts(state, []), [])

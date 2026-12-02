@@ -60,11 +60,7 @@ def publish_stage(root, decisions, labels, snapshots, scenes, *, source, progres
         for row in bar:
             label = label_index[row["decision_id"]]
             snapshot = snapshot_index.get((row["case_id"], row["decision_round"]))
-            if source == "clean":
-                item = construct(row, label, snapshot, scene=scene_index[row["scene_id"]])
-            else:
-                from .intervention_thinking import construct as construct_intervention
-                item = construct_intervention(row, label, snapshot, scene=scene_index[row["scene_id"]])
+            item = construct(row, label, snapshot, scene=scene_index[row["scene_id"]])
             states[item["status"]] += 1
             if item["status"] == "constructed":
                 for key, value in item.pop("diagnostics").items():

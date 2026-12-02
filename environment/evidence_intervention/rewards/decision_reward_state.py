@@ -147,7 +147,12 @@ def capture_decision_state(
         expected_completion = _answer_text(state.scene)
 
     from ..inspection.goal_assessment import nonblocking_impacts
-    impacts = nonblocking_impacts(state, repairs)
+    # Completion and delegation use the same witness-bound proof, not a
+    # second independent classification inferred from the chosen action.
+    impacts = (goal_assessment["nonblocking_proofs"]
+               if goal_assessment is not None
+               and goal_assessment.get("basis") == "public_terminal_nonblocking_context"
+               else nonblocking_impacts(state, repairs))
     return {
         "schema": SCHEMA,
         "decision_round": round_number,

@@ -71,7 +71,7 @@ class StructuredThinkingTests(unittest.TestCase):
         self.assertNotIn("missing date", result["thinking"])
 
     def test_nonblocking_omission_is_grounded_in_public_records_and_dispatch(self):
-        from environment.supervision.thinking_progress import nonblocking_omission_lines
+        from environment.supervision.intervention_thinking import render_impact
         from environment.evidence_intervention.reporting.surface import (
             COMPLETE_ROW_PARTIAL_FIELDS, render_records,
         )
@@ -80,7 +80,7 @@ class StructuredThinkingTests(unittest.TestCase):
                                                        "event_name": None}}]),
                   "summary": COMPLETE_ROW_PARTIAL_FIELDS}
         proof = {"basis": "public_complete_rows_unused_fields",
-                 "decision_effect": "invariance_allowed", "missing_fields": ["event_name"],
+                 "decision_effect": "invariance_allowed", "impact_level": "none", "missing_fields": ["event_name"],
                  "available_fields": ["event_id"], "task_id": "work_M1",
                  "direct_consumers": [{"task_id": "work_M2",
                                        "required_fields": ["event_id"]}]}
@@ -88,12 +88,14 @@ class StructuredThinkingTests(unittest.TestCase):
         selected = [{"task_id": "work_M2", "operation": "retrieve_required_evidence"}]
         tasks = [{"task_instruction": "Use event_id to retrieve the record.", "context": "EVT-123"}]
         public = report["result"] + report["summary"] + tasks[0]["task_instruction"]
-        lines = nonblocking_omission_lines(state, [report], selected, tasks, public)
-        self.assertEqual(len(lines), 1)
-        self.assertIn("does not block that dispatch", lines[0])
-        self.assertNotIn("work_M", lines[0])
-        self.assertEqual(nonblocking_omission_lines(state, [report, dict(report)],
-                         selected, tasks, public), [])
+        def render(st, reports, sel, ts):
+            return render_impact(st["goal_impact"][0], reports, sel, ts,
+                                 {"action": "delegate_task"}, public)
+        result = render(state, [report], selected, tasks)
+        self.assertIsNotNone(result)
+        self.assertIn("not needed for that dispatch", result[1][0])
+        self.assertNotIn("work_M", result[1][0])
+        self.assertIsNone(render(state, [report, dict(report)], selected, tasks))
         for change in ("missing_marker", "unobserved_field", "wrong_dispatch", "repair"):
             with self.subTest(change=change):
                 st, rep, sel, ts = deepcopy((state, report, selected, tasks))
@@ -105,10 +107,10 @@ class StructuredThinkingTests(unittest.TestCase):
                     ts[0]["task_instruction"] = "Retrieve an unrelated record."
                 else:
                     sel[0]["operation"] = "verify_conflicting_evidence"
-                self.assertEqual(nonblocking_omission_lines(st, [rep], sel, ts, public), [])
+                self.assertIsNone(render(st, [rep], sel, ts))
 
     def test_catalog_impact_requires_exact_public_witness_and_handoff(self):
-        from environment.supervision.intervention_thinking import catalog_impact_lines
+        from environment.supervision.intervention_thinking import render_impact
         from environment.trajectory_synthesis.subagent.catalog_context import render_catalog
         from environment.evidence_intervention.inspection.contextual_issues import contextual_issues, contextual_mutations, apply_contextual_mutation
         from environment.evidence_intervention.reporting.surface import render_records
@@ -130,18 +132,20 @@ class StructuredThinkingTests(unittest.TestCase):
         selected = [{"task_id": "child"}]
         action = {"action": "delegate_task"}
         public = report["result"] + report["summary"] + tasks[0]["task_instruction"]
-        projected = catalog_impact_lines(proof, [report], selected, tasks, action, public)
+        projected = render_impact(proof, [report], selected, tasks, action, public)
         self.assertIsNotNone(projected)
         self.assertIn("registration_date", projected[0])
         self.assertIn("project_id", projected[1][0])
         self.assertIn("not needed for that dispatch", projected[1][0])
-        self.assertIsNone(catalog_impact_lines(proof, [dict(report, summary="")], selected, tasks, action, public))
+        self.assertIsNone(render_impact(proof, [dict(report, summary="")], selected, tasks, action, public))
 
     def test_initial_and_completion(self):
         row, label, snap = example(1)
         result = construct(row, label, snap)
         self.assertIn("No Sub-Agent reports yet", result["thinking"])
-        self.assertNotIn("Task progress:", result["thinking"])
+        self.assertTrue(result["thinking"].startswith("Goal Impact Assessment:"))
+        self.assertIn("Evidence Assessment:", result["thinking"])
+        self.assertIn("Action Decision:", result["thinking"])
         self.assertEqual(result["thinking"].count(row["reference_action"]["reasoning"]), 1)
         self.assertEqual(result["diagnostics"]["anchored_claims"], 0)
         row, label, snap = example()
@@ -188,10 +192,10 @@ class StructuredThinkingTests(unittest.TestCase):
     def test_normal_agreement_and_dependency_without_independence_claim(self):
         row, label, snap = example()
         result = construct(row, label, snap)
-        self.assertIn("Evidence reasoning:", result["thinking"])
-        self.assertIn("Task progress:", result["thinking"])
+        self.assertIn("Evidence Assessment:", result["thinking"])
+        self.assertIn("Goal Impact Assessment:", result["thinking"])
         self.assertIn("Ready: date_a", result["thinking"])
-        self.assertIn("Orchestration plan:", result["thinking"])
+        self.assertIn("Action Decision:", result["thinking"])
         report = {"round": 1, "slot": 1, "task": "Read source_a date_a",
                   "result": "REF-1", "status": "done"}
         claim = {"subject": "Dossier-ABC", "attribute": "date_a",

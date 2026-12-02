@@ -351,6 +351,10 @@ def terminal_nonblocking_completion(state, scheduling, *, diagnostics=None):
             diagnostics["nonblocking_completion"] = reason
         return None
     if scheduling.get("repair") or scheduling.get("blocked") or state.active_public_conflicts():
+        if diagnostics is not None:
+            diagnostics["repair_count"] = len(scheduling.get("repair", []))
+            diagnostics["blocked_count"] = len(scheduling.get("blocked", []))
+            diagnostics["active_conflict_count"] = len(state.active_public_conflicts())
         return reject("blocking_work_or_conflict")
     tid = state.scene["macro_graph"]["terminal_task_id"]
     ready = set(scheduling.get("ready", []))
@@ -361,8 +365,7 @@ def terminal_nonblocking_completion(state, scheduling, *, diagnostics=None):
         return reject("no_public_issue_inspector")
     issues = state.observable_issues()
     conflicts = getattr(state, "nonblocking_public_conflicts", lambda: [])()
-    proofs = bind_nonblocking_witnesses(issues, conflicts,
-        [i.get("goal_impact") for i in issues] + [e.get("goal_impact") for e in conflicts])
+    proofs = _observed_nonblocking_proofs(issues, conflicts)
     if not proofs:
         return reject("missing_nonblocking_proof")
     covered = {}
@@ -587,16 +590,27 @@ def field_omission_impact(state, task_id: str) -> dict | None:
     }
 
 
-def omission_impacts(state, repairs) -> list[dict]:
-    """Private verified impact labels; do not alter the execution ledger."""
-    if not hasattr(state, "public_reports") or repairs:
-        return []
-    return [proof for tid in sorted(state.public_reports)
-            if (proof := field_omission_impact(state, tid)) is not None]
+# Synthetic inspector fixtures have no compiled lineage. Only the original
+# explicitly supported display fields can be proved there. Production
+# uses the compiled source/consumer contract, not a field-name whitelist.
+_FIXTURE_DISPLAY_FIELDS = {"project_name", "description"}
 
-
-# Extend only localized scalar report disagreements, not identity/key errors.
-_OPTIONAL_CLAIM_FIELDS = {"project_name", "description", "event_name", "event_year", "event_status"}
+def _optional_scalar_field(state, task_id, field, values):
+    """Require a scoped optional scalar, never an identity or scope change."""
+    import math
+    import re
+    from .claim_comparison import _SUBJECT_FIELDS, _RECORD_KEYS, _SCOPE_KEYS, _ID_VALUE
+    from environment.task_construction.execution.field_contract import output_field_role
+    if (not isinstance(field, str) or field in set(_SUBJECT_FIELDS) | set(_RECORD_KEYS) | _SCOPE_KEYS
+            or re.search(r"(?:^|_)(?:id|key|identifier|entity|label|code|ref|scope|version)(?:_|$)", field)
+            or len(values) != 2
+            or any(type(v) not in {str, int, float} or v == ""
+                   or (type(v) is float and not math.isfinite(v))
+                   or (isinstance(v, str) and _ID_VALUE.fullmatch(v)) for v in values)):
+        return False
+    if "gold_trace" in state.scene or "problem_spec" in state.scene:
+        return output_field_role(state.scene, task_id, {field}) == "optional"
+    return field in _FIXTURE_DISPLAY_FIELDS
 
 
 def ancillary_conflict_impact(state, task_id):
@@ -622,10 +636,9 @@ def ancillary_conflict_impact(state, task_id):
             or state.active_public_conflicts()):
         return None
     conflicts = public_report_conflicts(report)
-    # Optionality must come from the scoped consumer contract, not the
-    # attribute name. Identity keys and unrecognized measurements abstain.
-    if (len(conflicts) != 1 or conflicts[0]["kind"] != "result_summary_disagreement"
-            or conflicts[0]["field"] not in _OPTIONAL_CLAIM_FIELDS):
+    # Optionality comes from the scoped consumer contract, not the name
+    # of the attribute. Keep one precisely anchored scalar disagreement.
+    if (len(conflicts) != 1 or conflicts[0]["kind"] != "result_summary_disagreement"):
         return None
     conflict = conflicts[0]
     field = conflict["field"]
@@ -660,14 +673,8 @@ def unused_display_field(state, task_id, field, values):
     import re
     from ..reporting.surface import delivered_records
 
-    if field not in _OPTIONAL_CLAIM_FIELDS:
+    if not _optional_scalar_field(state, task_id, field, values):
         return None
-    if field not in {"project_name", "description"}:
-        # A native attribute can be optional only with the full production
-        # source/constraint lineage; never infer it from a partial DAG.
-        from environment.task_construction.execution.field_contract import output_field_role
-        if output_field_role(state.scene, task_id, {field}) != "optional":
-            return None
     task = state.tasks.get(task_id)
     current = state.current.get(task_id)
     report = state.public_reports.get(task_id) or {}
@@ -683,9 +690,13 @@ def unused_display_field(state, task_id, field, values):
                    for r in rows)):
         return None
     question = str(state.scene.get("question") or "")
-    if not question or re.search(
-            r"\b(name|title|description|corroborat\w*|independent|verify|verification)\b",
-            question, re.I):
+    if not question or re.search(r"\b(corroborat\w*|independent|verify|verification)\b", question, re.I):
+        return None
+    if field in {"project_name", "event_name", "description"} and re.search(
+            r"\b(name|title|description)\b", question, re.I):
+        return None
+    from environment.task_construction.execution.field_contract import question_mentions_field
+    if question_mentions_field(state.scene, {field}):
         return None
     if any(re.search(r"(?<!\w)" + re.escape(str(x)) + r"(?!\w)", question, re.I)
            for x in (field.replace("_", " "), field, *values) if x):
@@ -696,12 +707,14 @@ def unused_display_field(state, task_id, field, values):
                 and field not in {step.get(k) for k in
                     ("field", "left_field", "right_field", "input_key_field",
                      "key_field", "left_on", "right_on")})
-    if any(not safe(step) for step in task.get("operator_chain", [])):
-        return None
-    consumers = static_consumer_requirements(
-        state.tasks, task_id, state.required_parent_fields, step_guard=safe)
-    if not consumers or any(field in child["required_fields"] for child in consumers):
-        return None
+    if "gold_trace" not in state.scene and "problem_spec" not in state.scene:
+        # Standalone inspector fixtures cannot establish compiled lineage.
+        if any(not safe(step) for step in task.get("operator_chain", [])):
+            return None
+        consumers = static_consumer_requirements(
+            state.tasks, task_id, state.required_parent_fields, step_guard=safe)
+        if not consumers or any(field in child["required_fields"] for child in consumers):
+            return None
     from environment.task_construction.execution.field_contract import scoped_consumer_requirements, output_role_veto
     if output_role_veto(state, task_id, {field}):
         return None
@@ -825,11 +838,21 @@ def nonblocking_report_impact(state, task_id):
     return ancillary_conflict_impact(state, task_id) or projection_impact(state, task_id) or contextual_report_impact(state, task_id)
 
 
+def _observed_nonblocking_proofs(issues, conflicts):
+    """One current-witness binding for completion and decision supervision."""
+    return bind_nonblocking_witnesses(issues, conflicts,
+        [i.get("goal_impact") for i in issues] + [e.get("goal_impact") for e in conflicts])
+
+
 def nonblocking_impacts(state, repairs):
-    if repairs or not hasattr(state, "public_reports"):
+    """Publish only proofs bound to every current public anomaly.
+
+    An unchanged decision must not be justified by a different report's
+    optionality. Unknown impact or necessary repair is not invariance.
+    """
+    if repairs or not hasattr(state, "observable_issues"):
         return []
-    local = omission_impacts(state, repairs) + [
-        proof for tid in sorted(state.public_reports)
-        if (proof := nonblocking_report_impact(state, tid)) is not None]
-    cross = getattr(state, "nonblocking_public_conflicts", lambda: [])()
-    return local + [event["goal_impact"] for event in cross]
+    return _observed_nonblocking_proofs(
+        state.observable_issues(),
+        getattr(state, "nonblocking_public_conflicts", lambda: [])(),
+    ) or []
