@@ -219,3 +219,7 @@ current Task Plan engineering report. Generation with `--diagnostics` also write
 full report. Neither mode changes the quality gates or Scene acceptance.
 Retired generator families are not supported by the current replay engine;
 use the matching historical Git revision for their old reports.
+
+### Shared evidence-profile construction
+
+The current typed relational records are composed directly from their profile contracts, using the same source/dependency traversal as older serialized catalog records. The materializer does not generate legacy page fields and then overwrite them. Historical replay support remains a data-format branch, not a separate planner. Supplemental records remain available until native goal-conditioned evidence has been validated across all six anomaly families.

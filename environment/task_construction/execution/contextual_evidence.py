@@ -42,14 +42,8 @@ def materialize_context(spec, bank):
                 subject = obs["values"][field]
                 if not isinstance(subject, str) or not subject:
                     raise ValueError("context_requires_subject_identity")
-                section = SECTIONS[_number(seed, ordinal, field, subject, "section", size=len(SECTIONS))]
-                pages = 8 + _number(seed, ordinal, sid, ref, field, "pages", size=25)
-                indexed = 1 + _number(seed, ordinal, sid, ref, field, "indexed", size=pages)
-                revision = 1 + _number(seed, ordinal, sid, field, subject, "revision", size=8)
                 entry = {"subject_field": field, "subject": subject,
                          "source_fact_ref": ref, "observation_origin_id": obs["evidence_origin_id"],
-                         "values": {"catalog_section": section, "catalog_revision": revision,
-                                    "document_pages": pages, "indexed_pages": indexed},
                          "reference_relations": []}
                 if policy["policy"] == typed.POLICY:
                     profile = config["profiles"][field]
@@ -57,6 +51,13 @@ def materialize_context(spec, bank):
                     entry["values"] = typed.materialize_values(profile,
                         _number(seed,ordinal,field,subject,"shared",size=1000000),
                         _number(seed,ordinal,sid,ref,field,"local",size=1000000), obs["values"])
+                else:
+                    section = SECTIONS[_number(seed, ordinal, field, subject, "section", size=len(SECTIONS))]
+                    pages = 8 + _number(seed, ordinal, sid, ref, field, "pages", size=25)
+                    indexed = 1 + _number(seed, ordinal, sid, ref, field, "indexed", size=pages)
+                    revision = 1 + _number(seed, ordinal, sid, field, subject, "revision", size=8)
+                    entry["values"] = {"catalog_section": section, "catalog_revision": revision,
+                                       "document_pages": pages, "indexed_pages": indexed}
                 entries.append(entry)
                 index[(sid, field, subject)].append(entry)
             obs["contextual_records"] = entries
