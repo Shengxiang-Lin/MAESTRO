@@ -513,6 +513,15 @@ class NativePriorConstraintSupportTests(unittest.TestCase):
         variants = kernel_mutations(child, "contextual_omission")
         self.assertEqual(len(variants), 1)
         missing = apply_contextual_mutation(child, variants[0])
+        # The same exact cited-span transformer serves explicit omission and
+        # substitution without modifying surrounding report content.
+        decorated = deepcopy(child)
+        decorated["finish_result"]["summary"] = "  Before. " + child["finish_result"]["summary"] + " After.  "
+        decorated["trace_summary"] = child["finish_result"]["summary"]
+        changed = apply_contextual_mutation(decorated, kernel_mutations(decorated, "contextual_omission")[0])
+        self.assertEqual(changed["finish_result"]["summary"],
+                         "  Before. " + missing["finish_result"]["summary"] + " After.  ")
+        self.assertEqual(changed["trace_summary"], missing["finish_result"]["summary"])
         self.assertEqual(missing["finish_result"]["result"], child["finish_result"]["result"])
         self.assertEqual(missing["finish_result"]["status"], "done")
         issues = contextual_issues({"p": parent, "c": missing}, {"c": {"depends_on": ["p"]}}, "c")

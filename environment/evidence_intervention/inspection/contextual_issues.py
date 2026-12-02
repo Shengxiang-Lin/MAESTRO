@@ -92,8 +92,8 @@ def contextual_mutations(report):
                  "replacement": None}
                 for index, claim in enumerate(native_event_assertions(report))
                 if claim["source_id"] == "event_ref" and claim["value"] is not None
-                and not native_event_assertions({**report, "finish_result": {
-                    **finish, "summary": finish.get("result")}})]
+                and not _bound_event_clauses(finish.get("result"),
+                                             event_claim_record(claim), claim["attribute"])]
     if all("profile" in c for c in parsed["records"]):
         return _typed_mutations(parsed)
     variants = []
@@ -123,8 +123,21 @@ def contextual_mutations(report):
     return variants
 
 
-def _rewrite_event_clauses(text, record, field, replacement):
-    """Change a repeated expression of the same fact, not a second fact."""
+def event_claim_record(claim):
+    """One record binding for compact claims and structured-record edits."""
+    field = claim["attribute"]
+    return {"subject_field": "event_id", "subject": claim["subject"],
+            "source_fact_ref": claim["fact_refs"][0],
+            "values": {field: claim["value"]}}
+
+
+def _rewrite_event_clauses(text, record, field, replacement, *, explicit_missing=False):
+    """Change a repeated expression of the same fact, not a second fact.
+
+    A standalone compact omission needs an explicit null. A structured
+    omission already declares null in its record and removes the redundant
+    compact assertion. Both operate on the same exact cited spans.
+    """
     from environment.trajectory_synthesis.subagent.visible_evidence import compact_event_clause
     if not isinstance(text,str):
         return text
@@ -134,9 +147,10 @@ def _rewrite_event_clauses(text, record, field, replacement):
             # Never erase an independent pre-existing disagreement.
             continue
         a,b=claim["grounded_span"]
-        literal="" if replacement is None else compact_event_clause({**claim,"value":replacement})
-        text=text[:a]+literal+text[b:]
-    return text.strip()
+        literal = ("" if replacement is None and not explicit_missing
+                   else compact_event_clause({**claim, "value": replacement}))
+        text = text[:a] + literal + text[b:]
+    return text if explicit_missing else text.strip()
 
 
 def apply_contextual_mutation(report, mutation):
@@ -147,27 +161,17 @@ def apply_contextual_mutation(report, mutation):
     finish = altered["finish_result"]
     parsed = parse_catalog(finish["summary"])
     if mutation["path"][0] == "native_event_claim":
-        from environment.trajectory_synthesis.subagent.visible_evidence import (
-            visible_event_claims, compact_event_clause,
-        )
         claim = native_event_assertions(report)[mutation["record_index"]]
-        def omit(text):
-            if not isinstance(text, str):
-                return text
-            matches = [c for c in visible_event_claims(text, claim["source_id"], with_spans=True)
-                       if (c["subject"], c["attribute"], c["fact_refs"], c["value"]) ==
-                          (claim["subject"], claim["attribute"], claim["fact_refs"], claim["value"])]
-            for found in reversed(matches):
-                a, b = found["grounded_span"]
-                text = text[:a] + compact_event_clause({**claim, "value": None}) + text[b:]
-            return text
-        finish["summary"] = omit(finish["summary"])
-        # Result is immutable. A repeated claim there is not an eligible
-        # report-only omission, because the value would remain visible.
-        if omit(finish.get("result")) != finish.get("result"):
+        record, field = event_claim_record(claim), claim["attribute"]
+        # Never rewrite an executor-owned Result or omit a fact whose
+        # unchanged literal remains visible there.
+        if _bound_event_clauses(finish.get("result"), record, field):
             raise ValueError("native_omission_would_change_result")
+        finish["summary"] = _rewrite_event_clauses(
+            finish["summary"], record, field, None, explicit_missing=True)
         if isinstance(altered.get("trace_summary"), str):
-            altered["trace_summary"] = omit(altered["trace_summary"])
+            altered["trace_summary"] = _rewrite_event_clauses(
+                altered["trace_summary"], record, field, None, explicit_missing=True)
         return altered
     ptr = parsed
     for part in mutation["path"][:-1]:
@@ -342,8 +346,7 @@ def contextual_report_impact(state, task_id):
     """
     from environment.trajectory_synthesis.subagent.catalog_context import FIELDS_IN_QUESTION
     scene, tasks = state.scene, state.tasks
-    if (not scene.get("problem_spec", {}).get("macro_plan", {}).get("contextual_evidence_plan")
-            or FIELDS_IN_QUESTION.search(scene.get("question", ""))
+    if (FIELDS_IN_QUESTION.search(scene.get("question", ""))
             or state.active_public_conflicts()):
         return None
     issues = contextual_issues(state.public_reports, tasks, task_id)
@@ -354,6 +357,9 @@ def contextual_report_impact(state, task_id):
     parsed = parse_catalog(state.public_reports[task_id]["finish_result"]["summary"])
     record = next((c for c in (parsed or {}).get("records", [])
                    if list(record_key(c)) == issue["record_key"]), None)
+    if (record is not None
+            and not scene.get("problem_spec", {}).get("macro_plan", {}).get("contextual_evidence_plan")):
+        return None
     support = None
     support_parent = None
     if record is None:
