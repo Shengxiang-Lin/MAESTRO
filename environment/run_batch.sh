@@ -30,7 +30,8 @@ python -m environment synthesize-trajectories \
 python -m environment intervene-preserving \
   --canonical-dir "$BATCH/canonical" --target "$BENIGN" --output-dir "$BATCH/goal_preserving"
 python -m environment intervene-disrupting \
-  --canonical-dir "$BATCH/canonical" --target "$TARGET" --output-dir "$BATCH/goal_disrupting"
+  --canonical-dir "$BATCH/canonical" --target "$TARGET" --output-dir "$BATCH/goal_disrupting" \
+  --contrast-reference "$BATCH/goal_preserving/private/contrast_catalog.json"
 python -m environment.data_export --batch-dir "$BATCH"
 # The generation commands can finish with partial yield. Do not treat that
 # as success: the gate checks the exact target, coverage and frozen integrity.
