@@ -231,18 +231,11 @@ class ContextualWitnessTests(unittest.TestCase):
             spec["macro_plan"]["contextual_evidence_plan"]=typed_contextual_evidence_plan(spec["macro_plan"],spec["seed"],spec["ordinal"])
             spec["knowledge_contract_hash"]=digest(spec["macro_plan"],spec["knowledge_witness"],spec["seed"],spec["ordinal"],SALT)
             scene=compile_and_validate(spec,old["question"])
-            from environment.trajectory_synthesis.subagent.visible_evidence import compact_event_clause, visible_event_claims
             reports=[]
             for row in realize_scene(scene)["macro_tasks"]:
                 records=row.get("catalog_records",[])
                 finish={"status":"done","result":code_owned_result(row),"summary":"Returned the requested source records."}
                 if records:
-                    for record in records:
-                        ref=record["source_fact_ref"]
-                        if (record["subject_field"]=="event_id" and field in record["values"]
-                                and ref.split(":")[0] in {"event_ledger","event_ref"}):
-                            finish["summary"]+="\n"+compact_event_clause({"subject":record["subject"],
-                                "attribute":field,"value":record["values"][field],"fact_refs":[ref]})
                     finish["summary"]+="\n"+render_catalog(records)
                 reports.append({**row,"finish_result":finish,"report_authoring":{
                     "status":"accepted",**({"catalog_records_published":len(records)} if records else {})}})
@@ -312,15 +305,25 @@ class ContextualWitnessTests(unittest.TestCase):
             contract=prior_constraint_support(scene,tid,field)
             if not contract:
                 continue
+            from environment.trajectory_synthesis.subagent.visible_evidence import compact_event_clause, visible_event_claims
             reports=[]
             for row in realize_scene(scene)["macro_tasks"]:
                 records=row.get("catalog_records",[])
                 finish={"status":"done","result":code_owned_result(row),"summary":"Returned the requested source records."}
                 if records:
+                    for record in records:
+                        ref=record["source_fact_ref"]
+                        if (record["subject_field"]=="event_id" and field in record["values"]
+                                and ref.split(":")[0] in {"event_ledger","event_ref"}):
+                            finish["summary"]+="\n"+compact_event_clause({"subject":record["subject"],
+                                "attribute":field,"value":record["values"][field],"fact_refs":[ref]})
                     finish["summary"]+="\n"+render_catalog(records)
                 reports.append({**row,"finish_result":finish,"report_authoring":{
                     "status":"accepted",**({"catalog_records_published":len(records)} if records else {})}})
             report=next(r for r in reports if r["macro_task_id"]==tid)
+            # Ensure this integration fixture really exercises both public representations.
+            claims=visible_event_claims(report["finish_result"]["summary"],"event_ref")
+            self.assertTrue(any(c["attribute"]==field for c in claims))
             variants=kernel_mutations(report,"contextual_omission")
             indices=[i for i,m in enumerate(variants) if m["path"][-1]==field
                      and report["catalog_records"][m["record_index"]]["subject_field"]=="event_id"]
