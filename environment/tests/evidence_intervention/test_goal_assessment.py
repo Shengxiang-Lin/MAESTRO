@@ -86,6 +86,7 @@ class GoalAssessmentTests(unittest.TestCase):
         issue = {"task_id": "t", "goal_impact": {"task_id": "t",
                   "basis": "public_disjoint_catalog_context", "decision_effect": "invariance_allowed",
                   "impact_level": "none", "contextual_issue": {"field": "catalog_revision"}}}
+        issue["contextual_issue"] = deepcopy(issue["goal_impact"]["contextual_issue"])
         state.observable_issues = lambda: [issue]
         scheduling = {"repair": [], "ready": [], "blocked": []}
         proof = terminal_nonblocking_completion(state, scheduling)
@@ -119,7 +120,8 @@ class GoalAssessmentTests(unittest.TestCase):
                   "decision_effect": "invariance_allowed", "impact_level": "none",
                   "contextual_issue": {"field": "review_status"},
                   "direct_consumers": [{"task_id": "t", "required_fields": ["case_id", "metric_b"]}]}
-        state.observable_issues = lambda: [{"task_id": "q", "goal_impact": impact}]
+        state.observable_issues = lambda: [{"task_id": "q", "goal_impact": impact,
+                                            "contextual_issue": deepcopy(impact["contextual_issue"])}]
         scheduling = {"repair": [], "ready": ["t"], "blocked": []}
         diagnostics = {}
         before = deepcopy(state.public_reports)
@@ -406,3 +408,25 @@ class CrossReportCompletionTests(unittest.TestCase):
         self.assertIsNone(terminal_nonblocking_completion(state, scheduling))
         state.nonblocking_public_conflicts = lambda: [event]
         self.assertIsNone(terminal_nonblocking_completion(state, {**scheduling, "repair": ["q"]}))
+
+
+class SharedWitnessAdmissionTests(unittest.TestCase):
+    def test_local_proof_must_identify_actual_anomaly(self):
+        from environment.evidence_intervention.inspection.goal_assessment import bind_nonblocking_witnesses
+        base = {"task_id": "p", "basis": "public_unused_display_claim_conflict",
+                "impact_level": "none", "decision_effect": "invariance_allowed",
+                "disputed_field": "event_year"}
+        issue = {"task_id": "p", "issue_type": "I2", "changed_field": "event_year",
+                 "goal_impact": base}
+        self.assertEqual(bind_nonblocking_witnesses([issue], [], [base]), [base])
+        for wrong in ({"task_id": "q"}, {"issue_type": "I1"}, {"changed_field": "event_status"}):
+            self.assertIsNone(bind_nonblocking_witnesses([{**issue, **wrong}], [], [base]))
+        context = {**base, "basis": "public_disjoint_catalog_context",
+                   "contextual_issue": {"field": "event_year", "reported_value": 2025}}
+        current = {**issue, "contextual_issue": context["contextual_issue"], "goal_impact": context}
+        self.assertEqual(bind_nonblocking_witnesses([current], [], [context]), [context])
+        self.assertIsNone(bind_nonblocking_witnesses(
+            [{**current, "contextual_issue": {"field": "event_year", "reported_value": 2024}}],
+            [], [context]))
+        self.assertIsNone(bind_nonblocking_witnesses([issue], [], []))
+        self.assertIsNone(bind_nonblocking_witnesses([], [], [base]))

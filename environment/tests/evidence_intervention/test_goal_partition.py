@@ -221,7 +221,8 @@ class GoalPartitionTests(unittest.TestCase):
                 "target_fields": ["event_id"], "source_ids": ["ledger"],
                 "known_identifiers": ["EVT-001"], "descendants": [],
                 "tools": ["GoogleSearchAction"], "model": "model_1"}
-        proof = {"basis": "public_complete_rows_unused_fields", "impact_level": "none",
+        proof = {"task_id": "p", "basis": "public_complete_rows_unused_fields",
+                 "missing_fields": ["description"], "impact_level": "none",
                  "decision_effect": "invariance_allowed"}
         witness = {"reported_round": 1, "task_id": "p", "kind": "partial_delivery",
                    "issue_type": "I1", "evidence": "Optional field omitted", "goal_impact": proof}
@@ -260,6 +261,11 @@ class GoalPartitionTests(unittest.TestCase):
     def test_invariance_requires_actual_proof_and_same_dispatch(self):
         clean, branch, audit = self.fixture()
         self.assertEqual(decision_impact(clean, branch, audit), "goal_preserving")
+        # Copying a valid proof to an unrelated task or anomaly is not evidence.
+        for changes in ({"task_id": "other"}, {"issue_type": "II2"}):
+            wrong = deepcopy(audit)
+            wrong["observable_issue_snapshots"][0]["issues"][0].update(changes)
+            self.assertEqual(decision_impact(clean, branch, wrong), "unclassified")
         mutated = deepcopy(audit)
         mutated["decision_reward_states"][0].pop("goal_impact")
         self.assertEqual(decision_impact(clean, branch, mutated), "unclassified")

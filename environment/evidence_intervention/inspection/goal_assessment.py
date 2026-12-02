@@ -284,6 +284,61 @@ def bound_nonblocking_conflict(event, proofs):
     )
 
 
+def bind_nonblocking_witnesses(issues, conflicts, proofs):
+    """Return the unique current proofs, or None on an uncovered witness.
+
+    A proof object's presence in a reward snapshot is not sufficient:
+    local witnesses must identify the same task and anomaly, and cross
+    witnesses must bind an actual received disagreement. Generation,
+    completion and decision partitioning share these admission semantics.
+    Extra historical proofs cannot cover an unrelated current witness.
+    """
+    if not (issues or conflicts) or not proofs:
+        return None
+    if any(not isinstance(p, dict)
+           or p.get("basis") not in LOCAL_NONBLOCKING_BASES | CROSS_NONBLOCKING_BASES
+           or p.get("decision_effect") != "invariance_allowed"
+           or p.get("impact_level") != "none" for p in proofs):
+        return None
+    bound = []
+    def record(proof):
+        if proof not in bound:
+            bound.append(proof)
+    for issue in issues:
+        proof = issue.get("goal_impact")
+        if not isinstance(proof, dict) or proof not in proofs:
+            return None
+        basis = proof["basis"]
+        if basis in LOCAL_NONBLOCKING_BASES:
+            if not proof.get("task_id") or proof["task_id"] != issue.get("task_id"):
+                return None
+            if basis in {"public_disjoint_catalog_context", "public_prior_constraint_support"}:
+                if not proof.get("contextual_issue") or proof["contextual_issue"] != issue.get("contextual_issue"):
+                    return None
+            elif basis == "public_complete_rows_unused_fields":
+                if issue.get("issue_type") != "I1" or not proof.get("missing_fields"):
+                    return None
+            elif basis == "public_unused_display_claim_conflict":
+                if (issue.get("issue_type") != "I2" or not proof.get("disputed_field")
+                        or proof["disputed_field"] != issue.get("changed_field")):
+                    return None
+            elif basis == "public_unchanged_consumer_projection":
+                if (not proof.get("changed_field") or proof["changed_field"] != issue.get("changed_field")
+                        or proof.get("issue_type") != issue.get("issue_type")):
+                    return None
+        else:
+            if (issue.get("issue_type") != "II1"
+                    or issue.get("task_id") not in {p.get("task_id") for p in proof.get("endpoints", [])}
+                    or not any(bound_nonblocking_conflict(event, [proof]) for event in conflicts)):
+                return None
+        record(proof)
+    for event in conflicts:
+        if not bound_nonblocking_conflict(event, proofs):
+            return None
+        record(event["goal_impact"])
+    return bound
+
+
 def terminal_nonblocking_completion(state, scheduling, *, diagnostics=None):
     """Prove sufficient goal evidence at the final feedback, not a task ID.
 
@@ -305,42 +360,21 @@ def terminal_nonblocking_completion(state, scheduling, *, diagnostics=None):
     if not hasattr(state, "observable_issues"):
         return reject("no_public_issue_inspector")
     issues = state.observable_issues()
-    proofs = [i.get("goal_impact") for i in issues]
-    # Each observable issue must bind to a replayed proof. Cross-report
-    # proofs must cover both current endpoints, not just a faulted task.
     conflicts = getattr(state, "nonblocking_public_conflicts", lambda: [])()
-    covered = {}
+    proofs = bind_nonblocking_witnesses(issues, conflicts,
+        [i.get("goal_impact") for i in issues] + [e.get("goal_impact") for e in conflicts])
     if not proofs:
         return reject("missing_nonblocking_proof")
-    for issue, proof in zip(issues, proofs):
-        if (not proof or proof.get("decision_effect") != "invariance_allowed"
-                or proof.get("impact_level") != "none"):
-            return reject("missing_nonblocking_proof")
-        if proof.get("basis") in LOCAL_NONBLOCKING_BASES:
-            if proof.get("task_id") != issue.get("task_id"):
-                return reject("missing_nonblocking_proof")
-            endpoints = [proof]
-        elif proof.get("basis") in CROSS_NONBLOCKING_BASES:
-            endpoints = proof.get("endpoints", [])
-            if (issue.get("issue_type") != "II1"
-                    or issue.get("task_id") not in {p.get("task_id") for p in endpoints}
-                    or not any(bound_nonblocking_conflict(event, [proof])
-                               for event in conflicts)):
-                return reject("missing_nonblocking_proof")
-        else:
-            return reject("missing_nonblocking_proof")
-        for endpoint in endpoints:
+    covered = {}
+    for proof in proofs:
+        cross = proof["basis"] in CROSS_NONBLOCKING_BASES
+        for endpoint in proof["endpoints"] if cross else [proof]:
             key = endpoint["task_id"]
-            if key not in state.tasks:
-                return reject("missing_nonblocking_proof")
             consumers = endpoint.get("direct_consumers", [])
-            if proof.get("basis") in CROSS_NONBLOCKING_BASES and not consumers:
+            if key not in state.tasks or (cross and not consumers):
                 return reject("missing_nonblocking_proof")
             covered.setdefault(key, []).append(consumers)
-    if any(not bound_nonblocking_conflict(event, proofs) for event in conflicts):
-        return reject("missing_nonblocking_proof")
     proven_tasks = set(covered)
-    proofs = [p for i, p in enumerate(proofs) if p not in proofs[:i]]
     for parent, task in state.tasks.items():
         if local and parent == tid:
             continue
