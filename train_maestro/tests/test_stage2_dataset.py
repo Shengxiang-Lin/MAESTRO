@@ -272,6 +272,12 @@ class Stage2CanonicalPreparationTests(unittest.TestCase):
                 )
             self.assertEqual(summary["schema"], "maestro.stage2_grpo_prepared.v3")
             self.assertEqual(summary["decision_source"], "untrusted")
+            self.assertEqual(summary["scene_split"], make_splits(scenes, seed=17))
+            # Equality of Python values alone is insufficient: warm-start
+            # checks the exact split file digest.
+            import json
+            self.assertEqual(json.dumps(summary["scene_split"], indent=2),
+                             json.dumps(make_splits(scenes, seed=17), indent=2))
             self.assertEqual(sum(summary["counts"].values()), 4)
             self.assertFalse(output.exists())
 

@@ -113,6 +113,26 @@ class PipelineShellRoutingTests(unittest.TestCase):
             self.assertIn(f"--sampling-seed {cfg['data']['grpo_sampling_seed']}",result.stdout)
             self.assertIn(f"--output-dir {base/'experiment'/'stage2_grpo'}", result.stdout)
             self.assertNotIn("train_maestro.evidence.data", result.stdout)
+            # Combined data-only command reuses the exact SFT Scene split
+            # even when the configuration supplies a different split path.
+            grpo_split = base / "experiment" / "stage2_grpo" / "splits.json"
+            grpo_split.parent.mkdir(parents=True, exist_ok=True)
+            grpo_split.write_bytes((data / "splits.json").read_bytes())
+            result = subprocess.run(["bash", str(PIPELINE), "prepare-data"],
+                cwd=ROOT, env=env, text=True, capture_output=True, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+            calls = [line for line in result.stdout.splitlines() if line.startswith("CMD ")]
+            self.assertEqual(len(calls), 2, result.stdout)
+            self.assertIn("train_maestro.evidence.data", calls[0])
+            self.assertIn(f"--split-map {base/'split.json'}", calls[0])
+            self.assertIn("train_maestro.data.prepare_grpo", calls[1])
+            self.assertIn(f"--split-map {data/'splits.json'}", calls[1])
+            self.assertNotIn("--model", result.stdout)
+            grpo_split.write_text("different split")
+            result = subprocess.run(["bash", str(PIPELINE), "prepare-data"],
+                cwd=ROOT, env=env, text=True, capture_output=True, timeout=20)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Scene split files differ", result.stderr)
             bad = call("stage1-data")
             self.assertNotEqual(bad.returncode,0)
             cfg["profiles"]["qwen3.5-9b"]["grpo_config"] = "train_maestro/policy/grpo_config.yaml"

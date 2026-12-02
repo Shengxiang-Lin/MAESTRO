@@ -55,7 +55,7 @@ After Stage1 exits, export DASHSCOPE_API_KEY securely, then run the Stage2 comma
 
     DA_PILOT_NEW_TOKENS=4096 bash train_maestro/run/pipeline.sh stage2 qwen3-8b
 
-This checks the Stage1 adapter and reads independently prepared Stage2 Parquet. Warm-start checkpoints use separate names. The native GRPO implementation and reward policy are unchanged. The all command prepares both datasets and runs both stages sequentially.
+This checks the Stage1 adapter and reads independently prepared Stage2 Parquet. Warm-start checkpoints use separate names. The native GRPO implementation and reward policy are unchanged. The `all` command prepares both datasets with one frozen Scene split and runs both stages sequentially.
 
 ## Pure GRPO control (no warm-start)
 
@@ -72,7 +72,7 @@ Inspect actual pilot rewards (including valid-only variance, per-dimension score
     bash train_maestro/run/pipeline.sh audit-pilot
     python -m train_maestro.data.audit_rewards --input /path/to/checkpoint
 
-Stage2 is Untrusted-only in every split. Its independent Parquet converter reads Unified directly, and stores evaluator-only reward states and public-history claim snapshots separately. The original unified export is unchanged. Default topology uses GPU 0 for vLLM and GPU 1 for training; change distributed.train_gpus for larger runs. Per-device batch 1, accumulation 8, K=8.
+Stage2 uses reviewed Benign and Untrusted decisions in every split; Canonical decisions are reference-only. Its independent Parquet converter reads Unified directly, and stores evaluator-only reward states and public-history claim snapshots separately. The original unified export is unchanged. Default topology uses GPU 0 for vLLM and GPU 1 for training; change distributed.train_gpus for larger runs. Per-device batch 1, accumulation 8, K=8.
 
 ## Managed rollout server
 
@@ -106,8 +106,7 @@ Audit-context requires no API/model loading. It reports actual serialized reques
 Set `data.sft_train_fraction`, `data.grpo_train_fraction` and their independent sampling seeds in `train_maestro/evidence/config.yaml` (use a copied YAML with `EVIDENCE_CONFIG` for a new batch). Then run:
 
 ```bash
-bash train_maestro/run/pipeline.sh stage1-data
-bash train_maestro/run/pipeline.sh stage2-data
+bash train_maestro/run/pipeline.sh prepare-data
 ```
 
-Both use the same Scene split; only reviewed Benign/Untrusted rows are eligible. Fractions apply within each source in train only, never val/test. These commands do not launch training. For direct invocation, both Python converters accept `--train-fraction` and `--sampling-seed`.
+This CPU-only entrypoint builds Stage1 first and passes its exact frozen Scene split to the independent Stage2 exporter. It verifies that both split files match; it does not use the Stage1 sample pool to select GRPO rows or launch either trainer. Alternatively run `stage1-data` and `stage2-data` independently with the same explicit split map or default split seed. Stage2 selects reviewed Benign/Untrusted decisions; Stage1 can additionally include reviewed Canonical lifecycle rows with `data.sft_include_canonical: true`. Fractions apply only to training strata, never val/test; lifecycle mode protects initial and completion states. Both Python converters accept `--train-fraction` and `--sampling-seed`. Older GRPO preparations whose split serialization differs or whose checksums are missing need a fresh output directory or an explicit rebuild.
