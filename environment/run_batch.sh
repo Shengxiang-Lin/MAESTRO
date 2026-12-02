@@ -1,14 +1,25 @@
 #!/usr/bin/env bash
-# Run a fresh real-model Environment batch, including its final acceptance gate.
+# Run a fresh real-model batch, or stop after both pre-review capacity screens.
 set -Eeuo pipefail
-if [[ $# != 4 ]]; then
-  echo "Usage: bash environment/run_batch.sh BATCH_ROOT TASK_CANDIDATES PRESERVING_TARGET DISRUPTING_TARGET" >&2
+if [[ $# -lt 4 ]]; then
+  echo "Usage: bash environment/run_batch.sh BATCH_ROOT TASK_CANDIDATES PRESERVING_TARGET DISRUPTING_TARGET [--capacity-only] [--public-goal-resolution]" >&2
   exit 2
 fi
 BATCH="$1"
 QUESTIONS="$2"
 BENIGN="$3"
 TARGET="$4"
+shift 4
+CAPACITY_ONLY=0
+CANONICAL_OPTIONS=()
+while (( $# )); do
+  case "$1" in
+    --capacity-only) CAPACITY_ONLY=1 ;;
+    --public-goal-resolution) CANONICAL_OPTIONS=(--public-goal-resolution) ;;
+    *) echo "Unknown batch option: $1" >&2; exit 2 ;;
+  esac
+  shift
+done
 if [[ -z "$BATCH" || ! "$QUESTIONS" =~ ^[1-9][0-9]*$ || ! "$BENIGN" =~ ^[1-9][0-9]*$ || ! "$TARGET" =~ ^[1-9][0-9]*$ ]]; then
   echo "A nonempty batch path and positive integer budgets are required." >&2
   exit 2
@@ -26,7 +37,25 @@ python -m environment construct-tasks \
   --target "$QUESTIONS" --output-dir "$BATCH/tasks"
 python -m environment synthesize-trajectories \
   --scenes "$BATCH/tasks/questions/scenes.jsonl" \
-  --max-scenes "$QUESTIONS" --output-dir "$BATCH/canonical"
+  --max-scenes "$QUESTIONS" --output-dir "$BATCH/canonical" "${CANONICAL_OPTIONS[@]}"
+if (( CAPACITY_ONLY )); then
+  # Canonical generation still uses the real review models. From here on
+  # the audit and two capacity screens do not initialize review clients.
+  python -m environment audit-evidence-opportunities \
+    --scenes "$BATCH/canonical/main/accepted_scenes.jsonl" \
+    --reports "$BATCH/canonical/subagent/subtasks.jsonl" \
+    --episodes "$BATCH/canonical/main/episodes.jsonl" \
+    --output "$BATCH/evidence_opportunities.json"
+  python -m environment intervene-preserving \
+    --canonical-dir "$BATCH/canonical" --target "$BENIGN" \
+    --output-dir "$BATCH/capacity_preserving" --capacity-only
+  python -m environment intervene-disrupting \
+    --canonical-dir "$BATCH/canonical" --target "$TARGET" \
+    --output-dir "$BATCH/capacity_disrupting" --capacity-only \
+    --contrast-reference "$BATCH/capacity_preserving/private/contrast_catalog.json"
+  printf '[Environment] Capacity diagnostics only; no intervention publication, Unified export, or training. Inspect both capacity.json and summary.json files.\n'
+  exit 0
+fi
 python -m environment intervene-preserving \
   --canonical-dir "$BATCH/canonical" --target "$BENIGN" --output-dir "$BATCH/goal_preserving"
 python -m environment intervene-disrupting \

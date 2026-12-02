@@ -39,8 +39,12 @@ First run the real-model pilot on a fresh root:
 bash environment/run_batch.sh environment/data/pilots/phase_pilot_50_250_250 50 250 250
 ```
 
-The runner ends with the strict production acceptance gate. Review the output
-and capacity before launching a separate 500 / 10,000 batch. See
+The runner ends with the strict production acceptance gate. Alternatively,
+use `--capacity-only --public-goal-resolution` with a fresh root to generate
+reviewed Canonical data and screen both partitions without intervention
+language review, publication or training. Capacity diagnostics are saved
+separately and can be followed by production intervention on the same
+Canonical bank. Review capacity before scaling to explicit production budgets. See
 [configs/README.md](configs/README.md) for resume instructions and validation.
 
 From the repository root, with the YAGO corpus and the local
