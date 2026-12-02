@@ -304,8 +304,15 @@ def completion_template(assessment: dict, reports: dict) -> dict:
         else:
             fields = sorted(assessment["public_operands"][assessment["terminal_task_id"]][0])
             support = "The returned result supplies " + ", ".join(fields) + ". "
-        reason = (support + "The anomaly in " + ", ".join(disputed)
-                  + " is outside the required evidence and does not prevent completion. "
+        prior = [p for p in assessment["nonblocking_proofs"] if p.get("basis")=="public_prior_constraint_support"]
+        if prior:
+            scope = ("The earlier cited event evidence supports the assigned eligibility condition. "
+                     "The missing or disputed repeated assertion does not change that condition; "
+                     "the exact unavailable or conflicting attribute is not treated as resolved. ")
+        else:
+            scope = ("The anomaly in " + ", ".join(disputed)
+                     + " is outside the required evidence and does not prevent completion. ")
+        reason = (support + scope
                   + 'The returned findings state: "' + '" and "'.join(quotes) + '".')
         return {"action": "complete", "reasoning": reason, "params": {"answer": assessment["derived_answer"]}}
     reason = (

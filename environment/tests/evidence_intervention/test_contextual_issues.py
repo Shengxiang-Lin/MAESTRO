@@ -272,7 +272,7 @@ class ContextualWitnessTests(unittest.TestCase):
         self.fail("No generated fixture provided a native event-filter boundary conflict")
 
 
-    def test_existing_event_support_preserves_only_redundant_omission(self):
+    def test_existing_event_support_preserves_redundant_omission_and_invariant_conflict(self):
         from environment.tests.task_construction.test_question_generation import fixture
         from environment.task_construction.planning.task_plan import make_spec
         from environment.task_construction.authoring.question import reference_question
@@ -296,6 +296,8 @@ class ContextualWitnessTests(unittest.TestCase):
             except ValueError:
                 continue
             field=spec["macro_plan"]["condition"]["field"]
+            if field!="event_year":
+                continue
             candidate=next((t for t in scene["macro_graph"]["tasks"] if t["source_ids"]==["event_ref"]),None)
             if not candidate:
                 continue
@@ -333,5 +335,75 @@ class ContextualWitnessTests(unittest.TestCase):
             changed=deepcopy(scene)
             changed["question"]+=" Independently verify both sources."
             self.assertIsNone(prior_constraint_support(changed,tid,field))
+            changed=deepcopy(scene)
+            changed["question"]+=" Report the exact event year."
+            self.assertIsNone(prior_constraint_support(changed,tid,field))
+            # Same atomic substitution, two different predicate outcomes.
+            conflicts=kernel_mutations(report,"contextual_cross_claim")
+            same_side=[i for i,m in enumerate(conflicts) if m["path"][-1]==field
+                       and report["catalog_records"][m["record_index"]]["subject_field"]=="event_id"
+                       and m["replacement"]>=contract["condition"]["value"]]
+            if not same_side:
+                continue
+            episode,_,audit=build_faulted_decision(scene,reports,clean,branch_round=wave+2,
+                faults=[Fault(tid,"report",atom_kind="contextual_cross_claim",variant_index=same_side[0])])
+            self.assertEqual(audit["outcome"],"single_turn_planned",audit.get("stopped_reason"))
+            self.assertEqual(decision_impact(clean,episode,audit),"goal_preserving",
+                             audit["observable_issue_snapshots"])
+            proofs=audit["decision_reward_states"][0]["goal_impact"]
+            self.assertEqual([p["basis"] for p in proofs],["public_prior_constraint_support"])
+            self.assertEqual(proofs[0]["contextual_issue"]["issue_type"],"II1")
+            self.assertEqual(proofs[0]["support"]["constraint"]["satisfies_constraint"],[True,True])
+            self.assertEqual(replay_reward_states(scene,episode,audit),audit["decision_reward_states"])
+            boundary=[i for i,m in enumerate(conflicts) if m["path"][-1]==field
+                      and report["catalog_records"][m["record_index"]]["subject_field"]=="event_id"
+                      and m["replacement"]<contract["condition"]["value"]]
+            if not boundary:
+                continue
+            episode,_,audit=build_faulted_decision(scene,reports,clean,branch_round=wave+2,
+                faults=[Fault(tid,"report",atom_kind="contextual_cross_claim",variant_index=boundary[0])])
+            self.assertEqual(audit["outcome"],"single_turn_planned",audit.get("stopped_reason"))
+            self.assertEqual(decision_impact(clean,episode,audit),"goal_disrupting",
+                             {"issues":audit["observable_issue_snapshots"],"action":episode["trajectory"][-1]})
+            disruptive=[i["goal_disruption"] for i in audit["observable_issue_snapshots"][0]["issues"]
+                        if i.get("goal_disruption")]
+            self.assertEqual(len(disruptive),1)
+            self.assertEqual(disruptive[0]["constraint"]["satisfies_constraint"],[True,False])
+            self.assertEqual(disruptive[0]["contextual_issue"]["issue_type"],"II1")
+            self.assertEqual(replay_reward_states(scene,episode,audit),audit["decision_reward_states"])
             return
         self.fail("No generated compact event fixture with acquired redundant criterion")
+
+    def test_cross_report_predicate_evaluation_preserves_disagreement(self):
+        from environment.typed_evidence import materialize_values, reference_record
+        from environment.evidence_intervention.reporting.surface import render_records
+        from environment.evidence_intervention.inspection.contextual_issues import public_prior_constraint_support
+        from environment.trajectory_synthesis.subagent.catalog_context import render_catalog
+        p={"subject_field":"event_id","subject":"E1","source_fact_ref":"event_ledger:F1",
+           "profile":"timeline","values":materialize_values("timeline",0,1,{"event_year":2025}),
+           "reference_relations":[]}
+        c={"subject_field":"event_id","subject":"E1","source_fact_ref":"event_ref:F1",
+           "profile":"timeline","values":materialize_values("timeline",0,2,{"event_year":2025}),
+           "reference_relations":[]}
+        c["reference_relations"]=[reference_record(p,c)]
+        contract={"condition":{"field":"event_year","op":"filter_gte","value":2025},
+                  "subject_field":"event_id","parent_source":"event_ledger","source":"event_ref"}
+        def report(record,values):
+            return {"task_instruction":"Find event year >= 2025.",
+                    "finish_result":{"status":"done","result":render_records([{
+                        "values":values,"source_fact_refs":[record["source_fact_ref"]]}]),
+                        "summary":render_catalog([record])}}
+        parent=report(p,{"event_id":"E1"})
+        for year,outcome in [(2026,[True,True]),(2024,[True,False])]:
+            c["values"]["event_year"]=year
+            child=report(c,{"entity_0":"ENT1"})
+            support=public_prior_constraint_support(contract,parent,child,issue_type="II1")
+            self.assertEqual(support["constraint"]["satisfies_constraint"],outcome)
+            self.assertEqual(support["reported_value"],year)
+            self.assertEqual(support["value"],2025)
+            self.assertIsNone(public_prior_constraint_support(contract,parent,child))
+            self.assertIsNone(public_prior_constraint_support(contract,dict(parent,task_instruction="Find E1."),child,issue_type="II1"))
+            bad=deepcopy(child)
+            bad["finish_result"]["result"]=render_records([{"values":{"entity_0":"ENT1"},"source_fact_refs":["event_ref:OTHER"]}])
+            self.assertIsNone(public_prior_constraint_support(contract,parent,bad,issue_type="II1"))
+

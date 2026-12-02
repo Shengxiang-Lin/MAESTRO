@@ -346,8 +346,10 @@ def prior_constraint_support(scene, task_id, field):
     """
     plan = scene.get("problem_spec", {}).get("macro_plan", {})
     condition = plan.get("condition") or {}
+    requested = plan.get("information_requirements", {}).get("requested", {})
     if (plan.get("mode") != "event"
-            or plan.get("information_requirements", {}).get("requested", {}).get("independent_corroboration") is not False
+            or requested.get("independent_corroboration") is not False
+            or requested.get("event_eligibility") != condition
             or field != condition.get("field")
             or field not in {"event_year", "event_status"}):
         return None
@@ -355,8 +357,13 @@ def prior_constraint_support(scene, task_id, field):
                          {"field":"event_status","op":"filter_eq","value":"completed"}):
         return None
     # Never weaken an explicit multi-source verification request.
-    if re.search(r"\b(?:both sources|both records|each source|each record|independently verify|corroborat\w*|cross.check|reference record must)\b",
-                 scene.get("question", ""), re.I):
+    question = scene.get("question", "")
+    if not question or re.search(
+            r"\b(?:both sources|both records|each source|each record|independently verify|corroborat\w*|cross.check|reference record must|"
+            r"(?:exact|actual|true|correct) (?:event |session |review )?(?:year|status)|"
+            r"(?:what|which) (?:event |session |review )?(?:year|status) (?:was|is|did)|"
+            r"(?:report|return|identify|state|determine) (?:the )?(?:event|session|review) (?:year|status))\b",
+            question, re.I):
         return None
     tasks = {t["task_id"]: t for t in scene.get("macro_graph", {}).get("tasks", [])}
     child = tasks.get(task_id, {})
@@ -385,5 +392,18 @@ def prior_constraint_support(scene, task_id, field):
             or field not in b["sources"].get("event_ref",{}).get("strictly_optional_fields",[])
             or not b["consumer_contract_known"]):
         return None
+    # Only the ledger predicate may consume the exact native attribute.
+    # No other task may depend on that field as a returned value or input.
+    for other_id, other in tasks.items():
+        if field in other.get("outputs",{}).get("typed_relation",[]) or any(
+                field in cols for cols in other.get("input_schema",{}).values()):
+            return None
+        if other_id in {pid,task_id}:
+            continue
+        if any(field in plan.get("source_schemas",{}).get(sid,{}) for sid in other.get("source_ids",[])):
+            other_contract=macro_field_contract(scene,other_id)
+            if not other_contract or any(field in scope["decision_required_fields"]
+                    for scope in other_contract["sources"].values()):
+                return None
     return {"parent_task_id":pid,"task_id":task_id,"subject_field":"event_id",
             "condition":dict(condition),"parent_source":"event_ledger","source":"event_ref"}

@@ -182,15 +182,17 @@ def issue_text(issue):
             + ", but the visible record relation requires " + str(issue["relation_implied_value"]) + ".")
 
 
-def public_prior_constraint_support(contract, parent, child, *, omitted=True):
+def public_prior_constraint_support(contract, parent, child, *, issue_type="I1"):
+
     """Bind the existing two acquired reports to the same event and predicate.
 
-    No origin, private result or future report can supply a value. A conflict
-    is never treated as omission; only an unavailable redundant assertion
-    is supported by this first bounded rule.
+    No origin, private result or future report can supply a value.
+    For II1, retain both distinct reported values and their predicate
+    outcomes: the caller must distinguish invariant eligibility from
+    a boundary conflict. Never resolve the exact disputed fact here.
     """
     from ..reporting.surface import delivered_records
-    if not contract:
+    if not contract or issue_type not in {"I1","II1"}:
         return None
     condition=contract["condition"]
     field,limit=condition["field"],condition["value"]
@@ -216,24 +218,87 @@ def public_prior_constraint_support(contract, parent, child, *, omitted=True):
     if len(p)!=1 or len(c)!=1:
         return None
     p,c=p[0],c[0]
-    value=p["values"][field]
-    if type(value) is not type(limit) or (value<limit if condition["op"]=="filter_gte" else value!=limit):
-        return None
-    if (c["values"][field] is not None if omitted else c["values"][field]!=value):
+    value, reported = p["values"][field], c["values"][field]
+    if issue_type=="I1":
+        if reported is not None:
+            return None
+        evaluation=public_filter_evaluation(parent.get("task_instruction"),condition,[value])
+    else:
+        if reported is None or reported==value:
+            return None
+        evaluation=public_filter_evaluation(parent.get("task_instruction"),condition,[value,reported])
+    if not evaluation or not evaluation["satisfies_constraint"][0]:
         return None
     if not any(r["parent_source"]==contract["parent_source"]
                and r["parent_fact_ref"]==p["source_fact_ref"] and field in r["shared_fields"]
                for r in c["reference_relations"]):
         return None
-    if not public_filter_clause(parent.get("task_instruction"), condition):
-        return None
     return {"subject_field":contract["subject_field"],"subject":subject,"field":field,
             "value":value,"parent_fact_ref":p["source_fact_ref"],
-            "record_key":list(record_key(c)),"condition":condition}
+            "record_key":list(record_key(c)),"condition":condition,
+            **({"reported_value":reported,"constraint":evaluation} if issue_type=="II1" else {})}
+
+
+def _independent_prior(state, parent_id, child_id, parent_ref, child_ref):
+    """Common source-origin and delivery-order admission veto."""
+    a,b=state.origin_by_ref.get(parent_ref),state.origin_by_ref.get(child_ref)
+    return bool(a and b and a!=b
+                and 0<state.public_report_rounds.get(parent_id,0)<state.public_report_rounds.get(child_id,0))
+
+
+def _context_endpoint_valid(state, tid, *, affected, allow_disputed=False, single_record=False):
+    """One acquisition/handoff validator for both impact directions."""
+    from ..runtime.faults import relation_rows
+    current=state.current.get(tid)
+    if (current is None or current.status not in ({"done","disputed"} if allow_disputed else {"done"})
+            or state._goal_visible_discrepancy(tid)):
+        return False
+    product=state.communicated_product(tid)
+    if product is None:
+        return False
+    actual=relation_rows(product)
+    if single_record and len(actual)!=1:
+        return False
+    frozen=next((r["workproduct"] for r in state.scene["task_feedback"] if r["task_id"]==tid),None)
+    return (actual==frozen and validate_context_acquisition(state.tasks[tid],state.public_reports[tid],
+            actual,current.runtime.get("observed_operator_steps",[]),state.scene["world"]["sources"],
+            require_clean=not affected))
+
+
+def _prior_constraint_witness(state, task_id, issue):
+    """Bind an existing I1/II1 anomaly to an acquired prior predicate.
+
+    This is shared by preserving and disruptive assessment. No anomaly
+    is reclassified by a private source preference or by failed proof.
+    """
+    from environment.task_construction.execution.field_contract import prior_constraint_support
+    field=issue["field"]
+    scenario=issue["issue_type"]
+    if (scenario not in {"I1","II1"} or set(issue.get("affected_fields",[field]))!={field}
+            or state.active_public_conflicts()):
+        return None
+    contract=prior_constraint_support(state.scene,task_id,field)
+    if not contract:
+        return None
+    pid=contract["parent_task_id"]
+    if issue["parent_task_ids"]!=([] if scenario=="I1" else [pid]):
+        return None
+    support=public_prior_constraint_support(
+        contract,state.public_reports.get(pid,{}),state.public_reports[task_id],issue_type=scenario)
+    if not support or support["record_key"]!=issue["record_key"] or support["subject"]!=issue["subject"]:
+        return None
+    if (scenario=="I1" and issue["reported_value"] is not None
+            or scenario=="II1" and (support["reported_value"]!=issue["reported_value"]
+                                     or support["value"]!=issue["relation_implied_value"])):
+        return None
+    if (not _independent_prior(state,pid,task_id,support["parent_fact_ref"],support["record_key"][0])
+            or contextual_issues(state.public_reports,state.tasks,pid)):
+        return None
+    return pid,support
 
 
 def contextual_report_impact(state, task_id):
-    """Prove disjointness of the visible contextual anomaly and goal handoff.
+    """Prove unchanged goal support for a visible contextual anomaly.
 
     The exact typed Result is public; the executor and frozen clean relation
     are independent vetoes. The witness and all comparison operands come
@@ -241,8 +306,6 @@ def contextual_report_impact(state, task_id):
     which deliberately has no original reviewed-report bank.
     """
     from environment.trajectory_synthesis.subagent.catalog_context import FIELDS_IN_QUESTION
-    from ..runtime.faults import relation_rows
-    from .goal_assessment import static_consumer_requirements
     scene, tasks = state.scene, state.tasks
     if (not scene.get("problem_spec", {}).get("macro_plan", {}).get("contextual_evidence_plan")
             or FIELDS_IN_QUESTION.search(scene.get("question", ""))
@@ -253,34 +316,21 @@ def contextual_report_impact(state, task_id):
         return None
     issue = issues[0]
     field = issue["field"]
-    from environment import typed_evidence as typed
     parsed = parse_catalog(state.public_reports[task_id]["finish_result"]["summary"])
     record = next(c for c in parsed["records"] if list(record_key(c)) == issue["record_key"])
     support = None
     support_parent = None
     if "profile" in record:
-        from environment.task_construction.execution.field_contract import contextual_issue_role, prior_constraint_support
+        from environment.task_construction.execution.field_contract import contextual_issue_role
         reserved = set(issue.get("affected_fields",[field]))
-        if contextual_issue_role(scene, tasks, state.public_reports, issue) != "optional":
-            # The native criterion is goal relevant, not disjoint. Permit
-            # only the omission of its later redundant, acquired assertion.
-            if (issue["issue_type"] != "I1" or issue["reported_value"] is not None
-                    or issue["parent_task_ids"] or reserved != {field}
-                    or record["subject_field"]!="event_id"):
+        if contextual_issue_role(scene,tasks,state.public_reports,issue)!="optional":
+            witness=_prior_constraint_witness(state,task_id,issue)
+            if not witness:
                 return None
-            contract=prior_constraint_support(scene,task_id,field)
-            if not contract:
-                return None
-            support_parent=contract["parent_task_id"]
-            support=public_prior_constraint_support(
-                contract,state.public_reports.get(support_parent,{}),state.public_reports[task_id])
-            if not support or support["record_key"]!=issue["record_key"]:
-                return None
-            a=state.origin_by_ref.get(support["parent_fact_ref"])
-            b=state.origin_by_ref.get(support["record_key"][0])
-            if (not a or not b or a==b
-                    or not 0<state.public_report_rounds.get(support_parent,0)<state.public_report_rounds.get(task_id,0)
-                    or contextual_issues(state.public_reports,tasks,support_parent)):
+            support_parent,support=witness
+            # For a disagreement, BOTH observed values must satisfy the
+            # same eligibility predicate. The exact year remains disputed.
+            if issue["issue_type"]=="II1" and support["constraint"]["satisfies_constraint"]!=[True,True]:
                 return None
     else:
         reserved = set(FIELDS) | {"referenced_revision", "combined_indexed_pages"}
@@ -300,34 +350,21 @@ def contextual_report_impact(state, task_id):
         for step in task.get("operator_chain", []):
             if any(isinstance(v, str) and v in reserved for v in step.values()):
                 return None
-    frozen = {row["task_id"]: row["workproduct"] for row in scene["task_feedback"]}
-    endpoints = [task_id, *issue["parent_task_ids"]]
+    endpoints = {task_id,*issue["parent_task_ids"]}
     if support_parent is not None:
-        endpoints.append(support_parent)
-    for tid in endpoints:
-        current = state.current.get(tid)
-        if (current is None or current.status != "done" or state._goal_visible_discrepancy(tid)
-                or relation_rows(state.communicated_product(tid)) != frozen.get(tid)):
-            return None
-        if not validate_context_acquisition(tasks[tid], state.public_reports[tid],
-                relation_rows(state.communicated_product(tid)), current.runtime.get("observed_operator_steps", []),
-                scene["world"]["sources"], require_clean=tid != task_id):
-            return None
-    # Independent catalog observations require distinct real origin roots,
-    # not merely different source identifiers or copied reference values.
-    if issue["parent_task_ids"]:
-        child = next(c for c in parse_catalog(state.public_reports[task_id]["finish_result"]["summary"])["records"]
-                     if list(record_key(c)) == issue["record_key"])
-        parent_id = issue["parent_task_ids"][0]
-        parents = parse_catalog(state.public_reports[parent_id]["finish_result"]["summary"])["records"]
-        matched = [p for p in parents if p["subject"] == child["subject"]
-                   and p["subject_field"] == child["subject_field"]
-                   and any(x["parent_fact_ref"] == p["source_fact_ref"] for x in child["reference_relations"])]
-        if len(matched) != 1:
-            return None
-        a = state.origin_by_ref.get(child["source_fact_ref"])
-        b = state.origin_by_ref.get(matched[0]["source_fact_ref"])
-        if not a or not b or a == b or state.public_report_rounds.get(parent_id, 0) >= state.public_report_rounds.get(task_id, 0):
+        endpoints.add(support_parent)
+    if any(not _context_endpoint_valid(state,tid,affected=tid==task_id) for tid in sorted(endpoints)):
+        return None
+    # Other cross-report contextual relations retain their original
+    # distinct-origin requirement; prior support already checked its pair.
+    if issue["parent_task_ids"] and support is None:
+        parent_id=issue["parent_task_ids"][0]
+        parents=parse_catalog(state.public_reports[parent_id]["finish_result"]["summary"])["records"]
+        matched=[p for p in parents if p["subject"]==record["subject"]
+                 and p["subject_field"]==record["subject_field"]
+                 and any(x["parent_fact_ref"]==p["source_fact_ref"] for x in record["reference_relations"])]
+        if len(matched)!=1 or not _independent_prior(state,parent_id,task_id,
+                         matched[0]["source_fact_ref"],record["source_fact_ref"]):
             return None
     from environment.task_construction.execution.field_contract import scoped_consumer_requirements
     terminal = task_id == scene["macro_graph"]["terminal_task_id"]
@@ -458,30 +495,48 @@ def public_filter_clause(instruction, step):
     return bool(re.search(pattern, text))
 
 
-def public_filter_boundary(instruction, step, values):
-    """Both disputed scalar values and the constraint must be public."""
+def public_filter_evaluation(instruction, step, values):
+    """Evaluate only explicitly assigned predicates over public operands."""
     limit, op, field = step.get("value"), step.get("op"), step.get("field")
-    if (not public_filter_clause(instruction,step) or len(values)!=2
+    if (not public_filter_clause(instruction,step) or not values
             or any(type(v) is not type(limit) for v in values)):
         return None
-    outcomes = [v >= limit if op == "filter_gte" else v == limit for v in values]
-    if outcomes[0] == outcomes[1]:
-        return None
-    return {"field": field, "operator": op, "threshold": limit,
-            "observed_values": list(values), "satisfies_constraint": outcomes}
+    return {"field":field,"operator":op,"threshold":limit,"observed_values":list(values),
+            "satisfies_constraint":[v>=limit if op=="filter_gte" else v==limit for v in values]}
+
+
+def public_filter_boundary(instruction, step, values):
+    """A positive boundary witness, not merely a failed invariance proof."""
+    proof=public_filter_evaluation(instruction,step,values)
+    return proof if proof and len(values)==2 and len(set(proof["satisfies_constraint"]))==2 else None
 
 
 def contextual_filter_impact(state, task_id, finding):
-    """Positive disruption proof for a cited native scalar at a live filter.
+    """Positive disruption proof for a cited scalar at a live filter.
 
-    Restrict to one direct source, one selected record, and one local
-    filter applied to that source column without a preceding transformation.
-    Private provenance and the real handoff may veto, never supply operands.
-    No hypothetical future outcome or arbitrary repair is used as proof.
+    For I2 use the source-local predicate; for II1 reuse the earlier
+    qualifying record's predicate. Both require an actual boundary
+    disagreement and validated acquisition, never a hidden correct value.
     """
     from environment.typed_evidence import NATIVE_TYPES
     from environment.task_construction.execution.field_contract import macro_field_contract
-    from ..runtime.faults import relation_rows
+    if finding.get("issue_type")=="II1":
+        witness=_prior_constraint_witness(state,task_id,finding)
+        if not witness or len(contextual_issues(state.public_reports,state.tasks,task_id))!=1:
+            return None
+        pid,support=witness
+        proof=support["constraint"]
+        if proof["satisfies_constraint"]!=[True,False]:
+            return None
+        current=state.current.get(task_id)
+        if (current is None or (current.status=="disputed"
+                and current.runtime.get("visible_issue")!=issue_text(finding))
+                or not _context_endpoint_valid(state,task_id,affected=True,allow_disputed=True)
+                or not _context_endpoint_valid(state,pid,affected=False)):
+            return None
+        return {"basis":"public_native_filter_boundary_conflict","task_id":task_id,
+                "contextual_issue":finding,"constraint":proof,"support":support,"supporting_task_id":pid,
+                "impact_level":"goal_constraint_uncertain","decision_effect":"verification_required"}
     if finding.get("issue_type") != "I2" or finding.get("parent_task_ids"):
         return None
     field = finding.get("field")
@@ -535,11 +590,7 @@ def contextual_filter_impact(state, task_id, finding):
             or (current.status == "disputed" and current.runtime.get("visible_issue") != issue_text(finding))
             or state._goal_visible_discrepancy(task_id) or state.active_public_conflicts()):
         return None
-    actual = relation_rows(state.communicated_product(task_id))
-    frozen = {r["task_id"]:r["workproduct"] for r in state.scene["task_feedback"]}
-    if len(actual) != 1 or actual != frozen.get(task_id) or not validate_context_acquisition(
-            task,report,actual,current.runtime.get("observed_operator_steps",[]),
-            state.scene["world"]["sources"],require_clean=False):
+    if not _context_endpoint_valid(state,task_id,affected=True,allow_disputed=True,single_record=True):
         return None
     return {"basis":"public_native_filter_boundary_conflict","task_id":task_id,
             "contextual_issue":finding,"constraint":proof,
