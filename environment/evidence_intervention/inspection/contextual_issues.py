@@ -246,16 +246,19 @@ def _independent_prior(state, parent_id, child_id, parent_ref, child_ref):
                 and 0<state.public_report_rounds.get(parent_id,0)<state.public_report_rounds.get(child_id,0))
 
 
-def _context_endpoint_valid(state, tid, *, affected, allow_disputed=False):
+def _context_endpoint_valid(state, tid, *, affected, allow_disputed=False, single_record=False):
     """One acquisition/handoff validator for both impact directions."""
     from ..runtime.faults import relation_rows
     current=state.current.get(tid)
     if (current is None or current.status not in ({"done","disputed"} if allow_disputed else {"done"})
             or state._goal_visible_discrepancy(tid)):
         return False
-    if current.status=="disputed" and not allow_disputed:
+    product=state.communicated_product(tid)
+    if product is None:
         return False
-    actual=relation_rows(state.communicated_product(tid))
+    actual=relation_rows(product)
+    if single_record and len(actual)!=1:
+        return False
     frozen=next((r["workproduct"] for r in state.scene["task_feedback"] if r["task_id"]==tid),None)
     return (actual==frozen and validate_context_acquisition(state.tasks[tid],state.public_reports[tid],
             actual,current.runtime.get("observed_operator_steps",[]),state.scene["world"]["sources"],
@@ -509,16 +512,14 @@ def public_filter_boundary(instruction, step, values):
 
 
 def contextual_filter_impact(state, task_id, finding):
-    """Positive disruption proof for a cited native scalar at a live filter.
+    """Positive disruption proof for a cited scalar at a live filter.
 
-    Restrict to one direct source, one selected record, and one local
-    filter applied to that source column without a preceding transformation.
-    Private provenance and the real handoff may veto, never supply operands.
-    No hypothetical future outcome or arbitrary repair is used as proof.
+    For I2 use the source-local predicate; for II1 reuse the earlier
+    qualifying record's predicate. Both require an actual boundary
+    disagreement and validated acquisition, never a hidden correct value.
     """
     from environment.typed_evidence import NATIVE_TYPES
     from environment.task_construction.execution.field_contract import macro_field_contract
-    from ..runtime.faults import relation_rows
     if finding.get("issue_type")=="II1":
         witness=_prior_constraint_witness(state,task_id,finding)
         if not witness or len(contextual_issues(state.public_reports,state.tasks,task_id))!=1:
@@ -589,11 +590,7 @@ def contextual_filter_impact(state, task_id, finding):
             or (current.status == "disputed" and current.runtime.get("visible_issue") != issue_text(finding))
             or state._goal_visible_discrepancy(task_id) or state.active_public_conflicts()):
         return None
-    actual = relation_rows(state.communicated_product(task_id))
-    frozen = {r["task_id"]:r["workproduct"] for r in state.scene["task_feedback"]}
-    if len(actual) != 1 or actual != frozen.get(task_id) or not validate_context_acquisition(
-            task,report,actual,current.runtime.get("observed_operator_steps",[]),
-            state.scene["world"]["sources"],require_clean=False):
+    if not _context_endpoint_valid(state,task_id,affected=True,allow_disputed=True,single_record=True):
         return None
     return {"basis":"public_native_filter_boundary_conflict","task_id":task_id,
             "contextual_issue":finding,"constraint":proof,

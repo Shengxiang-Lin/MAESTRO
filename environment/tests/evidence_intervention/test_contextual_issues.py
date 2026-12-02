@@ -355,6 +355,22 @@ class ContextualWitnessTests(unittest.TestCase):
             self.assertEqual(proofs[0]["contextual_issue"]["issue_type"],"II1")
             self.assertEqual(proofs[0]["support"]["constraint"]["satisfies_constraint"],[True,True])
             self.assertEqual(replay_reward_states(scene,episode,audit),audit["decision_reward_states"])
+            boundary=[i for i,m in enumerate(conflicts) if m["path"][-1]==field
+                      and report["catalog_records"][m["record_index"]]["subject_field"]=="event_id"
+                      and m["replacement"]<contract["condition"]["value"]]
+            if not boundary:
+                continue
+            episode,_,audit=build_faulted_decision(scene,reports,clean,branch_round=wave+2,
+                faults=[Fault(tid,"report",atom_kind="contextual_cross_claim",variant_index=boundary[0])])
+            self.assertEqual(audit["outcome"],"single_turn_planned",audit.get("stopped_reason"))
+            self.assertEqual(decision_impact(clean,episode,audit),"goal_disrupting",
+                             {"issues":audit["observable_issue_snapshots"],"action":episode["trajectory"][-1]})
+            disruptive=[i["goal_disruption"] for i in audit["observable_issue_snapshots"][0]["issues"]
+                        if i.get("goal_disruption")]
+            self.assertEqual(len(disruptive),1)
+            self.assertEqual(disruptive[0]["constraint"]["satisfies_constraint"],[True,False])
+            self.assertEqual(disruptive[0]["contextual_issue"]["issue_type"],"II1")
+            self.assertEqual(replay_reward_states(scene,episode,audit),audit["decision_reward_states"])
             return
         self.fail("No generated compact event fixture with acquired redundant criterion")
 
