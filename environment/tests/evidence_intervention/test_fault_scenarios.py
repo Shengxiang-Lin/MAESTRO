@@ -380,3 +380,60 @@ class Stage3MandatoryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SharedNativeCandidateTests(unittest.TestCase):
+    def test_prefix_excludes_future_and_unaligned_batches(self):
+        from environment.evidence_intervention.inspection.history_reports import delivered_prefix
+        scene = {"macro_graph": {"reference_waves": [["a"], ["b", "c"], ["d"]]}}
+        def action(rnd, reports, instructions):
+            return {"action": "delegate_task", "attempt": rnd,
+                    "result": {"subtask_results": reports},
+                    "params": {"tasks": [{"task_instruction": x} for x in instructions]}}
+        a = {"task_instruction": "reported text", "finish_result": {"status": "done"}}
+        episode = {"trajectory": [action(1, [a], ["issued text"]),
+                                 action(2, [a, a], ["only one assignment"]),
+                                 action(3, [a], ["future text"]),
+                                 action(0, [a], ["invalid round"])]}
+        before = deepcopy(episode)
+        result = delivered_prefix(scene, episode, before_round=3)
+        self.assertEqual(set(result), {"a"})
+        self.assertEqual(result["a"]["task_instruction"], "issued text")
+        self.assertEqual(episode, before)
+
+    def test_native_multirow_parent_distractors_are_publicly_bound(self):
+        from environment.task_construction.execution.program_ir import Relation
+        from environment.evidence_intervention.runtime.faults import (
+            _parent_report_fault_payload, run_attempt, Fault,
+        )
+        from environment.evidence_intervention.scenario.candidate_exploration import _parent_projection_candidate
+        from environment.evidence_intervention.reporting.surface import render_records
+        from environment.evidence_intervention.runtime.faults import relation_rows
+        from environment.tests.evidence_intervention.test_joint_evidence import task, report
+        fields = ["project_id", "event_year"]
+        relation = Relation(tuple(fields), tuple(
+            {"values": {"project_id": pid, "event_year": year}, "support": (ref,)}
+            for pid, year, ref in [("PRJ-A", 2025, "events:F1"), ("PRJ-B", 2026, "events:F2")]))
+        p = task("p", fields)
+        q = task("q", fields, ["p"], [{"id": "out", "op": "project",
+                                      "inputs": ["p_node"], "fields": fields}])
+        q["input_schema"] = {"input_0": fields}
+        tasks = {"p": p, "q": q}
+        def visible(product, instruction=""):
+            return report(render_records(relation_rows(product)), instruction)
+        reports = {"p": visible(relation), "q": visible(relation, "Return project_id and event_year.")}
+        variants = [_parent_report_fault_payload(relation, [relation], variant_index=i) for i in range(5)]
+        self.assertEqual([v["row_index"] for v in variants[:4]], [0, 1, 0, 1])
+        self.assertIsNone(variants[-1])
+        indices = [i for i, v in enumerate(variants[:-1]) if v["field"] == "event_year"]
+        self.assertEqual(len(indices), 2)
+        for index in indices:
+            product, runtime = run_attempt(q, parents=[relation], sources={},
+                fault=Fault("q", "report", atom_kind="fabricated_claim", variant_index=index))
+            self.assertEqual(relation_rows(product), relation_rows(relation))
+            self.assertTrue(_parent_projection_candidate(q, tasks, reports, product, runtime, "II2"))
+            self.assertFalse(_parent_projection_candidate(q, tasks, reports, product, runtime, "I3"))
+            self.assertFalse(_parent_projection_candidate(q, tasks, {"q": reports["q"]}, product, runtime, "II2"))
+            wrong = deepcopy(reports)
+            wrong["p"]["finish_result"]["result"] = wrong["p"]["finish_result"]["result"].replace("events:F", "other:F")
+            self.assertFalse(_parent_projection_candidate(q, tasks, wrong, product, runtime, "II2"))

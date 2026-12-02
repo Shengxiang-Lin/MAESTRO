@@ -14,6 +14,7 @@ from environment.task_construction.execution.program_ir import ProgramError
 from environment.evidence_intervention.runtime.atomic_faults import AtomicFault, ATOM_TO_MODE
 from environment.evidence_intervention.runtime.faults import FaultUnsupported, relation_rows, run_attempt
 from .scenario_generator import make_scenario
+from ..inspection.history_reports import delivered_prefix
 from .observable_scenarios import (
     CONSTRUCTION_ORDER, feasible_fault_targets,
 )
@@ -80,6 +81,46 @@ def _candidate_is_real(scene: dict, task: dict, kind: str, variant: int,
             )
         )
     return runtime.get("report_fault_kind") == kind
+
+
+def _parent_projection_candidate(task, tasks, reports, product, runtime, target):
+    """Preflight a parent-derived report using only received public operands.
+
+    The actual simulator still owns scenario/impact admission. This gate
+    avoids spending the native relation budget on private-only distractors
+    or a different visible anomaly family.
+    """
+    from types import SimpleNamespace
+    from ..reporting.surface import delivered_records
+    from ..reporting.faults import render_report_fault
+    from ..inspection.joint_evidence import public_projection_witness
+    payload = runtime.get("report_fault_payload") or {}
+    field, value = payload.get("field"), payload.get("replacement")
+    refs = set(payload.get("source_fact_refs", []))
+    if not refs:
+        return False
+    for pid in task["depends_on"]:
+        finish = (reports.get(pid, {}).get("finish_result") or {})
+        if finish.get("status") != "done":
+            continue
+        rows = delivered_records(finish.get("result") or "") or []
+        if any(field in row["values"]
+               and (type(row["values"][field]), row["values"][field]) == (type(value), value)
+               and set(row.get("source_fact_refs", [])) == refs for row in rows):
+            break
+    else:
+        return False
+    tid = task["task_id"]
+    if tid not in reports:
+        return False
+    try:
+        changed, _ = render_report_fault(reports[tid], SimpleNamespace(
+            runtime=runtime, product=product, status="done"))
+    except (KeyError, TypeError, ValueError, IndexError):
+        return False
+    witness = public_projection_witness(task, tasks, {**reports, tid: changed})
+    return bool(witness and witness["issue_type"] == target
+                and witness["changed_field"] == field)
 
 
 def _field_sampling_hint(scene, tasks, task_id, kind, runtime, *, public_reports=None):
@@ -222,9 +263,10 @@ def _enumerate_scenario_first(
     rollout, or secret Gold is used to establish the *target* scenario.
     A target is only a plan until 4A independently verifies public issues.
     """
+    public_reports = delivered_prefix(scene, base_episode, before_round=round_plan["branch_round"])
     targets = feasible_fault_targets(
         scene, round_plan, kinds=atomic_fault_kinds,
-        base_episode=base_episode,
+        base_episode=base_episode, reports=public_reports,
     )
     tasks = {task["task_id"]: task for task in scene["macro_graph"]["tasks"]}
     products = _clean_products(scene)
@@ -235,23 +277,10 @@ def _enumerate_scenario_first(
     eligible = defaultdict(list)
     hints = {}
     from ..inspection.contextual_issues import KERNEL_SCENARIOS, kernel_mutations, apply_contextual_mutation, contextual_issues
-    public_reports = {}
     from environment.task_construction.execution.field_contract import contextual_issue_role, prior_constraint_support
     from ..inspection.contextual_issues import public_prior_constraint_support
     from environment.typed_evidence import NATIVE_TYPES
     field_contracts = {}
-    for action in (base_episode or {}).get("trajectory", []):
-        rnd = action.get("attempt")
-        if (action.get("action") != "delegate_task" or type(rnd) is not int
-                or not 1 <= rnd < round_plan["branch_round"]):
-            continue
-        wave = scene["macro_graph"]["reference_waves"][rnd - 1]
-        returned = (action.get("result") or {}).get("subtask_results") or []
-        if len(wave) == len(returned):
-            assignments=(action.get("params") or {}).get("tasks") or []
-            for index,(tid,report) in enumerate(zip(wave,returned)):
-                public_reports[tid]=({**report,"task_instruction":assignments[index].get("task_instruction","")}
-                    if len(assignments)==len(wave) else report)
     for target, tid, kind in targets:
         if kind in KERNEL_SCENARIOS:
             report = public_reports.get(tid, {})
@@ -304,19 +333,7 @@ def _enumerate_scenario_first(
             # the clean prefix's actual delivered sets to balance both
             # possible public uniqueness violations, not private Gold.
             from ..inspection.joint_constraints import candidate_sets, member_variants, violation
-            reports = {}
-            for step in (base_episode or {}).get("trajectory", []):
-                rnd = step.get("attempt")
-                if step.get("action") != "delegate_task" or type(rnd) is not int or rnd >= round_plan["branch_round"]:
-                    continue
-                wave = scene["macro_graph"]["reference_waves"][rnd - 1]
-                returned = (step.get("result") or {}).get("subtask_results") or []
-                assignments = (step.get("params") or {}).get("tasks") or []
-                if len(wave) != len(returned) or len(wave) != len(assignments):
-                    continue
-                for key, report, assignment in zip(wave, returned, assignments):
-                    reports[key] = {**report, "task_instruction": assignment.get("task_instruction", "")}
-            sets = candidate_sets(scene, tasks, reports)
+            sets = candidate_sets(scene, tasks, public_reports)
             clean = products[tid]
             if not sets or sets.get(tid) != {row["values"]["case_id"] for row in clean.rows}:
                 continue
@@ -344,7 +361,13 @@ def _enumerate_scenario_first(
             runtime = {}
             if _candidate_is_real(scene, tasks[tid], kind, variant, products,
                                   metadata=runtime):
-                compact = (runtime.get("report_fault_payload") or {}).get("compact_event_claim")
+                payload = runtime.get("report_fault_payload") or {}
+                if (kind == "fabricated_claim" and payload.get("parent_derived")
+                        and target in {"I3", "II2", "II3"}
+                        and not _parent_projection_candidate(tasks[tid], tasks, public_reports,
+                                                             products[tid], runtime, target)):
+                    continue
+                compact = payload.get("compact_event_claim")
                 if compact:
                     # A native assertion fault is only feasible when the
                     # exact cited assertion was already delivered. Avoid

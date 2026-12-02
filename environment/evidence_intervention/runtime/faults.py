@@ -346,35 +346,49 @@ def _wrong_computation(
 
 
 def _parent_report_fault_payload(clean: Relation, parents: list[Relation], *, variant_index=0):
-    """One real same-field distractor from already delivered parent rows.
+    """One real same-field distractor from an already executed parent row.
 
-    Only a singleton multi-field handoff can use this fallback. Preserve
-    genuine provenance and never synthesize a value or read another source.
+    Keep the singleton enumeration order, and interleave the finite
+    alternatives across delivered records when the handoff has many rows.
+    No new values or source citations are invented. Public admission still
+    has to bind the selected parent record to the received report.
     """
-    if len(clean.rows) != 1 or len(clean.columns) < 2 or variant_index < 0:
+    if not clean.rows or len(clean.columns) < 2 or variant_index < 0:
         return None
-    original = clean.rows[0]["values"]
-    variants, seen = [], set()
-    for parent in parents:
-        for row in parent.rows:
-            refs = tuple(sorted(set(row["support"])))
-            origins = {ref.split(":", 1)[0] for ref in refs if ":" in ref}
-            if not refs or len(origins) != 1 or any(":" not in ref for ref in refs):
+    buckets = []
+    for row_index, target in enumerate(clean.rows):
+        original = target["values"]
+        variants, seen = [], set()
+        for parent in parents:
+            for row in parent.rows:
+                refs = tuple(sorted(set(row["support"])))
+                origins = {ref.split(":", 1)[0] for ref in refs if ":" in ref}
+                if not refs or len(origins) != 1 or any(":" not in ref for ref in refs):
+                    continue
+                for field in clean.columns:
+                    candidate = row["values"].get(field)
+                    value = original[field]
+                    if (type(candidate) not in {str, int, float, bool}
+                            or type(candidate) is not type(value) or candidate == value):
+                        continue
+                    key = (field, type(candidate).__name__, repr(candidate), refs)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    variants.append({"field": field, "replacement": candidate,
+                                     "row_index": row_index, "source_id": next(iter(origins)),
+                                     "source_fact_refs": list(refs), "parent_derived": True})
+        buckets.append(variants)
+    # A bounded candidate budget should cover multiple target rows before
+    # exhausting all possible substitutions for the first row.
+    for offset in range(max(map(len, buckets), default=0)):
+        for variants in buckets:
+            if offset >= len(variants):
                 continue
-            for field in clean.columns:
-                candidate = row["values"].get(field)
-                value = original[field]
-                if (type(candidate) not in {str, int, float, bool}
-                        or type(candidate) is not type(value) or candidate == value):
-                    continue
-                key = (field, type(candidate).__name__, repr(candidate), refs)
-                if key in seen:
-                    continue
-                seen.add(key)
-                variants.append({"field": field, "replacement": candidate,
-                                 "row_index": 0, "source_id": next(iter(origins)),
-                                 "source_fact_refs": list(refs), "parent_derived": True})
-    return variants[variant_index] if variant_index < len(variants) else None
+            if variant_index == 0:
+                return variants[offset]
+            variant_index -= 1
+    return None
 
 
 def _report_fault_payload(clean: Relation, sources: dict, *,

@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections import defaultdict
 
 from ..inspection.visible_claim_extraction import extract_visible_claims
+from ..inspection.history_reports import delivered_prefix
 
 # Public evidence relationships, not injected kernel labels.
 TARGETS = {
@@ -153,7 +154,7 @@ def _ancestors(tasks: dict[str, dict], task_id: str) -> set[str]:
 
 
 def comparable_incoming_tasks(
-    scene: dict, base_episode: dict | None, round_plan: dict,
+    scene: dict, base_episode: dict | None, round_plan: dict, *, reports=None,
 ) -> set[str]:
     """Find latest-batch tasks with an *actual* comparable public peer.
 
@@ -165,23 +166,11 @@ def comparable_incoming_tasks(
         return set()
     tasks = {task["task_id"]: task
              for task in scene["macro_graph"]["tasks"]}
-    waves = scene["macro_graph"]["reference_waves"]
     incoming = set(round_plan["incoming_task_ids"])
-    claims_by_task: dict[str, set[tuple]] = defaultdict(set)
-    for action in base_episode.get("trajectory", []):
-        if (action.get("action") != "delegate_task"
-                or not isinstance(action.get("attempt"), int)
-                or action["attempt"] >= round_plan["branch_round"]):
-            continue
-        pos = action["attempt"] - 1
-        if pos >= len(waves):
-            continue
-        delivered = (action.get("result") or {}).get("subtask_results") or []
-        if len(delivered) != len(waves[pos]):
-            continue
-        for tid, report in zip(waves[pos], delivered):
-            if isinstance(report, dict) and tid in tasks:
-                claims_by_task[tid].update(_public_claims(tasks[tid], report))
+    if reports is None:
+        reports = delivered_prefix(scene, base_episode, before_round=round_plan["branch_round"])
+    claims_by_task = {tid: _public_claims(tasks[tid], report)
+                      for tid, report in reports.items() if tid in tasks}
     comparable = set()
     for target in incoming:
         if not claims_by_task.get(target):
@@ -206,7 +195,7 @@ def comparable_incoming_tasks(
 
 def feasible_fault_targets(
     scene: dict, round_plan: dict, *,
-    kinds: list[str], base_episode: dict | None,
+    kinds: list[str], base_episode: dict | None, reports=None,
 ) -> list[tuple[str, str, str]]:
     """Enumerate feasible (scenario, incoming task, atom) *in scenario order*.
 
@@ -216,27 +205,12 @@ def feasible_fault_targets(
     """
     allowed = set(kinds)
     tasks = {task["task_id"]: task for task in scene["macro_graph"]["tasks"]}
-    comparable = comparable_incoming_tasks(scene, base_episode, round_plan)
-    # Collect actual frozen deliveries only up to this feedback position.
-    from ..inspection.joint_evidence import joint_expected, result_only_surface, public_projection_expected
-    reports = {}
-    if base_episode:
-        for action in base_episode.get("trajectory", []):
-            rnd = action.get("attempt")
-            if (action.get("action") != "delegate_task" or type(rnd) is not int
-                    or rnd >= round_plan["branch_round"]):
-                continue
-            wave = scene["macro_graph"]["reference_waves"][rnd - 1]
-            returned = (action.get("result") or {}).get("subtask_results") or []
-            if len(wave) != len(returned):
-                continue
-            for slot, (tid, report) in enumerate(zip(wave, returned)):
-                if not isinstance(report, dict):
-                    continue
-                assignments = (action.get("params") or {}).get("tasks") or []
-                assignment = assignments[slot] if slot < len(assignments) else {}
-                reports[tid] = {**report, "task_instruction":
-                    assignment.get("task_instruction") or report.get("task_instruction") or ""}
+    # Use one bounded view for comparable claims, explicit relations and
+    # candidate-set constraints. No later feedback can enter preflight.
+    from ..inspection.joint_evidence import joint_expected, result_only_surface, public_projection_expected, _bag
+    if reports is None:
+        reports = delivered_prefix(scene, base_episode, before_round=round_plan["branch_round"])
+    comparable = comparable_incoming_tasks(scene, base_episode, round_plan, reports=reports)
     from ..inspection.joint_constraints import candidate_sets
     closed_sets = candidate_sets(scene, tasks, reports)
     from ..inspection.contextual_issues import KERNEL_SCENARIOS, kernel_mutations, apply_contextual_mutation, contextual_issues
@@ -272,7 +246,7 @@ def feasible_fault_targets(
                              and len(set.intersection(*closed_sets.values())) == 1)
                 projection = (public_projection_expected(task, tasks, reports)
                               if allowed & {"wrong_entity_binding", "fabricated_claim"} and "join" in operations else None)
-                projection_ok = bool(projection and projection["expected"] == projection["returned"])
+                projection_ok = bool(projection and _bag(projection["expected"]) == _bag(projection["returned"]))
                 if not scalar_ok and not member_ok and not projection_ok:
                     continue
             if scenario == "I3" and not operations & {"filter_eq", "filter_gte"}:
