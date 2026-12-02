@@ -224,6 +224,7 @@ def _enumerate_scenario_first(
     from ..inspection.contextual_issues import KERNEL_SCENARIOS, kernel_mutations, apply_contextual_mutation, contextual_issues
     public_reports = {}
     from environment.task_construction.execution.field_contract import contextual_issue_role
+    from environment.typed_evidence import NATIVE_TYPES
     field_contracts = {}
     for action in (base_episode or {}).get("trajectory", []):
         rnd = action.get("attempt")
@@ -237,20 +238,36 @@ def _enumerate_scenario_first(
     for target, tid, kind in targets:
         if kind in KERNEL_SCENARIOS:
             report = public_reports.get(tid, {})
+            # Enumerate the finite visible variants before applying the cap.
+            # Otherwise catalog fields at the head of the list exhaust the
+            # budget before native event/project attributes can be explored.
+            buckets = defaultdict(deque)
             for variant, mutation in enumerate(kernel_mutations(report, kind)):
-                if max_distractors is not None and variant >= max_distractors:
-                    break
                 changed = apply_contextual_mutation(report, mutation)
                 issues = contextual_issues({**public_reports, tid: changed}, tasks, tid)
                 if len(issues) != 1 or issues[0]["issue_type"] != target:
                     continue
-                # The actual simulator will re-execute the handoff and
-                # validate acquisition, public witnesses and goal impact.
-                eligible[target].append((tid, kind, variant))
+                field = issues[0]["field"]
                 role = contextual_issue_role(scene, tasks, {**public_reports, tid: changed}, issues[0],
                                              contracts=field_contracts)
-                hints[(target, tid, kind, variant)] = {"required": "critical_candidate",
-                    "optional": "noncritical_candidate"}.get(role, "unknown")
+                buckets[(field, role)].append(variant)
+            preferred = {"goal_preserving": "optional", "goal_disrupting": "required"}.get(impact_partition)
+            order = sorted(buckets, key=lambda k: (k[1] != preferred, k[0] not in NATIVE_TYPES, k))
+            count = 0
+            while order and (max_distractors is None or count < max_distractors):
+                next_order = []
+                for field, role in order:
+                    if max_distractors is not None and count >= max_distractors:
+                        break
+                    bucket = buckets[(field, role)]
+                    variant = bucket.popleft()
+                    eligible[target].append((tid, kind, variant))
+                    hints[(target, tid, kind, variant)] = {"required": "critical_candidate",
+                        "optional": "noncritical_candidate"}.get(role, "unknown")
+                    count += 1
+                    if bucket:
+                        next_order.append((field, role))
+                order = next_order
             continue
         if kind == "candidate_membership_substitution":
             # Explore the finite, source-backed domain before the cap. Use

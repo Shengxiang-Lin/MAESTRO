@@ -81,6 +81,12 @@ def capture_decision_state(
     # otherwise ready but secretly held, Main has no public way to know it
     # cannot be dispatched yet. Do not grade that decision state.
     released = set(repairs) | set(ready)
+    # A proven local final computation requires no delegated execution.
+    # Exempt exactly that terminal, not other ready work.
+    if (goal_assessment is not None
+            and goal_assessment.get("basis") == "public_terminal_nonblocking_context"
+            and goal_assessment.get("completion_route") == "main_local"):
+        released.add(goal_assessment["terminal_task_id"])
     privately_held_ready = sorted(
         tid for tid in state.tasks
         if tid not in state.current and tid not in released
