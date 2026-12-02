@@ -14,7 +14,7 @@ from ..orchestration.reasoning_fidelity import derivation_instructions
 from environment.decision_supervision import uses_task_aware_supervision
 from environment.task_construction.execution.field_scope import repair_scope
 from environment.task_construction.execution.alternative_access import (
-    preferred_route, task_for_route, catalog_for_route, PRIMARY, MIRROR,
+    preferred_route, task_for_route, catalog_for_route, PRIMARY, MIRROR, INDEPENDENT,
 )
 
 
@@ -158,6 +158,8 @@ def evidence_request(state, task_id: str, *, round_number: int,
     route = preferred_route(state, task_id) if retry else PRIMARY
     if route == MIRROR:
         justification += " The listed archive mirror provides the same requested records; use that endpoint instead of repeating the unsuccessful access."
+    elif route == INDEPENDENT:
+        justification += " The listed independent subject registry can supply the same required project-subject mapping after the missing delivery."
     routed_task = task_for_route(state.scene, task, route)
     primitives = [{
         "operation": node["op"],
@@ -221,6 +223,8 @@ def evidence_assignment(state, task_id: str, *, catalog: dict,
             + ("Use the explicitly listed equivalent archive mirror to recover "
                "the missing evidence; this is not independent corroboration."
                if route == MIRROR else
+               "Use the explicitly listed independent subject registry to acquire the missing mapping with its own provenance."
+               if route == INDEPENDENT else
                "Repeat only the unresolved evidence retrieval and preserve "
                "any independent previously returned evidence.")
         )

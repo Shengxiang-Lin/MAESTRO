@@ -62,6 +62,12 @@ def o1_initial_instruction(scene: dict) -> str:
             + ("; alternative known archive mirror: " + entry["alternative_resource_url"]
                + " (same records and original provenance; either endpoint suffices)"
                if entry.get("alternative_resource_url") else "")
+            + ("; independent alternative: " + entry["independent_alternative"]["source_id"]
+               + " (" + entry["independent_alternative"]["title"] + ") at "
+               + entry["independent_alternative"]["resource_url"]
+               + " (either source can establish the same project-subject mapping by keyed lookup; "
+                 "conflicting mappings still require verification)"
+               if entry.get("independent_alternative") else "")
         )
     lines.append(
         "Investigate candidate records and verify as needed. Do not "

@@ -580,7 +580,10 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
     from environment.task_construction.execution.alternative_access import frozen_alternative, POLICY as ALTERNATIVE_POLICY
     if difficulty is None:
         plan["claim_policy"] = COMPACT_CLAIMS
-        alternative = frozen_alternative(seed, ordinal)
+        alternative = frozen_alternative(
+            seed, ordinal,
+            subject_producer=plan["information_requirements"]["selected_producer"],
+        )
         if alternative is not None:
             plan["alternative_acquisition"] = alternative
     plan["semantic_grounding_policy"] = SEMANTIC_GOALS
@@ -709,11 +712,18 @@ def validate_spec(spec: dict) -> list[str]:
             plan, witness, spec["seed"], spec["ordinal"], SALT,
         ):
             return ["task_plan_frozen_hash_mismatch"]
-        from environment.task_construction.execution.alternative_access import frozen_alternative
-        if ("alternative_acquisition" in plan and
-                (plan.get("macro_task_range") is None or plan["alternative_acquisition"] is None
-                 or plan["alternative_acquisition"] != frozen_alternative(spec["seed"], spec["ordinal"]))):
-            return ["task_plan_alternative_acquisition_not_frozen"]
+        from environment.task_construction.execution.alternative_access import (
+            frozen_alternative, INDEPENDENT_POLICY,
+        )
+        if "alternative_acquisition" in plan:
+            route = plan["alternative_acquisition"]
+            producer = (plan["information_requirements"]["selected_producer"]
+                        if isinstance(route, dict) and route.get("policy") == INDEPENDENT_POLICY
+                        else None)
+            if (plan.get("macro_task_range") is None or not route
+                    or route != frozen_alternative(spec["seed"], spec["ordinal"],
+                                                   subject_producer=producer)):
+                return ["task_plan_alternative_acquisition_not_frozen"]
         if "contextual_evidence_plan" in plan:
             from .contextual_evidence import frozen_contextual_evidence_plan
             if plan["contextual_evidence_plan"] != frozen_contextual_evidence_plan(spec):

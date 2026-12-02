@@ -36,9 +36,10 @@ class ExecutionState(PublicEvidenceInspection, PublicConflictInspection):
         self.fact_index = _fact_index(scene["world"])
         # Source origins are *metadata only*: only FactRefs literally cited
         # in returned Main-visible Result rows may be mapped to these roots.
+        from environment.task_construction.execution.alternative_access import evidence_sources
         self.origin_by_ref = {
             ref: observation["evidence_origin_id"]
-            for source in scene["world"]["sources"].values()
+            for source in evidence_sources(scene["world"]).values()
             for observation in source.get("observations", [])
             if isinstance(observation.get("evidence_origin_id"), str)
             for ref in observation.get("fact_refs", [])
@@ -247,7 +248,7 @@ class ExecutionState(PublicEvidenceInspection, PublicConflictInspection):
         }
         # Privately read only sources within this task's frozen scope.
         from environment.task_construction.execution.alternative_access import (
-            task_for_route, source_bank_for_route, MIRROR,
+            task_for_route, source_bank_for_route, PRIMARY,
         )
         selected_task = task_for_route(self.scene, task, acquisition_route)
         sources = source_bank_for_route(self.scene, task, acquisition_route)
@@ -257,9 +258,9 @@ class ExecutionState(PublicEvidenceInspection, PublicConflictInspection):
             **({"contextual_report": self.reports.get(task_id)}
                if fault is not None and (fault.atom_kind or "").startswith("contextual_") else {}),
         )
-        if acquisition_route == MIRROR:
-            metadata["acquisition_route"] = MIRROR
-            metadata["acquisition_endpoint"] = sources[task["source_ids"][0]]["resource_url"]
+        if acquisition_route != PRIMARY:
+            metadata["acquisition_route"] = acquisition_route
+            metadata["acquisition_endpoint"] = sources[selected_task["source_ids"][0]]["resource_url"]
         previous = self.current.get(task_id)
         previous_delivered = (
             self.communicated_product(task_id)

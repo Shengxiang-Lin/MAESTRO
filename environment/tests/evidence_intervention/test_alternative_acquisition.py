@@ -28,6 +28,8 @@ class AlternativeAcquisitionTests(unittest.TestCase):
                 continue
             try:
                 spec = make_spec(fixture(), seed=17, ordinal=ordinal)
+                if (descriptor(spec) or {}).get("policy") != "mirrored_archive_access":
+                    continue
                 cls.scene = compile_and_validate(spec, reference_question(spec))
             except ValueError:
                 continue
@@ -171,3 +173,86 @@ class AlternativeAcquisitionTests(unittest.TestCase):
         self.assertEqual(recovery["branches"]["reference"]["status"], "executed")
         slot = recovery["branches"]["reference"]["task_ids"].index(self.tid)
         self.assertEqual(recovery["branches"]["reference"]["returned"][slot]["finish_result"]["status"], "done")
+
+class IndependentSubjectAcquisitionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from environment.task_construction.execution.alternative_access import INDEPENDENT_POLICY
+        for ordinal in range(100):
+            try:
+                spec = make_spec(fixture(), seed=17, ordinal=ordinal)
+                if (descriptor(spec) or {}).get("policy") != INDEPENDENT_POLICY:
+                    continue
+                cls.scene = compile_and_validate(spec, reference_question(spec))
+            except ValueError:
+                continue
+            break
+        else:
+            raise AssertionError("no_independent_subject_fixture")
+        cls.task = next(t for t in cls.scene["macro_graph"]["tasks"] if eligible(cls.scene, t))
+        cls.tid = cls.task["task_id"]
+        cls.catalog = source_catalog(cls.scene)
+
+    def prefix(self):
+        state = ExecutionState(self.scene, {})
+        for rnd, wave in enumerate(self.scene["macro_graph"]["reference_waves"], 1):
+            if self.tid in wave:
+                return state, rnd
+            for tid in wave:
+                attempt = state.register(tid)
+                state.set_public_report(tid, deterministic_report(
+                    state.tasks[tid], attempt, instruction="Return requested evidence.",
+                    model_alias="model_1"), round_number=rnd)
+        self.fail("missing_subject_wave")
+
+    def test_independent_producer_is_not_mirror_or_corroboration(self):
+        from environment.task_construction.execution.alternative_access import INDEPENDENT, REGISTRY
+        from environment.task_construction.planning.evidence_plan import equivalent_subject_producers
+        self.assertIn("independent_subject_registry", equivalent_subject_producers("project_reference"))
+        self.assertEqual(equivalent_subject_producers("qualified_event_reference"), [])
+        self.assertEqual(equivalent_subject_producers("corroborated_reference"), [])
+        self.assertEqual(audit_alternative_access(self.scene), [])
+        self.assertEqual(validate_replay(self.scene)["status"], "valid")
+        self.assertIn(REGISTRY, o1_initial_instruction(self.scene))
+        state, _ = self.prefix()
+        a, b = deepcopy(state), deepcopy(state)
+        x = a.register(self.tid)
+        y = b.register(self.tid, acquisition_route=INDEPENDENT)
+        self.assertEqual([row["values"] for row in x.product.rows],
+                         [row["values"] for row in y.product.rows])
+        self.assertNotEqual(relation_rows(x.product), relation_rows(y.product))
+        refs = {ref for row in y.product.rows for ref in row["support"]}
+        self.assertTrue(any(ref.startswith(REGISTRY + ":") for ref in refs))
+        self.assertFalse(any(ref.startswith("project_ref:") for ref in refs))
+        self.assertTrue(refs <= set(b.fact_index))
+        self.assertEqual(y.runtime["acquisition_route"], INDEPENDENT)
+        broken = deepcopy(self.scene)
+        broken["world"]["acquisition_alternatives"][REGISTRY]["observations"][0]["values"]["entity_0"] = "forged"
+        self.assertTrue(audit_alternative_access(broken))
+
+    def test_missing_delivery_switches_to_independent_acquisition(self):
+        from environment.task_construction.execution.alternative_access import INDEPENDENT, REGISTRY
+        state, rnd = self.prefix()
+        attempt = state.register(self.tid, fault=Fault(self.tid, "missing"))
+        state.set_public_report(self.tid, deterministic_report(
+            self.task, attempt, instruction="Read project_ref.",
+            model_alias="model_1"), round_number=rnd)
+        scheduling = state.scheduling_state()
+        snapshot = capture_decision_state(state, round_number=rnd+1,
+            repairs=scheduling["repair"], ready=scheduling["ready"],
+            blocked=scheduling["blocked"], max_parallel_tasks=12,
+            catalog=self.catalog, model_alias="model_1", event_pending=False, can_complete=False)
+        requests, assignments = plan_evidence_batch(state, [self.tid], round_number=rnd+1,
+            repairs=[self.tid], catalog=self.catalog, model_alias="model_1")
+        self.assertEqual(requests[0]["acquisition_route"], INDEPENDENT)
+        action = proposed_template_action(assignments)
+        self.assertIn(REGISTRY, action["params"]["tasks"][0]["task_instruction"])
+        bound = bind_tasks(action["params"]["tasks"], snapshot)
+        self.assertTrue(bound["valid"], bound)
+        self.assertEqual(bound["selected"][0]["selected_acquisition_route"], INDEPENDENT)
+        recovered, audit = execute_received_batch(state, [self.tid], action["params"]["tasks"],
+            rnd=rnd+1, settings={"max_parallel_tasks":12,"max_retries":1,"model_alias":"model_1"}, max_cost=1000)
+        self.assertEqual(audit["status"], "executed")
+        self.assertEqual(recovered.current[self.tid].status, "done")
+        self.assertEqual(recovered.current[self.tid].runtime["acquisition_route"], INDEPENDENT)
+        self.assertNotIn(self.tid, audit["next"]["remaining_repairs"])

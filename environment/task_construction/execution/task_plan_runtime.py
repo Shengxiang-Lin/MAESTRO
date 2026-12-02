@@ -440,12 +440,14 @@ def generate_world(spec: dict) -> dict:
                 }
     from .contextual_evidence import materialize_context
     materialize_context(spec, bank)
-    from .alternative_access import materialize_mirror
-    mirrors = materialize_mirror(spec, bank)
+    from .alternative_access import (
+        materialize_alternative, descriptor, alternative_world_field,
+    )
+    alternative = materialize_alternative(spec, bank)
     return {
         "version": WORLD_VERSION, "simulated_only": True,
         "sources": bank,
-        **({"acquisition_mirrors": mirrors} if mirrors else {}),
+        **({alternative_world_field(descriptor(spec)): alternative} if alternative else {}),
         "entities": [{
             "entity_id": pid, "entity_type": "fictional_project",
             "display_name": "Project " + case.split("-")[-1].upper(),
