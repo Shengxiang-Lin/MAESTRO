@@ -308,3 +308,19 @@ contains attempted-review audits, not duplicate simulation previews. With
 `--diagnostics`, detailed screening diagnostics resolve the original evidence
 journal. JSON journal files use compact serialization. Existing frozen batches
 are not migrated in place; use a fresh root after code/signature changes.
+
+
+## Goal-aware lifecycle coverage
+
+The intervention-specific Thinking extension re-extracts contextual witnesses
+from the exact Main-visible history and binds the retained handoff and actual
+dispatch. Unbound explanations require review. The canonical Thinking sources
+remain unchanged. Stage manifests record the additional constructor digest.
+A terminal context-only anomaly may retain completion only when all required
+tasks are usable, no work is pending, the complete public terminal relation
+supports the answer, and the clean/execution equality checks independently
+agree. This narrow proof does not authorize guessing a missing terminal output.
+Candidate diversity includes action transition and impact proof basis; capacity
+reports expose eligible and accepted transition/proof counts. These are actual
+available candidates, not guaranteed quotas. Run a new output directory for
+each changed intervention pipeline; do not resume older journals.

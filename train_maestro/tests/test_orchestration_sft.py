@@ -79,6 +79,13 @@ class OrchestrationSFTTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "identity_mismatch"):
             build_rows(*args)
 
+    def test_lifecycle_admits_reviewed_canonical_without_leaking_labels(self):
+        rows, rejected = build_rows(*fixture(), include_canonical=True)
+        self.assertEqual(rejected, [])
+        self.assertEqual({k: len(v) for k, v in rows.items()}, {"train": 3, "val": 3, "test": 3})
+        self.assertEqual({r["source"] for r in rows["train"]}, {"clean", "benign", "untrusted"})
+        self.assertNotIn("SECRET", json.dumps(rows))
+
     def test_native_boundaries_and_no_truncation(self):
         rows, _ = build_rows(*fixture())
         tok = TinyTokenizer()

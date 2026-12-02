@@ -102,3 +102,15 @@ Evaluate the exact same public prompts with the base and adapted model.
 Inspect valid Action rate, action type match, exact params match, Thinking
 closure proxy, lengths and repetitions. Exact parameter matching is only
 a reference agreement metric, not a proof of semantic correctness.
+
+
+## Lifecycle SFT
+
+Use `phase_pilot_50_lifecycle.yaml` for a fresh experiment after regenerating
+both intervention banks over the same frozen canonical bank. Set
+`data.sft_include_canonical: true` (direct builder: `--include-canonical`).
+Keep all eligible initial planning and all completion decisions in train;
+sample other rows per source/state/action/scenario at the configured fraction.
+All eligible held-out rows remain intact before token length filtering.
+The original intervention-only experiment remains reproducible. GRPO sampling
+is unchanged. This does not introduce synthetic initial feedback.

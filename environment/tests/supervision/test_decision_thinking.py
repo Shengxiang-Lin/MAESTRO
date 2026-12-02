@@ -107,6 +107,35 @@ class StructuredThinkingTests(unittest.TestCase):
                     sel[0]["operation"] = "verify_conflicting_evidence"
                 self.assertEqual(nonblocking_omission_lines(st, [rep], sel, ts, public), [])
 
+    def test_catalog_impact_requires_exact_public_witness_and_handoff(self):
+        from environment.supervision.intervention_thinking import catalog_impact_lines
+        from environment.trajectory_synthesis.subagent.catalog_context import render_catalog
+        from environment.evidence_intervention.inspection.contextual_issues import contextual_issues, contextual_mutations, apply_contextual_mutation
+        from environment.evidence_intervention.reporting.surface import render_records
+        record = {"subject_field": "project_id", "subject": "P1", "source_fact_ref": "entity_index:F1",
+                  "values": {"catalog_section": "General catalog", "catalog_revision": 3,
+                             "document_pages": 20, "indexed_pages": 12}, "reference_relations": []}
+        result = render_records([{"values": {"project_id": "P1"}}])
+        source = {"finish_result": {"status": "done", "result": result, "summary": render_catalog([record])}}
+        mutation = next(m for m in contextual_mutations(source) if m["scenario"] == "I2")
+        changed = apply_contextual_mutation(source, mutation)
+        issue = contextual_issues({"p": changed}, {"p": {"depends_on": []}}, "p")[0]
+        report = {"round": 1, "slot": 1, "status": "done", "task": "Return project_id",
+                  "result": result, "summary": changed["finish_result"]["summary"]}
+        proof = {"basis": "public_disjoint_catalog_context", "decision_effect": "invariance_allowed",
+                 "impact_level": "none", "contextual_issue": issue, "handoff_fields": ["project_id"],
+                 "direct_consumers": [{"task_id": "child", "required_fields": ["project_id"]}]}
+        tasks = [{"task_instruction": "Use project_id to retrieve the institution.", "context": "P1"}]
+        selected = [{"task_id": "child"}]
+        action = {"action": "delegate_task"}
+        public = report["result"] + report["summary"] + tasks[0]["task_instruction"]
+        projected = catalog_impact_lines(proof, [report], selected, tasks, action, public)
+        self.assertIsNotNone(projected)
+        self.assertIn("catalog_revision", projected[0])
+        self.assertIn("project_id", projected[1][0])
+        self.assertIn("not needed for that dispatch", projected[1][0])
+        self.assertIsNone(catalog_impact_lines(proof, [dict(report, summary="")], selected, tasks, action, public))
+
     def test_initial_and_completion(self):
         row, label, snap = example(1)
         result = construct(row, label, snap)
