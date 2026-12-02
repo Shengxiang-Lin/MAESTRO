@@ -570,10 +570,12 @@ def public_filter_clause(instruction, step):
     literal = re.escape(str(limit).casefold().replace("_", " "))
     if isinstance(limit, str):
         literal = r'(?:"' + literal + r'"|\'' + literal + r"\'|" + literal + r")"
-    operators = (r"(?:>=|at least|greater than or equal to|no less than|not less than|minimum(?: of)?)"
-                 if op == "filter_gte" else r"(?:=|equals|equal to|is|must be)")
+    # A copula is grammatical, not a different comparison operator.
+    # Accept it only when followed by an explicit range comparator.
+    operators = (r"(?:(?:is|must be)\s+)?(?:>=|at least|greater than or equal to|no less than|not less than|minimum(?: of)?)"
+                 if op == "filter_gte" else r"(?:must be\s+)?(?:=|equals|equal to|is(?:\s+exactly)?|must be(?:\s+exactly)?)")
     # Bind the field, comparator and value in one explicit clause.
-    pattern = r"(?<!\w)" + name + r"\s+(?:must be\s+)?" + operators + r"\s*" + literal + r"(?!\w|\.\d)"
+    pattern = r"(?<!\w)" + name + r"\s+" + operators + r"\s*" + literal + r"(?!\w|\.\d)"
     return bool(re.search(pattern, text))
 
 
