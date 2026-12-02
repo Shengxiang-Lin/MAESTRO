@@ -87,7 +87,9 @@ def render_comparison_delivery(base, task, attempt, reviewed):
     result.pop("_report_mode",None)
     result["finish_result"] = deepcopy(public["finish_result"])
     result["trace_summary"] = public.get("trace_summary",{}).get("narrative") or result["finish_result"]["summary"]
-    result = comparison_delivery_surface(result,task,old_rows[0]["values"]["answer"],new_rows[0]["answer"])
+    result = comparison_delivery_surface(
+        result, task, old_rows[0]["values"]["answer"], new_rows[0]["values"]["answer"],
+    )
     if result is None:
         raise FaultUnsupported("comparison_delivery_unbound_conclusion")
     return sanitize_public_report(result), {"status":"accepted","mode":"controlled_untrusted_report",
