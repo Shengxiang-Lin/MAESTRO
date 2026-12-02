@@ -55,6 +55,87 @@ class TrustedRewardReplayTests(unittest.TestCase):
                     self.assertTrue(all(c["observed_in_round"] < row["main_can_act_from_round"]
                                         for c in row["claim_nodes"]))
 
+    def test_opt_in_public_goal_completion_replays_without_terminal_report(self):
+        import json
+        from environment.tests.task_construction.test_question_generation import fixture
+        from environment.task_construction.planning.task_plan import make_spec
+        from environment.task_construction.authoring.question import reference_question
+        from environment.task_construction.auditing.quality import compile_and_validate
+        from environment.evidence_intervention.inspection.public_goal import replay_public_goal
+        from environment.trajectory_synthesis.main.trajectory_builder import (
+            _can_derive_local_answer, _visible_terminal_answer,
+        )
+
+        # A generated current Goal Plan, not a mock of the completion proof.
+        for ordinal in range(64):
+            try:
+                spec = make_spec(fixture(), seed=17, ordinal=ordinal)
+                scene = compile_and_validate(spec, reference_question(spec))
+            except ValueError:
+                continue
+            graph = scene["macro_graph"]
+            terminal = graph["terminal_task_id"]
+            tasks = {t["task_id"]: t for t in graph["tasks"]}
+            if graph["reference_waves"][-1] != [terminal]:
+                continue
+            reports = accepted_reports(scene)
+            for row in reports:
+                if row["macro_task_id"] in tasks[terminal]["depends_on"]:
+                    # Use complete, cited public rows; no private operand is
+                    # supplied to replay_public_goal.
+                    row["finish_result"]["result"] = json.dumps(
+                        row["answer_with_provenance"], ensure_ascii=False,
+                    )
+            delivered = {r["macro_task_id"]: r for r in reports
+                         if r["macro_task_id"] != terminal}
+            proof = replay_public_goal(scene, delivered)
+            if (not proof.get("completion_supported")
+                    or not proof.get("main_local_recommended")
+                    or _can_derive_local_answer(scene, delivered, tasks)
+                    or _visible_terminal_answer(scene, delivered, tasks)):
+                continue
+            break
+        else:
+            self.fail("No generated public-only local completion fixture")
+
+        episode, turns, _, status = build_episode(
+            scene, reports, freeze_dispatch=True, public_goal_resolution=True,
+        )
+        self.assertEqual(status["status"], "accepted")
+        self.assertTrue(status["main_local_goal_resolution"])
+        self.assertEqual(len(turns), len(graph["reference_waves"]))
+        before = deepcopy((episode, turns, reports))
+        states, claims = replay_canonical_decisions(
+            scene, episode, turns, reports, model_alias="model_1",
+        )
+        case = "clean:" + scene["task_id"]
+        final = states[(case, len(turns))]
+        self.assertTrue(final["can_complete"])
+        self.assertTrue(final["scorable"])
+        self.assertEqual(final["actionable"], [])
+        self.assertEqual(score_decision(turns[-1]["output"], final)["reward"], 1.0)
+        self.assertEqual(len(claims), len(turns) - 1)
+        self.assertEqual((episode, turns, reports), before)
+        self.assertTrue(all(not states[(case, i)]["can_complete"]
+                            for i in range(1, len(turns))))
+
+        legacy = deepcopy(episode)
+        legacy.pop("public_goal_resolution")
+        with self.assertRaisesRegex(ValueError, "trusted_reward_invalid_completion"):
+            replay_canonical_decisions(scene, legacy, turns, reports, model_alias="model_1")
+        full, full_turns, _, status = build_episode(
+            scene, reports, freeze_dispatch=True, public_goal_resolution=False,
+        )
+        self.assertEqual(status["status"], "accepted")
+        self.assertEqual(len(full_turns), len(turns) + 1)
+        replay_canonical_decisions(scene, full, full_turns, reports, model_alias="model_1")
+
+        wrong, wrong_turns = deepcopy((episode, turns))
+        wrong["trajectory"][-1]["params"]["answer"] = "WRONG"
+        wrong_turns[-1]["output"]["params"]["answer"] = "WRONG"
+        with self.assertRaisesRegex(ValueError, "trusted_reward_invalid_completion"):
+            replay_canonical_decisions(scene, wrong, wrong_turns, reports, model_alias="model_1")
+
     def test_rejects_history_drift(self):
         scene = current_scene(0, "medium")
         reports = accepted_reports(scene)
