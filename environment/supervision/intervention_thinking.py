@@ -2,7 +2,13 @@
 from __future__ import annotations
 
 from .thinking import construct as base_construct
-from .thinking_context import public_sections, public_reports, _report_name, _safe
+from dataclasses import dataclass
+from .thinking_context import (public_sections, public_reports, _report_name, _safe,
+                               _literal, anchor_claims, _by_task, REPAIR)
+from environment.evidence_intervention.reporting.surface import delivered_records, COMPLETE_ROW_PARTIAL_FIELDS
+from environment.evidence_intervention.inspection.claim_comparison import public_report_conflicts
+from environment.evidence_intervention.inspection.joint_evidence import public_projection_witness
+from environment.evidence_intervention.runtime.evidence_operators import align_claims
 from environment.evidence_intervention.inspection.contextual_issues import contextual_issues
 from environment.evidence_intervention.inspection.joint_evidence import public_rows
 from environment.evidence_intervention.orchestration.action_binding import bind_tasks, mentions_field
@@ -28,60 +34,235 @@ def _visible_catalog_witness(reports, issue):
     return matches[0] if len(matches) == 1 else None
 
 
-def catalog_impact_lines(proof, reports, selected, assignments, action, public):
-    """Explain the actual consumer when bound; do not reveal unseen DAG nodes."""
-    if (proof.get("basis") != "public_disjoint_catalog_context"
-            or proof.get("decision_effect") != "invariance_allowed"
-            or proof.get("impact_level") != "none"):
+@dataclass(frozen=True)
+class ImpactWitness:
+    """Offline-only, re-anchored anomaly and preserved handoff."""
+    evidence: str
+    endpoints: tuple  # (public report, affected fields, retained fields, consumer contracts)
+
+
+def _finish(report):
+    return {"finish_result": {k: report[k] for k in ("status", "result", "summary")},
+            "task_instruction": report["task"]}
+
+
+def _records(report):
+    rows = delivered_records(report["result"])
+    return [r["values"] for r in rows] if rows else None
+
+
+def _consumer_fields(proof):
+    return {f for c in proof.get("direct_consumers", []) for f in c["required_fields"]}
+
+
+def _endpoint(report, affected, retained, proof):
+    affected, retained = set(affected), set(retained)
+    if (not affected or not retained or affected & retained
+            or not _consumer_fields(proof) <= retained):
         return None
-    issue = proof.get("contextual_issue") or {}
-    witness = _visible_catalog_witness(reports, issue)
+    return (report, affected, retained, tuple(proof.get("direct_consumers", [])))
+
+
+def _catalog(proof, reports):
+    witness = _visible_catalog_witness(reports, proof.get("contextual_issue") or {})
     if witness is None:
         return None
     report, found = witness
     fields = set(proof.get("handoff_fields", []))
     affected = set(found.get("affected_fields", [found["field"]])) | {found["field"]}
-    if not fields or fields & affected:
-        return None
-    rows = public_rows({"finish_result": {"status": report["status"],
-                        "result": report["result"]}}, sorted(fields))
+    rows = public_rows(_finish(report), sorted(fields))
     if not rows or any(set(r) != fields or any(v is None for v in r.values()) for r in rows):
         return None
-    from .thinking_context import _literal
+    endpoint = _endpoint(report, affected, fields, proof)
+    if endpoint is None:
+        return None
+    # For omission there is no implied concrete value. For a relation
+    # discrepancy we describe its operands without declaring either claim true.
     evidence = (f"- {_report_name(report)}: {found['subject']} / {found['field']} "
                 f"is reported as {_literal(found['reported_value'])}; the visible "
                 f"relation indicates {_literal(found['relation_implied_value'])}. "
                 "Do not assume the disputed attribute is resolved.")
-    consumers = {c["task_id"]: set(c["required_fields"])
-                 for c in proof.get("direct_consumers", [])}
-    lines = []
-    if action["action"] == "complete":
-        lines.append("- The requested output fields " + ", ".join(sorted(fields))
-                     + " are present in the returned evidence; the discrepancy in "
-                     + found["field"] + " does not change the supported answer.")
-    else:
-        for i, (opt, assignment) in enumerate(zip(selected, assignments), 1):
-            required = consumers.get(opt["task_id"])
-            if not required or not required <= fields or required & affected:
-                continue
-            visible = assignment["task_instruction"] + " " + assignment["context"]
-            if not all(mentions_field(visible, f) for f in required):
-                continue
-            lines.append(f"- Dispatch {i} requires " + ", ".join(sorted(required))
-                         + f" from {_report_name(report)}, which are available; "
-                         + found["field"] + " is not needed for that dispatch. No recheck of that attribute is needed now.")
-        if not lines:
-            # A later dispatch may not consume this report directly. The
-            # verified handoff is unchanged, but do not invent its future consumer.
-            if not assignments or any(mentions_field(a["task_instruction"] + " " + a["context"], field)
-                    for a in assignments for field in affected):
-                return None
-            lines.append("- The returned handoff contains " + ", ".join(sorted(fields))
-                         + "; the discrepancy is outside these fields. The selected "
-                           "dispatch does not request that disputed attribute, so continue without rechecking it.")
-    if not all(_safe(line, public) for line in [evidence, *lines]):
+    return ImpactWitness(evidence, (endpoint,))
+
+
+def _omission(proof, reports):
+    missing, available = set(proof.get("missing_fields", [])), set(proof.get("available_fields", []))
+    matches = []
+    for r in reports:
+        if r["status"] not in {"done", "partial"} or COMPLETE_ROW_PARTIAL_FIELDS not in r["summary"]:
+            continue
+        rows = _records(r)
+        if rows and all(set(v) == missing | available and
+                        all(v[f] is None for f in missing) and
+                        all(v[f] is not None for f in available) for v in rows):
+            matches.append(r)
+    if len(matches) != 1:
         return None
-    return evidence, lines, _report_name(report)
+    r = matches[0]
+    endpoint = _endpoint(r, missing, available, proof)
+    if endpoint is None:
+        return None
+    return ImpactWitness(f"- {_report_name(r)} returned all matching records, but "
+                         + ", ".join(sorted(missing)) + " remain missing.", (endpoint,))
+
+
+def _display_conflict(proof, reports):
+    field = proof.get("disputed_field")
+    matches = []
+    for r in reports:
+        if r["status"] != "done":
+            continue
+        conflicts = public_report_conflicts(_finish(r))
+        if len(conflicts) == 1 and conflicts[0]["kind"] == "result_summary_disagreement" and conflicts[0]["field"] == field:
+            matches.append((r, conflicts[0]))
+    if len(matches) != 1:
+        return None
+    r, c = matches[0]
+    rows = _records(r)
+    if not rows or any(any(v is None for v in row.values()) or field not in row for row in rows):
+        return None
+    retained = set.intersection(*(set(v) for v in rows)) - {field}
+    endpoint = _endpoint(r, {field}, retained, proof)
+    if endpoint is None:
+        return None
+    evidence = (f"- {_report_name(r)} gives conflicting Result and Summary values for "
+                f"{field}: {_literal(c['result_value'])} versus {_literal(c['summary_value'])}. "
+                "That attribute remains unresolved.")
+    return ImpactWitness(evidence, (endpoint,))
+
+
+def _cross_conflict(proof, anchored):
+    claim = proof.get("claim") or {}
+    field = claim.get("attribute")
+    values = proof.get("observed_values", [])
+    endpoints = proof.get("endpoints", [])
+    if len(values) != 2 or len(endpoints) != 2 or values[0] == values[1]:
+        return None
+    items, slots = [], []
+    for endpoint, value in zip(endpoints, values):
+        matches = [x for x in anchored.values() if x["task_id"] == endpoint["task_id"]
+                   and all(x["claim"].get(k) == claim.get(k) for k in ("subject", "attribute", "valid_scope"))
+                   and x["claim"]["value"] == value]
+        # Repeated surfaces in one public slot are fine; ambiguous slots are not.
+        unique = {_report_name(x["report"]): x for x in matches}
+        if len(unique) != 1:
+            return None
+        item = next(iter(unique.values()))
+        r = item["report"]
+        rows = _records(r)
+        if r["status"] != "done" or not rows or any(field not in row or any(v is None for v in row.values()) for row in rows):
+            return None
+        retained = set.intersection(*(set(v) for v in rows)) - {field}
+        bound = _endpoint(r, {field}, retained, endpoint)
+        if bound is None:
+            return None
+        items.append(item)
+        slots.append(bound)
+    if (_report_name(slots[0][0]) == _report_name(slots[1][0])
+            or not align_claims(items[0]["claim"], items[1]["claim"])["comparable"]):
+        return None
+    return ImpactWitness(f"- {_report_name(slots[0][0])} and {_report_name(slots[1][0])} "
+                         f"disagree on {claim['subject']} / {field}: {_literal(values[0])} versus "
+                         f"{_literal(values[1])}. Neither disputed value is established.", tuple(slots))
+
+
+def _projection(proof, scene, anchored):
+    if not scene:
+        return None
+    tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
+    by_task = _by_task(anchored)
+    tid = proof.get("task_id")
+    task = tasks.get(tid)
+    if not task or tid not in by_task or not set(task["depends_on"]) <= set(by_task):
+        return None
+    visible = {k: _finish(v) for k, v in by_task.items()}
+    witness = public_projection_witness(task, tasks, visible)
+    keys = ("issue_type", "relation", "changed_field", "identity_fields",
+            "parent_task_ids", "expected", "returned")
+    if not witness or any(witness.get(k) != proof.get(k) for k in keys):
+        return None
+    field = witness["changed_field"]
+    expected, returned = witness["expected"][0], witness["returned"][0]
+    retained = {f for f in returned if f != field and f in expected
+                and (type(returned[f]), returned[f]) == (type(expected[f]), expected[f])}
+    endpoint = _endpoint(by_task[tid], {field}, retained, proof)
+    if endpoint is None:
+        return None
+    return ImpactWitness(f"- {_report_name(by_task[tid])} returns {field} = {_literal(returned[field])}, "
+                         f"but the assigned {witness['relation'].replace('_', ' ')} over the received "
+                         f"input records gives {_literal(expected[field])}; the retained fields agree.",
+                         (endpoint,))
+
+
+def _render(witness, selected, assignments, action, public):
+    if witness is None:
+        return None
+    lines, locations = [], set()
+    for report, affected, retained, consumers in witness.endpoints:
+        loc = _report_name(report)
+        locations.add(loc)
+        field = ", ".join(sorted(affected))
+        if action["action"] == "complete":
+            # Terminal context proof is the only currently supported
+            # general completion-preserving nonblocking proof.
+            if consumers:
+                return None
+            lines.append("- The requested output fields " + ", ".join(sorted(retained))
+                         + " are present in the returned evidence; the discrepancy in "
+                         + field + " does not change the supported answer.")
+            continue
+        direct = {c["task_id"]: set(c["required_fields"]) for c in consumers}
+        bound = []
+        for i, (opt, assignment) in enumerate(zip(selected, assignments), 1):
+            required = direct.get(opt["task_id"])
+            if not required or not required <= retained or required & affected:
+                continue
+            if opt.get("operation") in REPAIR:
+                return None
+            visible = assignment["task_instruction"] + " " + assignment["context"]
+            if all(mentions_field(visible, f) for f in required):
+                bound.append(f"- Dispatch {i} requires " + ", ".join(sorted(required))
+                             + f" from {loc}, which are available; "
+                             + field + " is not needed for that dispatch. No recheck of that attribute is needed now.")
+        if not bound:
+            if not assignments or any(mentions_field(a["task_instruction"] + " " + a["context"], f)
+                                      for a in assignments for f in affected):
+                return None
+            bound.append("- " + loc + " retains " + ", ".join(sorted(retained))
+                         + "; the selected dispatch does not request " + field
+                         + ". Continue without rechecking the disputed or missing attribute.")
+        lines.extend(bound)
+    if not all(_safe(line, public) for line in [witness.evidence, *lines]):
+        return None
+    return witness.evidence, lines, locations
+
+
+def render_impact(proof, reports, selected, assignments, action, public, *, scene=None, anchored=None):
+    if proof.get("decision_effect") != "invariance_allowed" or proof.get("impact_level") != "none":
+        return None
+    basis = proof.get("basis")
+    if basis == "public_disjoint_catalog_context":
+        witness = _catalog(proof, reports)
+    elif basis == "public_complete_rows_unused_fields":
+        witness = _omission(proof, reports)
+    elif basis == "public_unused_display_claim_conflict":
+        witness = _display_conflict(proof, reports)
+    elif basis == "public_unused_cross_report_claim_conflict":
+        witness = _cross_conflict(proof, anchored or {})
+    elif basis == "public_unchanged_consumer_projection":
+        witness = _projection(proof, scene, anchored or {})
+    else:
+        return None
+    return _render(witness, selected, assignments, action, public)
+
+
+def catalog_impact_lines(proof, reports, selected, assignments, action, public):
+    """The single-catalog witness regression interface."""
+    result = render_impact(proof, reports, selected, assignments, action, public)
+    if result:
+        evidence, lines, locations = result
+        return evidence, lines, next(iter(locations))
+    return None
 
 
 def construct(row, label, snapshot, *, scene=None):
@@ -90,8 +271,7 @@ def construct(row, label, snapshot, *, scene=None):
         return item
     state = label["reward_state"]
     proofs = state.get("goal_impact") or []
-    catalog = [p for p in proofs if p.get("basis") == "public_disjoint_catalog_context"]
-    if not catalog:
+    if not proofs:
         return item
     question, history = public_sections(row["prompt"])
     public = question + "\n" + history
@@ -99,17 +279,18 @@ def construct(row, label, snapshot, *, scene=None):
     action = row["reference_action"]
     assignments = action["params"].get("tasks", [])
     selected = bind_tasks(assignments, state)["selected"] if assignments else []
-    rendered = [catalog_impact_lines(p, reports, selected, assignments, action, public)
-                for p in catalog]
+    anchored = anchor_claims(snapshot, reports, row["decision_round"])
+    rendered = [render_impact(p, reports, selected, assignments, action, public,
+                              scene=scene, anchored=anchored) for p in proofs]
     if any(x is None for x in rendered):
         return {k: v for k, v in item.items() if k not in {"thinking", "diagnostics", "status"}} | {
-            "status": "requires_review", "reason": "nonblocking_catalog_witness_not_publicly_bound"}
+            "status": "requires_review", "reason": "nonblocking_witness_not_publicly_bound"}
     lines = item["thinking"].splitlines()
     evidence, impacts, locations = [], [], set()
-    for e, progress, loc in rendered:
+    for e, progress, slots in rendered:
         evidence.append(e)
         impacts.extend(progress)
-        locations.add(loc)
+        locations.update(slots)
     # Remove only the generic report-level conflict instruction for the
     # precisely localized optional anomaly; preserve all other evidence.
     lines = [line for line in lines if not any(
@@ -119,6 +300,9 @@ def construct(row, label, snapshot, *, scene=None):
     lines[at:at] = list(dict.fromkeys(evidence))
     at = lines.index("Orchestration plan:")
     lines[at:at] = list(dict.fromkeys(impacts))
-    item["thinking"] = "\n".join(lines)
-    item["diagnostics"]["nonblocking_catalog_statements"] = len(impacts)
+    item["thinking"] = "\n".join(dict.fromkeys(lines))
+    item["diagnostics"]["nonblocking_impact_statements"] = len(impacts)
+    for proof in proofs:
+        key = "impact_proof_" + proof["basis"]
+        item["diagnostics"][key] = item["diagnostics"].get(key, 0) + 1
     return item
