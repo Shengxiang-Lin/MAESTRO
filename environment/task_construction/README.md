@@ -156,27 +156,35 @@ browse layout. Quality reporting counts actual scalar-source access modes
 and ordered access layouts. Sampled probabilities are not guaranteed
 accepted-corpus proportions. Use fresh batch directories.
 
-## Alternative archive access
+## Alternative evidence acquisition
 
-New ungraded plans deterministically sample an equivalent keyed mirror for
-the identity crosswalk on half of eligible seeds/ordinals. The two
-endpoints have separate stored record views and the same logical schema,
-lookup key, original FactRefs and provenance. They are not independent
-publishers, and accessing both does not satisfy two evidence requirements.
-The mirror is advertised in the initial public source catalog without
-its record contents. The frozen plan includes the endpoint, and the
-existing World replay plus archive-equivalence audit reject drift.
+The producer registry matches exact typed input/output obligations and
+requires disjoint source capabilities for an independent alternative.
+For sampled ungraded, unqualified project-subject goals, the primary
+`project_ref` and `subject_registry` producers can independently establish
+the same project-to-entity mapping. The latter is a separate simulated
+source projected from the complete typed World, with distinct source ID,
+FactRefs, provenance roots and keyed access. Neither producer is allowed
+to replace an event qualification or mandatory corroboration obligation.
 
-The Trusted reference still executes the canonical primary endpoint,
-while its decision reward contract accepts either legal endpoint for
-the same acquisition goal. A missing public delivery in Untrusted
-orchestration selects the available equivalent mirror in the reference
-assignment; the recovery executor binds the actual named endpoint and
-reads that stored record view. The lookup still requires the delivered
-upstream key. This is source-access OR (primary OR mirror), not a general
-OR graph over independent multi-hop paths. No new Macro or fault family
-is introduced. Earlier frozen plans do not acquire a mirror implicitly.
-Use a fresh batch directory.
+The same route-selection, source-grant, tool-contract and action-binding
+interface handles both producer alternatives and same-origin archive
+mirrors. Mirrors remain valid access fallbacks, not independent sources.
+The alternate source is advertised without exposing its contents, and
+the actual upstream key is required at lookup time. The strict audit
+executes the whole existing Macro graph using the alternative source
+with the primary source removed, checking the answer and provenance.
+A missing public delivery may switch to the other producer; conflicting
+claims are not resolved by arbitrarily choosing a producer.
+
+The canonical reference still takes the primary route. A configured
+alternative is not an already returned independent report. This bounded
+OR acquisition does not implement general multi-Macro OR dependencies,
+or turn missing evidence into Benign without an actually received
+sufficient witness. The existing evidence-opportunity audit separately
+reports configured independent routes and canonical reference usage.
+Previously frozen archive mirrors keep their original serialization.
+Use fresh directories for new task generation.
 
 ## Compact claim projection
 

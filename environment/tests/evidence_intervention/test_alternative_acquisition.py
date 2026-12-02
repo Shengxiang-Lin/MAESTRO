@@ -256,3 +256,52 @@ class IndependentSubjectAcquisitionTests(unittest.TestCase):
         self.assertEqual(recovered.current[self.tid].status, "done")
         self.assertEqual(recovered.current[self.tid].runtime["acquisition_route"], INDEPENDENT)
         self.assertNotIn(self.tid, audit["next"]["remaining_repairs"])
+
+    def test_independent_route_survives_canonical_and_intervention_replay(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from environment.task_construction.execution.alternative_access import INDEPENDENT
+        from environment.trajectory_synthesis.subagent.realize import realize_scene
+        from environment.trajectory_synthesis.main.trajectory_builder import build_episode
+        from environment.data_export.canonical_reward_replay import replay_canonical_decisions
+        from environment.evidence_intervention.trajectory_builder import build_faulted_decision
+        from environment.evidence_intervention.decision_reward_replay import replay_reward_states
+        from environment.evidence_intervention.recovery_continuation import simulate_recovery_continuation
+        from environment.maintenance.audit_evidence_opportunities import audit_opportunities
+
+        reports = [{**deepcopy(row),
+            "finish_result": {"status": "done",
+                              "result": "Observed: " + json.dumps(row["answer"]),
+                              "summary": "Grounded observations " + json.dumps(row["answer"])},
+            "report_authoring": {"status": "accepted"}}
+            for row in realize_scene(self.scene)["macro_tasks"]]
+        episode, turns, _, status = build_episode(self.scene, reports)
+        self.assertEqual(status["status"], "accepted", status)
+        clean_states, _ = replay_canonical_decisions(
+            self.scene, episode, turns, reports, model_alias="model_1")
+        rnd = next(i for i, wave in enumerate(
+            self.scene["macro_graph"]["reference_waves"], 1) if self.tid in wave)
+        clean_snapshot = clean_states[("clean:" + self.scene["task_id"], rnd)]
+        clean_goal = next(o for o in clean_snapshot["actionable"] if o["task_id"] == self.tid)
+        self.assertEqual([r["route"] for r in clean_goal["acquisition_routes"]], [PRIMARY, INDEPENDENT])
+        fork, _, private = build_faulted_decision(
+            self.scene, reports, episode, branch_round=rnd + 1,
+            faults=[Fault(self.tid, "missing")], max_parallel_tasks=12, max_cost=1000)
+        snapshot = replay_reward_states(self.scene, fork, private, **private["decision_reward_settings"])[0]
+        bound = bind_tasks(fork["trajectory"][-1]["params"]["tasks"], snapshot)
+        self.assertTrue(bound["valid"], bound)
+        choice = next(o for o in bound["selected"] if o["task_id"] == self.tid)
+        self.assertEqual(choice["selected_acquisition_route"], INDEPENDENT)
+        recovery = simulate_recovery_continuation(self.scene, fork, private, max_cost=1000)
+        self.assertEqual(recovery["branches"]["reference"]["status"], "executed")
+        slot = recovery["branches"]["reference"]["task_ids"].index(self.tid)
+        self.assertEqual(recovery["branches"]["reference"]["returned"][slot]["finish_result"]["status"], "done")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "scenes.jsonl"
+            path.write_text(json.dumps(self.scene) + "\n", encoding="utf-8")
+            audit = audit_opportunities(path)["alternative_acquisition"]
+        self.assertEqual(audit["independent_scenes"], 1)
+        self.assertEqual(audit["independent_full_goal_replay_passed"], 1)
+        self.assertGreater(audit["independent_available_records"], 0)
+        self.assertEqual(audit["canonical_reference_uses_independent_source"], 0)

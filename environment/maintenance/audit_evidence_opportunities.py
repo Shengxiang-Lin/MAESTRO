@@ -29,6 +29,11 @@ def audit_opportunities(scenes_path, reports_path=None, episodes_path=None):
     relational = Counter()
     contract_counts = Counter()
     support_counts = Counter()
+    from environment.task_construction.execution.alternative_access import (
+        descriptor, alternative_route, alternative_source_id, INDEPENDENT,
+    )
+    route_counts = Counter()
+    route_policies = Counter()
     for scene in scenes:
         sid = scene["task_id"]
         tasks = {task["task_id"]: task for task in scene["macro_graph"]["tasks"]}
@@ -39,6 +44,26 @@ def audit_opportunities(scenes_path, reports_path=None, episodes_path=None):
         # realize_scene performs strict replay, including context provenance
         # and complete goal-execution invariance, before using stored audit data.
         teacher = realize_scene(scene)
+        route = descriptor(scene["problem_spec"])
+        if route is not None:
+            route_counts["scenes_with_routes"] += 1
+            route_policies[route["policy"]] += 1
+            current["alternative_acquisition_available"] += 1
+            if alternative_route(route) == INDEPENDENT:
+                # realize_scene validated the frozen independent-source audit,
+                # including full-goal replay with the primary source removed.
+                # This measures available acquisition, NOT returned evidence.
+                route_counts["independent_scenes"] += 1
+                route_counts["independent_full_goal_replay_passed"] += 1
+                alt_id = alternative_source_id(route)
+                alt = scene["world"]["acquisition_alternatives"][alt_id]
+                route_counts["independent_available_records"] += len(alt["observations"])
+                current["independent_acquisition_available"] += 1
+                route_counts["canonical_reference_uses_independent_source"] += any(
+                    ref.startswith(alt_id + ":")
+                    for record in teacher["macro_tasks"]
+                    for row in record["answer_with_provenance"]
+                    for ref in row["source_fact_refs"])
         context_audit = scene.get("difficulty_audit", {}).get("contextual_evidence_audit")
         if context_audit is not None:
             relational["audited_scenes"] += 1
@@ -169,6 +194,14 @@ def audit_opportunities(scenes_path, reports_path=None, episodes_path=None):
             "goal_support": {**{k:support_counts[k] for k in ("structural_contracts","selected_record_pairs",
                        "distinct_origin_selected_pairs","cited_visible_pairs")},
                        "limits":"Prior event eligibility support for a later redundant native assertion; not independent replacement of the original acquisition or an accepted intervention."},
+            "alternative_acquisition": {
+                **{k: route_counts[k] for k in (
+                    "scenes_with_routes", "independent_scenes",
+                    "independent_full_goal_replay_passed", "independent_available_records",
+                    "canonical_reference_uses_independent_source")},
+                "by_policy": dict(sorted(route_policies.items())),
+                "limits": "Available, replay-validated OR routes are not acquired public evidence, redundant support, or accepted intervention labels.",
+            },
             "context_by_field": dict(fields), "context_by_macro_role": dict(roles),
             **({"relational_context": dict(relational)} if relational else {}),
             "scenes_with_context_opportunity": sum(v["macros_with_context_opportunity"] > 0 for v in by_scene.values()),
