@@ -150,7 +150,8 @@ def decision_impact(canonical, episode, audit):
         # A local omission proof cannot authorize a different cross-report
         # event. Bind the proof to the actual claim, values and both tasks.
         if (proof not in proofs
-                or proof.get("basis") != "public_unused_cross_report_claim_conflict"
+                or proof.get("basis") not in {"public_unused_cross_report_claim_conflict",
+                                               "public_prior_constraint_invariant_conflict"}
                 or event.get("comparison_kind", "same_claim") != "same_claim"
                 or proof.get("claim") != event.get("claim")
                 or proof.get("observed_values") != event.get("observed_values")

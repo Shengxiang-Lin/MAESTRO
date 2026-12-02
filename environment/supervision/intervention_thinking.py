@@ -211,6 +211,42 @@ def _cross_conflict(proof, anchored):
                          f"{_literal(values[1])}. Neither disputed value is established.", tuple(slots))
 
 
+def _native_prior_conflict(proof, reports, scene):
+    """Independently bind both cited claims to actual serialized reports."""
+    from environment.task_construction.execution.field_contract import prior_constraint_support
+    from environment.evidence_intervention.inspection.goal_support import public_prior_constraint_support
+    endpoints = proof.get("endpoints", [])
+    support = proof.get("support") or {}
+    if scene is None or len(endpoints) != 2:
+        return None
+    pid, tid = (e["task_id"] for e in endpoints)
+    field = support.get("field")
+    contract = prior_constraint_support(scene, tid, field)
+    if not contract or contract["parent_task_id"] != pid:
+        return None
+    matches = [(parent, child) for parent in reports for child in reports
+               if parent["round"] < child["round"]
+               and public_prior_constraint_support(contract, _finish(parent), _finish(child),
+                                                   issue_type="II1") == support]
+    if len(matches) != 1 or support["constraint"]["satisfies_constraint"] != [True, True]:
+        return None
+    parent, child = matches[0]
+    bound = []
+    for report, endpoint in zip((parent, child), endpoints):
+        rows = _records(report)
+        if not rows or len(rows) != 1 or any(v is None for v in rows[0].values()):
+            return None
+        slot = _endpoint(report, {field}, set(rows[0]), endpoint)
+        if slot is None:
+            return None
+        bound.append(slot)
+    return ImpactWitness(
+        f"- {_report_name(parent)} and {_report_name(child)} report "
+        f"{field} = {_literal(support['value'])} and {_literal(support['reported_value'])} "
+        f"for the same event {support['subject']}. Both satisfy the assigned eligibility condition. "
+        "The exact value remains disputed, but the required handoffs are unchanged.", tuple(bound))
+
+
 def _projection(proof, scene, anchored):
     if not scene:
         return None
@@ -304,6 +340,8 @@ def render_impact(proof, reports, selected, assignments, action, public, *, scen
         witness = _display_conflict(proof, reports)
     elif basis == "public_unused_cross_report_claim_conflict":
         witness = _cross_conflict(proof, anchored or {})
+    elif basis == "public_prior_constraint_invariant_conflict":
+        witness = _native_prior_conflict(proof, reports, scene)
     elif basis == "public_unchanged_consumer_projection":
         witness = _projection(proof, scene, anchored or {})
     else:

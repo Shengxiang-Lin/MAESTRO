@@ -614,9 +614,11 @@ def cross_report_impact(state, task_ids, claim, values):
             or len(values) != 2 or any(type(v) not in {str, int} or v == "" for v in values)
             or type(values[0]) is not type(values[1]) or values[0] == values[1]
             or not claim.get("subject") or not claim.get("valid_scope")
-            or claim["valid_scope"].startswith("local_record:")
-            or claim["valid_scope"] == "event_eligibility"):
+            or claim["valid_scope"].startswith("local_record:")):
         return None
+    if claim["valid_scope"] == "event_eligibility":
+        from .goal_support import native_constraint_conflict_impact
+        return native_constraint_conflict_impact(state, task_ids, claim, values)
     field = claim.get("attribute")
     endpoints = []
     for tid in task_ids:
