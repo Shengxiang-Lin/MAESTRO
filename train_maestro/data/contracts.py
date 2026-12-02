@@ -7,6 +7,20 @@ REVIEWED_MODES = frozenset({
     "llm_reviewed", "llm_reviewed_completion", "llm_reviewed_contract_frozen",
 })
 
+def matching_reference_label(decision, label):
+    """Bind the private target to its exact public decision, not equal action text alone."""
+    return (isinstance(label, dict)
+            and all(label.get(key) == decision.get(key) for key in
+                    ("decision_id", "scene_id", "case_id", "reference_action")))
+
+
+def require_separate_output(source, output):
+    """Do not publish training artifacts inside or above the frozen source."""
+    source, output = Path(source).resolve(), Path(output).resolve()
+    if output == source or source in output.parents or output in source.parents:
+        raise ValueError("output_must_not_overlap_unified")
+
+
 def iter_jsonl(path):
     with Path(path).open(encoding="utf-8") as f:
         for number, line in enumerate(f, 1):

@@ -42,3 +42,19 @@ class TrainingSamplingTests(unittest.TestCase):
         self.assertEqual(selected["val"], rows["val"])
         self.assertEqual(selected["test"], rows["test"])
         self.assertEqual(select_lifecycle_rows(rows, fraction=.5), (selected, report))
+
+
+    def test_same_source_policy_is_independent_of_input_layout(self):
+        rows = {s: [{"decision_id": f"{s}-{g}-{i}", "source": g}
+                    for g in ("benign", "untrusted") for i in range(10)]
+                for s in ("train", "val", "test")}
+        grpo = {s: [{"extra_info": {"decision_id": r["decision_id"], "sample_type": r["source"]}}
+                    for r in rows[s]] for s in rows}
+        a, sa = select_training_rows(rows, fraction=.5, seed=17,
+                                     identity=lambda r: r["decision_id"], source=lambda r: r["source"])
+        b, sb = select_training_rows(grpo, fraction=.5, seed=17,
+                                     identity=lambda r: r["extra_info"]["decision_id"],
+                                     source=lambda r: r["extra_info"]["sample_type"])
+        self.assertEqual(sa, sb)
+        self.assertEqual([r["decision_id"] for r in a["train"]],
+                         [r["extra_info"]["decision_id"] for r in b["train"]])

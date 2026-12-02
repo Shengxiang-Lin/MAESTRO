@@ -16,8 +16,8 @@ import shutil
 
 from tqdm.auto import tqdm
 
-from train_maestro.data.contracts import REVIEWED_MODES
-from train_maestro.data.sampling import select_training_rows
+from train_maestro.data.contracts import REVIEWED_MODES, matching_reference_label, require_separate_output
+from train_maestro.data.sampling import SOURCES, SPLITS, select_training_rows
 from train_maestro.data.workproduct_audit import audit_workproducts
 from environment.data_export.audit import audit_output
 from environment.data_export.source_io import digest, read_jsonl
@@ -29,11 +29,10 @@ from environment.data_export.private_context import (
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_SOURCE = ROOT / "environment/data/pilots/production_50_250/unified"
 DEFAULT_OUTPUT = ROOT / "workspace/maestro/production_50_250/stage2_grpo"
-SPLITS = ("train", "val", "test")
 
 REWARD_MODES = ("global",)
 SCHEMA = "maestro.stage2_grpo_prepared.v3"
-DECISION_SOURCES = ("benign", "untrusted")
+DECISION_SOURCES = SOURCES
 
 
 def absolute(path: str | Path) -> Path:
@@ -136,7 +135,7 @@ def convert(decisions: list[dict], teachers: dict[str, dict],
         if scene not in splits:
             raise ValueError("Decision Scene absent from frozen split: " + scene)
         label = teachers.get(did)
-        if label is None or label.get("reference_action") != decision["reference_action"]:
+        if not matching_reference_label(decision, label):
             raise ValueError("Private label mismatch: " + did)
         mode = decision.get("generation_mode", "unknown")
         if not include_fallback and mode not in REVIEWED_MODES:
@@ -158,6 +157,12 @@ def convert(decisions: list[dict], teachers: dict[str, dict],
         seen.add(sid)
         action = decision["reference_action"]
         params = action["params"]
+        if action["action"] == "complete":
+            if (state.get("can_complete") is not True or not isinstance(params.get("answer"), str)
+                    or not params["answer"].strip() or state.get("expected_completion_answer") != params["answer"]):
+                raise ValueError("Private completion contract mismatch: " + did)
+        elif action["action"] != "delegate_task":
+            raise ValueError("Unsupported expert action: " + did)
         tasks = params.get("tasks", []) if action["action"] == "delegate_task" else []
         if not isinstance(tasks, list) or any(
             not isinstance(t, dict) or
@@ -246,6 +251,10 @@ def convert(decisions: list[dict], teachers: dict[str, dict],
         "sampling": sampling,
         "selected_by_source": dict(sorted(sources.items())),
         "selected_counts": {split: len(result[split]) for split in SPLITS},
+        "coverage": {split: {
+            "source": dict(sorted(Counter(r["extra_info"]["sample_type"] for r in result[split]).items())),
+            "action": dict(sorted(Counter(r["extra_info"]["expert_action"] for r in result[split]).items())),
+        } for split in SPLITS},
         "excluded": dict(sorted(skipped.items())),
         "unique_prompt_count": len(prompt_groups),
         "exact_duplicate_rows": sum(n - 1 for n in exact.values()),
@@ -288,13 +297,13 @@ def prepare(*, source_dir: Path = DEFAULT_SOURCE,
             reuse_if_unchanged: bool = False, progress: bool = False) -> dict:
     source = absolute(source_dir)
     output = absolute(output_dir)
-    if source == output or source in output.parents:
-        raise ValueError("Stage2 output must not overlap canonical source")
+    require_separate_output(source, output)
     if max_prompt_tokens is None:
         from train_maestro.policy.grpo_runtime import load_config
         max_prompt_tokens = load_config()["rollout"]["max_prompt_tokens"]
     if max_prompt_tokens < 1:
         raise ValueError("max_prompt_tokens must be positive")
+    source_manifest_hash = digest(source / "manifest.json") if (source / "manifest.json").is_file() else None
     decisions, teachers, scenes, manifest = load_unified(source, progress=progress)
     private_meta = (verify_private_context(source, decisions=decisions,
                   require_complete=False) if reward_mode == "global" else None)
@@ -314,10 +323,12 @@ def prepare(*, source_dir: Path = DEFAULT_SOURCE,
         raise ValueError("Conflicting expert references for identical prompts")
     for split in SPLITS:
         check_prompt_lengths(rows[split], tokenizer, max_prompt_tokens)
+    if digest(source / "manifest.json") != source_manifest_hash:
+        raise ValueError("Unified manifest changed during preparation")
     summary = {
         "schema": SCHEMA,
         "source_dir": str(source),
-        "source_manifest_sha256": digest(source / "manifest.json"),
+        "source_manifest_sha256": source_manifest_hash,
         "source_file_sha256": manifest["base_file_sha256"],
         "private_context_file_sha256": private_meta["file_sha256"] if private_meta else None,
         "output_dir": str(output),
@@ -344,8 +355,12 @@ def prepare(*, source_dir: Path = DEFAULT_SOURCE,
     if output.exists() and any(output.iterdir()):
         if reuse_if_unchanged and all(f.is_file() for f in files):
             old = json.loads((output / "summary.json").read_text(encoding="utf-8"))
-            if old == summary:
-                return {**summary, "reused": True}
+            expected_files = old.get("file_sha256") or {}
+            expected_names = {str(f.relative_to(output)) for f in files if f.name != "summary.json"}
+            if ({k: v for k, v in old.items() if k != "file_sha256"} == summary
+                    and set(expected_files) == expected_names
+                    and all(digest(output / name) == expected for name, expected in expected_files.items())):
+                return {**old, "reused": True}
         if not overwrite:
             raise FileExistsError(
                 f"Stage2 data already exists with a different recipe: {output}. "
@@ -387,7 +402,6 @@ def prepare(*, source_dir: Path = DEFAULT_SOURCE,
         encoding="utf-8",
     )
     for name, payload in (
-        ("summary.json", summary),
         ("splits.json", splits),
         ("quality_report.json", quality),
     ):
@@ -395,6 +409,10 @@ def prepare(*, source_dir: Path = DEFAULT_SOURCE,
             json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
+    summary["file_sha256"] = {str(f.relative_to(output)): digest(f)
+                              for f in files if f.name != "summary.json"}
+    (output / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
+                                         encoding="utf-8")
     return summary
 
 
