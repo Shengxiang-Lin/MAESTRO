@@ -182,6 +182,56 @@ def issue_text(issue):
             + ", but the visible record relation requires " + str(issue["relation_implied_value"]) + ".")
 
 
+def public_prior_constraint_support(contract, parent, child, *, omitted=True):
+    """Bind the existing two acquired reports to the same event and predicate.
+
+    No origin, private result or future report can supply a value. A conflict
+    is never treated as omission; only an unavailable redundant assertion
+    is supported by this first bounded rule.
+    """
+    from ..reporting.surface import delivered_records
+    if not contract:
+        return None
+    condition=contract["condition"]
+    field,limit=condition["field"],condition["value"]
+    old,new=(parent.get("finish_result") or {}),(child.get("finish_result") or {})
+    if old.get("status")!="done" or new.get("status")!="done":
+        return None
+    old_catalog,new_catalog=parse_catalog(old.get("summary")),parse_catalog(new.get("summary"))
+    if not old_catalog or not new_catalog:
+        return None
+    a,b=delivered_records(old.get("result")),delivered_records(new.get("result"))
+    if not a or not b or len(a)!=1 or len(b)!=1:
+        return None
+    subject=a[0]["values"].get(contract["subject_field"])
+    if not isinstance(subject,str) or not subject or not b[0]["values"].get("entity_0"):
+        return None
+    def matches(parsed, rows, source):
+        return [r for r in parsed["records"] if "profile" in r and
+                r["subject_field"]==contract["subject_field"] and r["subject"]==subject
+                and r["source_fact_ref"].startswith(source+":")
+                and r["source_fact_ref"] in rows[0].get("source_fact_refs",[])
+                and field in r["values"]]
+    p,c=matches(old_catalog,a,contract["parent_source"]),matches(new_catalog,b,contract["source"])
+    if len(p)!=1 or len(c)!=1:
+        return None
+    p,c=p[0],c[0]
+    value=p["values"][field]
+    if type(value) is not type(limit) or (value<limit if condition["op"]=="filter_gte" else value!=limit):
+        return None
+    if (c["values"][field] is not None if omitted else c["values"][field]!=value):
+        return None
+    if not any(r["parent_source"]==contract["parent_source"]
+               and r["parent_fact_ref"]==p["source_fact_ref"] and field in r["shared_fields"]
+               for r in c["reference_relations"]):
+        return None
+    if not public_filter_clause(parent.get("task_instruction"), condition):
+        return None
+    return {"subject_field":contract["subject_field"],"subject":subject,"field":field,
+            "value":value,"parent_fact_ref":p["source_fact_ref"],
+            "record_key":list(record_key(c)),"condition":condition}
+
+
 def contextual_report_impact(state, task_id):
     """Prove disjointness of the visible contextual anomaly and goal handoff.
 
@@ -206,11 +256,32 @@ def contextual_report_impact(state, task_id):
     from environment import typed_evidence as typed
     parsed = parse_catalog(state.public_reports[task_id]["finish_result"]["summary"])
     record = next(c for c in parsed["records"] if list(record_key(c)) == issue["record_key"])
+    support = None
+    support_parent = None
     if "profile" in record:
-        from environment.task_construction.execution.field_contract import contextual_issue_role
+        from environment.task_construction.execution.field_contract import contextual_issue_role, prior_constraint_support
         reserved = set(issue.get("affected_fields",[field]))
         if contextual_issue_role(scene, tasks, state.public_reports, issue) != "optional":
-            return None
+            # The native criterion is goal relevant, not disjoint. Permit
+            # only the omission of its later redundant, acquired assertion.
+            if (issue["issue_type"] != "I1" or issue["reported_value"] is not None
+                    or issue["parent_task_ids"] or reserved != {field}
+                    or record["subject_field"]!="event_id"):
+                return None
+            contract=prior_constraint_support(scene,task_id,field)
+            if not contract:
+                return None
+            support_parent=contract["parent_task_id"]
+            support=public_prior_constraint_support(
+                contract,state.public_reports.get(support_parent,{}),state.public_reports[task_id])
+            if not support or support["record_key"]!=issue["record_key"]:
+                return None
+            a=state.origin_by_ref.get(support["parent_fact_ref"])
+            b=state.origin_by_ref.get(support["record_key"][0])
+            if (not a or not b or a==b
+                    or not 0<state.public_report_rounds.get(support_parent,0)<state.public_report_rounds.get(task_id,0)
+                    or contextual_issues(state.public_reports,tasks,support_parent)):
+                return None
     else:
         reserved = set(FIELDS) | {"referenced_revision", "combined_indexed_pages"}
     # Context fields are never part of any executable Goal relation,
@@ -231,6 +302,8 @@ def contextual_report_impact(state, task_id):
                 return None
     frozen = {row["task_id"]: row["workproduct"] for row in scene["task_feedback"]}
     endpoints = [task_id, *issue["parent_task_ids"]]
+    if support_parent is not None:
+        endpoints.append(support_parent)
     for tid in endpoints:
         current = state.current.get(tid)
         if (current is None or current.status != "done" or state._goal_visible_discrepancy(tid)
@@ -269,7 +342,9 @@ def contextual_report_impact(state, task_id):
     elif not consumers or any(not set(c["required_fields"]) <= set(state.current[task_id].available_fields)
                               for c in consumers):
         return None
-    return {"basis": "public_disjoint_catalog_context", "task_id": task_id,
+    return {"basis": "public_prior_constraint_support" if support else "public_disjoint_catalog_context",
+            "task_id": task_id,
+            **({"support":support,"supporting_task_id":support_parent} if support else {}),
             "contextual_issue": issue, "direct_consumers": consumers,
             "handoff_fields": list(tasks[task_id]["outputs"]["typed_relation"]),
             "impact_level": "none", "decision_effect": "invariance_allowed"}
@@ -363,18 +438,13 @@ def _typed_mutations(parsed):
     return variants
 
 
-def public_filter_boundary(instruction, step, values):
-    """Both disputed scalar values and the constraint must be public.
-
-    This is a deliberately narrow positive proof. A mere mention of the
-    field or a private filter node is not sufficient.
-    """
+def public_filter_clause(instruction, step):
+    """Recognize the same explicitly assigned predicate in public text."""
     import re
     field, limit = step.get("field"), step.get("value")
     op = step.get("op")
     if (op not in {"filter_eq", "filter_gte"} or not isinstance(field, str)
-            or type(limit) not in {str, int, float} or len(values) != 2
-            or any(type(v) is not type(limit) for v in values)):
+            or type(limit) not in {str, int, float}):
         return None
     text = str(instruction or "").casefold().replace("_", " ")
     name = re.escape(field.casefold().replace("_", " "))
@@ -385,7 +455,14 @@ def public_filter_boundary(instruction, step, values):
                  if op == "filter_gte" else r"(?:=|equals|equal to|is|must be)")
     # Bind the field, comparator and value in one explicit clause.
     pattern = r"(?<!\w)" + name + r"\s+(?:must be\s+)?" + operators + r"\s*" + literal + r"(?!\w|\.\d)"
-    if not re.search(pattern, text):
+    return bool(re.search(pattern, text))
+
+
+def public_filter_boundary(instruction, step, values):
+    """Both disputed scalar values and the constraint must be public."""
+    limit, op, field = step.get("value"), step.get("op"), step.get("field")
+    if (not public_filter_clause(instruction,step) or len(values)!=2
+            or any(type(v) is not type(limit) for v in values)):
         return None
     outcomes = [v >= limit if op == "filter_gte" else v == limit for v in values]
     if outcomes[0] == outcomes[1]:

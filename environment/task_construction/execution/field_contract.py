@@ -334,3 +334,56 @@ def output_role_veto(state, task_id, fields):
     return (not contract or not contract["consumer_contract_known"]
             or bool(set(fields) & set(contract["handoff_required_fields"]))
             or question_mentions_field(state.scene, set(fields)))
+
+
+def prior_constraint_support(scene, task_id, field):
+    """A narrow alternative support view of the existing executable event plan.
+
+    The ledger establishes eligibility BEFORE the reference is acquired.
+    The reference may independently repeat that same event criterion, but
+    its entity handoff, and the ledger selection itself, remain necessary.
+    This is a structural contract only, not a proof of acquired evidence.
+    """
+    plan = scene.get("problem_spec", {}).get("macro_plan", {})
+    condition = plan.get("condition") or {}
+    if (plan.get("mode") != "event"
+            or plan.get("information_requirements", {}).get("requested", {}).get("independent_corroboration") is not False
+            or field != condition.get("field")
+            or field not in {"event_year", "event_status"}):
+        return None
+    if condition not in ({"field":"event_year","op":"filter_gte","value":2025},
+                         {"field":"event_status","op":"filter_eq","value":"completed"}):
+        return None
+    # Never weaken an explicit multi-source verification request.
+    if re.search(r"\b(?:both sources|both records|each source|each record|independently verify|corroborat\w*|cross.check|reference record must)\b",
+                 scene.get("question", ""), re.I):
+        return None
+    tasks = {t["task_id"]: t for t in scene.get("macro_graph", {}).get("tasks", [])}
+    child = tasks.get(task_id, {})
+    if child.get("source_ids") != ["event_ref"] or len(child.get("depends_on", [])) != 1:
+        return None
+    pid = child["depends_on"][0]
+    parent = tasks.get(pid, {})
+    if parent.get("source_ids") != ["event_ledger"]:
+        return None
+    chain = child.get("operator_chain", [])
+    if (len(chain) != 2 or chain[0].get("op") != "lookup_by_key"
+            or chain[0].get("source_id") != "event_ref"
+            or chain[0].get("input_key_field") != "event_id"
+            or chain[0].get("source_key_field") != "event_id"
+            or chain[0].get("inputs") != [parent.get("program_node_id")]
+            or chain[1].get("op") != "project"
+            or chain[1].get("inputs") != [chain[0].get("id")]
+            or child.get("outputs", {}).get("typed_relation") != ["entity_0"]):
+        return None
+    filters = [n for n in parent.get("operator_chain", []) if n.get("op") in {"filter_eq","filter_gte"}]
+    if len(filters) != 1 or any(filters[0].get(k) != v for k,v in condition.items()):
+        return None
+    a,b = macro_field_contract(scene,pid),macro_field_contract(scene,task_id)
+    if (not a or not b or "event_id" not in a["output_fields"]
+            or field not in a["sources"].get("event_ledger",{}).get("constraint_required_fields",[])
+            or field not in b["sources"].get("event_ref",{}).get("strictly_optional_fields",[])
+            or not b["consumer_contract_known"]):
+        return None
+    return {"parent_task_id":pid,"task_id":task_id,"subject_field":"event_id",
+            "condition":dict(condition),"parent_source":"event_ledger","source":"event_ref"}
