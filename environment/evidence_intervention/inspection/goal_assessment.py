@@ -7,6 +7,10 @@ answer. Unsupported relations retain the ordinary recovery policy.
 """
 from __future__ import annotations
 
+from environment.task_construction.execution.field_contract import (
+    _FIELD_SAFE_OPS, static_consumer_requirements,
+)
+
 from .joint_evidence import joint_expected, joint_result_rows, public_rows
 
 _LOCAL_RELATIONS = {
@@ -407,40 +411,6 @@ def completion_template(assessment: dict, reports: dict) -> dict:
             "params": {"answer": assessment["derived_answer"]}}
 
 
-# Only operators whose field dependency analysis is conservative here.
-# Unknown operators, renamed projections, and deduplication may depend on
-# values not carried to the output; use the full input schema in those cases.
-_FIELD_SAFE_OPS = {"project", "take", "sort", "filter_eq", "filter_gte",
-                   "lookup_by_key", "join"}
-
-
-def static_consumer_requirements(tasks, task_id, required_parent_fields):
-    """Return all direct consumer field contracts, or None if unsupported.
-
-    This is a conservative structural analysis, not a public anomaly proof.
-    Use the full declared input for unsupported or renamed operations.
-    """
-    task = tasks[task_id]
-    fields = set(task["outputs"]["typed_relation"])
-    consumers = []
-    for child_id, child in tasks.items():
-        if task_id not in child["depends_on"]:
-            continue
-        idx = child["depends_on"].index(task_id)
-        schema = child.get("input_schema", {}).get("input_" + str(idx))
-        chain = child.get("operator_chain", [])
-        if not isinstance(schema, list) or not set(schema) <= fields or not chain:
-            return None
-        if all(step["op"] in _FIELD_SAFE_OPS and not step.get("rename_fields")
-               for step in chain):
-            needed = required_parent_fields(child, task_id)
-        else:
-            needed = set(schema)
-        if not needed <= fields:
-            return None
-        consumers.append({"task_id": child_id, "required_fields": sorted(needed)})
-    return consumers or None
-
 
 def field_omission_impact(state, task_id: str) -> dict | None:
     """Prove a narrow non-goal-relevant omission from public deliveries.
@@ -625,21 +595,10 @@ def unused_display_field(state, task_id, field, values):
                      "key_field", "left_on", "right_on")})
     if any(not safe(step) for step in task.get("operator_chain", [])):
         return None
-    consumers = []
-    for child_id, child in state.tasks.items():
-        if task_id not in child["depends_on"]:
-            continue
-        idx = child["depends_on"].index(task_id)
-        schema = child.get("input_schema", {}).get("input_" + str(idx))
-        chain = child.get("operator_chain", [])
-        if not isinstance(schema, list) or not set(schema) <= fields or not chain:
-            return None
-        needed = (state.required_parent_fields(child, task_id)
-                  if all(safe(step) and step["op"] in _FIELD_SAFE_OPS for step in chain)
-                  else set(schema))
-        if field in needed or not needed <= fields:
-            return None
-        consumers.append({"task_id": child_id, "required_fields": sorted(needed)})
+    consumers = static_consumer_requirements(
+        state.tasks, task_id, state.required_parent_fields, step_guard=safe)
+    if not consumers or any(field in child["required_fields"] for child in consumers):
+        return None
     from environment.task_construction.execution.field_contract import scoped_consumer_requirements, output_role_veto
     if output_role_veto(state, task_id, {field}):
         return None

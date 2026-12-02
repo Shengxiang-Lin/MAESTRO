@@ -73,86 +73,10 @@ class ExecutionState(PublicEvidenceInspection, PublicConflictInspection):
                     queue.append(tid)
         return affected
 
-    @staticmethod
-    def required_parent_fields(task: dict, parent: str) -> set[str]:
-        """Back-propagate field liveness through the operator chain.
-
-        A downstream take/project of an *already sorted* relation may need
-        only the projected label, not the parent's no-longer-used sort key.
-        In contrast, join, filter, sort and aggregation consume additional
-        fields even when those fields are absent from the final output.
-        """
-        parent_idx = task["depends_on"].index(parent)
-        # In the frozen Macro IR, external_inputs contains the *actual*
-        # upstream program node ID (e.g. "ordered" or "m3_op02").
-        # input_schema uses "input_0" only as the typed contract label.
-        external = task["external_inputs"][parent_idx]
-        declared = set(task["input_schema"]["input_" + str(parent_idx)])
-        steps = task["operator_chain"]
-        needed = {task["program_node_id"]:
-                  set(task["outputs"]["typed_relation"])}
-        def add(node, fields):
-            needed.setdefault(node, set()).update(fields)
-        for step in reversed(steps):
-            output_need = needed.get(step["id"], set())
-            op = step["op"]
-            inputs = step["inputs"]
-            if not inputs:
-                continue
-            if op in {"project", "take", "sort", "filter_eq", "filter_gte",
-                      "unique", "compare_fields", "lookup_by_key",
-                      "attach_evidence", "derive_comparison",
-                      "derive_percentage", "group_count", "count"}:
-                used = set(output_need)
-                used.update(
-                    step[k] for k in ("field", "left_field", "right_field",
-                                      "input_key_field")
-                    if isinstance(step.get(k), str)
-                )
-                if op == "sort":
-                    used.add(step["field"])
-                if op in {"derive_comparison", "derive_percentage"}:
-                    used.update((step["left_field"], step["right_field"]))
-                if op == "group_count":
-                    used.add(step["field"])
-                if op == "unique":
-                    # A unique operation following project deduplicates
-                    # only projected columns, not every original input field.
-                    # If unique reads the full external relation directly,
-                    # all its columns are semantically relevant.
-                    if inputs[0] == external:
-                        used.update(declared)
-                    else:
-                        producer = next(
-                            (prior for prior in steps
-                             if prior["id"] == inputs[0]),
-                            None,
-                        )
-                        if producer and producer["op"] == "project":
-                            used.update(producer["fields"])
-                if op == "count":
-                    # Count depends on row-set completeness, NOT values of
-                    # unrelated columns. rows_complete is checked in usable().
-                    used.clear()
-                if op == "project":
-                    used &= set(step["fields"])
-                if op == "lookup_by_key":
-                    # New source columns are not inputs; preserve only
-                    # existing upstream fields plus the key.
-                    used = {step["input_key_field"]} | output_need
-                if op == "attach_evidence":
-                    used.discard("evidence_refs")
-                add(inputs[0], used)
-            elif op == "join":
-                # Both inputs are needed for the equality predicate; each
-                # passes through only its own fields.
-                add(inputs[0], output_need | {step["left_on"]})
-                add(inputs[1], output_need | {step["right_on"]})
-            else:
-                # Fail closed for future operators we cannot analyze.
-                for dep in inputs:
-                    add(dep, declared)
-        return needed.get(external, declared) & declared
+    # Keep the execution-facing API while the structural analysis lives with the IR.
+    from environment.task_construction.execution.field_contract import required_parent_fields as _required_parent_fields
+    required_parent_fields = staticmethod(_required_parent_fields)
+    del _required_parent_fields
 
     def usable(self, task_id: str, *, required: set[str] | None = None) -> bool:
         current = self.current.get(task_id)

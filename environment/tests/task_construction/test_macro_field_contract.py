@@ -145,3 +145,28 @@ class MacroFieldContractTests(unittest.TestCase):
             contract=macro_field_contract(scene,tid)
             self.assertIn("event_year",contract["handoff_required_fields"])
             self.assertNotIn("event_year",contract["optional_output_fields"])
+
+
+class SharedConsumerContractTests(unittest.TestCase):
+    def test_execution_and_structural_consumers_share_parent_field_analysis(self):
+        from environment.task_construction.execution.field_contract import (
+            required_parent_fields, static_consumer_requirements,
+        )
+        from environment.evidence_intervention.state_machine import ExecutionState
+        from environment.evidence_intervention.inspection.goal_assessment import (
+            static_consumer_requirements as intervention_consumers,
+        )
+        self.assertIs(ExecutionState.required_parent_fields, required_parent_fields)
+        self.assertIs(intervention_consumers, static_consumer_requirements)
+        tasks = {
+            "p": {"outputs": {"typed_relation": ["name", "description"]}, "depends_on": []},
+            "c": {"depends_on": ["p"], "external_inputs": ["p_out"],
+                  "input_schema": {"input_0": ["name", "description"]},
+                  "outputs": {"typed_relation": ["name"]}, "program_node_id": "out",
+                  "operator_chain": [{"id": "out", "op": "project",
+                                      "inputs": ["p_out"], "fields": ["name"]}]},
+        }
+        self.assertEqual(static_consumer_requirements(tasks, "p"),
+                         [{"task_id": "c", "required_fields": ["name"]}])
+        self.assertEqual(static_consumer_requirements(tasks, "p", step_guard=lambda step: False),
+                         [{"task_id": "c", "required_fields": ["description", "name"]}])
