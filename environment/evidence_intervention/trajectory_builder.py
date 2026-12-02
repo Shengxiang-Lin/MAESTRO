@@ -355,8 +355,12 @@ def build_faulted_decision(
 
     evidence_plan, decisions, turns, main_reviews, reward_states = [], [], [], [], []
     stopped = None
+    completion_diagnostics = {}
     assessment = (terminal_derivation(state, scheduling)
-                  or terminal_nonblocking_completion(state, scheduling)) if recent_issue else None
+                  or terminal_nonblocking_completion(state, scheduling,
+                      diagnostics=completion_diagnostics)) if recent_issue else None
+    completion_diagnostics.setdefault("nonblocking_completion",
+        "legacy_terminal_rederivation" if assessment else "no_current_visible_issue")
     if not recent_issue:
         stopped = "no_current_visible_issue"
     elif assessment is not None:
@@ -569,6 +573,7 @@ def build_faulted_decision(
         "completion_generation_mode": next((d["mode"] for d in decisions
                                               if d.get("decision_kind") == "complete"), None),
         "execution_outcome": stopped,
+        "completion_diagnostics": completion_diagnostics,
         "language_review_accepted": accepted,
         "parallel_batches_verified": all(
             batch_has_independent_dependencies(

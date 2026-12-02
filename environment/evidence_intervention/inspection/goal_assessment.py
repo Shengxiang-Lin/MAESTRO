@@ -95,42 +95,150 @@ def terminal_derivation(state, scheduling: dict, *, allow_missing=False) -> dict
     }
 
 
-def terminal_nonblocking_completion(state, scheduling):
-    """Preserve completion only from an explicitly delivered terminal relation.
+def _local_final_operands(state, tid):
+    """Replay only the existing source-free Main-local comparison/percentage.
 
-    Gold and the effective product are independent vetoes, never operands.
-    The current observable discrepancy must have a verified optionality proof.
-    Unknown or missing goal evidence remains non-completable.
+    The question must explicitly request that calculation; the frozen
+    graph supplies a contract, not missing facts. No synthetic terminal
+    report, hidden product, or gold value is used as an operand.
     """
-    if any(scheduling.get(k) for k in ("repair", "ready", "blocked")) or state.active_public_conflicts():
+    import re
+    from environment.trajectory_synthesis.main.trajectory_builder import _main_local_terminal
+    from environment.task_construction.execution.program_ir import Relation, _apply, ProgramError
+    scene, task = state.scene, state.tasks[tid]
+    if not _main_local_terminal(scene["macro_graph"]):
         return None
+    plan = scene.get("problem_spec", {}).get("macro_plan", {})
+    kind = plan.get("goal_resolution", {}).get("kind")
+    question = scene.get("question", "").casefold()
+    expected_fields = {
+        "comparison": ("metric_a", "metric_b", "higher_count_source", "derive_comparison"),
+        "calculation": ("completed_count", "total_count", "completion_rate_percent", "derive_percentage"),
+    }.get(kind)
+    if not expected_fields:
+        return None
+    left, right, output_field, operation = expected_fields
+    if kind == "comparison":
+        if not (re.search(r"\b(higher|greater|larger)\b", question)
+                and re.search(r"\b(count|number|total)s?\b", question)
+                and re.search(r"\b(first|1st)\b", question)
+                and re.search(r"\b(second|2nd)\b", question)):
+            return None
+    elif not (re.search(r"\b(completion rate|percent(?:age)?)\b", question)
+              and re.search(r"\b(round(?:ed|ing)? down|floor(?:ed|ing)?|truncat(?:e|ed|ing|ion))\b", question)
+              and re.search(r"\b(whole|integer|whole-number)\s+(?:number\s+)?percent(?:age)?\b", question)):
+        return None
+    chain = task["operator_chain"]
+    derive = [s for s in chain if s["op"] in {"derive_comparison", "derive_percentage"}]
+    if (len(derive) != 1 or derive[0]["op"] != operation
+            or (derive[0].get("left_field"), derive[0].get("right_field"), derive[0].get("output_field"))
+            != (left, right, output_field)
+            or task["outputs"]["typed_relation"] != [output_field]
+            or plan.get("goal", {}).get("answer_field") != output_field):
+        return None
+    parents = task["depends_on"]
+    external = task.get("external_inputs", [])
+    if len(parents) != 2 or len(external) != 2:
+        return None
+    products, operands = {}, {}
+    try:
+        for node, pid in zip(external, parents):
+            fields = state.tasks[pid]["outputs"]["typed_relation"]
+            rows = public_rows(state.public_reports.get(pid), fields)
+            if not rows or len(rows) != 1:
+                return None
+            # Conservative: all consumed scalar values must be available.
+            if any(v is None or type(v) not in {int, str, float} for v in rows[0].values()):
+                return None
+            operands[pid] = rows
+            products[node] = Relation(tuple(fields), ({"values": rows[0], "support": (pid,)},))
+        if not any(left in r[0] for r in operands.values()) or not any(right in r[0] for r in operands.values()):
+            return None
+        for step in chain:
+            inputs = [products[key] for key in step["inputs"]]
+            if step["op"] == operation and (len(inputs) != 1 or len(inputs[0].rows) != 1):
+                return None
+            products[step["id"]] = _apply(step, inputs)
+        out = products[task["program_node_id"]]
+        if list(out.columns) != [output_field] or len(out.rows) != 1 or set(out.rows[0]["support"]) != set(parents):
+            return None
+    except (ProgramError, KeyError, ValueError, TypeError, IndexError, ZeroDivisionError):
+        return None
+    return [r["values"] for r in out.rows], operands, kind
+
+
+def terminal_nonblocking_completion(state, scheduling, *, diagnostics=None):
+    """Prove sufficient goal evidence at the final feedback, not a task ID.
+
+    A completed, delivered terminal output or an independently replayable
+    Main-local terminal may suffice. Every current anomaly must have its
+    own nonblocking proof. All other work must already be usable.
+    """
+    def reject(reason):
+        if diagnostics is not None:
+            diagnostics["nonblocking_completion"] = reason
+        return None
+    if scheduling.get("repair") or scheduling.get("blocked") or state.active_public_conflicts():
+        return reject("blocking_work_or_conflict")
     tid = state.scene["macro_graph"]["terminal_task_id"]
+    ready = set(scheduling.get("ready", []))
+    local = tid not in state.public_reports and ready == {tid}
+    if ready and not local:
+        return reject("necessary_work_still_ready")
     if not hasattr(state, "observable_issues"):
-        return None
+        return reject("no_public_issue_inspector")
     issues = state.observable_issues()
     proofs = [i.get("goal_impact") for i in issues]
-    if (not proofs or any(not p or p.get("basis") != "public_disjoint_catalog_context"
-                          or p.get("task_id") != tid
+    # Local/field proofs must identify their actual endpoint. Cross-report
+    # completion remains conservative until its endpoint replay is supported.
+    supported = {"public_disjoint_catalog_context", "public_complete_rows_unused_fields",
+                 "public_unused_display_claim_conflict", "public_unchanged_consumer_projection"}
+    if (not proofs or any(not p or p.get("basis") not in supported
+                          or p.get("task_id") != i.get("task_id")
                           or p.get("decision_effect") != "invariance_allowed"
-                          or p.get("impact_level") != "none" for p in proofs)):
-        return None
+                          or p.get("impact_level") != "none" for i, p in zip(issues, proofs))):
+        return reject("missing_nonblocking_proof")
+    proven_tasks = {p["task_id"] for p in proofs}
     for parent, task in state.tasks.items():
-        if (state.public_status(parent) != "done"
-                or not state.usable(parent, required=set(task["outputs"]["typed_relation"]))
-                or (parent != tid and state.visible_discrepancy(parent))):
-            return None
-    fields = state.tasks[tid]["outputs"]["typed_relation"]
-    rows = public_rows(state.public_reports.get(tid), fields)
-    if (not rows or any(set(r) != set(fields) or any(v is None for v in r.values()) for r in rows)
-            or rows != state.effective_answer() or rows != state.scene["gold_answer"]):
-        return None
+        if local and parent == tid:
+            continue
+        required = set(task["outputs"]["typed_relation"])
+        for p in proofs:
+            if p["task_id"] == parent and parent != tid:
+                consumers = p.get("direct_consumers", [])
+                if consumers:
+                    required = {f for c in consumers for f in c["required_fields"]}
+        if (not required or state.public_status(parent) not in ({"done", "partial"} if parent in proven_tasks else {"done"})
+                or not state.usable(parent, required=required)
+                or (parent not in proven_tasks and state.visible_discrepancy(parent))):
+            return reject("unusable_required_evidence")
+    if local:
+        result = _local_final_operands(state, tid)
+        if result is None:
+            return reject("local_goal_not_publicly_replayable")
+        rows, operands, relation = result
+        route = "main_local"
+    else:
+        fields = state.tasks[tid]["outputs"]["typed_relation"]
+        rows = public_rows(state.public_reports.get(tid), fields)
+        if (not rows or any(set(r) != set(fields) or any(v is None for v in r.values()) for r in rows)
+                or rows != state.effective_answer()):
+            return reject("terminal_output_not_publicly_supported")
+        operands, relation, route = {tid: rows}, None, "delivered_terminal"
+    # Gold is a veto only, never supplies operands or candidate answer.
+    if rows != state.scene["gold_answer"]:
+        return reject("independent_answer_validation_failed")
     from environment.trajectory_synthesis.main.trajectory_builder import _answer_text
     answer = _answer_text({"gold_answer": rows})
     if not answer:
-        return None
+        return reject("empty_derived_answer")
+    if diagnostics is not None:
+        diagnostics["nonblocking_completion"] = "supported"
     return {"status": "satisfied", "basis": "public_terminal_nonblocking_context",
+            "completion_route": route,
             "completion_supported": True, "terminal_task_id": tid,
-            "supporting_task_ids": [tid], "public_operands": {tid: rows},
+            "supporting_task_ids": list(operands), "public_operands": operands,
+            **({"relation": relation} if relation else {}),
             "derived_answer": answer, "bypassed_repairs": [],
             "nonblocking_proofs": proofs}
 
@@ -149,12 +257,20 @@ def completion_template(assessment: dict, reports: dict) -> dict:
     if not quotes:
         raise ValueError("completion_requires_visible_operands")
     if assessment["basis"] == "public_terminal_nonblocking_context":
-        fields = sorted(assessment["public_operands"][assessment["terminal_task_id"]][0])
-        disputed = sorted({p["contextual_issue"]["field"] for p in assessment["nonblocking_proofs"]})
-        reason = ("The returned result supplies " + ", ".join(fields)
-                  + ". The discrepancy in " + ", ".join(disputed)
-                  + " is outside the required output and does not prevent completion. "
-                  + 'The returned finding states: "' + quotes[-1] + '".')
+        disputed = sorted({field for p in assessment["nonblocking_proofs"]
+                           for field in ([p["contextual_issue"]["field"]] if p.get("contextual_issue")
+                                         else p.get("missing_fields") or [p.get("disputed_field") or p.get("changed_field")])
+                           if field})
+        route = assessment.get("completion_route", "delivered_terminal")
+        if route == "main_local":
+            support = ("The already returned operands support the requested "
+                       + assessment["relation"] + " without another retrieval. ")
+        else:
+            fields = sorted(assessment["public_operands"][assessment["terminal_task_id"]][0])
+            support = "The returned result supplies " + ", ".join(fields) + ". "
+        reason = (support + "The anomaly in " + ", ".join(disputed)
+                  + " is outside the required evidence and does not prevent completion. "
+                  + 'The returned findings state: "' + '" and "'.join(quotes) + '".')
         return {"action": "complete", "reasoning": reason, "params": {"answer": assessment["derived_answer"]}}
     reason = (
         ("The delegated final calculation did not return a result. "
@@ -283,6 +399,10 @@ def omission_impacts(state, repairs) -> list[dict]:
             if (proof := field_omission_impact(state, tid)) is not None]
 
 
+# Extend only localized scalar report disagreements, not identity/key errors.
+_OPTIONAL_CLAIM_FIELDS = {"project_name", "description", "event_name", "event_year", "event_status"}
+
+
 def ancillary_conflict_impact(state, task_id):
     """Prove a narrow I2 exception: a display-only Result/Summary conflict.
 
@@ -306,10 +426,10 @@ def ancillary_conflict_impact(state, task_id):
             or state.active_public_conflicts()):
         return None
     conflicts = public_report_conflicts(report)
-    # Permit explicitly display-only attributes, not identities, dates,
-    # measurements, filter predicates or arbitrary numeric values.
+    # Optionality must come from the scoped consumer contract, not the
+    # attribute name. Identity keys and unrecognized measurements abstain.
     if (len(conflicts) != 1 or conflicts[0]["kind"] != "result_summary_disagreement"
-            or conflicts[0]["field"] not in {"project_name", "description"}):
+            or conflicts[0]["field"] not in _OPTIONAL_CLAIM_FIELDS):
         return None
     conflict = conflicts[0]
     field = conflict["field"]
@@ -345,8 +465,14 @@ def unused_display_field(state, task_id, field, values):
     import re
     from ..reporting.surface import delivered_records
 
-    if field not in {"project_name", "description"}:
+    if field not in _OPTIONAL_CLAIM_FIELDS:
         return None
+    if field not in {"project_name", "description"}:
+        # A native attribute can be optional only with the full production
+        # source/constraint lineage; never infer it from a partial DAG.
+        from environment.task_construction.execution.field_contract import output_field_role
+        if output_field_role(state.scene, task_id, {field}) != "optional":
+            return None
     task = state.tasks.get(task_id)
     current = state.current.get(task_id)
     report = state.public_reports.get(task_id) or {}
@@ -404,8 +530,8 @@ def unused_display_field(state, task_id, field, values):
 def cross_report_impact(state, task_ids, claim, values):
     """Prove a localized II1 disagreement irrelevant on BOTH endpoints."""
     if (len(task_ids) != 2 or len(set(task_ids)) != 2
-            or len(values) != 2 or any(not isinstance(v, str) or not v for v in values)
-            or values[0] == values[1]
+            or len(values) != 2 or any(type(v) not in {str, int} or v == "" for v in values)
+            or type(values[0]) is not type(values[1]) or values[0] == values[1]
             or not claim.get("subject") or not claim.get("valid_scope")
             or claim["valid_scope"].startswith("local_record:")
             or claim["valid_scope"] == "event_eligibility"):

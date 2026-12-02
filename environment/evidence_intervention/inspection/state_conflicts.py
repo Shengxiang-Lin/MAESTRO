@@ -592,8 +592,13 @@ class PublicConflictInspection:
             add("done_but_incomplete", self._visible_done_field_gap(tid), "I1")
             internal = self._visible_report_internal_conflict(tid)
             add("intra_report_conflict", internal, "I2")
-            if internal and (proof := ancillary_conflict_impact(self, tid)) is not None:
-                issues[-1]["goal_impact"] = proof
+            if internal:
+                from .claim_comparison import public_report_conflicts
+                findings = public_report_conflicts(self.public_reports[tid])
+                if len(findings) == 1:
+                    issues[-1]["changed_field"] = findings[0]["field"]
+                if (proof := ancillary_conflict_impact(self, tid)) is not None:
+                    issues[-1]["goal_impact"] = proof
             add("scope_constraint_mismatch", self._visible_scope_issue(tid), "I3")
             add("scope_constraint_mismatch", self._visible_filter_issue(tid), "I2")
             parents = self.tasks[tid]["depends_on"]

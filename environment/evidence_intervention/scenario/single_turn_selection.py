@@ -250,6 +250,17 @@ def capacity_report(rows, *, target, per_round_cap, attempted=(), accepted=()):
         "eligible_by_scenario": dict(sorted(Counter(r["realized_scenario"] for r in eligible.values()).items())),
         "eligible_by_action_transition": dict(sorted(Counter(r.get("action_transition", "unknown")
                                                    for r in eligible.values()).items())),
+        "completion_round_diagnostics": {
+            "candidate_trials": sum(r.get("action_transition", "").startswith("complete->") for r in rows),
+            "visible_anomaly_trials": sum(r.get("action_transition", "").startswith("complete->")
+                                          and bool(r.get("visible_issue_present")) for r in rows),
+            "by_status": dict(sorted(Counter(r.get("execution_outcome") or "not_simulated"
+                 for r in rows if r.get("action_transition", "").startswith("complete->")).items())),
+            "by_goal_sufficiency": dict(sorted(Counter(r.get("completion_diagnostic") or "not_simulated"
+                 for r in rows if r.get("action_transition", "").startswith("complete->")).items())),
+            "eligible_preserving": sum(r.get("action_transition") == "complete->complete" for r in eligible.values()),
+            "eligible_disrupting": sum(r.get("action_transition") == "complete->delegate_task" for r in eligible.values()),
+        },
         "accepted_by_action_transition": dict(sorted(Counter(eligible[i].get("action_transition", "unknown")
                                                    for i in accepted).items())),
         "eligible_by_impact_proof": dict(sorted(Counter(p for r in eligible.values()
@@ -390,6 +401,9 @@ def select_single_turn_candidates(
             "coordination_pattern": pattern,
             "decision_action": action.get("action"),
             "action_transition": transition,
+            "completion_diagnostic": (audit.get("completion_diagnostics") or {}).get("nonblocking_completion", "not_simulated"),
+            "visible_issue_present": bool(issues or conflicts),
+            "candidate_error": (data or {}).get("error"),
             "impact_proof_bases": proof_bases,
             "goal_partition": impact,
             "visible_anomaly_fields": sorted({i["contextual_issue"]["field"] for i in issues if i.get("contextual_issue")}

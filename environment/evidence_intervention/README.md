@@ -354,3 +354,19 @@ Optionally guide preserving generation using the disrupting capacity catalog
 first, then match disrupting generation against accepted preserving cases.
 This improves two-sided coverage without treating pre-review candidates
 as accepted training examples.
+
+### Final-feedback sufficiency and native attributes
+
+Completion preservation is evaluated at the last received feedback rather than
+requiring the anomaly to occur on the terminal Macro. The supported Main-local
+comparison/percentage operations are recomputed from public rows and explicit
+question semantics; no terminal report is synthesized. A delivered terminal
+result may also remain sufficient after a separately proven nonblocking
+anomaly. Missing operands, blocking repairs, unrecognized goals, and failed
+independent validation abstain. The capacity report records completion-round
+candidate counts, simulator outcomes and sufficiency rejection reasons.
+Contextual variants are enumerated before their per-kernel cap, interleaving
+actual affected fields and prioritizing native fields within goal-role hints.
+This does not guarantee cross-goal matches: only independently valid candidates
+are paired. Use a fresh intervention output directory with the same frozen
+Canonical inputs.

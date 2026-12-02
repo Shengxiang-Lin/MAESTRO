@@ -899,7 +899,9 @@ def generate_interventions(
         eligible_attributes = defaultdict(Counter)
         for row in selection_rows:
             if row["candidate_rank"] is not None:
-                for field in row.get("visible_anomaly_fields", []):
+                fields = set(row.get("visible_anomaly_fields", []))
+                fields.update(field for d in row.get("contrast_descriptors", []) for field in d["fields"])
+                for field in sorted(fields):
                     eligible_attributes[row.get("realized_scenario") or "none"][field] += 1
             scenario_partitions[row.get("realized_scenario") or "none"][row["goal_partition"]] += 1
             hint_outcomes[row["candidate_goal_hint"]][row["goal_partition"]] += 1

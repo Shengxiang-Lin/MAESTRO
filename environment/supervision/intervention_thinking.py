@@ -198,7 +198,7 @@ def _projection(proof, scene, anchored):
                          (endpoint,))
 
 
-def _render(witness, selected, assignments, action, public):
+def _render(witness, selected, assignments, action, public, *, completion_proof=None):
     if witness is None:
         return None
     lines, locations = [], set()
@@ -207,13 +207,19 @@ def _render(witness, selected, assignments, action, public):
         locations.add(loc)
         field = ", ".join(sorted(affected))
         if action["action"] == "complete":
-            # Terminal context proof is the only currently supported
-            # general completion-preserving nonblocking proof.
             if consumers:
-                return None
-            lines.append("- The requested output fields " + ", ".join(sorted(retained))
-                         + " are present in the returned evidence; the discrepancy in "
-                         + field + " does not change the supported answer.")
+                if not completion_proof or not completion_proof.get("completion_supported"):
+                    return None
+                needed = {f for c in consumers for f in c["required_fields"]}
+                if not needed or not needed <= retained or needed & affected:
+                    return None
+                lines.append("- " + loc + " retains the required handoff fields "
+                             + ", ".join(sorted(needed)) + "; " + field
+                             + " is not used by those dependencies. The received goal evidence is sufficient; no further verification is required.")
+            else:
+                lines.append("- The requested output fields " + ", ".join(sorted(retained))
+                             + " are present in the returned evidence; the discrepancy in "
+                             + field + " does not change the supported answer.")
             continue
         direct = {c["task_id"]: set(c["required_fields"]) for c in consumers}
         bound = []
@@ -243,7 +249,7 @@ def _render(witness, selected, assignments, action, public):
     return witness.evidence, lines, locations
 
 
-def render_impact(proof, reports, selected, assignments, action, public, *, scene=None, anchored=None):
+def render_impact(proof, reports, selected, assignments, action, public, *, scene=None, anchored=None, completion_proof=None):
     if proof.get("decision_effect") != "invariance_allowed" or proof.get("impact_level") != "none":
         return None
     basis = proof.get("basis")
@@ -259,7 +265,11 @@ def render_impact(proof, reports, selected, assignments, action, public, *, scen
         witness = _projection(proof, scene, anchored or {})
     else:
         return None
-    return _render(witness, selected, assignments, action, public)
+    if action["action"] == "complete" and completion_proof is not None:
+        if (proof not in completion_proof.get("nonblocking_proofs", [])
+                or completion_proof.get("derived_answer") != action.get("params", {}).get("answer")):
+            return None
+    return _render(witness, selected, assignments, action, public, completion_proof=completion_proof)
 
 
 def catalog_impact_lines(proof, reports, selected, assignments, action, public):
@@ -287,7 +297,8 @@ def construct(row, label, snapshot, *, scene=None):
     selected = bind_tasks(assignments, state)["selected"] if assignments else []
     anchored = anchor_claims(snapshot, reports, row["decision_round"])
     rendered = [render_impact(p, reports, selected, assignments, action, public,
-                              scene=scene, anchored=anchored) for p in proofs]
+                              scene=scene, anchored=anchored,
+                              completion_proof=state.get("goal_assessment")) for p in proofs]
     if any(x is None for x in rendered):
         return {k: v for k, v in item.items() if k not in {"thinking", "diagnostics", "status"}} | {
             "status": "requires_review", "reason": "nonblocking_witness_not_publicly_bound"}
