@@ -227,3 +227,7 @@ New Question specs deterministically select attendance, timeline or coverage con
 ### Unified field-impact verification
 
 Existing omission, display-conflict and projection proofs retain their public witnesses and now additionally check scoped consumer contracts. A new bounded positive contextual disruption proof supports a native scalar I2 contradiction crossing an explicitly issued local filter threshold. It requires a cited directly acquired record, unchanged typed handoff, a real source-column constraint and a selected repair focused on the disputed attribute. Required field membership alone, same-side conflicts, hidden-only constraints or unsupported comparisons do not certify a disruptive label. This is not general counterfactual equivalence or complete six-family native-field contrastive coverage.
+
+### Decision-time goal supervision
+
+Current evidence-intervention labels and Thinking are single-step supervision, based on the exact received history and explicit goal obligations. The unified Thinking constructor uses Goal Impact Assessment, Evidence Assessment and Action Decision for all sources. No extra terminal-only intervention scheme is used. Directly acquired context is eligible at any lifecycle position. Re-run a fresh Canonical bank and both capacity screens after changing these report or constructor contracts; existing exported datasets are not silently rewritten. Inspect terminal scene coverage and blocker categories before scaling to the intended 500 candidate questions and 5,000 reviewed decisions in each impact partition.

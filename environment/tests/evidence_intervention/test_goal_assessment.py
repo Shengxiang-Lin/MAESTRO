@@ -456,3 +456,27 @@ class DecisionTimeImpactTests(unittest.TestCase):
         original = state.observable_issues()
         state.observable_issues = lambda: original + [{"task_id": "p", "issue_type": "I2"}]
         self.assertEqual(nonblocking_impacts(state, []), [])
+
+    def test_localized_scalar_conflict_keeps_necessary_handoff_usable(self):
+        from environment.evidence_intervention.inspection.goal_assessment import unused_display_field
+        from environment.evidence_intervention.reporting.surface import render_records
+        state = FieldOmissionImpactTests().state()
+        state.scene.update(question="Find the entity associated with the event.", problem_spec={})
+        state.tasks["p"]["outputs"]["typed_relation"] = ["event_id", "metric_b"]
+        state.current["p"].status = "done"
+        state.public_reports["p"]["finish_result"] = {
+            "status": "done", "result": render_records([{"values": {"event_id": "EVT-001", "metric_b": 12}}]),
+            "summary": "metric_b = 18."
+        }
+        consumer = [{"task_id": "c", "required_fields": ["event_id"]}]
+        contract = {"output_fields": ["event_id", "metric_b"], "handoff_required_fields": ["event_id"],
+                    "constraint_related_output_fields": [], "consumer_contract_known": True,
+                    "consumer_requirements": consumer}
+        path = "environment.task_construction.execution.field_contract.macro_field_contract"
+        with patch(path, return_value=contract):
+            self.assertEqual(unused_display_field(state, "p", "metric_b", (12, 18)), consumer)
+            state.scene["question"] = "Return metric_b for the event."
+            self.assertIsNone(unused_display_field(state, "p", "metric_b", (12, 18)))
+        state.scene["question"] = "Find the associated entity."
+        with patch(path, return_value={**contract, "handoff_required_fields": ["event_id", "metric_b"]}):
+            self.assertIsNone(unused_display_field(state, "p", "metric_b", (12, 18)))

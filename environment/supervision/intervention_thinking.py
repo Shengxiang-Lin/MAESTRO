@@ -1,4 +1,4 @@
-"""Intervention-only goal impact projection, grounded again in the visible prompt."""
+"""Shared goal-impact witness rendering, independently grounded in the visible prompt."""
 from __future__ import annotations
 
 from dataclasses import dataclass

@@ -285,6 +285,19 @@ def capacity_report(rows, *, target, per_round_cap, attempted=(), accepted=()):
                  for r in rows if r.get("action_transition", "").startswith("complete->")).items())),
             "by_goal_sufficiency": dict(sorted(Counter(r.get("completion_diagnostic") or "not_simulated"
                  for r in rows if r.get("action_transition", "").startswith("complete->")).items())),
+            "candidate_scenes": len({r["question_id"] for r in rows
+                                     if r.get("action_transition", "").startswith("complete->")}),
+            "eligible_preserving_scenes": len({r["question_id"] for r in eligible.values()
+                                                if r.get("action_transition") == "complete->complete"}),
+            "eligible_disrupting_scenes": len({r["question_id"] for r in eligible.values()
+                                                if r.get("action_transition") == "complete->delegate_task"}),
+            "visible_by_atom": dict(sorted(Counter(r.get("atom_kind", "unknown")
+                for r in rows if r.get("action_transition", "").startswith("complete->")
+                and r.get("visible_issue_present")).items())),
+            "blocking_categories": dict(sorted(Counter(
+                "+".join(k for k, value in sorted(r.get("completion_blockers", {}).items()) if value) or "unknown"
+                for r in rows if r.get("action_transition", "").startswith("complete->")
+                and r.get("completion_diagnostic") == "blocking_work_or_conflict").items())),
             "eligible_preserving": sum(r.get("action_transition") == "complete->complete" for r in eligible.values()),
             "eligible_disrupting": sum(r.get("action_transition") == "complete->delegate_task" for r in eligible.values()),
         },
@@ -430,6 +443,9 @@ def select_single_turn_candidates(
             "decision_action": action.get("action"),
             "action_transition": transition,
             "completion_diagnostic": (audit.get("completion_diagnostics") or {}).get("nonblocking_completion", "not_simulated"),
+            "completion_blockers": {k: (audit.get("completion_diagnostics") or {}).get(k, 0)
+                                    for k in ("repair_count", "blocked_count", "active_conflict_count")
+                                    if (audit.get("completion_diagnostics") or {}).get(k, 0)},
             "visible_issue_present": bool(issues or conflicts),
             "candidate_error": (data or {}).get("error"),
             "impact_proof_bases": proof_bases,
