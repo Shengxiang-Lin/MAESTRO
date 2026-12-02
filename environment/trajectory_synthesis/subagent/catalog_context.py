@@ -11,8 +11,8 @@ import json
 import re
 from environment import typed_evidence as typed
 
-FIELDS = ("catalog_section", "catalog_revision", "document_pages", "indexed_pages")
 MAX_RECORDS_PER_MACRO = 4
+# Retired format markers: reject rather than silently reinterpret old reports.
 HEADER = ("Catalog record fields: catalog_section, catalog_revision, document_pages, indexed_pages. "
           "Indexed pages must not exceed document pages. "
           "An unavailable field is recorded as null. Referenced revision denotes the cited "
@@ -93,57 +93,23 @@ def _dump(value):
 def render_catalog(records, notes=None):
     if not records:
         return ""
-    if all("profile" in c for c in records):
-        notes = notes if notes is not None else [
-            {"source_fact_ref": c["source_fact_ref"], "subject_field": c["subject_field"],
-             "values": {f: deepcopy(c["values"][f]) for f in typed.note_fields(c)}} for c in records]
-        header = {"profiles": typed.public_contract(c["profile"] for c in records),
-                  "native_types": {f: typed.NATIVE_TYPES[f] for c in records for f in c["values"] if f in typed.NATIVE_TYPES},
-                  "missing": "null denotes an unavailable declared field",
-                  "shared_fields": "equal values for the same subject in the cited source records",
-                  "reference": "copy the named attribute from the cited parent record",
-                  "joint": "apply the declared operation to the two cited record values"}
-        return "\n".join([TYPED_HEADER + _dump(header), *[TYPED_RECORD + _dump(c) for c in records],
-                          *[TYPED_NOTE + _dump(n) for n in notes]])
+    if not all("profile" in c for c in records):
+        raise ValueError("unsupported_context_record_regenerate_report")
     notes = notes if notes is not None else [
         {"source_fact_ref": c["source_fact_ref"], "subject_field": c["subject_field"],
-         "catalog_revision": c["values"]["catalog_revision"]} for c in records]
-    return "\n".join([HEADER, *[PREFIX + _dump(c) for c in records],
-                       *[NOTE + _dump(note) for note in notes]])
+         "values": {f: deepcopy(c["values"][f]) for f in typed.note_fields(c)}} for c in records]
+    header = {"profiles": typed.public_contract(c["profile"] for c in records),
+              "native_types": {f: typed.NATIVE_TYPES[f] for c in records for f in c["values"] if f in typed.NATIVE_TYPES},
+              "missing": "null denotes an unavailable declared field",
+              "shared_fields": "equal values for the same subject in the cited source records",
+              "reference": "copy the named attribute from the cited parent record",
+              "joint": "apply the declared operation to the two cited record values"}
+    return "\n".join([TYPED_HEADER + _dump(header), *[TYPED_RECORD + _dump(c) for c in records],
+                      *[TYPED_NOTE + _dump(n) for n in notes]])
 
 
 def _ref(value):
     return isinstance(value, str) and bool(REF.fullmatch(value))
-
-
-def _scalar(field, value):
-    if value is None:
-        return True
-    if field == "catalog_section":
-        return isinstance(value, str) and bool(value.strip()) and len(value) <= 120
-    return type(value) is int and 0 <= value <= 1000000
-
-
-def _valid_record(c):
-    if not isinstance(c, dict) or set(c) != {"subject_field", "subject", "source_fact_ref", "values", "reference_relations"}:
-        return False
-    if (c["subject_field"] not in {"project_id", "event_id"} or not isinstance(c["subject"], str)
-            or not c["subject"] or not _ref(c["source_fact_ref"]) or not isinstance(c["values"], dict)
-            or set(c["values"]) != set(FIELDS) or not all(_scalar(k,v) for k,v in c["values"].items())
-            or not isinstance(c["reference_relations"], list)):
-        return False
-    seen = set()
-    for rel in c["reference_relations"]:
-        if (not isinstance(rel, dict) or set(rel) != {"parent_source", "parent_fact_ref",
-                                                      "referenced_revision", "combined_indexed_pages"}
-                or not _ref(rel["parent_fact_ref"]) or rel["parent_source"] != rel["parent_fact_ref"].split(":")[0]
-                or rel["parent_source"] == c["source_fact_ref"].split(":")[0]
-                or rel["parent_fact_ref"] in seen
-                or not _scalar("referenced_revision", rel["referenced_revision"])
-                or not _scalar("combined_indexed_pages", rel["combined_indexed_pages"])):
-            return False
-        seen.add(rel["parent_fact_ref"])
-    return True
 
 
 def parse_catalog(summary):
@@ -151,41 +117,16 @@ def parse_catalog(summary):
     if not isinstance(summary, str):
         return None
     lines = summary.splitlines()
-    if any(line.startswith(TYPED_HEADER) for line in lines):
-        return _parse_typed(lines)
-    if HEADER not in lines or lines.count(HEADER) != 1:
+    if any(line.startswith((HEADER, PREFIX, NOTE)) for line in lines):
         return None
-    start = lines.index(HEADER)
-    records, notes = [], []
-    try:
-        for line in lines[start+1:]:
-            if line.startswith(PREFIX):
-                records.append(json.loads(line[len(PREFIX):]))
-            elif line.startswith(NOTE):
-                notes.append(json.loads(line[len(NOTE):]))
-            else:
-                return None
-    except (ValueError, TypeError):
-        return None
-    if not records or len(records) > MAX_RECORDS_PER_MACRO or not all(_valid_record(c) for c in records):
-        return None
-    keys = [record_key(c) for c in records]
-    if len(set(keys)) != len(keys):
-        return None
-    if (len(notes) != len(keys) or any(not isinstance(n, dict)
-            or set(n) != {"source_fact_ref", "subject_field", "catalog_revision"}
-            or not _ref(n["source_fact_ref"]) or n["subject_field"] not in {"project_id", "event_id"}
-            or not _scalar("catalog_revision", n["catalog_revision"]) for n in notes)
-            or set(map(record_key, notes)) != set(keys)):
-        return None
-    return {"records": records, "notes": notes}
+    return _parse_typed(lines)
 
 
 def validate_catalog_publication(report, expected):
     summary = report["finish_result"]["summary"]
     marker = report.get("report_authoring", {}).get("catalog_records_published")
     parsed = parse_catalog(summary)
-    if marker is None and HEADER not in summary and TYPED_HEADER not in summary:
+    if marker is None and not any(x in summary for x in (HEADER, PREFIX, NOTE, TYPED_HEADER, TYPED_RECORD, TYPED_NOTE)):
         return
     if (type(marker) is not int or marker != len(expected) or marker < 1
             or report.get("catalog_records") != expected or not parsed

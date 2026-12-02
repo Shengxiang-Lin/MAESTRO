@@ -1,6 +1,6 @@
-"""Typed synthetic document-catalog context attached to acquired source records.
+"""Typed synthetic relational context attached to acquired source records.
 
-These are fictional catalog observations, not new real-world knowledge facts.
+These are fictional observations, not new real-world knowledge facts.
 They do not modify the required executable relation or its provenance.
 """
 from __future__ import annotations
@@ -10,8 +10,6 @@ from copy import deepcopy
 from environment.schema import digest
 from environment.task_construction.planning.contextual_evidence import frozen_contextual_evidence_plan
 from environment import typed_evidence as typed
-
-SECTIONS = ("General catalog", "Reference collection", "Supplementary register")
 
 
 def _number(seed, ordinal, *parts, size):
@@ -30,6 +28,8 @@ def materialize_context(spec, bank):
     policy = spec["macro_plan"].get("contextual_evidence_plan")
     if policy is None:
         return
+    if policy["policy"] != typed.POLICY:
+        raise ValueError("unsupported_context_policy_regenerate_scene")
     seed, ordinal = spec["seed"], spec["ordinal"]
     index = defaultdict(list)
     for sid, config in policy["sources"].items():
@@ -45,19 +45,11 @@ def materialize_context(spec, bank):
                 entry = {"subject_field": field, "subject": subject,
                          "source_fact_ref": ref, "observation_origin_id": obs["evidence_origin_id"],
                          "reference_relations": []}
-                if policy["policy"] == typed.POLICY:
-                    profile = config["profiles"][field]
-                    entry["profile"] = profile
-                    entry["values"] = typed.materialize_values(profile,
-                        _number(seed,ordinal,field,subject,"shared",size=1000000),
-                        _number(seed,ordinal,sid,ref,field,"local",size=1000000), obs["values"])
-                else:
-                    section = SECTIONS[_number(seed, ordinal, field, subject, "section", size=len(SECTIONS))]
-                    pages = 8 + _number(seed, ordinal, sid, ref, field, "pages", size=25)
-                    indexed = 1 + _number(seed, ordinal, sid, ref, field, "indexed", size=pages)
-                    revision = 1 + _number(seed, ordinal, sid, field, subject, "revision", size=8)
-                    entry["values"] = {"catalog_section": section, "catalog_revision": revision,
-                                       "document_pages": pages, "indexed_pages": indexed}
+                profile = config["profiles"][field]
+                entry["profile"] = profile
+                entry["values"] = typed.materialize_values(profile,
+                    _number(seed,ordinal,field,subject,"shared",size=1000000),
+                    _number(seed,ordinal,sid,ref,field,"local",size=1000000), obs["values"])
                 entries.append(entry)
                 index[(sid, field, subject)].append(entry)
             obs["contextual_records"] = entries
@@ -71,14 +63,7 @@ def materialize_context(spec, bank):
             if len(parent_rows) != 1:
                 continue
             parent = parent_rows[0]
-            if policy["policy"] == typed.POLICY:
-                child["reference_relations"].append(typed.reference_record(parent, child))
-                continue
-            child["reference_relations"].append({
-                "parent_source": left, "parent_fact_ref": parent["source_fact_ref"],
-                "referenced_revision": parent["values"]["catalog_revision"],
-                "combined_indexed_pages": parent["values"]["indexed_pages"] + child["values"]["indexed_pages"],
-            })
+            child["reference_relations"].append(typed.reference_record(parent, child))
 
 
 def strip_context(bank):
@@ -94,6 +79,8 @@ def audit_context_world(spec, bank):
     policy = spec["macro_plan"].get("contextual_evidence_plan")
     if policy is None:
         return None
+    if policy.get("policy") != typed.POLICY:
+        return {"passed": False, "records": 0, "issues": ["unsupported_context_policy_regenerate_scene"]}
     issues = []
     if policy != frozen_contextual_evidence_plan(spec):
         issues.append("context_plan_not_frozen")
@@ -107,42 +94,21 @@ def audit_context_world(spec, bank):
     for sid, obs, c in _records(bank):
         count += 1
         v = c["values"]
-        if policy["policy"] == typed.POLICY:
-            left, op, right = typed.PROFILES[c["profile"]]["local"]
-            if (c["source_fact_ref"] not in obs["fact_refs"] or c["subject"] != obs["values"].get(c["subject_field"])
-                    or c["observation_origin_id"] != obs["evidence_origin_id"]
-                    or not typed.local_holds(v[left],op,v[right])):
-                issues.append("context_local_record_contract")
-            for rel in c["reference_relations"]:
-                row = index.get((rel["parent_fact_ref"],c["subject_field"]))
-                if row is None or row[0] != rel["parent_source"] or row[0] == sid:
-                    issues.append("context_parent_record_missing")
-                    continue
-                p = row[1]
-                if (p["subject"] != c["subject"] or p["profile"] != c["profile"]
-                        or p["observation_origin_id"] == c["observation_origin_id"]
-                        or rel != typed.reference_record(p,c)
-                        or any(p["values"].get(f) != v.get(f) for f in rel["shared_fields"])):
-                    issues.append("context_cross_record_relation_contract")
-            continue
-        if (c["source_fact_ref"] not in obs["fact_refs"]
-                or c["subject"] != obs["values"].get(c["subject_field"])
+        left, op, right = typed.PROFILES[c["profile"]]["local"]
+        if (c["source_fact_ref"] not in obs["fact_refs"] or c["subject"] != obs["values"].get(c["subject_field"])
                 or c["observation_origin_id"] != obs["evidence_origin_id"]
-                or type(v["indexed_pages"]) is not int or type(v["document_pages"]) is not int
-                or not 1 <= v["indexed_pages"] <= v["document_pages"]):
+                or not typed.local_holds(v[left],op,v[right])):
             issues.append("context_local_record_contract")
         for rel in c["reference_relations"]:
-            row = index.get((rel["parent_fact_ref"], c["subject_field"]))
-            if row is None:
+            row = index.get((rel["parent_fact_ref"],c["subject_field"]))
+            if row is None or row[0] != rel["parent_source"] or row[0] == sid:
                 issues.append("context_parent_record_missing")
                 continue
-            psid, p = row
-            if (psid != rel["parent_source"] or psid == sid
-                    or p["subject"] != c["subject"]
+            p = row[1]
+            if (p["subject"] != c["subject"] or p["profile"] != c["profile"]
                     or p["observation_origin_id"] == c["observation_origin_id"]
-                    or p["values"]["catalog_section"] != v["catalog_section"]
-                    or rel["referenced_revision"] != p["values"]["catalog_revision"]
-                    or rel["combined_indexed_pages"] != p["values"]["indexed_pages"] + v["indexed_pages"]):
+                    or rel != typed.reference_record(p,c)
+                    or any(p["values"].get(f) != v.get(f) for f in rel["shared_fields"])):
                 issues.append("context_cross_record_relation_contract")
     return {"passed": not issues and count > 0, "records": count, "issues": sorted(set(issues))}
 
@@ -202,9 +168,8 @@ def audit_context_execution(scene, execution, macro):
                         pairs.add((ptid, tid, p["source_fact_ref"], c["source_fact_ref"], c["subject_field"]))
     from collections import Counter
     selected = [c for rec in records.values() for c in rec["selected"]]
-    if spec["macro_plan"]["contextual_evidence_plan"]["policy"] == typed.POLICY:
-        result.update(profile_counts=dict(Counter(c["profile"] for c in selected)),
-                      selected_attribute_counts=dict(Counter(f for c in selected for f in c["values"])))
+    result.update(profile_counts=dict(Counter(c["profile"] for c in selected)),
+                  selected_attribute_counts=dict(Counter(f for c in selected for f in c["values"])))
     result.update(goal_execution_invariant=invariant,
                   acquired_context_records=sum(len(rec["acquired"]) for rec in records.values()),
                   selected_context_records=sum(len(rec["selected"]) for rec in records.values()),
