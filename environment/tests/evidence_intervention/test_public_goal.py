@@ -174,3 +174,24 @@ class CorrectiveResolutionTests(unittest.TestCase):
         self.assertTrue(terminal_derivation(state,scheduling)["missing_terminal_delivery"])
         reports["b"]["finish_result"]["result"]="Ravenfield Province: 267"
         self.assertIsNone(terminal_derivation(state,scheduling))
+
+
+class ComparisonWitnessScopeTests(unittest.TestCase):
+    def test_unsupported_goal_and_incomplete_graph_are_not_anomalies(self):
+        from environment.evidence_intervention.inspection.public_goal import public_comparison_witness
+        for scene in (
+                {},
+                {"macro_graph":{"terminal_task_id":"M1"}},
+                {"macro_graph":{"terminal_task_id":"M1","tasks":[]}},
+                {"problem_spec":{"macro_plan":{"goal_spec":{"operations":[]}}},
+                 "macro_graph":{"terminal_task_id":"M1"}},
+                {"problem_spec":{"macro_plan":{"goal_spec":{"operations":[]}}},
+                 "macro_graph":{"terminal_task_id":"M1","tasks":[{"task_id":"M2"}]}}):
+            with self.subTest(scene=scene):
+                self.assertIsNone(public_comparison_witness(scene,"M1",{}))
+
+    def test_current_contract_still_detects_actual_mismatch(self):
+        from environment.evidence_intervention.inspection.public_goal import public_comparison_witness
+        scene,reports=comparison_fixture()
+        self.assertIsNotNone(public_comparison_witness(scene,"t",reports))
+        self.assertIsNone(public_comparison_witness(scene,"a",reports))

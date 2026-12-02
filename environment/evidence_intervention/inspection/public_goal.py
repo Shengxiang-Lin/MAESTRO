@@ -412,10 +412,18 @@ def public_comparison_witness(scene, task_id, reports):
     counts, unresolved binding, or an unparseable Result must not use this
     shortcut. The execution admission path separately validates all inputs.
     """
-    graph = scene["macro_graph"]
-    if task_id != graph["terminal_task_id"]:
+    # This witness applies only to current Goal Plans. Other evidence
+    # inspectors also operate on graph fragments without a terminal task
+    # definition; an unsupported contract is not an arithmetic anomaly.
+    if not scene.get("problem_spec", {}).get("macro_plan", {}).get("goal_spec"):
         return None
-    task = next(t for t in graph["tasks"] if t["task_id"] == task_id)
+    graph = scene.get("macro_graph", {})
+    if task_id != graph.get("terminal_task_id"):
+        return None
+    matches = [t for t in graph.get("tasks", []) if t.get("task_id") == task_id]
+    if len(matches) != 1:
+        return None
+    task = matches[0]
     report = reports.get(task_id) or {}
     if ((report.get("finish_result") or {}).get("status") != "done"
             or not compare_verify_contract(scene, task, report)):
