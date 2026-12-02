@@ -350,7 +350,9 @@ def _unlicensed_task_plan_condition(question: str, plan: dict) -> list[str]:
     threshold = str(condition["value"])
     goal_years = {str(node["year_gte"]) for node in plan["goal_spec"]["operations"]
                   if node["op"] == "count_aggregate"}
-    if set(re.findall(r"\b(?:19|20)\d{2}\b", q)) - goal_years - {threshold}:
+    from environment.task_construction.planning.evidence_plan import DIVERSE_EVENT_ELIGIBILITY
+    if (plan.get("evidence_sampling_policy") == DIVERSE_EVENT_ELIGIBILITY
+            and set(re.findall(r"\b(?:19|20)\d{2}\b", q)) - goal_years - {threshold}):
         errors.append("task_plan_unlicensed_year_condition")
     # Check the preceding context instead of a substring match.
     # The observation-count cutoff is a separate Goal operand.

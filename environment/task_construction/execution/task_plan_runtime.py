@@ -133,8 +133,7 @@ def generate_world(spec: dict) -> dict:
         # neutral title inside each project; only the required status/year
         # field distinguishes eligibility. Historical frozen task_plan
         # scenes (without this policy) replay their original row names.
-        from environment.task_construction.planning.task_plan import BLIND_EVENTS
-        blind = plan.get("evidence_sampling_policy") == BLIND_EVENTS
+        blind = plan.get("evidence_sampling_policy") in {BLIND_EVENTS, DIVERSE_EVENT_ELIGIBILITY}
         semantic = plan["goal"].get("semantic") if (
             plan.get("semantic_grounding_policy") ==
             "goal_constrained_yago_grounding_v1"
