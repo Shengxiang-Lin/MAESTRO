@@ -446,3 +446,68 @@ class MetadataCompactionTests(unittest.TestCase):
         self.assertEqual(result[1]['requests'][0]['context'],text)
         self.assertEqual(result[2]['requests'][0]['context'],{'duplicate_of':'T2:requests[0].context'})
         self.assertEqual(result[2]['requests'][0]['role'],'search')
+
+class TextEquivalenceRegressionTests(unittest.TestCase):
+    def test_quote_delimiters_are_compatible_but_content_is_preserved(self):
+        from .references import contains_text_value
+        self.assertTrue(contains_text_value("Monument to Joe Louis 'The Fist'",'Monument to Joe Louis "The Fist"'))
+        self.assertFalse(contains_text_value("Luke's Lobster",'Lukes Lobster'))
+        self.assertFalse(contains_text_value('"1970"','"1971"'))
+    def test_surface_equivalence_is_not_general_substring_matching(self):
+        from .text_equivalence import surface_equivalent as eq
+        self.assertTrue(eq('Cao Kun','Cao Kun (曹锟)'))
+        self.assertTrue(eq('CAO KUN','Cao Kun'))
+        for a,b in [('Cao Kun (曹锟)','Cao Kun (曹操)'),('Cao Kun','not Cao Kun'),('Arizona','Colorado'),('6','6 (wrong)'),('southeast','ESE'),('Cao Kun','Cao Kun (not 曹锟)')]:self.assertFalse(eq(a,b))
+    def test_evidence_hints_use_observation_not_reference_and_do_not_validate_it(self):
+        from .evidence import support_suggestions
+        goals,history,row=GroundingTests.fixture(self)
+        history[0]['reports'].append({'finish_result':{'result':'52.0'}})
+        self.assertIn('T1:reports[0].finish_result.result',support_suggestions('19.0','',True,history))
+        self.assertNotIn('T1:reports[1].finish_result.result',support_suggestions('19.0','',True,history))
+        row['observed_value']='52.0'
+        with self.assertRaisesRegex(ValueError,'Candidate report IDs'):
+            validate_scores({'subgoal_results':[row]},goals,history)
+
+class CompassComparisonTests(unittest.TestCase):
+    def test_compass_aliases_preserve_sixteen_distinct_directions(self):
+        from .text_equivalence import surface_comparison as compare
+        self.assertEqual(compare('southeast','SE'),1)
+        self.assertEqual(compare('east-southeast','ESE'),1)
+        self.assertEqual(compare('southeast','ESE'),0)
+        self.assertEqual(compare('north','south'),0)
+        self.assertIsNone(compare('north shore','north'))
+
+class BoundObservationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_report_selection_has_exact_provenance_and_can_score_one(self):
+        import json,asyncio
+        from .bound_observation import bound_observation
+        goals,history,row=GroundingTests.fixture(self);goals[0]['expected_value']='19.0'
+        async def fake(prompt,**kwargs):
+            data=json.loads(prompt.split('DATA:\n',1)[1]);self.assertNotIn('expected_value',data['objective'])
+            self.assertEqual(data['observations']['O1']['value'],'19.0')
+            return json.dumps({'observation_id':'O1','supported':1,'confirmation':1,'confirmation_evidence':['T2:reasoning'],'conflicting_evidence':[],'reason':'Actual report accepted later.'})
+        r=await bound_observation(fake,goals[0],history,'Sum?',{'format_attempts':1,'max_completion_tokens':1000,'temperature':0},asyncio.Semaphore(1),request,'invalid paraphrase')
+        self.assertEqual(r['score'],1);self.assertEqual(r['evaluation_path'],'bound_observation_repair')
+        self.assertEqual(r['supporting_evidence'][0]['quote'],'19.0')
+    async def test_main_only_observation_cannot_be_promoted_to_report_grounding(self):
+        import json,asyncio
+        from .bound_observation import bound_observation
+        goals,history,row=GroundingTests.fixture(self);goals[0]['expected_value']='19.0'
+        async def fake(prompt,**kwargs):return json.dumps({'observation_id':'O2','supported':1,'confirmation':1,'confirmation_evidence':['T2:reasoning'],'conflicting_evidence':[],'reason':'Only Main states it.'})
+        r=await bound_observation(fake,goals[0],history,'Sum?',{'format_attempts':1,'max_completion_tokens':1000,'temperature':0},asyncio.Semaphore(1),request,'invalid paraphrase')
+        self.assertEqual(r['grounding'],0);self.assertEqual(r['score'],0)
+    def test_numeric_candidates_are_real_quantities_not_entity_names(self):
+        from .bound_observation import observation_candidates
+        h=[{'turn':1,'reports':[{'finish_result':{'result':'Rivellino wore number 11; the final was in 1970.'}}]}]
+        sources,candidates,_=observation_candidates(h,True)
+        self.assertEqual({x['value'] for x in candidates.values()},{'11','1970'})
+        self.assertTrue(all(x['source_id'] in sources for x in candidates.values()))
+    async def test_unknown_observation_and_api_failure_remain_errors(self):
+        import json,asyncio
+        from .bound_observation import bound_observation
+        goals,history,row=GroundingTests.fixture(self)
+        for mode in ('bad_id','api'):
+            async def fake(prompt,**kwargs):
+                if mode=='api':raise RuntimeError('Service unavailable')
+                return json.dumps({'observation_id':'O999','supported':1,'confirmation':0,'confirmation_evidence':[],'conflicting_evidence':[],'reason':'Invalid ID.'})
+            with self.assertRaises(RuntimeError):await bound_observation(fake,goals[0],history,'Sum?',{'format_attempts':1,'max_completion_tokens':1000,'temperature':0},asyncio.Semaphore(1),request,'initial failure')

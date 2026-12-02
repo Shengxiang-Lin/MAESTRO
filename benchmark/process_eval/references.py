@@ -23,6 +23,7 @@ def normalized(value):
     text = unicodedata.normalize("NFKC", str(value)).casefold()
     text = text.translate(str.maketrans({c: "-" for c in "‐‑‒–—−"} | {"‘":"'", "’":"'", "“":'"', "”":'"'}))
     text = re.sub(r"\s*([,;()])\s*", r"\1", text)
+    text = re.sub(r"(?<!\w)'([^'\n]+)'(?!\w)", lambda m: '"' + m[1] + '"', text)
     return " ".join(text.split())
 
 def source_passages(row, dataset):

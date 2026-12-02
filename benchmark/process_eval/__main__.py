@@ -250,18 +250,23 @@ async def judge_goals(llm, payload, goals, history, cfg, slots):
     async def finish(goal, observation):
         if goal['value_type'] in ('number', 'count', 'year') or observation['observed_value'] is None:
             return observation
+        from .text_equivalence import surface_comparison
+        fixed_match = surface_comparison(goal['expected_value'], observation['observed_value'])
+        if fixed_match is not None:
+            observation = {**observation, 'correctness':fixed_match, 'comparison_reason':'Deterministic surface or 16-point compass comparison under the supplied reference attributes.'}
+            return validate_scores({'subgoal_results':[observation]},[goal],history)[0]
         schema = object_schema({'match': {'type':'integer','enum':[0,1]}, 'reason': {'type':'string','minLength':1,'maxLength':300}})
         bound = constrain(llm, schema, cfg.get('constrained_json', True))
         async def compare_call(*args, **kwargs):
             async with slots:
                 return await bound(*args, **kwargs)
-        data = {'objective':goal['objective'], 'expected_value':goal['expected_value'],
+        data = {'question_context':payload.get('question',''), 'objective':goal['objective'], 'expected_value':goal['expected_value'],
                 'observed_value':observation['observed_value'], 'observed_unit':observation['observed_unit']}
         def validate_match(obj):
             if type(obj.get('match')) is not int or obj['match'] not in (0,1) or not isinstance(obj.get('reason'),str) or not obj['reason'].strip():
                 raise ValueError('Expected binary match and reason')
             return obj
-        comparison = await request(compare_call, 'Compare ONLY the fixed expected and observed values for this objective. Allow equivalent wording/aliases and date formatting when meaning is unchanged. Require exact numbers/dates/times; invent no tolerance or missing attributes. Do not replace the observation with the expected value or infer a different observation. Return JSON {"match":0,"reason":"..."}.\nDATA:\n' + dump(data), validate_match, {**cfg,'max_completion_tokens':1024})
+        comparison = await request(compare_call, 'Compare ONLY the fixed expected and observed values for this objective. Judge semantic identity, not spelling identity. Rules: (1) Established names, aliases, initials and transliterations for the SAME entity MATCH even when their literal strings differ. Do NOT reject a recognized alias because of an exactness rule. (2) Exact numbers apply to quantities and dates, NOT to entity spellings. Exact unit conversions and calendar conversions are allowed when the era/calendar is supported by question context; otherwise do not guess the era. (3) Different quantities, dates or 16-point compass directions do NOT match; invent no tolerance. (4) All attributes required by a compound reference must actually be present in the observed value; do not fill missing facts. (5) Never invent characters or attributes in either input. Do not replace or re-extract the fixed observation. Return JSON {"match":0,"reason":"..."}.\nDATA:\n' + dump(data), validate_match, {**cfg,'max_completion_tokens':1024})
         observation = {**observation, 'correctness':comparison['match'], 'comparison_reason':comparison['reason']}
         result = validate_scores({'subgoal_results':[observation]},[goal],history)[0]
         for name in ('supporting_evidence','confirmation_evidence','conflicting_evidence'):
@@ -271,8 +276,13 @@ async def judge_goals(llm, payload, goals, history, cfg, slots):
     if cfg.get('judge_per_goal', True):
         async def one(goal):
             data = {**payload, 'reference_subgoals': [g for g in payload['reference_subgoals'] if g['id'] == goal['id']]}
-            observation = await request(goal_call(goal), JUDGE + '\nEvaluate ONLY this selected goal independently.\nDATA:\n' + dump(data),
-                                 lambda obj: validate_scores(obj, [goal], history)[0], cfg)
+            try:
+                observation = await request(goal_call(goal), JUDGE + '\nEvaluate ONLY this selected goal independently.\nDATA:\n' + dump(data),
+                                     lambda obj: validate_scores(obj, [goal], history)[0], cfg)
+            except Exception as exc:
+                if not cfg.get('evidence_bound_repair', True):raise
+                from .bound_observation import bound_observation
+                observation = await bound_observation(llm,goal,history,payload.get('question',''),cfg,slots,request,exc)
             return await finish(goal, observation)
         results = await asyncio.gather(*(one(g) for g in goals), return_exceptions=True)
         errors = [f'{g["id"]}: {result}' for g, result in zip(goals, results) if isinstance(result, BaseException)]
@@ -349,7 +359,7 @@ async def evaluate(args, cfg):
     extraction_identity["retry_policy"] = {"revision": 3, "attempts": ref_cfg.get("format_attempts", 3), "previous_chars": ref_cfg.get("retry_previous_chars", 2000)}
     extraction_identity["registry_entry"] = registry.get(ref_cfg["model"])
     extraction_identity["reference_revision"] = cfg.get("reference_revision", "default")
-    protocol = digest({"judge": JUDGE, "config": cfg, "judge_registry": registry.get(cfg["model"]), "dataset": dataset, "reference_revision": REFERENCE_REVISION, "score_revision": 10, "blind_comparison_revision": 1, "grammar_revision": 2, "goal_repair_revision": 1, "reference_repair_revision": 1, "retry_revision": 3})
+    protocol = digest({"judge": JUDGE, "config": cfg, "judge_registry": registry.get(cfg["model"]), "dataset": dataset, "reference_revision": REFERENCE_REVISION, "score_revision": 10, "blind_comparison_revision": 3, "grammar_revision": 2, "goal_repair_revision": 1, "bound_observation_revision": 1, "reference_repair_revision": 1, "retry_revision": 3})
     llm = None if args.dry_run or args.references_only else model_factory(cfg)
     ref_llm = None
     semaphore = asyncio.Semaphore(args.workers or cfg["workers"])

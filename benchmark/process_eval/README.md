@@ -143,3 +143,22 @@ For long histories, opt-in `compact_history_metadata: true` replaces exact
 duplicate non-evidence metadata strings longer than 128 characters with
 `duplicate_of` pointers to their first original Tn:path. All report and Main
 evidence texts and citation IDs remain complete. The default is false.
+
+Text comparison revision 3 uses deterministic normalized equality and optional
+CJK spelling annotations on otherwise identical Latin names. It compares the
+16 compass directions explicitly (ESE is distinct from SE); other entity aliases
+remain semantic model judgments. Paired single/double quotation delimiters are
+normalized for provenance without removing possessive apostrophes. Citation
+retry hints use only observed values and real report fields, never gold values;
+suggestions still require the normal evidence validation.
+
+Independent per-goal evaluation defaults to `evidence_bound_repair: true`.
+After ordinary observation retries fail, a separate blinded request selects
+immutable public source fields (text goals) or actual quantities parsed from
+those fields (numeric goals). It cannot write a new observed value. Report
+support and later Main acceptance are still validated. Main-only observations
+have zero report grounding. Null observations explicitly represent missing
+facts. API/format failures still propagate as evaluation errors. Rows retain
+`evaluation_path`, `initial_evaluation_error`, `selected_observation_id`, and
+`observation_source_id` for review. Completion coverage measures valid output,
+not semantic judge accuracy. Set the option false to disable this repair path.

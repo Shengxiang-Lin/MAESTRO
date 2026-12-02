@@ -20,6 +20,20 @@ def evidence_fields(turn):
     walk(turn, '')
     return fields
 
+def support_suggestions(value, unit, numeric, history):
+    terms=set(re.findall(r"\w+", normalized(value)))
+    candidates=[]
+    for turn in history:
+        for path,text in evidence_fields(turn).items():
+            if not REPORT.fullmatch(path):continue
+            try:
+                exact=contains_quantity(text,value,unit) if numeric else contains_text_value(value,text)
+            except ValueError:exact=False
+            overlap=len(terms & set(re.findall(r"\w+",normalized(text)))) / max(len(terms),1)
+            if exact or (not numeric and len(terms)>=2 and overlap>=0.6):
+                candidates.append((int(exact),turn['turn'],f"T{turn['turn']}:{path}"))
+    return [x[2] for x in sorted(candidates,reverse=True)[:4]]
+
 def validate_scores(obj, goals, history):
     rows = obj.get('subgoal_results')
     by_id = {g['id']: g for g in goals}
@@ -117,7 +131,8 @@ def validate_scores(obj, goals, history):
             else:
                 supported = any((contains_text_value(value, ev['quote'], goal['value_type']) for ev in support))
             if not supported:
-                raise ValueError(f"Observed value {value!r} unit {unit!r} is absent from cited report quotes {[ev['quote'] for ev in support]}; extract the actual value or mark grounding=0. Do not substitute a reference value.")
+                suggestions = support_suggestions(value, unit, numeric, history)
+                raise ValueError(f"Candidate report IDs for this OBSERVED value (hints only; copy an actual span and revalidate): {suggestions}. Observed value {value!r} unit {unit!r} is absent from cited report quotes {[ev['quote'] for ev in support]}; extract the actual value or mark grounding=0. Do not substitute a reference value.")
         result = dict(row)
         result['observed_value'] = value
         result['observed_unit'] = unit
