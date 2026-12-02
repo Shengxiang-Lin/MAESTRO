@@ -10,7 +10,9 @@ import random
 
 from environment.schema import digest
 from environment.task_construction.planning.task_plan import PATTERN, VERSION, COMPACT_CLAIMS, validate_spec
-from environment.task_construction.planning.evidence_plan import clue_matches
+from environment.task_construction.planning.evidence_plan import (
+    clue_matches, BLIND_EVENTS, DIVERSE_EVENT_ELIGIBILITY, valid_event_condition,
+)
 
 
 def _route_key(pid, entity):
@@ -35,9 +37,12 @@ def _condition_rows(plan):
             {"event_status": "completed", "event_year": 2025},
             {"event_status": "scheduled", "event_year": 2025},
         )
+    if not valid_event_condition(condition):
+        raise ValueError("unsupported_event_condition")
+    year = condition["value"]
     return (
-        {"event_status": "recorded", "event_year": 2025},
-        {"event_status": "recorded", "event_year": 2024},
+        {"event_status": "recorded", "event_year": year},
+        {"event_status": "recorded", "event_year": year - 1},
     )
 
 
@@ -128,8 +133,7 @@ def generate_world(spec: dict) -> dict:
         # neutral title inside each project; only the required status/year
         # field distinguishes eligibility. Historical frozen task_plan
         # scenes (without this policy) replay their original row names.
-        from environment.task_construction.planning.task_plan import BLIND_EVENTS
-        blind = plan.get("evidence_sampling_policy") == BLIND_EVENTS
+        blind = plan.get("evidence_sampling_policy") in {BLIND_EVENTS, DIVERSE_EVENT_ELIGIBILITY}
         semantic = plan["goal"].get("semantic") if (
             plan.get("semantic_grounding_policy") ==
             "goal_constrained_yago_grounding_v1"
@@ -1046,7 +1050,7 @@ def audit_information(scene: dict) -> dict:
     # canonical unique answer. Avoid treating entity IDs / foreign keys
     # as semantic eligibility labels: they are legitimate join ports.
     substitution = None
-    if plan.get("evidence_sampling_policy") == "eligibility_blind_event_names_v1":
+    if plan.get("evidence_sampling_policy") in {BLIND_EVENTS, DIVERSE_EVENT_ELIGIBILITY}:
         substitution = {}
         if plan["condition"]:
             selected_field = plan["condition"]["field"]

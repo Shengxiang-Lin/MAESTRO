@@ -325,8 +325,11 @@ def operation_subgraph_leq(smaller: dict, larger: dict) -> bool:
 def compose_goal_plan(*, seed: int, ordinal: int, difficulty: str | None = None,
                       hops: int, goal_keys: tuple[str, ...],
                       relation_profile: str = "mixed_access",
-                      macro_task_range=None, delivery_policy=None, acquisition_policy=None) -> dict:
-    from environment.task_construction.planning.evidence_plan import compose_evidence_plan
+                      macro_task_range=None, delivery_policy=None, acquisition_policy=None,
+                      evidence_sampling_policy=None) -> dict:
+    from environment.task_construction.planning.evidence_plan import compose_evidence_plan, BLIND_EVENTS
+    if evidence_sampling_policy is None:
+        evidence_sampling_policy = BLIND_EVENTS
     if delivery_policy not in (None, CONTEXTUAL_DELIVERY, GROUPED_DELIVERY, RELATIONAL_DELIVERY):
         raise ValueError("unknown_evidence_delivery_policy")
     if acquisition_policy not in (None, DIVERSE_ACQUISITION):
@@ -368,6 +371,7 @@ def compose_goal_plan(*, seed: int, ordinal: int, difficulty: str | None = None,
         plan = compose_evidence_plan(
             seed=seed, ordinal=probe, difficulty=difficulty,
             hops=hops, goal_keys=goal_keys, relation_profile=relation_profile,
+            evidence_sampling_policy=evidence_sampling_policy,
         )
         # Budget applies to every feasible evidence route, not just Trace.
         # Event-qualified investigations must remain available to typed Goals.
@@ -677,7 +681,7 @@ def goal_question(plan: dict) -> str:
         if condition["field"] == "event_status":
             scope += ", using only the completed review event"
         elif condition["field"] == "event_year":
-            scope += ", using only a review event in or after 2025"
+            scope += f", using only a review event in or after {condition['value']}"
         else:
             raise ValueError("unrecognized_event_condition_in_goal_question")
     if (output["kind"] == "single_entity"

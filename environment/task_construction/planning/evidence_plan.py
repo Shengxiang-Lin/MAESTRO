@@ -11,6 +11,34 @@ import random
 from environment.schema import digest
 
 EVIDENCE_SCHEMA = "maestro.evidence_plan.v1"
+BLIND_EVENTS = "eligibility_blind_event_names_v1"
+DIVERSE_EVENT_ELIGIBILITY = "diverse_event_eligibility"
+EVENT_YEAR_THRESHOLDS = (2021, 2022, 2023, 2024, 2025)
+
+
+def valid_event_condition(condition):
+    """The existing typed predicate contract, shared across generation and inspection."""
+    if not isinstance(condition, dict) or set(condition) != {"field", "op", "value"}:
+        return False
+    value = condition["value"]
+    return ((condition["field"] == "event_status" and condition["op"] == "filter_eq"
+             and value == "completed")
+            or (condition["field"] == "event_year" and condition["op"] == "filter_gte"
+                and type(value) is int and value in EVENT_YEAR_THRESHOLDS))
+
+
+def event_condition(field, *, seed, ordinal, policy):
+    if field is None:
+        return None
+    if field == "event_status":
+        return {"field": field, "op": "filter_eq", "value": "completed"}
+    if field != "event_year":
+        raise ValueError("unsupported_event_condition_field")
+    # Separate draw: leave source feasibility, mode, topology and old replay RNG unchanged.
+    threshold = (random.Random(int(digest(seed, ordinal, "event-threshold")[:15], 16))
+                 .choice(EVENT_YEAR_THRESHOLDS)
+                 if policy == DIVERSE_EVENT_ELIGIBILITY else 2025)
+    return {"field": field, "op": "filter_gte", "value": threshold}
 JOINT_CANDIDATES = "joint_candidates"
 JOINT_CANDIDATES_RULE = (
     "The six identifying observations above form three successive pairs. "
@@ -78,7 +106,8 @@ SUBJECT_PRODUCERS = {
 
 def _plan_information_needs(*, seed: int, ordinal: int,
                             goal_keys: tuple[str, ...],
-                            difficulty: str | None, relation_profile: str = "mixed_access") -> dict:
+                            difficulty: str | None, relation_profile: str = "mixed_access",
+                            evidence_sampling_policy: str = BLIND_EVENTS) -> dict:
     """Plan goal obligations and source affordances *before* Macro edges.
 
     A route is accepted only if its typed producer satisfies the requested
@@ -138,12 +167,8 @@ def _plan_information_needs(*, seed: int, ordinal: int,
             "version": EVIDENCE_SCHEMA,
             "requested": {
                 "terminal_relation_keys": list(goal_keys),
-                "event_eligibility": (
-                    {"field": field,
-                     "op": "filter_eq" if field == "event_status" else "filter_gte",
-                     "value": "completed" if field == "event_status" else 2025}
-                    if field else None
-                ),
+                "event_eligibility": event_condition(field, seed=seed, ordinal=ordinal,
+                                                     policy=evidence_sampling_policy),
                 "independent_corroboration": independently_verify,
             },
             "available_sources": inventory,
@@ -156,8 +181,12 @@ def _plan_information_needs(*, seed: int, ordinal: int,
 
 def compose_evidence_plan(*, seed: int, ordinal: int, difficulty: str | None = None,
                           hops: int, goal_keys: tuple[str, ...],
-                          relation_profile: str = "mixed_access") -> dict:
+                          relation_profile: str = "mixed_access",
+                          evidence_sampling_policy: str = BLIND_EVENTS) -> dict:
     """Plan keyed discovery and source-scoped entity investigation."""
+    if (evidence_sampling_policy not in {BLIND_EVENTS, DIVERSE_EVENT_ELIGIBILITY}
+            or difficulty is not None and evidence_sampling_policy != BLIND_EVENTS):
+        raise ValueError("unsupported_event_sampling_policy")
     if difficulty not in {None, "medium", "hard"}:
         raise ValueError("unsupported_composed_difficulty")
     if relation_profile not in {"mixed_access", JOINT_CANDIDATES}:
@@ -172,6 +201,7 @@ def compose_evidence_plan(*, seed: int, ordinal: int, difficulty: str | None = N
     needs = _plan_information_needs(
         seed=seed, ordinal=ordinal, goal_keys=tuple(goal_keys),
         difficulty=difficulty, relation_profile=relation_profile,
+        evidence_sampling_policy=evidence_sampling_policy,
     )
     producer = needs["selected_producer"]
     condition = needs["requested"]["event_eligibility"]
@@ -324,7 +354,7 @@ def compose_evidence_plan(*, seed: int, ordinal: int, difficulty: str | None = N
         "mode": mode, "condition": condition, "hops": hops,
         "difficulty_sampling_policy": ("macro_budget_v1" if difficulty is None
                                        else "calibrated_structural_difficulty_v1"),
-        "evidence_sampling_policy": "eligibility_blind_event_names_v1",
+        "evidence_sampling_policy": evidence_sampling_policy,
         "question_sampling_policy": "grounded_relation_goal_question_v1",
         "macro_tasks": tasks, "terminal_macro_id": previous,
         "goal": {

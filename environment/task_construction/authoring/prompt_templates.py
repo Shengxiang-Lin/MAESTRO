@@ -238,8 +238,9 @@ Keep the EXACT topic phrase given in the frozen intent. Include the source
 reference pointer naturally ("supplied ... descriptions" or "provided ...
 record") so the solver knows which initial materials identify the record.
 If the frozen event condition is completed, explicitly say "completed";
-if a year condition is 2025 onward, include 2025 and preserve the inclusive
-direction. Status and year are independent fields: do NOT add 'completed'
+if the frozen event condition specifies a year threshold, include that exact
+year and preserve the inclusive direction. A separately requested observation
+count cutoff is not the event eligibility threshold. Status and year are independent fields: do NOT add 'completed'
 to a year-only condition, do NOT add a year to a completed-only condition,
 and do NOT invent an event condition if none is requested.
 For verification mode, preserve the requirement for a corroborated
@@ -264,7 +265,8 @@ Return JSON only:
 A pass requires EVERY boolean to be true. In particular:
 - The final answer type and ordered semantic relation sequence must remain
   the same; dropping an intermediate relation or swapping its subject fails.
-- Required completed-event or inclusive >=2025 eligibility must be explicit.
+- Required completed-event or inclusive year eligibility must be explicit at
+  the exact frozen threshold, separate from any observation-count cutoff.
 - The user-supplied reference materials must be identified, but their specific
   clue values and intermediate private identity keys must NOT be listed.
 - Do not require intermediate identifiers, multiple outputs, new source
