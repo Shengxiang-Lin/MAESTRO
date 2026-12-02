@@ -226,8 +226,7 @@ def public_prior_constraint_support(contract, parent, child, *, issue_type="I1")
     old_catalog,new_catalog=parse_catalog(old.get("summary")),parse_catalog(new.get("summary"))
     if old_catalog and new_catalog:
         def matches(parsed, rows, source):
-            return [r for r in parsed["records"] if "profile" in r and
-                    r["subject_field"]==contract["subject_field"] and r["subject"]==subject
+            return [r for r in parsed["records"] if r["subject_field"]==contract["subject_field"] and r["subject"]==subject
                     and r["source_fact_ref"].startswith(source+":")
                     and r["source_fact_ref"] in rows[0].get("source_fact_refs",[])
                     and field in r["values"]]

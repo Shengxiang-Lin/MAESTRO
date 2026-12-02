@@ -670,7 +670,7 @@ class PublicConflictInspection:
                     "reported_round": self.public_report_rounds.get(tid), "delivery_status": self.public_status(tid),
                     "contextual_issue": finding}
                 if scenario == "II3":
-                    row["joint_relation"] = "catalog_indexed_page_sum"
+                    row["joint_relation"] = "contextual_joint_relation"
                 if proof and proof["contextual_issue"] == finding:
                     row["goal_impact"] = proof
                 elif disruptive := contextual_filter_impact(self, tid, finding):

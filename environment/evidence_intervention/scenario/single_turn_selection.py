@@ -171,7 +171,7 @@ def joint_accessibility(issues, episode, latest_task_ids, decision_round):
         if issue.get("issue_type") != "II3":
             continue
         tid = issue.get("task_id")
-        if issue.get("joint_relation") in {"candidate_uniqueness", "joined_attribute", "catalog_indexed_page_sum"}:
+        if issue.get("joint_relation") in {"candidate_uniqueness", "joined_attribute", "contextual_joint_relation"}:
             # This witness needs the three scope-bound sets, not just
             # copies of their identifiers. Round span is independently
             # meaningful; it is not a semantic history ablation.

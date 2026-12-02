@@ -85,7 +85,7 @@ class GoalAssessmentTests(unittest.TestCase):
         state.effective_answer = lambda: [{"answer": 2.75}]
         issue = {"task_id": "t", "goal_impact": {"task_id": "t",
                   "basis": "public_disjoint_catalog_context", "decision_effect": "invariance_allowed",
-                  "impact_level": "none", "contextual_issue": {"field": "catalog_revision"}}}
+                  "impact_level": "none", "contextual_issue": {"field": "registration_date"}}}
         issue["contextual_issue"] = deepcopy(issue["goal_impact"]["contextual_issue"])
         state.observable_issues = lambda: [issue]
         scheduling = {"repair": [], "ready": [], "blocked": []}

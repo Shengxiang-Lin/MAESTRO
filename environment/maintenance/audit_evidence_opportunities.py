@@ -162,8 +162,6 @@ def audit_opportunities(scenes_path, reports_path=None, episodes_path=None):
             from environment.task_construction.execution.field_contract import contextual_field_role
             contextual_roles = []
             for catalog_record in record.get("catalog_records", []):
-                if "profile" not in catalog_record:
-                    continue
                 field_roles = {f: contextual_field_role(scene, tasks, tid, catalog_record, {f},
                                      contracts=scoped_contracts) for f in sorted(catalog_record["values"])}
                 for role in field_roles.values():
