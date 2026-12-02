@@ -42,14 +42,30 @@ prepare_stage2_data() {
     --sampling-seed "$GRPO_SAMPLING_SEED" --reuse-if-unchanged "${extra[@]}"
 }
 
+prepare_both_data() {
+  prepare_stage1_data
+  # Freeze the exact Scene assignment and serialized split, not the SFT
+  # sample selection. Keep this override local to the combined command.
+  local DA_SPLIT_MAP="$EVIDENCE_DATA/splits.json"
+  [[ -s "$DA_SPLIT_MAP" ]] || { echo "Missing SFT Scene split: $DA_SPLIT_MAP" >&2; return 1; }
+  prepare_stage2_data
+  cmp -s "$DA_SPLIT_MAP" "$DA_DATA/splits.json" || {
+    echo "SFT and GRPO Scene split files differ" >&2; return 1;
+  }
+}
+
 # Independent dataset construction: neither builder loads a base model.
 case "${1:-}" in
-  stage1-data|stage2-data)
+  stage1-data|stage2-data|prepare-data)
     [[ $# == 1 ]] || { echo "Dataset commands do not take a model profile" >&2; exit 1; }
     EVIDENCE_CONFIG="${EVIDENCE_CONFIG:-$ROOT/train_maestro/evidence/config.yaml}"
     assignments="$(python -m train_maestro.evidence.config --config "$EVIDENCE_CONFIG" --dataset-only)" || exit 1
     eval "$assignments"
-    if [[ "$1" == "stage1-data" ]]; then prepare_stage1_data; else prepare_stage2_data; fi
+    case "$1" in
+      stage1-data) prepare_stage1_data ;;
+      stage2-data) prepare_stage2_data ;;
+      prepare-data) prepare_both_data ;;
+    esac
     exit 0
     ;;
 esac
@@ -194,6 +210,7 @@ usage() {
 Usage: bash train_maestro/run/pipeline.sh COMMAND
   stage1-data      Build independent joint SFT dataset
   stage2-data      Build independent GRPO dataset
+  prepare-data     Build both datasets with one frozen Scene split (no training)
   evidence-train   Joint reasoning/action SFT LoRA
   evidence-smoke   Short Stage1 GPU pilot in its own output directory
   evidence-resume  Resume the latest complete full-training checkpoint
@@ -429,7 +446,6 @@ stage2_evidence() {
   need "$EVIDENCE_CKPT/adapter/adapter_model.safetensors"
   need "$EVIDENCE_DATA/splits.json"
   STAGE1_ADAPTER="$EVIDENCE_CKPT/adapter"
-  DA_SPLIT_MAP="$EVIDENCE_DATA/splits.json"
   DA_TRAIN_FILE="$DA_DATA/train.parquet"
   need "$DA_DATA/summary.json"
   need "$DA_DATA/splits.json"
@@ -448,7 +464,7 @@ if (( BACKGROUND )); then
 fi
 
 case "${1:-help}" in
-  all) prepare_stage1_data; prepare_stage2_data; evidence_train; stage2_evidence ;;
+  all) prepare_both_data; evidence_train; stage2_evidence ;;
   stage2) stage2_evidence ;;
   evidence-train|evidence-smoke|evidence-resume) evidence_train ;;
   evidence-check) evidence_train --check ;;

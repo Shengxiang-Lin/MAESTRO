@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter, defaultdict
+from decimal import Decimal
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -307,7 +308,10 @@ def prepare(*, source_dir: Path = DEFAULT_SOURCE,
     decisions, teachers, scenes, manifest = load_unified(source, progress=progress)
     private_meta = (verify_private_context(source, decisions=decisions,
                   require_complete=False) if reward_mode == "global" else None)
-    ratios = (train_ratio, val_ratio, 1 - train_ratio - val_ratio)
+    # Match the shared default split serialization exactly (0.1, not
+    # 0.09999999999999995). Explicit ratios retain decimal intent.
+    ratios = (train_ratio, val_ratio, float(Decimal(1) - Decimal(str(train_ratio))
+                                          - Decimal(str(val_ratio))))
     splits = load_splits(absolute(split_map), scenes) if split_map else make_splits(
         scenes, seed=seed, ratios=ratios,
     )
