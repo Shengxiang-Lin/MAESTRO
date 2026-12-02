@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from environment.data_export.audit import audit_output
 from environment.data_export.splits import make_splits, load_splits
 from environment.persistence import read_jsonl, file_digest, write_json_atomic, write_jsonl_atomic
-from train_maestro.data.contracts import REVIEWED_MODES
+from train_maestro.data.contracts import REVIEWED_MODES, matching_reference_label, require_separate_output
 from train_maestro.data.sampling import SOURCES, select_training_rows, select_lifecycle_rows
 
 SCHEMA = "maestro.orchestration_sft"
@@ -86,7 +86,7 @@ def build_rows(decisions, thinking, supervision, labels, cases, mapping, *, incl
                 or s.get("decision_round") != d["decision_round"]
                 or s.get("generation_mode") != d["generation_mode"]
                 or s.get("state_type") != t.get("state_type")
-                or l.get("reference_action") != d["reference_action"]
+                or not matching_reference_label(d, l)
                 or cs[cid].get("scene_id") != sid):
             raise ValueError("sft_decision_identity_mismatch:" + did)
         if d["source"] == "clean" and not include_canonical:
@@ -129,8 +129,7 @@ def build_rows(decisions, thinking, supervision, labels, cases, mapping, *, incl
 def export_dataset(source, output, *, seed=17, split_map=None, train_fraction=1.0, sampling_seed=17,
                    recovery_audit=None, recovery_batch_dir=None, include_canonical=False):
     source, output = Path(source).resolve(), Path(output).resolve()
-    if output == source or source in output.parents or output in source.parents:
-        raise ValueError("output_must_not_overlap_unified")
+    require_separate_output(source, output)
     source_hash = file_digest(source / "manifest.json")
     audit_output(source, verify_manifest=True, require_production=True)
     cases = read_jsonl(source / "cases.jsonl")
@@ -204,8 +203,7 @@ def verify_dataset(root):
 def prepare_dataset(source, output, *, seed=17, split_map=None, train_fraction=1.0, sampling_seed=17,
                     recovery_audit=None, recovery_batch_dir=None, include_canonical=False):
     source, output = Path(source).resolve(), Path(output).resolve()
-    if output == source or source in output.parents or output in source.parents:
-        raise ValueError("output_must_not_overlap_unified")
+    require_separate_output(source, output)
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".sft-", dir=output.parent) as directory:
         candidate = Path(directory) / "dataset"

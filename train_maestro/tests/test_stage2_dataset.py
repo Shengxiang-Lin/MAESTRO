@@ -200,6 +200,31 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Cross-split"):
             convert([self.fault, dup], teachers, self.splits)
 
+    def test_private_label_identity_and_completion_are_bound(self):
+        from copy import deepcopy
+        for key in ("decision_id", "case_id", "scene_id"):
+            wrong = teacher(self.fault)
+            wrong[key] = "unrelated"
+            with self.assertRaisesRegex(ValueError, "Private label mismatch"):
+                convert([self.fault], {self.fault["decision_id"]: wrong}, self.splits)
+        row = deepcopy(self.fault)
+        cid = "scene_A-benign-completion"
+        row.update(source="benign", case_id=cid, decision_id=f"benign:{cid}:round:02",
+                   reference_action={"action": "complete", "reasoning": "Evidence sufficient",
+                                     "params": {"answer": "P1"}})
+        label = teacher(row)
+        label["reward_state"] = {"scorable": True, "decision_round": 2,
+                                 "can_complete": True, "expected_completion_answer": "P1"}
+        rows, states, quality = convert([row], {row["decision_id"]: label}, self.splits)
+        self.assertEqual(rows["train"][0]["extra_info"]["expert_answer"], "P1")
+        self.assertEqual(quality["coverage"]["train"]["action"], {"complete": 1})
+        self.assertEqual(states[0]["state"], label["reward_state"])
+        for changes in ({"can_complete": False}, {"expected_completion_answer": "P2"}):
+            bad = deepcopy(label)
+            bad["reward_state"].update(changes)
+            with self.assertRaisesRegex(ValueError, "Private completion contract mismatch"):
+                convert([row], {row["decision_id"]: bad}, self.splits)
+
     def test_invalid_canonical_id_does_not_join_private_reward(self):
         broken = dict(self.fault, decision_id="untrusted:wrong-case:round:02")
         with self.assertRaisesRegex(ValueError, "identity mismatch"):
@@ -207,6 +232,18 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
 
 
 class Stage2CanonicalPreparationTests(unittest.TestCase):
+    def test_prepared_output_cannot_be_unified_ancestor_or_descendant(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "unified"
+            source.mkdir()
+            sentinel = source / "manifest.json"
+            sentinel.write_text("frozen", encoding="utf-8")
+            for target in (root, source, source / "prepared"):
+                with self.assertRaisesRegex(ValueError, "output_must_not_overlap_unified"):
+                    prepare(source_dir=source, output_dir=target, overwrite=True)
+            self.assertEqual(sentinel.read_text(), "frozen")
+
     def test_dry_run_verifies_canonical_conversion_without_parquet(self):
         scenes = ["scene_A", "scene_B", "scene_C", "scene_D"]
         rows = [decision(scene, 2) for scene in scenes]
@@ -411,6 +448,11 @@ class Stage2CanonicalPreparationTests(unittest.TestCase):
                 verify_prepared_global_context(output / "train.parquet")
             prepared_world.write_bytes(original_world)
             self.assertTrue(prepare(**arguments, reuse_if_unchanged=True)["reused"])
+            self.assertIn("train.parquet", summary["file_sha256"])
+            prepared_world.write_bytes(original_world + b"\n")
+            with self.assertRaisesRegex(FileExistsError, "different recipe"):
+                prepare(**arguments, reuse_if_unchanged=True)
+            prepared_world.write_bytes(original_world)
             with self.assertRaisesRegex(FileExistsError, "different recipe"):
                 prepare(**arguments, include_fallback=True)
             # Changing a frozen private World must fail, even though the
