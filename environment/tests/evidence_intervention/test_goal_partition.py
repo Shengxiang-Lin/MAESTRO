@@ -296,3 +296,28 @@ class GoalPartitionTests(unittest.TestCase):
         self.assertEqual(decision_impact(clean, branch, mutated), "unclassified")
         branch["trajectory"][0]["params"]["tasks"][0]["tools"] = []
         self.assertEqual(decision_impact(clean, branch, audit), "unclassified")
+
+    def test_terminal_cross_report_proof_requires_current_event(self):
+        clean, branch, audit = self.fixture()
+        action = {"action": "complete", "attempt": 2, "params": {"answer": "first"}}
+        clean["trajectory"] = [deepcopy(action)]
+        branch["trajectory"] = [deepcopy(action)]
+        claim = {"subject": "E1", "attribute": "event_year", "valid_scope": "event_eligibility"}
+        proof = {"basis": "public_prior_constraint_invariant_conflict", "impact_level": "none",
+                 "decision_effect": "invariance_allowed", "claim": claim, "observed_values": [2025, 2026],
+                 "endpoints": [{"task_id": "p"}, {"task_id": "q"}]}
+        issue = {"task_id": "p", "reported_round": 1, "issue_type": "II1", "goal_impact": proof}
+        audit["observable_issue_snapshots"][0]["issues"] = [issue]
+        event = {"kind": "explicit_independent_claim_disagreement", "latest_round": 1,
+                 "compared_parent_tasks": ["p", "q"], "claim": claim,
+                 "observed_values": [2025, 2026], "goal_impact": proof}
+        audit["runtime"] = {"detected_conflicts": [event]}
+        state = audit["decision_reward_states"][0]
+        state.update(can_complete=True, actionable=[], expected_completion_answer="first",
+                     blocked_task_ids=[], event_pending=False,
+                     goal_assessment={"basis": "public_terminal_nonblocking_context",
+                                      "completion_supported": True, "derived_answer": "first",
+                                      "nonblocking_proofs": [proof]})
+        self.assertEqual(decision_impact(clean, branch, audit), "goal_preserving")
+        event["observed_values"] = [2025, 2024]
+        self.assertEqual(decision_impact(clean, branch, audit), "unclassified")

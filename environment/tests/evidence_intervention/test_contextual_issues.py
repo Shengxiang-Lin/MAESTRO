@@ -312,7 +312,8 @@ class ContextualWitnessTests(unittest.TestCase):
             except ValueError:
                 continue
             field=spec["macro_plan"]["condition"]["field"]
-            if field!="event_year":
+            if field!="event_year" or "event_ref" not in spec["macro_plan"].get(
+                    "contextual_evidence_plan", {}).get("sources", {}):
                 continue
             candidate=next((t for t in scene["macro_graph"]["tasks"] if t["source_ids"]==["event_ref"]),None)
             if not candidate:
@@ -473,3 +474,121 @@ class ContextualWitnessTests(unittest.TestCase):
             labels=[i["issue_type"] for i in contextual_issues({**reports,"c":stale},tasks,"c")]
             self.assertNotEqual(labels,[scenario])
         self.assertEqual([v["value"] for v in visible_event_claims(reports["c"]["finish_result"]["summary"],"event_ref")],[2025])
+
+
+
+class NativePriorConstraintSupportTests(unittest.TestCase):
+    def test_compact_only_public_support_requires_same_event_and_cited_handoffs(self):
+        from environment.evidence_intervention.inspection.goal_support import public_prior_constraint_support
+        from environment.evidence_intervention.reporting.surface import render_records
+        from environment.trajectory_synthesis.subagent.visible_evidence import compact_event_clause
+        contract = {"condition": {"field": "event_year", "op": "filter_gte", "value": 2025},
+                    "subject_field": "event_id", "parent_source": "event_ledger", "source": "event_ref"}
+        def report(sid, values, refs, year, subject="E1"):
+            return {"task_instruction": "Filter the event year >= 2025.",
+                    "finish_result": {"status": "done",
+                        "result": render_records([{"values": values, "source_fact_refs": refs}]),
+                        "summary": compact_event_clause({"subject": subject, "attribute": "event_year",
+                            "value": year, "fact_refs": [sid + ":F1"]})}}
+        parent = report("event_ledger", {"event_id": "E1"}, ["event_ledger:F1"], 2025)
+        child = report("event_ref", {"entity_0": "ENT1"}, ["event_ledger:F1", "event_ref:F1"], 2026)
+        proof = public_prior_constraint_support(contract, parent, child, issue_type="II1")
+        self.assertIsNotNone(proof)
+        self.assertEqual(proof["constraint"]["satisfies_constraint"], [True, True])
+        self.assertEqual([proof["value"], proof["reported_value"]], [2025, 2026])
+        crossing = report("event_ref", {"entity_0": "ENT1"}, ["event_ledger:F1", "event_ref:F1"], 2024)
+        self.assertEqual(public_prior_constraint_support(contract, parent, crossing, issue_type="II1")
+                         ["constraint"]["satisfies_constraint"], [True, False])
+        for bad in (
+            report("event_ref", {"entity_0": "ENT1"}, ["event_ref:F1"], 2026),
+            report("event_ref", {"entity_0": "ENT1"}, ["event_ledger:F1", "event_ref:OTHER"], 2026),
+            report("event_ref", {"entity_0": "ENT1"}, ["event_ledger:F1", "event_ref:F1"], 2026, "E2"),
+            dict(child, trace_summary=crossing["finish_result"]["summary"]),
+        ):
+            self.assertIsNone(public_prior_constraint_support(contract, parent, bad, issue_type="II1"))
+        self.assertIsNone(public_prior_constraint_support(contract, parent, child))
+        self.assertIsNone(public_prior_constraint_support(contract, dict(parent, task_instruction="Find E1."),
+                                                          child, issue_type="II1"))
+
+    def test_native_conflict_preserves_real_executed_handoffs_without_catalog(self):
+        from environment.tests.task_construction.test_question_generation import fixture
+        from environment.task_construction.planning.task_plan import make_spec
+        from environment.task_construction.authoring.question import reference_question
+        from environment.task_construction.auditing.quality import compile_and_validate
+        from environment.task_construction.execution.field_contract import prior_constraint_support
+        from environment.trajectory_synthesis.subagent.realize import realize_scene
+        from environment.trajectory_synthesis.subagent.report_rendering import code_owned_result
+        from environment.trajectory_synthesis.subagent.visible_evidence import compact_event_clause
+        from environment.evidence_intervention.state_machine import ExecutionState
+        from environment.evidence_intervention.inspection.goal_support import native_constraint_conflict_impact
+        from environment.evidence_intervention.inspection.goal_assessment import nonblocking_impacts
+
+        for ordinal in range(40):
+            try:
+                spec = make_spec(fixture(), seed=17, ordinal=ordinal)
+                plan = spec["macro_plan"]
+                if (plan["mode"] != "event" or plan["condition"]["field"] != "event_year"
+                        or "event_ref" in plan["contextual_evidence_plan"]["sources"]):
+                    continue
+                scene = compile_and_validate(spec, reference_question(spec))
+            except ValueError:
+                continue
+            child = next(t for t in scene["macro_graph"]["tasks"] if t["source_ids"] == ["event_ref"])
+            tid = child["task_id"]
+            contract = prior_constraint_support(scene, tid, "event_year")
+            if not contract:
+                continue
+            pid = contract["parent_task_id"]
+            records = {row["macro_task_id"]: row for row in realize_scene(scene)["macro_tasks"]}
+            state = ExecutionState(scene, {})
+            state.cross_source_checks_enabled = True
+            for wave, ids in enumerate(scene["macro_graph"]["reference_waves"], 1):
+                for task_id in ids:
+                    row = records[task_id]
+                    summary = "Returned the requested source records."
+                    if task_id == tid:
+                        from environment.evidence_intervention.runtime.faults import Fault
+                        # First source-backed value crosses the threshold;
+                        # second is a different real eligible year.
+                        attempt = state.register(task_id, fault=Fault(task_id, "report",
+                            atom_kind="fabricated_claim", variant_index=1))
+                        claim = attempt.runtime["report_fault_payload"]["compact_event_claim"]
+                        self.assertNotEqual(claim["value"], row["compact_event_claim"]["value"])
+                        self.assertGreaterEqual(claim["value"], contract["condition"]["value"])
+                        summary = compact_event_clause(claim)
+                    else:
+                        state.register(task_id)
+                        if task_id == pid:
+                            summary = compact_event_clause(row["compact_event_claim"])
+                    instruction = "Retrieve the requested records."
+                    if task_id == pid:
+                        instruction = "Filter event_year >= " + str(contract["condition"]["value"])
+                    state.set_public_report(task_id, {"task_instruction": instruction,
+                        "finish_result": {"status": "done", "result": code_owned_result(row), "summary": summary}},
+                        round_number=wave)
+                if tid in ids:
+                    break
+            original = deepcopy(state.public_reports)
+            scheduling = state.scheduling_state()
+            self.assertEqual(scheduling["repair"], [])
+            self.assertTrue(scheduling["ready"])
+            self.assertFalse(state.active_public_conflicts())
+            events = state.nonblocking_public_conflicts()
+            self.assertEqual(len(events), 1)
+            proof = events[0]["goal_impact"]
+            self.assertEqual(proof["basis"], "public_prior_constraint_invariant_conflict")
+            self.assertEqual(nonblocking_impacts(state, []), [proof])
+            self.assertEqual(state.public_reports, original)
+            self.assertEqual(state.current[pid].status, "done")
+            self.assertEqual(state.current[tid].status, "done")
+            # Boundary crossing is never given the same nonblocking proof.
+            bad = deepcopy(original[tid])
+            claim = dict(records[tid]["compact_event_claim"])
+            claim["value"] = contract["condition"]["value"] - 1
+            bad["finish_result"]["summary"] = compact_event_clause(claim)
+            state.set_public_report(tid, bad, round_number=state.public_report_rounds[tid])
+            self.assertIsNone(native_constraint_conflict_impact(state, [pid, tid],
+                events[0]["claim"], [proof["observed_values"][0], claim["value"]]))
+            self.assertTrue(state.active_public_conflicts())
+            return
+        self.fail("No native event fixture for the independent predicate support path")

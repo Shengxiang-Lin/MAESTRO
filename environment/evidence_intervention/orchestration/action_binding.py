@@ -96,7 +96,9 @@ def bind_tasks(tasks: list[dict], state: dict) -> dict:
                 route = choose_route(routes, instruction, tools)
                 if route is None:
                     continue
-                option = {**option, "selected_acquisition_route": route}
+                selected_route = next(r for r in routes if r["route"] == route)
+                option = {**option, "selected_acquisition_route": route,
+                          "source_ids": selected_route.get("source_ids", option["source_ids"])}
             elif tools != option["tools"]:
                 continue
             if not all(_mentions(instruction, sid)

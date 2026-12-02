@@ -38,6 +38,7 @@ def decision_impact(canonical, episode, audit):
     old, new, state = old[0], new[0], states[0]
     if state.get("scorable") is not True or state.get("decision_round") != rnd:
         return unknown
+    from .goal_assessment import bound_nonblocking_conflict
     from ..scenario.single_turn_selection import current_public_witness
     issues, conflicts = current_public_witness(audit, rnd)
     if not issues and not conflicts:
@@ -55,11 +56,34 @@ def decision_impact(canonical, episode, audit):
                 and state.get("can_complete") is True and proof.get("completion_supported") is True
                 and not state.get("actionable") and not state.get("blocked_task_ids")
                 and not state.get("event_pending") and not state.get("public_conflict_blocked_task_ids")
-                and issues and not conflicts and proof.get("nonblocking_proofs")
+                and issues and proof.get("nonblocking_proofs")
                 and all(i.get("goal_impact") in proof["nonblocking_proofs"] for i in issues)
+                and all(bound_nonblocking_conflict(event, proof["nonblocking_proofs"])
+                        for event in conflicts)
                 and old.get("params") == new.get("params") == {"answer": proof.get("derived_answer")}
                 and state.get("expected_completion_answer") == proof.get("derived_answer")):
             return "goal_preserving"
+        if (old.get("action") == "complete"
+                and proof.get("basis") == "public_terminal_goal_invariance"
+                and state.get("can_complete") is True and proof.get("completion_supported") is True
+                and not state.get("actionable") and not state.get("blocked_task_ids")
+                and not state.get("event_pending") and not state.get("public_conflict_blocked_task_ids")
+                and len(issues) == 1 and not conflicts):
+            claim = proof.get("claim_invariance") or {}
+            if (claim.get("hypothesis_count") == 2
+                    and len(claim.get("observed_values", [])) == 2
+                    and claim["observed_values"][0] != claim["observed_values"][1]
+                    and claim.get("expected_under_each") == [
+                        [{"answer": proof.get("derived_answer")}],
+                        [{"answer": proof.get("derived_answer")}]]
+                    and proof.get("bypassed_repairs") == [claim.get("task_id")]
+                    and issues[0].get("task_id") == claim.get("task_id")
+                    and issues[0].get("kind") == "intra_report_conflict"
+                    and issues[0].get("issue_type") == "I2"
+                    and issues[0].get("changed_field") == claim.get("field")
+                    and old.get("params") == new.get("params") == {"answer": proof.get("derived_answer")}
+                    and state.get("expected_completion_answer") == proof.get("derived_answer")):
+                return "goal_preserving"
         # A final arithmetic report can be wrong while the already
         # received operands still independently establish the same answer.
         # The public derivation must cover the actual terminal anomaly.
@@ -124,19 +148,8 @@ def decision_impact(canonical, episode, audit):
     # Each observed issue must have its own verified nonblocking proof.
     if any(not any(i.get("goal_impact") == p for p in proofs) for i in issues):
         return unknown
-    for event in conflicts:
-        proof = event.get("goal_impact") or {}
-        # A local omission proof cannot authorize a different cross-report
-        # event. Bind the proof to the actual claim, values and both tasks.
-        if (proof not in proofs
-                or proof.get("basis") != "public_unused_cross_report_claim_conflict"
-                or event.get("comparison_kind", "same_claim") != "same_claim"
-                or proof.get("claim") != event.get("claim")
-                or proof.get("observed_values") != event.get("observed_values")
-                or [x.get("task_id") for x in proof.get("endpoints", [])]
-                    != event.get("compared_parent_tasks")
-                or len(proof.get("endpoints", [])) != 2):
-            return unknown
+    if any(not bound_nonblocking_conflict(event, proofs) for event in conflicts):
+        return unknown
     original = bind_tasks(old.get("params", {}).get("tasks", []), state)
     if not original.get("valid") or set(original["task_ids"]) != set(binding["task_ids"]):
         return unknown

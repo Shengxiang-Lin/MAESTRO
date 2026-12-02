@@ -6,6 +6,11 @@ execution/decision invariance proof and provenance review.
 from __future__ import annotations
 
 from copy import deepcopy
+from .goal_support import (
+    _bound_event_clauses, _event_surface_values, _independent_prior,
+    public_filter_clause, public_filter_evaluation, public_filter_boundary,
+    public_prior_constraint_support,
+)
 from environment.trajectory_synthesis.subagent.catalog_context import (
     FIELDS, HEADER, parse_catalog, record_key, render_catalog,
 )
@@ -105,17 +110,6 @@ def contextual_mutations(report):
     return variants
 
 
-def _bound_event_clauses(text, record, field):
-    """Reuse the existing literal claim parser and its exact cited spans."""
-    from environment.trajectory_synthesis.subagent.visible_evidence import visible_event_claims
-    if record["subject_field"] != "event_id" or field not in {"event_year","event_status"}:
-        return []
-    ref=record["source_fact_ref"]
-    return [claim for claim in visible_event_claims(text,ref.split(":",1)[0],with_spans=True)
-            if claim["subject"]==record["subject"] and claim["attribute"]==field
-            and claim["fact_refs"]==[ref]]
-
-
 def _rewrite_event_clauses(text, record, field, replacement):
     """Change a repeated expression of the same fact, not a second fact."""
     from environment.trajectory_synthesis.subagent.visible_evidence import compact_event_clause
@@ -130,12 +124,6 @@ def _rewrite_event_clauses(text, record, field, replacement):
         literal="" if replacement is None else compact_event_clause({**claim,"value":replacement})
         text=text[:a]+literal+text[b:]
     return text.strip()
-
-
-def _event_surface_values(report, record, field):
-    finish=report.get("finish_result") or {}
-    return [c["value"] for text in (finish.get("summary"),finish.get("result"),report.get("trace_summary"))
-            for c in _bound_event_clauses(text,record,field)]
 
 
 def apply_contextual_mutation(report, mutation):
@@ -224,66 +212,6 @@ def issue_text(issue):
             + ", but the visible record relation requires " + str(issue["relation_implied_value"]) + ".")
 
 
-def public_prior_constraint_support(contract, parent, child, *, issue_type="I1"):
-
-    """Bind the existing two acquired reports to the same event and predicate.
-
-    No origin, private result or future report can supply a value.
-    For II1, retain both distinct reported values and their predicate
-    outcomes: the caller must distinguish invariant eligibility from
-    a boundary conflict. Never resolve the exact disputed fact here.
-    """
-    from ..reporting.surface import delivered_records
-    if not contract or issue_type not in {"I1","II1"}:
-        return None
-    condition=contract["condition"]
-    field,limit=condition["field"],condition["value"]
-    old,new=(parent.get("finish_result") or {}),(child.get("finish_result") or {})
-    if old.get("status")!="done" or new.get("status")!="done":
-        return None
-    old_catalog,new_catalog=parse_catalog(old.get("summary")),parse_catalog(new.get("summary"))
-    if not old_catalog or not new_catalog:
-        return None
-    a,b=delivered_records(old.get("result")),delivered_records(new.get("result"))
-    if not a or not b or len(a)!=1 or len(b)!=1:
-        return None
-    subject=a[0]["values"].get(contract["subject_field"])
-    if not isinstance(subject,str) or not subject or not b[0]["values"].get("entity_0"):
-        return None
-    def matches(parsed, rows, source):
-        return [r for r in parsed["records"] if "profile" in r and
-                r["subject_field"]==contract["subject_field"] and r["subject"]==subject
-                and r["source_fact_ref"].startswith(source+":")
-                and r["source_fact_ref"] in rows[0].get("source_fact_refs",[])
-                and field in r["values"]]
-    p,c=matches(old_catalog,a,contract["parent_source"]),matches(new_catalog,b,contract["source"])
-    if len(p)!=1 or len(c)!=1:
-        return None
-    p,c=p[0],c[0]
-    value, reported = p["values"][field], c["values"][field]
-    if (any(v!=value for v in _event_surface_values(parent,p,field))
-            or any(v!=reported for v in _event_surface_values(child,c,field))):
-        return None
-    if issue_type=="I1":
-        if reported is not None:
-            return None
-        evaluation=public_filter_evaluation(parent.get("task_instruction"),condition,[value])
-    else:
-        if reported is None or reported==value:
-            return None
-        evaluation=public_filter_evaluation(parent.get("task_instruction"),condition,[value,reported])
-    if not evaluation or not evaluation["satisfies_constraint"][0]:
-        return None
-    if not any(r["parent_source"]==contract["parent_source"]
-               and r["parent_fact_ref"]==p["source_fact_ref"] and field in r["shared_fields"]
-               for r in c["reference_relations"]):
-        return None
-    return {"subject_field":contract["subject_field"],"subject":subject,"field":field,
-            "value":value,"parent_fact_ref":p["source_fact_ref"],
-            "record_key":list(record_key(c)),"condition":condition,
-            **({"reported_value":reported,"constraint":evaluation} if issue_type=="II1" else {})}
-
-
 def same_contextual_event_conflict(scene,tasks,reports,earlier,later):
     """Use one inspector for an exact duplicated cross-report witness.
 
@@ -311,13 +239,6 @@ def same_contextual_event_conflict(scene,tasks,reports,earlier,later):
     return len(issues)==1 and issues[0]["issue_type"]=="II1" and issues[0]["field"]==field and (
         issues[0]["record_key"]==support["record_key"] and issues[0]["parent_task_ids"]==[pid]
         and issues[0]["reported_value"]==later["value"] and issues[0]["relation_implied_value"]==earlier["value"])
-
-
-def _independent_prior(state, parent_id, child_id, parent_ref, child_ref):
-    """Common source-origin and delivery-order admission veto."""
-    a,b=state.origin_by_ref.get(parent_ref),state.origin_by_ref.get(child_ref)
-    return bool(a and b and a!=b
-                and 0<state.public_report_rounds.get(parent_id,0)<state.public_report_rounds.get(child_id,0))
 
 
 def _context_endpoint_valid(state, tid, *, affected, allow_disputed=False, single_record=False):
@@ -555,47 +476,6 @@ def _typed_mutations(parsed):
             for alt in typed.alternate(joint,rel[joint],jtype):
                 emit("II3","misderivation",("records",index,"reference_relations",j,joint),alt)
     return variants
-
-
-def public_filter_clause(instruction, step):
-    """Recognize the same explicitly assigned predicate in public text."""
-    import re
-    field, limit = step.get("field"), step.get("value")
-    op = step.get("op")
-    if (op not in {"filter_eq", "filter_gte"} or not isinstance(field, str)
-            or type(limit) not in {str, int, float}):
-        return None
-    # Keep identifier boundaries intact. Normalizing the entire text
-    # turned another_event_year into "another event year", admitting
-    # an unrelated identifier as the requested field.
-    text = str(instruction or "").casefold()
-    name = re.escape(field.casefold()).replace("_", "[_ ]").replace(r"\ ", "[_ ]")
-    literal = re.escape(str(limit).casefold()).replace("_", "[_ ]").replace(r"\ ", "[_ ]")
-    if isinstance(limit, str):
-        literal = r'(?:"' + literal + r'"|\'' + literal + r"\'|" + literal + r")"
-    # A copula is grammatical, not a different comparison operator.
-    # Accept it only when followed by an explicit range comparator.
-    operators = (r"(?:(?:is|must be)\s+)?(?:>=|at least|greater than or equal to|no less than|not less than|minimum(?: of)?)"
-                 if op == "filter_gte" else r"(?:must be\s+)?(?:=|equals|equal to|is(?:\s+exactly)?|must be(?:\s+exactly)?)")
-    # Bind the field, comparator and value in one explicit clause.
-    pattern = r"(?<!\w)" + name + r"\s+" + operators + r"\s*" + literal + r"(?!\w|\.\d)"
-    return bool(re.search(pattern, text))
-
-
-def public_filter_evaluation(instruction, step, values):
-    """Evaluate only explicitly assigned predicates over public operands."""
-    limit, op, field = step.get("value"), step.get("op"), step.get("field")
-    if (not public_filter_clause(instruction,step) or not values
-            or any(type(v) is not type(limit) for v in values)):
-        return None
-    return {"field":field,"operator":op,"threshold":limit,"observed_values":list(values),
-            "satisfies_constraint":[v>=limit if op=="filter_gte" else v==limit for v in values]}
-
-
-def public_filter_boundary(instruction, step, values):
-    """A positive boundary witness, not merely a failed invariance proof."""
-    proof=public_filter_evaluation(instruction,step,values)
-    return proof if proof and len(values)==2 and len(set(proof["satisfies_constraint"]))==2 else None
 
 
 def contextual_filter_impact(state, task_id, finding):

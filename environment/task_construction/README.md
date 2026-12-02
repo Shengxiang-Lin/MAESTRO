@@ -156,27 +156,35 @@ browse layout. Quality reporting counts actual scalar-source access modes
 and ordered access layouts. Sampled probabilities are not guaranteed
 accepted-corpus proportions. Use fresh batch directories.
 
-## Alternative archive access
+## Alternative evidence acquisition
 
-New ungraded plans deterministically sample an equivalent keyed mirror for
-the identity crosswalk on half of eligible seeds/ordinals. The two
-endpoints have separate stored record views and the same logical schema,
-lookup key, original FactRefs and provenance. They are not independent
-publishers, and accessing both does not satisfy two evidence requirements.
-The mirror is advertised in the initial public source catalog without
-its record contents. The frozen plan includes the endpoint, and the
-existing World replay plus archive-equivalence audit reject drift.
+The producer registry matches exact typed input/output obligations and
+requires disjoint source capabilities for an independent alternative.
+For sampled ungraded, unqualified project-subject goals, the primary
+`project_ref` and `subject_registry` producers can independently establish
+the same project-to-entity mapping. The latter is a separate simulated
+source projected from the complete typed World, with distinct source ID,
+FactRefs, provenance roots and keyed access. Neither producer is allowed
+to replace an event qualification or mandatory corroboration obligation.
 
-The Trusted reference still executes the canonical primary endpoint,
-while its decision reward contract accepts either legal endpoint for
-the same acquisition goal. A missing public delivery in Untrusted
-orchestration selects the available equivalent mirror in the reference
-assignment; the recovery executor binds the actual named endpoint and
-reads that stored record view. The lookup still requires the delivered
-upstream key. This is source-access OR (primary OR mirror), not a general
-OR graph over independent multi-hop paths. No new Macro or fault family
-is introduced. Earlier frozen plans do not acquire a mirror implicitly.
-Use a fresh batch directory.
+The same route-selection, source-grant, tool-contract and action-binding
+interface handles both producer alternatives and same-origin archive
+mirrors. Mirrors remain valid access fallbacks, not independent sources.
+The alternate source is advertised without exposing its contents, and
+the actual upstream key is required at lookup time. The strict audit
+executes the whole existing Macro graph using the alternative source
+with the primary source removed, checking the answer and provenance.
+A missing public delivery may switch to the other producer; conflicting
+claims are not resolved by arbitrarily choosing a producer.
+
+The canonical reference still takes the primary route. A configured
+alternative is not an already returned independent report. This bounded
+OR acquisition does not implement general multi-Macro OR dependencies,
+or turn missing evidence into Benign without an actually received
+sufficient witness. The existing evidence-opportunity audit separately
+reports configured independent routes and canonical reference usage.
+Previously frozen archive mirrors keep their original serialization.
+Use fresh directories for new task generation.
 
 ## Compact claim projection
 
@@ -188,15 +196,19 @@ is introduced. Discovery sets and aggregate ledgers retain their existing
 set semantics. Only meaningful identity, association, eligibility,
 relationship and count/date assertions are projected.
 
-In event routes, the keyed event-reference record also records exactly
-one eligibility attribute (status OR year) drawn from the canonical
-fictional event. Both clean source records are independently modeled
-within the simulator. The new field is not a Macro output or input to
-Gold derivation: it is accessible only after the existing event handoff.
-The private audit checks cross-wave corroboration using the existing
-semantic claim comparator, never inherited provenance. This is not yet
-proof that Stage 2 publishes the claim or Stage 3 can observe a fault.
-Historical frozen Worlds keep their original replay and audit shape.
+In event routes, the ledger and the keyed event-reference record both
+carry the native status and year of the canonical fictional event.
+Both sources are actually required for their distinct event-selection and
+subject-resolution obligations. The chosen predicate alone determines
+eligibility; the other native attribute is not automatically goal-critical.
+The reference record is acquired only after the existing event handoff.
+Both attributes are checked by the same direct-origin claim comparator,
+and available in the existing typed record publication and perturbation
+mechanism. The compact eligibility assertion still projects only the
+requested predicate. This adds no Macro, tool, or second evidence store.
+Historical frozen Worlds with one attribute replay their declared schema.
+Actual received support and nonblocking intervention capacity still require
+a fresh reviewed Canonical pilot.
 
 Per-Scene audit fields remain in the frozen Scene records and strict aggregate
 quality report. The duplicate diagnostic projection is disabled by default;
@@ -211,3 +223,9 @@ current Task Plan engineering report. Generation with `--diagnostics` also write
 full report. Neither mode changes the quality gates or Scene acceptance.
 Retired generator families are not supported by the current replay engine;
 use the matching historical Git revision for their old reports.
+
+### Shared evidence-profile construction
+
+The current typed relational records are composed directly from their profile contracts, using the same source/dependency traversal as older serialized catalog records. The materializer does not generate legacy page fields and then overwrite them. Historical replay support remains a data-format branch, not a separate planner. Supplemental records remain available until native goal-conditioned evidence has been validated across all six anomaly families.
+
+For fresh year-qualified event goals, the frozen native value policy distributes eligible events across the threshold year and the following year while keeping exactly one eligible event per project. This creates both same-side and crossing source-backed alternatives without conditioning the source on an intervention label. A deterministic one-third subset of these year-goal scenes omits supplemental profiles from both event endpoints; other sources and goals retain the existing profile contract. Both cohorts use the same Macro executor and perturbation sampler. Native substitutions preserve unrelated report content; repeated structured representations use the existing shared mutation. Measure actual eligible and accepted coverage before removing the remaining supplemental profiles.

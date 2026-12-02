@@ -17,7 +17,8 @@ from environment.task_construction.execution.evidence_tools import simulate_acqu
 
 def _fact_index(world: dict) -> dict[str, dict]:
     index = {}
-    for source_id, source in world["sources"].items():
+    from environment.task_construction.execution.alternative_access import evidence_sources
+    for source_id, source in evidence_sources(world).items():
         for observation in source["observations"]:
             for fact_ref in observation["fact_refs"]:
                 if fact_ref in index:

@@ -84,7 +84,7 @@ def capture_decision_state(
     # A proven local final computation requires no delegated execution.
     # Exempt exactly that terminal, not other ready work.
     if (goal_assessment is not None
-            and goal_assessment.get("basis") == "public_terminal_nonblocking_context"
+            and goal_assessment.get("basis") in {"public_terminal_nonblocking_context", "public_terminal_goal_invariance"}
             and goal_assessment.get("completion_route") == "main_local"):
         released.add(goal_assessment["terminal_task_id"])
     privately_held_ready = sorted(

@@ -355,11 +355,12 @@ def select_single_turn_candidates(
         action = planned_actions[0] if len(planned_actions) == 1 else {}
         snapshot = snapshots[0] if len(snapshots) == 1 else {}
         goal = snapshot.get("goal_assessment") or {}
+        from ..inspection.goal_assessment import COMPLETION_BASES
         completion = (action.get("action") == "complete" and not plans
                       and snapshot.get("scorable") is True
                       and snapshot.get("can_complete") is True
                       and goal.get("completion_supported") is True
-                      and goal.get("basis") in {"public_terminal_rederivation", "public_terminal_nonblocking_context"}
+                      and goal.get("basis") in COMPLETION_BASES
                       and action.get("params") == {"answer": goal.get("derived_answer")}
                       and snapshot.get("expected_completion_answer") == goal.get("derived_answer"))
         completion = completion and action.get("result") == {}

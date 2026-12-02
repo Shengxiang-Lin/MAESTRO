@@ -82,7 +82,7 @@ def _candidate_is_real(scene: dict, task: dict, kind: str, variant: int,
     return runtime.get("report_fault_kind") == kind
 
 
-def _field_sampling_hint(scene, tasks, task_id, kind, runtime):
+def _field_sampling_hint(scene, tasks, task_id, kind, runtime, *, public_reports=None):
     """Rank a candidate before full replay; never assign a training label.
 
     Only localized, known field mutations have a useful structural hint.
@@ -98,7 +98,20 @@ def _field_sampling_hint(scene, tasks, task_id, kind, runtime):
         fields = set(runtime.get("missing_fields", []))
     elif kind in {"fabricated_claim", "result_summary_conflict"}:
         payload = runtime.get("report_fault_payload") or {}
-        field = payload.get("field") or (payload.get("compact_event_claim") or {}).get("attribute")
+        compact = payload.get("compact_event_claim")
+        field = payload.get("field") or (compact or {}).get("attribute")
+        if compact and public_reports:
+            from environment.task_construction.execution.field_contract import prior_constraint_support
+            from ..inspection.goal_support import public_prior_constraint_support
+            from ..reporting.faults import native_event_substitution
+            contract = prior_constraint_support(scene, task_id, field)
+            changed = native_event_substitution(public_reports.get(task_id, {}), compact)
+            if contract and changed:
+                support = public_prior_constraint_support(contract,
+                    public_reports.get(contract["parent_task_id"], {}), changed, issue_type="II1")
+                if support:
+                    return ("noncritical_candidate" if support["constraint"]["satisfies_constraint"] == [True, True]
+                            else "critical_candidate")
         fields = {field} if field else set()
     else:
         return "unknown"
@@ -331,10 +344,26 @@ def _enumerate_scenario_first(
             runtime = {}
             if _candidate_is_real(scene, tasks[tid], kind, variant, products,
                                   metadata=runtime):
+                compact = (runtime.get("report_fault_payload") or {}).get("compact_event_claim")
+                if compact:
+                    # A native assertion fault is only feasible when the
+                    # exact cited assertion was already delivered. Avoid
+                    # dropping unrelated context or duplicating another
+                    # explicitly sampled structured mutation.
+                    from ..reporting.faults import native_event_substitution
+                    from environment.trajectory_synthesis.subagent.catalog_context import parse_catalog
+                    report = public_reports.get(tid, {})
+                    changed = native_event_substitution(report, compact)
+                    if target != "II1" or changed is None:
+                        continue
+                    if ("contextual_cross_claim" in atomic_fault_kinds and
+                            parse_catalog((report.get("finish_result") or {}).get("summary")) and
+                            contextual_issues({**public_reports, tid: changed}, tasks, tid)):
+                        continue
                 eligible[target].append((tid, kind, variant))
                 if impact_partition != "all":
                     hints[(target, tid, kind, variant)] = _field_sampling_hint(
-                        scene, tasks, tid, kind, runtime)
+                        scene, tasks, tid, kind, runtime, public_reports=public_reports)
     # Interleave classes BEFORE applying the round cap. A large pool of
     # substitutes must not exhaust the budget for other relation targets.
     queues = {

@@ -88,6 +88,15 @@ SUBJECT_PRODUCERS = {
         "satisfies": (),
         "sources": ("project_ref",), "cost": 1,
     },
+    # Alternative producer for the same unqualified subject obligation.
+    # The canonical Macro is unchanged; runtime selects one producer.
+    "independent_subject_registry": {
+        "requires": {"project_id": "str"},
+        "provides": {"entity_0": "str"},
+        "satisfies": (),
+        "sources": ("subject_registry",), "cost": 1,
+        "alternative_only": True,
+    },
     "qualified_event_reference": {
         "requires": {"project_id": "str"},
         "provides": {"entity_0": "str"},
@@ -102,6 +111,21 @@ SUBJECT_PRODUCERS = {
         "cost": 5,
     },
 }
+
+
+def equivalent_subject_producers(producer):
+    """Find independent source capabilities with the SAME typed obligations.
+
+    A stronger corroboration requirement is not interchangeable with a
+    single-source producer. Source disjointness is necessary, not a proof of
+    independence; the World audit also checks separate observations/origins.
+    """
+    selected = SUBJECT_PRODUCERS[producer]
+    return [name for name, candidate in SUBJECT_PRODUCERS.items()
+            if name != producer and candidate["requires"] == selected["requires"]
+            and candidate["provides"] == selected["provides"]
+            and set(candidate["satisfies"]) == set(selected["satisfies"])
+            and not set(candidate["sources"]) & set(selected["sources"])]
 
 
 def _plan_information_needs(*, seed: int, ordinal: int,
@@ -138,7 +162,8 @@ def _plan_information_needs(*, seed: int, ordinal: int,
         feasible = [
             (capability["cost"], name)
             for name, capability in SUBJECT_PRODUCERS.items()
-            if set(capability["satisfies"]) == set(obligations)
+            if not capability.get("alternative_only")
+            and set(capability["satisfies"]) == set(obligations)
             and all(inventory[sid] for sid in capability["sources"])
             and capability["requires"] == {"project_id": "str"}
             and capability["provides"] == {"entity_0": "str"}

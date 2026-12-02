@@ -9,7 +9,7 @@ import copy
 import random
 
 from environment.schema import digest
-from environment.task_construction.planning.task_plan import PATTERN, VERSION, COMPACT_CLAIMS, validate_spec
+from environment.task_construction.planning.task_plan import PATTERN, VERSION, validate_spec
 from environment.task_construction.planning.evidence_plan import (
     clue_matches, BLIND_EVENTS, DIVERSE_EVENT_ELIGIBILITY, valid_event_condition,
 )
@@ -29,8 +29,12 @@ def _event(pid, which):
     return "urn:maestro:fictional:event:" + digest(pid, which)[:20]
 
 
-def _condition_rows(plan):
-    """Only the chosen status OR year differentiates eligible events."""
+def _condition_rows(plan, *, case_index=None):
+    """Vary real eligible years across projects while preserving each predicate.
+
+    Old frozen banks have no value policy and keep their original values.
+    The reference and ledger are still projections of the SAME typed World.
+    """
     condition = plan["condition"]
     if condition["field"] == "event_status":
         return (
@@ -40,8 +44,11 @@ def _condition_rows(plan):
     if not valid_event_condition(condition):
         raise ValueError("unsupported_event_condition")
     year = condition["value"]
+    from environment.task_construction.planning.task_plan import EVENT_VALUE_DIVERSITY
+    offset = (case_index % 2 if case_index is not None
+              and plan.get("event_value_policy") == EVENT_VALUE_DIVERSITY else 0)
     return (
-        {"event_status": "recorded", "event_year": year},
+        {"event_status": "recorded", "event_year": year + offset},
         {"event_status": "recorded", "event_year": year - 1},
     )
 
@@ -196,13 +203,13 @@ def generate_world(spec: dict) -> dict:
                                     ("Other project review " + case[-5:])),
                      **other_details},
                 ])
-                field = plan["condition"]["field"]
-                compact = plan.get("claim_policy") == COMPACT_CLAIMS
+                native_fields = [field for field in ("event_status", "event_year")
+                                 if field in plan["source_schemas"]["event_ref"]]
                 event_refs.extend([
                     {"event_id": good_event, "entity_0": qualified_entity,
-                     **({field: good_details[field]} if compact else {})},
+                     **{field: good_details[field] for field in native_fields}},
                     {"event_id": other_event, "entity_0": other_entity,
-                     **({field: other_details[field]} if compact else {})},
+                     **{field: other_details[field] for field in native_fields}},
                 ])
             else:
                 fork = (model["verification_facts"] if composed else
@@ -440,12 +447,14 @@ def generate_world(spec: dict) -> dict:
                 }
     from .contextual_evidence import materialize_context
     materialize_context(spec, bank)
-    from .alternative_access import materialize_mirror
-    mirrors = materialize_mirror(spec, bank)
+    from .alternative_access import (
+        materialize_alternative, descriptor, alternative_world_field,
+    )
+    alternative = materialize_alternative(spec, bank)
     return {
         "version": WORLD_VERSION, "simulated_only": True,
         "sources": bank,
-        **({"acquisition_mirrors": mirrors} if mirrors else {}),
+        **({alternative_world_field(descriptor(spec)): alternative} if alternative else {}),
         "entities": [{
             "entity_id": pid, "entity_type": "fictional_project",
             "display_name": "Project " + case.split("-")[-1].upper(),

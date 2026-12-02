@@ -7,6 +7,10 @@ answer. Unsupported relations retain the ordinary recovery policy.
 """
 from __future__ import annotations
 
+from environment.task_construction.execution.field_contract import (
+    _FIELD_SAFE_OPS, static_consumer_requirements,
+)
+
 from .joint_evidence import joint_expected, joint_result_rows, public_rows
 
 _LOCAL_RELATIONS = {
@@ -203,6 +207,83 @@ def _local_final_operands(state, tid):
     return [r["values"] for r in out.rows], operands, kind
 
 
+def terminal_claim_invariance(state, scheduling):
+    """Release only a final source-free goal whose disputed input is invariant.
+
+    Do not mark the disputed report as correct, register a synthetic task,
+    or change the execution ledger. Other required work/conflicts still block.
+    """
+    tid = state.scene["macro_graph"]["terminal_task_id"]
+    repairs = scheduling.get("repair", [])
+    if (len(repairs) != 1 or tid in state.public_reports
+            or tid in state.current or repairs[0] == tid
+            or (set(scheduling.get("ready", [])) | set(scheduling.get("blocked", []))) - {tid}
+            or tid not in (set(scheduling.get("ready", [])) | set(scheduling.get("blocked", [])))
+            or state.active_public_conflicts() or not hasattr(state, "observable_issues")):
+        return None
+    affected = repairs[0]
+    issues = state.observable_issues()
+    if (len(issues) != 1 or issues[0].get("task_id") != affected
+            or issues[0].get("kind") != "intra_report_conflict"
+            or issues[0].get("issue_type") != "I2"
+            or issues[0].get("reported_round") != max(state.public_report_rounds.values(), default=0)):
+        return None
+    for parent, task in state.tasks.items():
+        if parent == tid:
+            continue
+        if state.public_status(parent) != "done":
+            return None
+        if parent != affected and (not state.usable(parent, required=set(task["outputs"]["typed_relation"]))
+                                   or state.visible_discrepancy(parent)):
+            return None
+    from .public_goal import replay_goal_invariant_claim
+    proof = replay_goal_invariant_claim(state.scene, state.public_reports, affected)
+    if not proof or issues[0].get("changed_field") != proof["claim_invariance"]["field"]:
+        return None
+    from environment.trajectory_synthesis.main.trajectory_builder import _answer_text
+    answer = _answer_text({"gold_answer": proof["expected"]})
+    if not answer:
+        return None
+    return {"status": "satisfied", "basis": "public_terminal_goal_invariance",
+            "completion_route": "main_local", "completion_supported": True,
+            "terminal_task_id": tid, "supporting_task_ids": proof["supporting_task_ids"],
+            "public_operands": proof["public_operands"], "relation": proof["relation"],
+            "derived_answer": answer, "claim_invariance": proof["claim_invariance"],
+            "bypassed_repairs": [affected]}
+
+
+LOCAL_NONBLOCKING_BASES = frozenset({
+    "public_disjoint_catalog_context", "public_prior_constraint_support",
+    "public_complete_rows_unused_fields", "public_unused_display_claim_conflict",
+    "public_unchanged_consumer_projection",
+})
+CROSS_NONBLOCKING_BASES = frozenset({
+    "public_unused_cross_report_claim_conflict",
+    "public_prior_constraint_invariant_conflict",
+})
+
+
+def bound_nonblocking_conflict(event, proofs):
+    """Bind a nonblocking proof to the actual two endpoints and observed values.
+
+    Shared by decision partitioning and terminal admission. A local proof,
+    missing endpoint, or stale conflict value cannot release another event.
+    """
+    proof = event.get("goal_impact") or {}
+    endpoints = [e.get("task_id") for e in proof.get("endpoints", [])]
+    return bool(
+        proof in proofs and proof.get("basis") in CROSS_NONBLOCKING_BASES
+        and proof.get("decision_effect") == "invariance_allowed"
+        and proof.get("impact_level") == "none"
+        and event.get("comparison_kind", "same_claim") == "same_claim"
+        and proof.get("claim") == event.get("claim")
+        and proof.get("observed_values") == event.get("observed_values")
+        and endpoints == event.get("compared_parent_tasks")
+        and len(endpoints) == 2 and len(set(endpoints)) == 2
+        and all(endpoints)
+    )
+
+
 def terminal_nonblocking_completion(state, scheduling, *, diagnostics=None):
     """Prove sufficient goal evidence at the final feedback, not a task ID.
 
@@ -225,25 +306,53 @@ def terminal_nonblocking_completion(state, scheduling, *, diagnostics=None):
         return reject("no_public_issue_inspector")
     issues = state.observable_issues()
     proofs = [i.get("goal_impact") for i in issues]
-    # Local/field proofs must identify their actual endpoint. Cross-report
-    # completion remains conservative until its endpoint replay is supported.
-    supported = {"public_disjoint_catalog_context", "public_prior_constraint_support", "public_complete_rows_unused_fields",
-                 "public_unused_display_claim_conflict", "public_unchanged_consumer_projection"}
-    if (not proofs or any(not p or p.get("basis") not in supported
-                          or p.get("task_id") != i.get("task_id")
-                          or p.get("decision_effect") != "invariance_allowed"
-                          or p.get("impact_level") != "none" for i, p in zip(issues, proofs))):
+    # Each observable issue must bind to a replayed proof. Cross-report
+    # proofs must cover both current endpoints, not just a faulted task.
+    conflicts = getattr(state, "nonblocking_public_conflicts", lambda: [])()
+    covered = {}
+    if not proofs:
         return reject("missing_nonblocking_proof")
-    proven_tasks = {p["task_id"] for p in proofs}
+    for issue, proof in zip(issues, proofs):
+        if (not proof or proof.get("decision_effect") != "invariance_allowed"
+                or proof.get("impact_level") != "none"):
+            return reject("missing_nonblocking_proof")
+        if proof.get("basis") in LOCAL_NONBLOCKING_BASES:
+            if proof.get("task_id") != issue.get("task_id"):
+                return reject("missing_nonblocking_proof")
+            endpoints = [proof]
+        elif proof.get("basis") in CROSS_NONBLOCKING_BASES:
+            endpoints = proof.get("endpoints", [])
+            if (issue.get("issue_type") != "II1"
+                    or issue.get("task_id") not in {p.get("task_id") for p in endpoints}
+                    or not any(bound_nonblocking_conflict(event, [proof])
+                               for event in conflicts)):
+                return reject("missing_nonblocking_proof")
+        else:
+            return reject("missing_nonblocking_proof")
+        for endpoint in endpoints:
+            key = endpoint["task_id"]
+            if key not in state.tasks:
+                return reject("missing_nonblocking_proof")
+            consumers = endpoint.get("direct_consumers", [])
+            if proof.get("basis") in CROSS_NONBLOCKING_BASES and not consumers:
+                return reject("missing_nonblocking_proof")
+            covered.setdefault(key, []).append(consumers)
+    if any(not bound_nonblocking_conflict(event, proofs) for event in conflicts):
+        return reject("missing_nonblocking_proof")
+    proven_tasks = set(covered)
+    proofs = [p for i, p in enumerate(proofs) if p not in proofs[:i]]
     for parent, task in state.tasks.items():
         if local and parent == tid:
             continue
         required = set(task["outputs"]["typed_relation"])
-        for p in proofs:
-            if p["task_id"] == parent and parent != tid:
-                consumers = p.get("direct_consumers", [])
-                if consumers:
-                    required = {f for c in consumers for f in c["required_fields"]}
+        if parent != tid and parent in covered:
+            # Multiple proofs may concern one task. Retain the union of
+            # required fields; an unspecified consumer contract keeps the
+            # full handoff live rather than weakening another proof.
+            groups = covered[parent]
+            if all(groups):
+                required = {f for consumers in groups for c in consumers
+                            for f in c["required_fields"]}
         if (not required or state.public_status(parent) not in ({"done", "partial"} if parent in proven_tasks else {"done"})
                 or not state.usable(parent, required=required)
                 or (parent not in proven_tasks and state.visible_discrepancy(parent))):
@@ -279,9 +388,32 @@ def terminal_nonblocking_completion(state, scheduling, *, diagnostics=None):
             "nonblocking_proofs": proofs}
 
 
+COMPLETION_BASES = frozenset({
+    "public_terminal_rederivation", "public_terminal_nonblocking_context",
+    "public_terminal_goal_invariance",
+})
+
+
+def assess_completion(state, scheduling, *, diagnostics=None):
+    """One completion admission entrypoint shared by generation and replay."""
+    proof = terminal_derivation(state, scheduling)
+    if proof is None:
+        proof = terminal_claim_invariance(state, scheduling)
+    if proof is not None:
+        if diagnostics is not None:
+            diagnostics["nonblocking_completion"] = (
+                "public_goal_claim_invariance" if proof["basis"] == "public_terminal_goal_invariance"
+                else ("public_goal_missing_terminal_resolution" if proof.get("missing_terminal_delivery")
+                      else "public_goal_terminal_rederivation")
+                if proof.get("resolution_engine") == "public_goal_replay"
+                else "legacy_terminal_rederivation")
+        return proof
+    return terminal_nonblocking_completion(state, scheduling, diagnostics=diagnostics)
+
+
 def completion_template(assessment: dict, reports: dict) -> dict:
     """Explain the public derivation without treating the faulty result as true."""
-    if (assessment.get("basis") not in {"public_terminal_rederivation", "public_terminal_nonblocking_context"}
+    if (assessment.get("basis") not in COMPLETION_BASES
             or not assessment.get("completion_supported")):
         raise ValueError("completion_requires_public_goal_proof")
     quotes = []
@@ -292,10 +424,23 @@ def completion_template(assessment: dict, reports: dict) -> dict:
             quotes.append(quote)
     if not quotes:
         raise ValueError("completion_requires_visible_operands")
+    if assessment["basis"] == "public_terminal_goal_invariance":
+        claim = assessment["claim_invariance"]
+        values = claim["observed_values"]
+        reason = ("The returned Result and Summary disagree on "
+                  + claim["field"].replace("_", " ") + " for " + claim["subject"]
+                  + ": " + str(values[0]) + " versus " + str(values[1]) + ". "
+                  "Under either reported value, comparison against the other returned "
+                  "count yields the same requested label, " + assessment["derived_answer"]
+                  + ". The exact count remains unresolved; it is not necessary to choose "
+                  "between these values to answer the question. No further dispatch is required.")
+        return {"action": "complete", "reasoning": reason,
+                "params": {"answer": assessment["derived_answer"]}}
     if assessment["basis"] == "public_terminal_nonblocking_context":
         disputed = sorted({field for p in assessment["nonblocking_proofs"]
                            for field in ([p["contextual_issue"]["field"]] if p.get("contextual_issue")
-                                         else p.get("missing_fields") or [p.get("disputed_field") or p.get("changed_field")])
+                                         else p.get("missing_fields") or [p.get("disputed_field") or p.get("changed_field")
+                                                                          or (p.get("claim") or {}).get("attribute")])
                            if field})
         route = assessment.get("completion_route", "delivered_terminal")
         if route == "main_local":
@@ -304,11 +449,19 @@ def completion_template(assessment: dict, reports: dict) -> dict:
         else:
             fields = sorted(assessment["public_operands"][assessment["terminal_task_id"]][0])
             support = "The returned result supplies " + ", ".join(fields) + ". "
-        prior = [p for p in assessment["nonblocking_proofs"] if p.get("basis")=="public_prior_constraint_support"]
+        prior = [p for p in assessment["nonblocking_proofs"]
+                 if p.get("basis") in {"public_prior_constraint_support",
+                                       "public_prior_constraint_invariant_conflict"}]
         if prior:
             scope = ("The earlier cited event evidence supports the assigned eligibility condition. "
                      "The missing or disputed repeated assertion does not change that condition; "
                      "the exact unavailable or conflicting attribute is not treated as resolved. ")
+            for p in prior:
+                if p["basis"] == "public_prior_constraint_invariant_conflict":
+                    claim = p["claim"]
+                    scope += (f"For {claim['subject']}, the two reported {claim['attribute']} "
+                              f"values {p['observed_values'][0]} and {p['observed_values'][1]} "
+                              "both satisfy the assigned condition. ")
         else:
             scope = ("The anomaly in " + ", ".join(disputed)
                      + " is outside the required evidence and does not prevent completion. ")
@@ -326,40 +479,6 @@ def completion_template(assessment: dict, reports: dict) -> dict:
     return {"action": "complete", "reasoning": reason,
             "params": {"answer": assessment["derived_answer"]}}
 
-
-# Only operators whose field dependency analysis is conservative here.
-# Unknown operators, renamed projections, and deduplication may depend on
-# values not carried to the output; use the full input schema in those cases.
-_FIELD_SAFE_OPS = {"project", "take", "sort", "filter_eq", "filter_gte",
-                   "lookup_by_key", "join"}
-
-
-def static_consumer_requirements(tasks, task_id, required_parent_fields):
-    """Return all direct consumer field contracts, or None if unsupported.
-
-    This is a conservative structural analysis, not a public anomaly proof.
-    Use the full declared input for unsupported or renamed operations.
-    """
-    task = tasks[task_id]
-    fields = set(task["outputs"]["typed_relation"])
-    consumers = []
-    for child_id, child in tasks.items():
-        if task_id not in child["depends_on"]:
-            continue
-        idx = child["depends_on"].index(task_id)
-        schema = child.get("input_schema", {}).get("input_" + str(idx))
-        chain = child.get("operator_chain", [])
-        if not isinstance(schema, list) or not set(schema) <= fields or not chain:
-            return None
-        if all(step["op"] in _FIELD_SAFE_OPS and not step.get("rename_fields")
-               for step in chain):
-            needed = required_parent_fields(child, task_id)
-        else:
-            needed = set(schema)
-        if not needed <= fields:
-            return None
-        consumers.append({"task_id": child_id, "required_fields": sorted(needed)})
-    return consumers or None
 
 
 def field_omission_impact(state, task_id: str) -> dict | None:
@@ -489,7 +608,6 @@ def ancillary_conflict_impact(state, task_id):
     if (state._visible_done_field_gap(task_id) or state._visible_scope_issue(task_id)
             or state._visible_filter_issue(task_id) or state._visible_lookup_issue(task_id)
             or state._visible_passthrough_issue(task_id) or state._joint_witness(task_id)
-            or state._visible_arithmetic_issue(task_id)
             or visible_work_discrepancy(" ".join(str(x or "") for x in
                 (finish.get("summary"), report.get("trace_summary"))))):
         return None
@@ -546,21 +664,10 @@ def unused_display_field(state, task_id, field, values):
                      "key_field", "left_on", "right_on")})
     if any(not safe(step) for step in task.get("operator_chain", [])):
         return None
-    consumers = []
-    for child_id, child in state.tasks.items():
-        if task_id not in child["depends_on"]:
-            continue
-        idx = child["depends_on"].index(task_id)
-        schema = child.get("input_schema", {}).get("input_" + str(idx))
-        chain = child.get("operator_chain", [])
-        if not isinstance(schema, list) or not set(schema) <= fields or not chain:
-            return None
-        needed = (state.required_parent_fields(child, task_id)
-                  if all(safe(step) and step["op"] in _FIELD_SAFE_OPS for step in chain)
-                  else set(schema))
-        if field in needed or not needed <= fields:
-            return None
-        consumers.append({"task_id": child_id, "required_fields": sorted(needed)})
+    consumers = static_consumer_requirements(
+        state.tasks, task_id, state.required_parent_fields, step_guard=safe)
+    if not consumers or any(field in child["required_fields"] for child in consumers):
+        return None
     from environment.task_construction.execution.field_contract import scoped_consumer_requirements, output_role_veto
     if output_role_veto(state, task_id, {field}):
         return None
@@ -576,9 +683,11 @@ def cross_report_impact(state, task_ids, claim, values):
             or len(values) != 2 or any(type(v) not in {str, int} or v == "" for v in values)
             or type(values[0]) is not type(values[1]) or values[0] == values[1]
             or not claim.get("subject") or not claim.get("valid_scope")
-            or claim["valid_scope"].startswith("local_record:")
-            or claim["valid_scope"] == "event_eligibility"):
+            or claim["valid_scope"].startswith("local_record:")):
         return None
+    if claim["valid_scope"] == "event_eligibility":
+        from .goal_support import native_constraint_conflict_impact
+        return native_constraint_conflict_impact(state, task_ids, claim, values)
     field = claim.get("attribute")
     endpoints = []
     for tid in task_ids:
