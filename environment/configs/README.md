@@ -114,7 +114,44 @@ bash environment/run_batch.sh environment/data/pilots/phase_pilot_50_250_250 50 
 It intentionally refuses existing roots. For an interrupted batch, use the
 individual commands below with the original revision, paths and options.
 The runner never starts the full batch automatically. After the Pilot passes,
-inspect samples and capacity, then use a different root with `500 500 10000`.
+inspect samples and capacity, then use a different root with the explicit
+production budgets (e.g. `500 5000 5000` for balanced intervention targets).
+The checked-in YAML defaults are a separate recipe; CLI budgets override them.
+
+For an initial capacity pilot, use a fresh root and the same reviewed Canonical
+bank for both partitions:
+
+```bash
+ROOT=environment/data/pilots/phase_pilot_50_native
+bash environment/run_batch.sh "$ROOT" 50 250 250 --capacity-only --public-goal-resolution
+```
+
+Task and Canonical generation still require the configured real model service.
+The subsequent evidence opportunity audit and two capacity screens are
+model-free. Inspect `evidence_opportunities.json`, and `capacity.json` and
+`summary.json` under `capacity_preserving/` and `capacity_disrupting/`.
+Compare capped capacity, structural target gaps, six-family coverage, action
+transitions (including complete-to-complete), and eligible contrast pairs.
+A successful capacity-only exit means screening completed, not that targets
+or review acceptance were achieved. Eligible contrasts are not accepted pairs.
+Public goal resolution is opt-in; omit the flag to retain the default Canonical
+completion policy. Production directories remain unused. To continue with
+the exact same Canonical bank after reviewing capacity, use:
+
+```bash
+python -m environment intervene-preserving --canonical-dir "$ROOT/canonical" \
+  --target 250 --output-dir "$ROOT/goal_preserving"
+python -m environment intervene-disrupting --canonical-dir "$ROOT/canonical" \
+  --target 250 --output-dir "$ROOT/goal_disrupting" \
+  --contrast-reference "$ROOT/goal_preserving/private/contrast_catalog.json"
+python -m environment.data_export --batch-dir "$ROOT"
+python -m environment.maintenance.validate_batch --batch-dir "$ROOT" \
+  --questions 50 --target 250 --benign-target 250
+```
+
+Do not pass a capacity-only directory to Unified Export or substitute its
+eligible contrast catalog for accepted production contrast evidence. The
+fresh-batch runner intentionally does not resume an existing root.
 
 Run from the repository root with the configured local model service reachable.
 Use a fresh root for the initial pilot, and the same exact root, code revision,

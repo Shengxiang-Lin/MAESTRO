@@ -72,4 +72,4 @@ faulty decisions from the same Scene must not cross splits. Native Action
 format is unchanged; no fallback may be silently promoted to an LLM-reviewed
 positive. Use fresh output directories after code or schema changes.
 
-Canonical decisions remain in Unified as replay/reference artifacts. MAESTRO's SFT and GRPO converters consume only reviewed goal-preserving and goal-disrupting decisions. Split by Scene before training-only source-stratified random sampling; do not subsample this immutable publication itself.
+Canonical decisions remain in Unified as replay/reference artifacts and may be included in SFT with the explicit lifecycle option. GRPO independently selects reviewed goal-preserving and goal-disrupting decisions. Split by Scene before training-only sampling; do not subsample this immutable publication itself. The model-free training entrypoint `bash train_maestro/run/pipeline.sh prepare-data` exports both datasets using the same frozen Scene split, with separate training sample pools. Configure the Unified path and a fresh experiment root before running it.

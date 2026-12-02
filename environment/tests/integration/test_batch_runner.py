@@ -71,5 +71,51 @@ class BatchRunnerTests(unittest.TestCase):
             self.assertFalse((root / "invalid").exists())
 
 
+    def test_capacity_only_routes_both_partitions_without_publication(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            binary = root / "bin"
+            binary.mkdir()
+            fake = binary / "python"
+            fake.write_text(
+                f"#!{sys.executable}\n"
+                "import json, os, sys\n"
+                "with open(os.environ['TEST_LOG'], 'a') as out:\n"
+                "    out.write(json.dumps(sys.argv[1:]) + '\\n')\n",
+                encoding="utf-8",
+            )
+            fake.chmod(0o755)
+            log = root / "calls.jsonl"
+            batch = root / "capacity with spaces"
+            env = {**os.environ, "PATH": str(binary) + os.pathsep + os.environ["PATH"],
+                   "TEST_LOG": str(log)}
+            cmd = ["bash", str(RUNNER), str(batch), "50", "250", "250",
+                   "--capacity-only", "--public-goal-resolution"]
+            result = subprocess.run(cmd, env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            calls = [json.loads(line) for line in log.read_text().splitlines()]
+            self.assertEqual([call[2] for call in calls], [
+                "construct-tasks", "synthesize-trajectories", "audit-evidence-opportunities",
+                "intervene-preserving", "intervene-disrupting"])
+            self.assertIn("--public-goal-resolution", calls[1])
+            for call, name in zip(calls[3:], ("capacity_preserving", "capacity_disrupting")):
+                self.assertIn("--capacity-only", call)
+                self.assertEqual(call[call.index("--canonical-dir") + 1], str(batch / "canonical"))
+                self.assertEqual(call[call.index("--output-dir") + 1], str(batch / name))
+            self.assertEqual(calls[4][calls[4].index("--contrast-reference") + 1],
+                             str(batch / "capacity_preserving/private/contrast_catalog.json"))
+            self.assertEqual(calls[2][calls[2].index("--episodes") + 1],
+                             str(batch / "canonical/main/episodes.jsonl"))
+            self.assertFalse((batch / "acceptance.json").exists())
+            self.assertFalse((batch / "unified").exists())
+            self.assertIn("Capacity diagnostics only", result.stdout)
+            previous = log.read_text()
+            invalid = subprocess.run(["bash", str(RUNNER), str(root / "bad"), "50", "250", "250",
+                                      "--unknown"], env=env, capture_output=True, text=True)
+            self.assertEqual(invalid.returncode, 2)
+            self.assertFalse((root / "bad").exists())
+            self.assertEqual(log.read_text(), previous)
+
+
 if __name__ == "__main__":
     unittest.main()
