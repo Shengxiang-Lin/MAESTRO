@@ -371,12 +371,8 @@ def _relation_spec(task, report, *, tasks=None, reports=None):
     for step in chain:
         op = step["op"]
         if op in {"filter_eq", "filter_gte"}:
-            field = _label(step["field"])
-            value = str(step["value"]).casefold()
-            comparison = (r"(?:equal to|=)" if op == "filter_eq"
-                          else r"(?:at least|greater than or equal to|>=|no less than)")
-            if not re.search(r"\b" + re.escape(field) + r"\s+" + comparison
-                             + r"\s+\"?" + re.escape(value) + r"\"?(?!\w|\.\d)", text):
+            from .goal_support import public_filter_clause
+            if not public_filter_clause(report.get("task_instruction"), step):
                 return None
         if op == "group_count":
             if not _has_field(text, step["field"]) or not re.search(r"count.{0,70}(?:separately|each|per|by)", text):
@@ -500,8 +496,9 @@ def public_projection_expected(task, tasks, reports):
 
     This narrow multi-column path uses complete structured public rows only.
     The delivered parent row sets, not private WorkProducts, supply operands.
-    One output record, explicit retained identity, and a simple chain are
-    required; unknown transformations and ambiguous joins abstain.
+    Complete output records and a simple chain are required. Each output
+    row must be supported by every declared parent. Identity alignment of
+    the returned records is handled by the shared witness below.
     """
     tid = task["task_id"]
     parents = task.get("depends_on", [])
@@ -551,48 +548,75 @@ def public_projection_expected(task, tasks, reports):
                         or not re.search(r"\b(match|join|associate|cross-reference)\b", text)):
                     return None
             else:
-                field, value = _label(step["field"]), str(step["value"]).casefold()
-                cmp = (r"(?:equal to|=)" if op == "filter_eq"
-                       else r"(?:at least|greater than or equal to|>=|no less than)")
-                if not re.search(r"(?<!\w)" + re.escape(field) + r"\s*" + cmp
-                                 + r"\s*\"?" + re.escape(value) + r"\"?(?!\w|\.\d)", text):
+                from .goal_support import public_filter_clause
+                if not public_filter_clause(latest.get("task_instruction"), step):
                     return None
             products[step["id"]] = _apply(step, inputs)
         result = products[task["program_node_id"]]
     except (ProgramError, KeyError, TypeError, ValueError, IndexError):
         return None
-    if list(result.columns) != fields or len(result.rows) != 1:
+    if list(result.columns) != fields or not result.rows:
         return None
     returned = explicit_rows(tid)
-    if returned is None or len(returned) != 1:
+    if returned is None or len(returned) != len(result.rows):
         return None
-    expected = [result.rows[0]["values"]]
-    # Every declared parent must actually support the selected row.
-    used = {token.rsplit(":", 1)[0] for token in result.rows[0]["support"]}
-    if used != set(parents):
+    expected = [row["values"] for row in result.rows]
+    # Every declared parent must actually support EACH selected row.
+    if any({token.rsplit(":", 1)[0] for token in row["support"]} != set(parents)
+           for row in result.rows):
         return None
     return {"expected": expected, "returned": returned, "operands": operands,
             "parent_task_ids": list(parents)}
 
 
+def _projection_alignment(expected, returned):
+    """Align complete closed row sets by retained public identities.
+
+    Only one changed cell is admitted. Do not infer row correspondence
+    from array position, a changed identifier, or a duplicate key.
+    """
+    from .visible_claim_extraction import SUBJECT_FIELDS
+    if not expected or len(expected) != len(returned):
+        return None
+    fields = set(expected[0])
+    if any(set(row) != fields for row in [*expected, *returned]):
+        return None
+    candidates = []
+    for field in sorted(fields):
+        identity = [key for key in SUBJECT_FIELDS if key in fields and key != field
+                    and all(isinstance(row[key], str) and row[key]
+                            for row in [*expected, *returned])]
+        # A single explicit subject or a compound retained subject key
+        # may align rows. Never match on arbitrary values or row order.
+        if not identity:
+            continue
+        def key(row):
+            return tuple(row[k] for k in identity)
+        original = {key(row): row for row in expected}
+        observed = {key(row): row for row in returned}
+        if (len(original) != len(expected) or len(observed) != len(returned)
+                or original.keys() != observed.keys()):
+            continue
+        aligned = [observed[key(row)] for row in expected]
+        changes = [(index, name) for index, (left, right) in enumerate(zip(expected, aligned))
+                   for name in fields
+                   if (type(left[name]), left[name]) != (type(right[name]), right[name])]
+        if len(changes) == 1 and changes[0][1] == field:
+            candidates.append((aligned, field, changes[0][0], identity))
+    return candidates[0] if len(candidates) == 1 else None
+
+
 def public_projection_witness(task, tasks, reports):
-    """A single changed output attribute with the same explicit row identity."""
+    """One changed attribute in a uniquely identified complete row set."""
     proof = public_projection_expected(task, tasks, reports)
     if proof is None:
         return None
-    expected, returned = proof["expected"][0], proof["returned"][0]
-    changed = [f for f in expected if (type(expected[f]), expected[f]) !=
-               (type(returned[f]), returned[f])]
-    if len(changed) != 1:
+    alignment = _projection_alignment(proof["expected"], proof["returned"])
+    if alignment is None:
         return None
-    field = changed[0]
-    # A second independent retained identifier is mandatory. Never treat a
-    # wrong/missing entire record or an ambiguous association as irrelevant.
-    from .visible_claim_extraction import SUBJECT_FIELDS
-    identity = [f for f in SUBJECT_FIELDS if f in expected and f != field
-                and isinstance(expected[f], str) and expected[f] and expected[f] == returned[f]]
-    if not identity:
-        return None
+    aligned, field, changed_index, identity = alignment
+    proof["returned"] = aligned
+    expected, returned = proof["expected"][changed_index], aligned[changed_index]
     chain = task["operator_chain"]
     filters = [s for s in chain if s["op"] in {"filter_eq", "filter_gte"} and s["field"] == field]
     def violates(step):
@@ -612,7 +636,8 @@ def public_projection_witness(task, tasks, reports):
               + " to the delivered input records yields " + str(expected[field])
               + " for the same " + identity[0].replace("_", " ") + ".")
     return {**proof, "issue_type": scenario, "kind": kind, "relation": relation,
-            "changed_field": field, "identity_fields": identity, "evidence": reason}
+            "changed_field": field, "identity_fields": identity,
+            "changed_row_index": changed_index, "evidence": reason}
 
 
 def joint_expected(task, tasks, reports):

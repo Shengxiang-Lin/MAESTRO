@@ -263,14 +263,17 @@ def _projection(proof, scene, anchored):
     if not witness or any(witness.get(k) != proof.get(k) for k in keys):
         return None
     field = witness["changed_field"]
-    expected, returned = witness["expected"][0], witness["returned"][0]
-    retained = {f for f in returned if f != field and f in expected
-                and (type(returned[f]), returned[f]) == (type(expected[f]), expected[f])}
+    index = witness["changed_row_index"]
+    expected, returned = witness["expected"][index], witness["returned"][index]
+    retained = {f for f in returned if f != field
+                and all((type(left[f]), left[f]) == (type(right[f]), right[f])
+                        for left, right in zip(witness["expected"], witness["returned"]))}
     endpoint = _endpoint(by_task[tid], {field}, retained, proof)
     if endpoint is None:
         return None
-    return ImpactWitness(f"- {_report_name(by_task[tid])} returns {field} = {_literal(returned[field])}, "
-                         f"but the assigned {witness['relation'].replace('_', ' ')} over the received "
+    subject = ", ".join(f"{key} = {_literal(returned[key])}" for key in witness["identity_fields"])
+    return ImpactWitness(f"- {_report_name(by_task[tid])} returns {field} = {_literal(returned[field])} "
+                         f"for {subject}, but the assigned {witness['relation'].replace('_', ' ')} over the received "
                          f"input records gives {_literal(expected[field])}; the retained fields agree.",
                          (endpoint,))
 

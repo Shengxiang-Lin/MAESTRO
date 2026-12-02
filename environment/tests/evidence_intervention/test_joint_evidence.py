@@ -396,3 +396,69 @@ class PublicJointTests(unittest.TestCase):
         self.assertIsNone(public_rows(report("Some examples: Northbridge Region (319)."),fields))
         self.assertIsNone(public_rows(report("Northbridge Region (319), Northbridge Region (320)"),fields))
         self.assertIsNone(public_rows(report("Unknown Region"),["entity_final"]))
+
+
+
+class NativeRelationalProjectionTests(unittest.TestCase):
+    def test_complete_multirow_projection_uses_identity_not_order(self):
+        from environment.evidence_intervention.inspection.joint_evidence import public_projection_witness
+        from environment.evidence_intervention.reporting.surface import render_records
+        from copy import deepcopy
+        fields = ["project_id", "event_year"]
+        p = task("p", fields)
+        q = task("q", fields, ["p"], [
+            {"id": "out", "op": "project", "inputs": ["p_node"], "fields": fields}])
+        tasks = {"p": p, "q": q}
+        original = [{"project_id": "PRJ-A", "event_year": 2025},
+                    {"project_id": "PRJ-B", "event_year": 2026}]
+        altered = [dict(original[1], event_year=2024), original[0]]
+        def visible(rows, instruction=""):
+            return report(render_records([{"values": row} for row in rows]), instruction)
+        reports = {"p": visible(original), "q": visible(altered, "Return project_id and event_year.")}
+        witness = public_projection_witness(q, tasks, reports)
+        self.assertIsNotNone(witness)
+        self.assertEqual(witness["issue_type"], "II2")
+        self.assertEqual(witness["changed_row_index"], 1)
+        self.assertEqual(witness["returned"], [original[0], altered[0]])
+        for rows in (original, altered[:1], [altered[0], dict(original[0], event_year=2023)],
+                     [altered[0], dict(original[0], project_id="PRJ-B")]):
+            self.assertIsNone(public_projection_witness(q, tasks, {**reports, "q": visible(
+                rows, "Return project_id and event_year.")}))
+        duplicated = [original[0], dict(original[0], event_year=2026)]
+        self.assertIsNone(public_projection_witness(q, tasks, {
+            "p": visible(duplicated), "q": visible([duplicated[0], dict(duplicated[1], event_year=2024)],
+                                                   "Return project_id and event_year.")}))
+
+    def test_native_filter_and_join_share_row_set_witness(self):
+        from environment.evidence_intervention.inspection.joint_evidence import public_projection_witness
+        from environment.evidence_intervention.reporting.surface import render_records
+        fields = ["project_id", "event_year"]
+        p = task("p", fields)
+        chain = [{"id": "f", "op": "filter_gte", "inputs": ["p_node"], "field": "event_year", "value": 2025},
+                 {"id": "out", "op": "project", "inputs": ["f"], "fields": fields}]
+        q = task("q", fields, ["p"], chain)
+        original = [{"project_id": "PRJ-A", "event_year": 2025},
+                    {"project_id": "PRJ-B", "event_year": 2026}]
+        altered = [dict(original[0], event_year=2024), original[1]]
+        def visible(rows, instruction=""):
+            return report(render_records([{"values": row} for row in rows]), instruction)
+        reports = {"p": visible(original), "q": visible(altered, "Filter event_year is at least 2025. Return project_id and event_year.")}
+        witness = public_projection_witness(q, {"p": p, "q": q}, reports)
+        self.assertIsNotNone(witness)
+        self.assertEqual(witness["issue_type"], "I3")
+        # A similarly named field must not stand in for the assigned predicate.
+        reports["q"]["task_instruction"] = "Filter other_event_year is at least 2025. Return project_id and event_year."
+        self.assertIsNone(public_projection_witness(q, {"p": p, "q": q}, reports))
+        q = task("q", ["project_id"])
+        t = task("t", fields, ["p", "q"], [
+            {"id": "join", "op": "join", "inputs": ["p_node", "q_node"],
+             "left_on": "project_id", "right_on": "project_id"}])
+        tasks = {"p": p, "q": q, "t": t}
+        reports = {"p": visible(original), "q": visible([{"project_id": row["project_id"]} for row in original]),
+                   "t": visible(altered, "Join using project_id = project_id. Return project_id and event_year.")}
+        witness = public_projection_witness(t, tasks, reports)
+        self.assertIsNotNone(witness)
+        self.assertEqual(witness["issue_type"], "II3")
+        self.assertEqual(witness["changed_field"], "event_year")
+        reports["q"] = visible([{"project_id": "PRJ-A"}])
+        self.assertIsNone(public_projection_witness(t, tasks, reports))

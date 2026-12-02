@@ -741,7 +741,8 @@ def projection_impact(state, task_id, witness=None):
     I3, II2 and II3 share the same proof; their witness describes which
     relation failed, not which recovery policy must be used.
     """
-    from .joint_evidence import public_projection_witness
+    from .joint_evidence import public_projection_witness, _bag
+    from .contextual_issues import contextual_issues
     from ..reporting.work_evidence import visible_work_discrepancy
     task = state.tasks[task_id]
     if (task_id == state.scene["macro_graph"]["terminal_task_id"]
@@ -772,6 +773,7 @@ def projection_impact(state, task_id, witness=None):
     finish = report.get("finish_result") or {}
     if (state._visible_done_field_gap(task_id) or state._visible_report_internal_conflict(task_id)
             or state._visible_filter_issue(task_id) or state._visible_lookup_issue(task_id)
+            or contextual_issues(state.public_reports, state.tasks, task_id)
             or state._joint_witness(task_id) or visible_work_discrepancy(
                 str(finish.get("summary") or "") + " " + str(report.get("trace_summary") or ""))):
         return None
@@ -794,18 +796,20 @@ def projection_impact(state, task_id, witness=None):
     if not question or re.search(r"(?<!\w)" + re.escape(field.replace("_", " ")) + r"(?!\w)",
                                  question.replace("_", " "), re.I):
         return None
-    expected, returned = witness["expected"][0], witness["returned"][0]
+    expected, returned = witness["expected"], witness["returned"]
     # Runtime may veto an inconsistent public handoff, never supply its
-    # missing values. In particular, a fabricated report's actual
-    # communicated relation (not its clean executor product) is binding.
+    # missing values. Compare the whole delivered relation, not one row.
     communicated = state.communicated_product(task_id)
-    if communicated is None or len(communicated.rows) != 1:
+    if communicated is None or len(communicated.rows) != len(returned):
         return None
-    actual = communicated.rows[0]["values"]
-    if any(f not in actual or (type(actual[f]), actual[f]) != (type(returned[f]), returned[f])
-           for f in returned):
+    actual = [row["values"] for row in communicated.rows]
+    fields = set(returned[0])
+    if not live <= fields or any(not fields <= set(row) for row in actual):
         return None
-    if any((type(expected[f]), expected[f]) != (type(returned[f]), returned[f]) for f in live):
+    if _bag([{f: row[f] for f in fields} for row in actual]) != _bag(returned):
+        return None
+    if any((type(left[f]), left[f]) != (type(right[f]), right[f])
+           for left, right in zip(expected, returned) for f in live):
         return None
     return {"task_id": task_id, "basis": "public_unchanged_consumer_projection",
             "issue_type": witness["issue_type"], "relation": witness["relation"],
