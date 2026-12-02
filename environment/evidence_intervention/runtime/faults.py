@@ -600,14 +600,21 @@ def run_attempt(
             if len(direct) == 1:
                 obs = direct[0]
                 fields = [f for f in ("event_status", "event_year") if f in obs["values"]]
-                if len(fields) == 1:
-                    field = fields[0]
-                    alternatives = [o["values"][field] for o in observations
-                                    if o["values"].get(field) != obs["values"][field]]
-                    if alternatives:
-                        compact = {"subject": obs["values"]["event_id"],
-                                   "attribute": field, "value": alternatives[0],
-                                   "fact_refs": list(obs["fact_refs"])}
+                # A source can carry multiple native fields. The compact
+                # qualifier has a real contrasting observation; other
+                # attributes need not vary across the event candidates.
+                varying = [
+                    (field, other["values"][field])
+                    for field in fields
+                    for other in observations
+                    if field in other["values"]
+                    and other["values"][field] != obs["values"][field]
+                ]
+                if varying:
+                    field, replacement = varying[0]
+                    compact = {"subject": obs["values"]["event_id"],
+                               "attribute": field, "value": replacement,
+                               "fact_refs": list(obs["fact_refs"])}
         variant = fault.variant_index
         payload = (
             {"compact_event_claim": compact} if compact and variant == 0 else
