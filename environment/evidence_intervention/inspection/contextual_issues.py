@@ -10,6 +10,7 @@ from .goal_support import (
     _bound_event_clauses, _event_surface_values, _independent_prior,
     public_filter_clause, public_filter_evaluation, public_filter_boundary,
     public_prior_constraint_support, public_delivery_refs, received_handoff,
+    native_event_assertions,
 )
 from environment.trajectory_synthesis.subagent.catalog_context import (
     FIELDS, HEADER, parse_catalog, record_key, render_catalog,
@@ -24,7 +25,12 @@ def contextual_issues(reports, tasks, task_id):
         return []
     parsed = parse_catalog(finish.get("summary"))
     if not parsed:
-        return []
+        return [{"issue_type": "I1", "task_id": task_id,
+                 "record_key": [c["fact_refs"][0], "event_id"], "subject": c["subject"],
+                 "field": c["attribute"], "reported_value": None,
+                 "relation_implied_value": "declared evidence field",
+                 "affected_fields": [c["attribute"]], "parent_task_ids": []}
+                for c in native_event_assertions(report) if c["value"] is None]
     if all("profile" in c for c in parsed["records"]):
         return _typed_issues(reports,tasks,task_id,parsed)
     notes = {record_key(n): n for n in parsed["notes"]}
@@ -80,7 +86,14 @@ def contextual_mutations(report):
     finish = report.get("finish_result") or {}
     parsed = parse_catalog(finish.get("summary")) if finish.get("status") == "done" else None
     if not parsed:
-        return []
+        return [{"scenario": "I1", "operation": "omission", "record_index": index,
+                 "record_key": [claim["fact_refs"][0], "event_id"],
+                 "path": ["native_event_claim", index, "value"],
+                 "replacement": None}
+                for index, claim in enumerate(native_event_assertions(report))
+                if claim["source_id"] == "event_ref" and claim["value"] is not None
+                and not _bound_event_clauses(finish.get("result"),
+                                             event_claim_record(claim), claim["attribute"])]
     if all("profile" in c for c in parsed["records"]):
         return _typed_mutations(parsed)
     variants = []
@@ -110,8 +123,21 @@ def contextual_mutations(report):
     return variants
 
 
-def _rewrite_event_clauses(text, record, field, replacement):
-    """Change a repeated expression of the same fact, not a second fact."""
+def event_claim_record(claim):
+    """One record binding for compact claims and structured-record edits."""
+    field = claim["attribute"]
+    return {"subject_field": "event_id", "subject": claim["subject"],
+            "source_fact_ref": claim["fact_refs"][0],
+            "values": {field: claim["value"]}}
+
+
+def _rewrite_event_clauses(text, record, field, replacement, *, explicit_missing=False):
+    """Change a repeated expression of the same fact, not a second fact.
+
+    A standalone compact omission needs an explicit null. A structured
+    omission already declares null in its record and removes the redundant
+    compact assertion. Both operate on the same exact cited spans.
+    """
     from environment.trajectory_synthesis.subagent.visible_evidence import compact_event_clause
     if not isinstance(text,str):
         return text
@@ -121,9 +147,10 @@ def _rewrite_event_clauses(text, record, field, replacement):
             # Never erase an independent pre-existing disagreement.
             continue
         a,b=claim["grounded_span"]
-        literal="" if replacement is None else compact_event_clause({**claim,"value":replacement})
-        text=text[:a]+literal+text[b:]
-    return text.strip()
+        literal = ("" if replacement is None and not explicit_missing
+                   else compact_event_clause({**claim, "value": replacement}))
+        text = text[:a] + literal + text[b:]
+    return text if explicit_missing else text.strip()
 
 
 def apply_contextual_mutation(report, mutation):
@@ -133,6 +160,19 @@ def apply_contextual_mutation(report, mutation):
     altered = deepcopy(report)
     finish = altered["finish_result"]
     parsed = parse_catalog(finish["summary"])
+    if mutation["path"][0] == "native_event_claim":
+        claim = native_event_assertions(report)[mutation["record_index"]]
+        record, field = event_claim_record(claim), claim["attribute"]
+        # Never rewrite an executor-owned Result or omit a fact whose
+        # unchanged literal remains visible there.
+        if _bound_event_clauses(finish.get("result"), record, field):
+            raise ValueError("native_omission_would_change_result")
+        finish["summary"] = _rewrite_event_clauses(
+            finish["summary"], record, field, None, explicit_missing=True)
+        if isinstance(altered.get("trace_summary"), str):
+            altered["trace_summary"] = _rewrite_event_clauses(
+                altered["trace_summary"], record, field, None, explicit_missing=True)
+        return altered
     ptr = parsed
     for part in mutation["path"][:-1]:
         ptr = ptr[part]
@@ -179,7 +219,22 @@ def validate_context_acquisition(task, report, actual_rows, steps, sources, *, r
 def _validate_context_records(task, report, direct_refs, sources, *, require_clean):
     parsed = parse_catalog((report.get("finish_result") or {}).get("summary"))
     if not parsed:
-        return False
+        claims = native_event_assertions(report)
+        if not claims:
+            return False
+        # Private source rows are used only to reject an unbound/forged
+        # assertion. Never supply a missing value to the public proof.
+        observations = {ref: o["values"] for sid in task["source_ids"] if sid in sources
+                        for o in sources[sid]["observations"] for ref in o["fact_refs"]}
+        for claim in claims:
+            ref = claim["fact_refs"][0]
+            row = observations.get(ref)
+            field = claim["attribute"]
+            if (ref not in direct_refs or row is None or row.get("event_id") != claim["subject"]
+                    or field not in row or (require_clean and claim["value"] is None)
+                    or (claim["value"] is not None and row[field] != claim["value"])):
+                return False
+        return True
     source_context = {record_key(c): c for sid in task["source_ids"] if sid in sources
                       for o in sources[sid]["observations"] for c in o.get("contextual_records", [])}
     for record in parsed["records"]:
@@ -291,8 +346,7 @@ def contextual_report_impact(state, task_id):
     """
     from environment.trajectory_synthesis.subagent.catalog_context import FIELDS_IN_QUESTION
     scene, tasks = state.scene, state.tasks
-    if (not scene.get("problem_spec", {}).get("macro_plan", {}).get("contextual_evidence_plan")
-            or FIELDS_IN_QUESTION.search(scene.get("question", ""))
+    if (FIELDS_IN_QUESTION.search(scene.get("question", ""))
             or state.active_public_conflicts()):
         return None
     issues = contextual_issues(state.public_reports, tasks, task_id)
@@ -301,10 +355,23 @@ def contextual_report_impact(state, task_id):
     issue = issues[0]
     field = issue["field"]
     parsed = parse_catalog(state.public_reports[task_id]["finish_result"]["summary"])
-    record = next(c for c in parsed["records"] if list(record_key(c)) == issue["record_key"])
+    record = next((c for c in (parsed or {}).get("records", [])
+                   if list(record_key(c)) == issue["record_key"]), None)
+    if (record is not None
+            and not scene.get("problem_spec", {}).get("macro_plan", {}).get("contextual_evidence_plan")):
+        return None
     support = None
     support_parent = None
-    if "profile" in record:
+    if record is None:
+        # A native omission is never admitted merely because an attribute
+        # looks optional. Require an actually received independent prior
+        # source satisfying the same assigned eligibility predicate.
+        witness = _prior_constraint_witness(state, task_id, issue)
+        if issue["issue_type"] != "I1" or not witness:
+            return None
+        support_parent, support = witness
+        reserved = {field}
+    elif "profile" in record:
         from environment.task_construction.execution.field_contract import contextual_issue_role
         reserved = set(issue.get("affected_fields",[field]))
         if contextual_issue_role(scene,tasks,state.public_reports,issue)!="optional":
@@ -325,7 +392,7 @@ def contextual_report_impact(state, task_id):
     # Legacy catalog banks keep the original conservative proof. New typed
     # records use the scoped contract above; do not reintroduce a global
     # same-name field veto after the scoped analysis.
-    for task in (tasks.values() if "profile" not in record else []):
+    for task in (tasks.values() if record is not None and "profile" not in record else []):
         if reserved & set(task["outputs"]["typed_relation"]):
             return None
         for schema in task.get("input_schema", {}).values():
@@ -341,7 +408,7 @@ def contextual_report_impact(state, task_id):
         return None
     # Other cross-report contextual relations retain their original
     # distinct-origin requirement; prior support already checked its pair.
-    if issue["parent_task_ids"] and support is None:
+    if record is not None and issue["parent_task_ids"] and support is None:
         parent_id=issue["parent_task_ids"][0]
         parents=parse_catalog(state.public_reports[parent_id]["finish_result"]["summary"])["records"]
         matched=[p for p in parents if p["subject"]==record["subject"]

@@ -99,7 +99,7 @@ def visible_year_claims(report: dict, source_id: str) -> list[dict]:
 EVENT_CLAIM_SCOPE = "event_eligibility"
 _EVENT_CLAUSE = re.compile(
     r'(?<!\S)Event ("[^"\r\n]+"): (event_status|event_year) = '
-    r'("[^"\r\n]+"|-?\d+) \(source record (event_ledger|event_ref):(F\d+)\)\.'
+    r'("[^"\r\n]+"|-?\d+|null) \(source record (event_ledger|event_ref):(F\d+)\)\.'
 )
 
 
@@ -110,7 +110,7 @@ def compact_event_clause(claim: dict) -> str:
             + " (source record " + claim["fact_refs"][0] + ").")
 
 
-def visible_event_claims(summary, source_id, *, with_spans=False):
+def visible_event_claims(summary, source_id, *, with_spans=False, include_missing=False):
     """Parse literal cited event assertions; never supply missing values."""
     if source_id not in {"event_ledger", "event_ref"} or not isinstance(summary, str):
         return []
@@ -120,7 +120,8 @@ def visible_event_claims(summary, source_id, *, with_spans=False):
         if sid != source_id:
             continue
         subject, value = json.loads(subject), json.loads(literal)
-        if not subject or type(value) is not (str if field == "event_status" else int):
+        if not subject or (not (include_missing and value is None)
+                           and type(value) is not (str if field == "event_status" else int)):
             continue
         found.append({
             "subject": subject, "attribute": field, "original_field": field,

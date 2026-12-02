@@ -507,6 +507,34 @@ class NativePriorConstraintSupportTests(unittest.TestCase):
         ):
             self.assertIsNone(public_prior_constraint_support(contract, parent, bad, issue_type="II1"))
         self.assertIsNone(public_prior_constraint_support(contract, parent, child))
+        from environment.evidence_intervention.inspection.contextual_issues import (
+            contextual_issues, kernel_mutations, apply_contextual_mutation,
+        )
+        variants = kernel_mutations(child, "contextual_omission")
+        self.assertEqual(len(variants), 1)
+        missing = apply_contextual_mutation(child, variants[0])
+        # The same exact cited-span transformer serves explicit omission and
+        # substitution without modifying surrounding report content.
+        decorated = deepcopy(child)
+        decorated["finish_result"]["summary"] = "  Before. " + child["finish_result"]["summary"] + " After.  "
+        decorated["trace_summary"] = child["finish_result"]["summary"]
+        changed = apply_contextual_mutation(decorated, kernel_mutations(decorated, "contextual_omission")[0])
+        self.assertEqual(changed["finish_result"]["summary"],
+                         "  Before. " + missing["finish_result"]["summary"] + " After.  ")
+        self.assertEqual(changed["trace_summary"], missing["finish_result"]["summary"])
+        self.assertEqual(missing["finish_result"]["result"], child["finish_result"]["result"])
+        self.assertEqual(missing["finish_result"]["status"], "done")
+        issues = contextual_issues({"p": parent, "c": missing}, {"c": {"depends_on": ["p"]}}, "c")
+        self.assertEqual([i["issue_type"] for i in issues], ["I1"])
+        self.assertEqual(issues[0]["field"], "event_year")
+        support = public_prior_constraint_support(contract, parent, missing, issue_type="I1")
+        self.assertEqual(support["value"], 2025)
+        self.assertIsNone(public_prior_constraint_support(contract, {}, missing))
+        stale = dict(missing, trace_summary=child["finish_result"]["summary"])
+        self.assertIsNone(public_prior_constraint_support(contract, parent, stale))
+        silent = deepcopy(missing)
+        silent["finish_result"]["summary"] = "No assertion was made."
+        self.assertIsNone(public_prior_constraint_support(contract, parent, silent))
         self.assertIsNone(public_prior_constraint_support(contract, dict(parent, task_instruction="Find E1."),
                                                           child, issue_type="II1"))
 
@@ -581,6 +609,50 @@ class NativePriorConstraintSupportTests(unittest.TestCase):
             self.assertEqual(state.public_reports, original)
             self.assertEqual(state.current[pid].status, "done")
             self.assertEqual(state.current[tid].status, "done")
+            # The existing I1 kernel can use the same acquired prior without
+            # the second assertion. Test actual simulation and scheduling.
+            from environment.evidence_intervention.inspection.contextual_issues import (
+                contextual_report_impact, kernel_mutations, apply_contextual_mutation,
+            )
+            clean = deepcopy(original[tid])
+            clean["finish_result"]["summary"] = compact_event_clause(records[tid]["compact_event_claim"])
+            omitted = apply_contextual_mutation(clean, kernel_mutations(clean, "contextual_omission")[0])
+            # An omission after an already observed disagreement is not
+            # resolution: a previously disputed value may not be hidden.
+            unresolved = deepcopy(state)
+            unresolved.set_public_report(tid, omitted, round_number=state.public_report_rounds[tid])
+            self.assertTrue(unresolved.active_public_conflicts())
+            self.assertIsNone(contextual_report_impact(unresolved, tid))
+            self.assertTrue(unresolved.scheduling_state()["repair"])
+
+            # Branch independently from the clean prefix, with the actual
+            # shared omission kernel and its source-acquisition admission.
+            from environment.evidence_intervention.reporting.faults import render_report_fault
+            missing_state = ExecutionState(scene, {tid: clean})
+            missing_state.cross_source_checks_enabled = True
+            for wave, ids in enumerate(scene["macro_graph"]["reference_waves"], 1):
+                for key in ids:
+                    if key == tid:
+                        attempt = missing_state.register(key, fault=Fault(
+                            key, "report", atom_kind="contextual_omission", variant_index=0))
+                        delivered, _ = render_report_fault(clean, attempt)
+                        self.assertEqual(delivered, omitted)
+                    else:
+                        missing_state.register(key)
+                        delivered = deepcopy(original[key])
+                    missing_state.set_public_report(key, delivered, round_number=wave)
+                if tid in ids:
+                    break
+            self.assertFalse(missing_state.detected_conflicts)
+            schedule = missing_state.scheduling_state()
+            self.assertEqual(schedule["repair"], [])
+            self.assertTrue(schedule["ready"])
+            omitted_proof = contextual_report_impact(missing_state, tid)
+            self.assertIsNotNone(omitted_proof)
+            self.assertEqual(omitted_proof["basis"], "public_prior_constraint_support")
+            self.assertEqual(omitted_proof["contextual_issue"]["issue_type"], "I1")
+            self.assertEqual(omitted_proof["supporting_task_id"], pid)
+            self.assertEqual(missing_state.public_reports[tid], omitted)
             # Boundary crossing is never given the same nonblocking proof.
             bad = deepcopy(original[tid])
             claim = dict(records[tid]["compact_event_claim"])

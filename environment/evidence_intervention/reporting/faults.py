@@ -26,7 +26,7 @@ def native_event_substitution(base, claim):
         HEADER, PREFIX, TYPED_HEADER, TYPED_RECORD, parse_catalog,
     )
     from ..inspection.contextual_issues import (
-        _rewrite_event_clauses, kernel_mutations, apply_contextual_mutation,
+        _rewrite_event_clauses, event_claim_record, kernel_mutations, apply_contextual_mutation,
     )
     report = deepcopy(base)
     finish = report.get("finish_result") or {}
@@ -41,10 +41,14 @@ def native_event_substitution(base, claim):
                and x["fact_refs"] == [ref]]
     if len(matches) != 1 or matches[0]["value"] == claim["value"]:
         return None
-    record = {"subject_field": "event_id", "subject": claim["subject"],
-              "source_fact_ref": ref, "values": {field: matches[0]["value"]}}
+    record = event_claim_record(matches[0])
+    # A report-only substitution must not leave the original assertion
+    # visible in the immutable Result.
+    from ..inspection.goal_support import _bound_event_clauses
+    if _bound_event_clauses(finish.get("result"), record, field):
+        return None
     for text in (summary, finish.get("result"), report.get("trace_summary")):
-        if any(x["value"] != matches[0]["value"] for x in visible_event_claims(text, source)
+        if any(x["value"] != matches[0]["value"] for x in visible_event_claims(text, source, include_missing=True)
                if x["subject"] == claim["subject"] and x["attribute"] == field
                and x["fact_refs"] == [ref]):
             return None
