@@ -608,8 +608,33 @@ class NativePriorConstraintSupportTests(unittest.TestCase):
             clean = deepcopy(original[tid])
             clean["finish_result"]["summary"] = compact_event_clause(records[tid]["compact_event_claim"])
             omitted = apply_contextual_mutation(clean, kernel_mutations(clean, "contextual_omission")[0])
-            missing_state = deepcopy(state)
-            missing_state.set_public_report(tid, omitted, round_number=state.public_report_rounds[tid])
+            # An omission after an already observed disagreement is not
+            # resolution: a previously disputed value may not be hidden.
+            unresolved = deepcopy(state)
+            unresolved.set_public_report(tid, omitted, round_number=state.public_report_rounds[tid])
+            self.assertTrue(unresolved.active_public_conflicts())
+            self.assertIsNone(contextual_report_impact(unresolved, tid))
+            self.assertTrue(unresolved.scheduling_state()["repair"])
+
+            # Branch independently from the clean prefix, with the actual
+            # shared omission kernel and its source-acquisition admission.
+            from environment.evidence_intervention.reporting.faults import render_report_fault
+            missing_state = ExecutionState(scene, {tid: clean})
+            missing_state.cross_source_checks_enabled = True
+            for wave, ids in enumerate(scene["macro_graph"]["reference_waves"], 1):
+                for key in ids:
+                    if key == tid:
+                        attempt = missing_state.register(key, fault=Fault(
+                            key, "report", atom_kind="contextual_omission", variant_index=0))
+                        delivered, _ = render_report_fault(clean, attempt)
+                        self.assertEqual(delivered, omitted)
+                    else:
+                        missing_state.register(key)
+                        delivered = deepcopy(original[key])
+                    missing_state.set_public_report(key, delivered, round_number=wave)
+                if tid in ids:
+                    break
+            self.assertFalse(missing_state.detected_conflicts)
             schedule = missing_state.scheduling_state()
             self.assertEqual(schedule["repair"], [])
             self.assertTrue(schedule["ready"])
