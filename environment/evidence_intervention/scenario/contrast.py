@@ -54,6 +54,20 @@ def descriptors(issues, conflicts, realized, perturbation):
             fields.append(context.get("field"))
         else:
             fields.extend(proof.get("missing_fields", []))
+            # Parse exact public-inspector templates, not assigned targets.
+            text = issue.get("evidence") or ""
+            if issue.get("kind") == "intra_report_conflict":
+                for pattern in (
+                    r"^The returned Result and Summary explicitly disagree about ([a-z0-9 ]+) for ",
+                    r"^The returned Result contains conflicting values for ([a-z0-9 ]+) of ",
+                ):
+                    m = re.match(pattern, text)
+                    if m:
+                        fields.append(m[1].replace(" ", "_"))
+            if issue.get("kind") == "done_but_incomplete":
+                m = re.fullmatch(r"The report is marked done but the delivered result lacks usable evidence for required outputs: ([a-z0-9 ,]+)\. The unfinished extraction needs follow-up\.", text)
+                if m:
+                    fields.extend(f.strip().replace(" ", "_") for f in m[1].split(","))
             fields.extend([issue.get("changed_field"), issue.get("field"),
                            proof.get("changed_field"), proof.get("disputed_field"),
                            (proof.get("claim") or {}).get("attribute")])

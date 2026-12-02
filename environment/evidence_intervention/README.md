@@ -334,8 +334,9 @@ generation catalogs contain accepted candidates and descriptors re-extracted
 after review. Use `--contrast-reference PATH` on the opposite partition; both
 commands support it, and the batch runner uses the preserving bank as the
 reference for disrupting generation. The exact canonical input digests and
-reference catalog digest are checked; production requires an accepted
-reference. Matches require different scenes and distinct question digests.
+reference catalog digest are checked. Eligible references may guide sampling
+in either partition, but only accepted/accepted matches count toward
+accepted_pair_count. Matches require different scenes and distinct question digests.
 The selector prefers strong same-field/same-scenario/same-operation and
 same-witness-surface matches, then exact field/scenario/operation matches,
 then explicitly mapped coarse semantic families. Semantic matches do not
@@ -348,4 +349,8 @@ honestly rather than manufacturing a goal-dependent witness.
 
 For capacity probes, run the preserving probe first and supply its
 `private/contrast_catalog.json` to the disrupting probe. For production use
-the actual reviewed preserving bank, not the capacity-only catalog.
+the actual reviewed preserving bank for the final disrupting generation.
+Optionally guide preserving generation using the disrupting capacity catalog
+first, then match disrupting generation against accepted preserving cases.
+This improves two-sided coverage without treating pre-review candidates
+as accepted training examples.

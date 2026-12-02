@@ -70,10 +70,14 @@ def _catalog(proof, reports):
     report, found = witness
     fields = set(proof.get("handoff_fields", []))
     affected = set(found.get("affected_fields", [found["field"]])) | {found["field"]}
+    if not fields or not fields - affected:
+        return None
     rows = public_rows(_finish(report), sorted(fields))
     if not rows or any(set(r) != fields or any(v is None for v in r.values()) for r in rows):
         return None
-    endpoint = _endpoint(report, affected, fields, proof)
+    # A native contextual field can also appear in the handoff. Keep
+    # the disputed attribute unresolved rather than asserting it is valid.
+    endpoint = _endpoint(report, affected, fields - affected, proof)
     if endpoint is None:
         return None
     # For omission there is no implied concrete value. For a relation
@@ -225,6 +229,8 @@ def _render(witness, selected, assignments, action, public):
                              + f" from {loc}, which are available; "
                              + field + " is not needed for that dispatch. No recheck of that attribute is needed now.")
         if not bound:
+            if any(opt["task_id"] in direct for opt in selected):
+                return None
             if not assignments or any(mentions_field(a["task_instruction"] + " " + a["context"], f)
                                       for a in assignments for f in affected):
                 return None
@@ -285,7 +291,9 @@ def construct(row, label, snapshot, *, scene=None):
     if any(x is None for x in rendered):
         return {k: v for k, v in item.items() if k not in {"thinking", "diagnostics", "status"}} | {
             "status": "requires_review", "reason": "nonblocking_witness_not_publicly_bound"}
-    lines = item["thinking"].splitlines()
+    from .thinking_progress import nonblocking_omission_lines
+    previous_omission = set(nonblocking_omission_lines(state, reports, selected, assignments, public))
+    lines = [line for line in item["thinking"].splitlines() if line not in previous_omission]
     evidence, impacts, locations = [], [], set()
     for e, progress, slots in rendered:
         evidence.append(e)

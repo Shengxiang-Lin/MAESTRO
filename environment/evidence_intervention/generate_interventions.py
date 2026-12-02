@@ -405,8 +405,7 @@ def generate_interventions(
             raise ValueError("contrast_reference_inside_output")
         reference, reference_sha = load_catalog(reference_path,
             input_sha256=[_hash_file(path) for path in paths], partition=impact_partition)
-        if not capacity_only and reference["stage"] != "accepted":
-            raise ValueError("production_contrast_requires_accepted_reference")
+        # Eligible catalogs guide priority only, not accepted pair counts.
         settings["contrast_reference_sha256"] = reference_sha
     contrast_index = ContrastIndex(reference)
     signature = _signature(paths, settings)
@@ -420,7 +419,9 @@ def generate_interventions(
                                partition=impact_partition, stage=stage)
         _atomic_json(output / CATALOG, catalog)
         stats, pairs = contrast_index.pair(rows)
-        stats.update(reference_stage=reference["stage"] if reference else None,
+        stats.update(stage=stage, reference_stage=reference["stage"] if reference else None,
+                     accepted_pair_count=stats["pairs"] if stage == "accepted" and reference and
+                         reference["stage"] == "accepted" else None,
                      catalog=CATALOG, catalog_sha256=_hash_file(output / CATALOG))
         if reference is not None:
             _atomic_json(output / "private/contrast_pairs.json", {
