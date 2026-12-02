@@ -192,6 +192,18 @@ class ContextualWitnessTests(unittest.TestCase):
         from environment.evidence_intervention.inspection.contextual_issues import public_filter_boundary
         step={"op":"filter_gte","field":"event_year","value":2025}
         self.assertEqual(public_filter_boundary("Find records with event year at least 2025.",step,[2024,2025])["satisfies_constraint"],[False,True])
+        from environment.evidence_intervention.inspection.contextual_issues import public_filter_evaluation
+        for wording in ("event_year is at least 2025", "event_year must be at least 2025",
+                        "event_year is greater than or equal to 2025"):
+            instruction = f"Filter the retrieved records to keep only those where {wording}."
+            for values, outcomes in (([2025,2026],[True,True]),([2025,2024],[True,False])):
+                self.assertEqual(public_filter_evaluation(instruction,step,values)["satisfies_constraint"],outcomes)
+        for wording in ("event_year is not at least 2025","event_year is exactly 2025",
+                        "event_year is at least 2024","event_year is at least 2025.5",
+                        "event_year is at least 20250","another_event_year is at least 2025",
+                        "other_event year is at least 2025","event_year_actual is at least 2025"):
+            with self.subTest(wording=wording):
+                self.assertIsNone(public_filter_evaluation(wording,step,[2025,2026]))
         for text, values in [("Find records with event year at least 2025.",[2025,2026]),
                              ("Find records with event year at least 2025.",[2023,2024]),
                              ("Find event year. Another attribute must be at least 2025.",[2024,2025]),
@@ -201,6 +213,10 @@ class ContextualWitnessTests(unittest.TestCase):
         step={"op":"filter_eq","field":"event_status","value":"completed"}
         self.assertIsNotNone(public_filter_boundary("event status equals completed",step,["scheduled","completed"]))
         self.assertIsNotNone(public_filter_boundary('Keep only records with event_status equal to "completed".',step,["scheduled","completed"]))
+        instruction = "Filter the results to keep only records where event_status is exactly 'completed'."
+        self.assertEqual(public_filter_evaluation(instruction,step,["completed","scheduled"])["satisfies_constraint"],[True,False])
+        self.assertIsNone(public_filter_evaluation("event_status is not exactly 'completed'",step,["completed","scheduled"]))
+        self.assertIsNone(public_filter_evaluation("another_event_status is exactly 'completed'",step,["completed","scheduled"]))
         self.assertIsNone(public_filter_boundary("event status equals completed",step,["scheduled","recorded"]))
         from environment.typed_evidence import alternate
         self.assertIn(2024,alternate("event_year",2025,"int"))
