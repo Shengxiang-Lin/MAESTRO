@@ -592,3 +592,33 @@ class NativePriorConstraintSupportTests(unittest.TestCase):
             self.assertTrue(state.active_public_conflicts())
             return
         self.fail("No native event fixture for the independent predicate support path")
+
+
+class AcquiredHandoffContractTests(unittest.TestCase):
+    def test_direct_roots_require_selected_source_and_delivered_record(self):
+        from environment.evidence_intervention.inspection.goal_support import public_delivery_refs
+        from environment.evidence_intervention.reporting.surface import render_records
+        task = {"source_ids": ["event_ref"],
+                "operator_chain": [
+                    {"id": "read", "op": "lookup_by_key", "source_id": "event_ref"},
+                    {"id": "project", "op": "project"}]}
+        rows = [{"values": {"entity_0": "ENT-1"},
+                 "source_fact_refs": ["event_ledger:F1", "event_ref:F1"]}]
+        report = {"finish_result": {"status": "done", "result": render_records(rows)}}
+        steps = [{"node_id": "read", "supporting_fact_refs":
+                  ["event_ledger:F1", "event_ref:F1", "event_ref:F2"]},
+                 {"node_id": "project", "supporting_fact_refs": ["event_ref:F2"]}]
+        self.assertEqual(public_delivery_refs(task, report, rows, steps), {"event_ref:F1"})
+        self.assertEqual(public_delivery_refs(task, report, rows, steps[1:]), set())
+        self.assertEqual(public_delivery_refs({**task, "source_ids": ["other"]},
+                                             report, rows, steps), set())
+        self.assertIsNone(public_delivery_refs(task, {}, rows, steps))
+        self.assertIsNone(public_delivery_refs(task, report, [], steps))
+        changed = deepcopy(report)
+        changed["finish_result"]["status"] = "partial"
+        self.assertIsNone(public_delivery_refs(task, changed, rows, steps))
+        changed = deepcopy(report)
+        wrong = deepcopy(rows)
+        wrong[0]["source_fact_refs"] = ["event_ledger:F1", "event_ref:F2"]
+        changed["finish_result"]["result"] = render_records(wrong)
+        self.assertIsNone(public_delivery_refs(task, changed, rows, steps))
