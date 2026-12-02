@@ -140,41 +140,61 @@ def _independent_prior(state, parent_id, child_id, parent_ref, child_ref):
                 and 0<state.public_report_rounds.get(parent_id,0)<state.public_report_rounds.get(child_id,0))
 
 
+def native_event_assertions(report):
+    """Explicit, cited native assertions on a cleanly bound compact surface.
+
+    A null literal denotes explicitly unavailable evidence, not a factual
+    value. Silence, inconsistent duplicate assertions, mixed Catalog text,
+    and uncited prose are not admitted as an omission witness.
+    """
+    from environment.trajectory_synthesis.subagent.visible_evidence import visible_event_claims
+    finish = (report or {}).get("finish_result") or {}
+    if finish.get("status") != "done":
+        return []
+    texts = (finish.get("summary"), finish.get("result"), report.get("trace_summary"))
+    if any(marker in str(text or "") for text in texts
+           for marker in (HEADER, PREFIX, TYPED_HEADER, TYPED_RECORD)):
+        return []
+    from ..reporting.surface import delivered_records
+    rows = delivered_records(finish.get("result"))
+    if not rows or len(rows) != 1:
+        return []
+    refs = set(rows[0]["source_fact_refs"])
+    def claims(text):
+        return [c for sid in ("event_ledger", "event_ref")
+                for c in visible_event_claims(text, sid, include_missing=True)]
+    primary = claims(texts[0])
+    keys = [(c["subject"], c["attribute"], tuple(c["fact_refs"])) for c in primary]
+    if not primary or len(keys) != len(set(keys)):
+        return []
+    if any(not set(c["fact_refs"]) <= refs for c in primary):
+        return []
+    for text in texts[1:]:
+        if any(c not in primary for c in claims(text)):
+            return []
+    return primary
+
+
 def _compact_prior_claims(contract, parent, child, rows, subject):
     """Bind native claim literals to their own delivered source references.
 
-    A missing assertion is not proof of omission. This representation
-    supports explicit two-report disagreements only. Mixed, malformed or
-    repeated structured context must use its own consistency checks.
+    An explicit cited null is an omission; an absent assertion is not.
+    Mixed or ambiguous structured context must use its consistency checks.
     """
-    from environment.trajectory_synthesis.subagent.visible_evidence import visible_event_claims
     matched = []
     field = contract["condition"]["field"]
     for report, row, source in zip(
             (parent, child), rows, (contract["parent_source"], contract["source"])):
-        finish = report["finish_result"]
-        summary = finish.get("summary")
-        if not isinstance(summary, str):
-            return None
-        texts = (summary, finish.get("result"), report.get("trace_summary"))
-        if any(marker in str(text or "") for text in texts
-               for marker in (HEADER, PREFIX, TYPED_HEADER, TYPED_RECORD)):
-            return None
-        claims = [c for c in visible_event_claims(summary, source)
-                  if c["attribute"] == field]
+        claims = [c for c in native_event_assertions(report)
+                  if c["attribute"] == field and c["source_id"] == source]
         if len(claims) != 1:
             return None
         claim = claims[0]
-        if (claim["subject"] != subject or len(claim["fact_refs"]) != 1
-                or claim["fact_refs"][0] not in row.get("source_fact_refs", [])):
+        if claim["subject"] != subject or claim["fact_refs"][0] not in row["source_fact_refs"]:
             return None
-        for text in texts[1:]:
-            other = [c for c in visible_event_claims(text, source)
-                     if c["attribute"] == field]
-            if any((c["subject"], c["value"], c["fact_refs"]) !=
-                   (claim["subject"], claim["value"], claim["fact_refs"]) for c in other):
-                return None
         matched.append(claim)
+    if matched[0]["value"] is None:
+        return None
     if matched[0]["fact_refs"][0] not in rows[1].get("source_fact_refs", []):
         return None
     return matched
@@ -224,7 +244,7 @@ def public_prior_constraint_support(contract, parent, child, *, issue_type="I1")
                    for r in c["reference_relations"]):
             return None
         parent_ref, child_key = p["source_fact_ref"], list(record_key(c))
-    elif not old_catalog and not new_catalog and issue_type == "II1":
+    elif not old_catalog and not new_catalog:
         matched = _compact_prior_claims(contract, parent, child, (a[0], b[0]), subject)
         if not matched:
             return None
