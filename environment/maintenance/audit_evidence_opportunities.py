@@ -11,7 +11,7 @@ from environment.evidence_intervention.inspection.goal_assessment import static_
 from environment.evidence_intervention.state_machine import ExecutionState
 
 
-def audit_opportunities(scenes_path, reports_path=None):
+def audit_opportunities(scenes_path, reports_path=None, episodes_path=None):
     scenes = read_jsonl(Path(scenes_path))
     if not scenes or len({s["task_id"] for s in scenes}) != len(scenes):
         raise ValueError("opportunity_requires_unique_scenes")
@@ -109,10 +109,16 @@ def audit_opportunities(scenes_path, reports_path=None):
         counts.update(current)
     pairs = [items for items in comparable.values()
              if len({item[1] for item in items}) > 1 and len({item[0] for item in items}) > 1]
+    public_goal = None
+    if episodes_path is not None:
+        from environment.evidence_intervention.inspection.public_goal import audit_public_goals
+        public_goal = audit_public_goals(scenes, read_jsonl(Path(episodes_path)))
     return {"status": "done", "schema": "maestro.evidence_opportunity_audit",
+            **({"public_goal_replay": public_goal} if public_goal is not None else {}),
             "private_only": True, "scenes": len(scenes),
             "input_sha256": {"scenes": file_digest(scenes_path),
-                             **({"reports": file_digest(reports_path)} if reports_path is not None else {})},
+                             **({"reports": file_digest(reports_path)} if reports_path is not None else {}),
+                             **({"episodes": file_digest(episodes_path)} if episodes_path is not None else {})},
             "projected_field_macro_counts": dict(projected_fields),
             "unused_handoff_field_macro_counts": dict(unused_fields),
             "counts": dict(counts), "field_contract_counts": dict(contract_counts),

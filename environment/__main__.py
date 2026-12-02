@@ -27,6 +27,8 @@ def parser() -> argparse.ArgumentParser:
                                  help="Read-only acquisition and contextual evidence opportunity audit")
     opportunity.add_argument("--scenes", type=Path, required=True)
     opportunity.add_argument("--reports", type=Path)
+    opportunity.add_argument("--episodes", type=Path,
+                             help="Also audit source-free goal replay from delivered Canonical Results")
     opportunity.add_argument("--output", type=Path, required=True)
     generate = sub.add_parser("construct-tasks",
                               help="Run the complete config-driven generation pipeline")
@@ -56,6 +58,8 @@ def parser() -> argparse.ArgumentParser:
     trusted.add_argument("--scenes", type=Path)
     trusted.add_argument("--output-dir", type=Path)
     trusted.add_argument("--max-scenes", type=int)
+    trusted.add_argument("--public-goal-resolution", action=argparse.BooleanOptionalAction, default=None,
+                         help="Enable bounded Main-local resolution from verified public operands")
     trusted.add_argument("--diagnostics", action=argparse.BooleanOptionalAction, default=None,
                          help="Publish optional detailed review projections")
     for command, config, partition in (
@@ -98,18 +102,21 @@ def main(argv: list[str] | None = None) -> int:
         from .maintenance.audit_evidence_opportunities import audit_opportunities
         from .persistence import write_json_atomic
         if cli.output.exists() or cli.output.resolve() in {
-                p.resolve() for p in (cli.scenes, cli.reports) if p is not None}:
+                p.resolve() for p in (cli.scenes, cli.reports, cli.episodes) if p is not None}:
             raise ValueError("opportunity_audit_requires_fresh_output")
-        result = audit_opportunities(cli.scenes, cli.reports)
+        result = audit_opportunities(cli.scenes, cli.reports, cli.episodes)
         cli.output.parent.mkdir(parents=True, exist_ok=True)
         write_json_atomic(cli.output, result)
-        print(json.dumps({k: v for k, v in result.items() if k not in {"by_scene", "macros"}},
-                         ensure_ascii=False, indent=2))
+        summary = {k: v for k, v in result.items() if k not in {"by_scene", "macros"}}
+        if "public_goal_replay" in summary:
+            summary["public_goal_replay"] = {k:v for k,v in summary["public_goal_replay"].items() if k!="by_scene"}
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
         return 0
     if cli.command == "synthesize-trajectories":
         overrides = _cli_overrides(cli, (
             ("scenes", "scenes_path"), ("output_dir", "output_dir"),
             ("max_scenes", "max_scenes"), ("diagnostics", "diagnostics"),
+            ("public_goal_resolution", "public_goal_resolution"),
         ))
         out = overrides.get("output_dir") or load_trusted_config(
             cli.config

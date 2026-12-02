@@ -25,7 +25,7 @@ from .trajectory_builder import build_episode
 
 def _signature(scenes: Path, reports: Path, *, max_scenes, sub_model,
                model_alias, max_attempts, max_revisions, mode,
-               author_model, critic_model, freeze_dispatch) -> dict:
+               author_model, critic_model, freeze_dispatch, public_goal_resolution=False) -> dict:
     root = Path(__file__).parent
     tracked = (
         "trajectory_builder.py", "action_author.py", "task_contract.py",
@@ -33,6 +33,9 @@ def _signature(scenes: Path, reports: Path, *, max_scenes, sub_model,
         "reasoning_fidelity.py", "prompt_renderer.py", "generate_turns.py",
         "../../decision_supervision.py", "../../persistence.py",
         "../../evidence_intervention/inspection/visible_claim_extraction.py",
+        "../../evidence_intervention/inspection/public_goal.py",
+        "../../evidence_intervention/inspection/joint_evidence.py",
+        "../../task_construction/execution/program_ir.py",
         "../subagent/public_surface.py",
         "../../task_construction/execution/evidence_tools.py",
         "../../../orchestra/base_main_agent.py",
@@ -54,6 +57,7 @@ def _signature(scenes: Path, reports: Path, *, max_scenes, sub_model,
         "max_attempts": max_attempts,
         "max_revisions": max_revisions,
         "freeze_dispatch": freeze_dispatch,
+        "public_goal_resolution": public_goal_resolution,
         "mode": mode,
         "author_model": author_model,
         "critic_model": critic_model,
@@ -200,6 +204,7 @@ def generate_turns(
     overwrite: bool = False, no_progress: bool = False,
     verbose_progress: bool = False, workers: int = 16,
     freeze_dispatch: bool = False,
+    public_goal_resolution: bool = False,
 ) -> dict:
     scenes_path, reports_path = Path(scenes_path), Path(reports_path)
     output_dir = Path(output_dir)
@@ -238,7 +243,7 @@ def generate_turns(
         sub_model=sub_model, model_alias=model_alias,
         max_attempts=max_attempts, max_revisions=max_revisions, mode=mode,
         author_model=author_model, critic_model=critic_model,
-        freeze_dispatch=freeze_dispatch,
+        freeze_dispatch=freeze_dispatch, public_goal_resolution=public_goal_resolution,
     )
     if output_dir.exists() and overwrite:
         if output_dir.resolve() in {
@@ -309,7 +314,7 @@ def generate_turns(
                     sub_model=sub_model, model_alias=model_alias,
                     resume_rounds=saved_rounds, on_round=on_round,
                     on_episode_start=on_episode_start,
-                    freeze_dispatch=freeze_dispatch,
+                    freeze_dispatch=freeze_dispatch, public_goal_resolution=public_goal_resolution,
                 )
             except (ValueError, KeyError, TypeError) as exc:
                 episode, turns, alignments = None, [], []

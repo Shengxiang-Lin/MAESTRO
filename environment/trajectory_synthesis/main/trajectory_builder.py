@@ -333,6 +333,7 @@ def build_episode(
     resume_rounds: list[dict] | None = None,
     on_round=None, on_episode_start=None,
     freeze_dispatch: bool = False,
+    public_goal_resolution: bool = False,
 ) -> tuple[dict | None, list[dict], list[dict], dict]:
     """Return (public Episode, reviewed-turn turns, PRIVATE alignments, status)."""
     if max_attempts < 2:
@@ -371,6 +372,13 @@ def build_episode(
     preview_prior = {
         tid: reports[tid] for wave in waves[:-1] for tid in wave
     }
+    public_goal_proof = None
+    if public_goal_resolution and not main_compute and waves[-1] == [graph["terminal_task_id"]]:
+        from environment.evidence_intervention.inspection.public_goal import replay_public_goal
+        candidate = replay_public_goal(scene, preview_prior)
+        if candidate.get("completion_supported") and candidate.get("main_local_recommended"):
+            public_goal_proof = candidate
+            main_compute = True
     visible_answer_shortcut = (
         waves[-1] == [graph["terminal_task_id"]]
         and _visible_terminal_answer(scene, preview_prior, tasks)
@@ -588,7 +596,11 @@ def build_episode(
                 if shortened else set(tasks))
     if set(delivered) != required:
         raise ValueError("trusted_main_incomplete_macro_schedule")
-    if main_compute and not _can_derive_local_answer(scene, delivered, tasks):
+    if public_goal_proof is not None:
+        verified = replay_public_goal(scene, delivered)
+        if verified != public_goal_proof:
+            raise ValueError("trusted_main_public_goal_replay_drift")
+    elif main_compute and not _can_derive_local_answer(scene, delivered, tasks):
         raise ValueError("trusted_main_local_resolution_not_derived_from_reports")
     if visible_answer_shortcut and not _visible_terminal_answer(
             scene, delivered, tasks):
@@ -617,8 +629,21 @@ def build_episode(
             delivered, shortcut=visible_answer_shortcut,
             main_compute=main_compute,
         ),
-        "params": {"answer": _answer_text(scene)},
+        "params": {"answer": (_answer_text({"gold_answer": public_goal_proof["expected"]})
+                              if public_goal_proof is not None else _answer_text(scene))},
     }
+    if public_goal_proof is not None:
+        # Use the actually returned supporting reports, including earlier
+        # operands not in the final wave. The proof is private; no schema
+        # metadata or future report is exposed to the model.
+        excerpts = [delivered[tid]["finish_result"]["result"].strip()
+                    for tid in public_goal_proof["supporting_task_ids"]]
+        completion_template["reasoning"] = (
+            "The received findings establish the requested operands: "
+            + "; ".join(excerpts)
+            + ". The requested comparison or arithmetic can be completed "
+              "using these findings without another retrieval."
+        )
     prior_final = (saved_rounds[completion_round - 1]
                    if completion_round <= len(saved_rounds) else None)
     if prior_final is not None:
@@ -716,6 +741,7 @@ def build_episode(
         "trajectory": trajectory,
         "main_decision_rounds": len(trajectory),
         "trusted_subagent_feedback": True,
+        **({"public_goal_resolution": True} if public_goal_resolution else {}),
     }, examples, audit, {
         "status": "accepted", "main_decision_rounds": len(trajectory),
         "parallel_delegation_rounds": len(scheduled),

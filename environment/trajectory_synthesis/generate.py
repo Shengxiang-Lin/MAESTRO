@@ -41,7 +41,7 @@ def synthesize_trajectories(*, scenes_path: Path, output_dir: Path,
                      main_critic_max_tokens: int,
                      subagent_clients: tuple | None = None,
                      main_clients: tuple | None = None,
-                     diagnostics: bool = False) -> dict:
+                     diagnostics: bool = False, public_goal_resolution: bool = False) -> dict:
     """Execute the canonical trajectory workflow: evidence -> reports -> Main.
 
     Rejects missing/incomplete teacher reports from the Main reference. All
@@ -120,6 +120,7 @@ def synthesize_trajectories(*, scenes_path: Path, output_dir: Path,
         sub_model=sub_model, model_alias=model_alias,
         author_model=author_model, critic_model=critic_model,
         workers=main_workers, freeze_dispatch=True,
+        public_goal_resolution=public_goal_resolution,
         overwrite=False, no_progress=False, verbose_progress=False,
     )
     status = (
