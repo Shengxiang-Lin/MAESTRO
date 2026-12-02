@@ -1,17 +1,16 @@
-"""Intervention-only goal impact projection, grounded again in the visible prompt."""
+"""Shared goal-impact witness rendering, independently grounded in the visible prompt."""
 from __future__ import annotations
 
-from .thinking import construct as base_construct
 from dataclasses import dataclass
-from .thinking_context import (public_sections, public_reports, _report_name, _safe,
-                               _literal, anchor_claims, _by_task, REPAIR)
+from .thinking_context import (_report_name, _safe,
+                               _literal, _by_task, REPAIR)
 from environment.evidence_intervention.reporting.surface import delivered_records, COMPLETE_ROW_PARTIAL_FIELDS
 from environment.evidence_intervention.inspection.claim_comparison import public_report_conflicts
 from environment.evidence_intervention.inspection.joint_evidence import public_projection_witness
 from environment.evidence_intervention.runtime.evidence_operators import align_claims
 from environment.evidence_intervention.inspection.contextual_issues import contextual_issues
 from environment.evidence_intervention.inspection.joint_evidence import public_rows
-from environment.evidence_intervention.orchestration.action_binding import bind_tasks, mentions_field
+from environment.evidence_intervention.orchestration.action_binding import mentions_field
 
 
 def _visible_catalog_witness(reports, issue):
@@ -349,63 +348,11 @@ def render_impact(proof, reports, selected, assignments, action, public, *, scen
         witness = _projection(proof, scene, anchored or {})
     else:
         return None
-    if action["action"] == "complete" and completion_proof is not None:
-        if (proof not in completion_proof.get("nonblocking_proofs", [])
+    if action["action"] == "complete":
+        if (not completion_proof or not completion_proof.get("completion_supported")
+                or proof not in completion_proof.get("nonblocking_proofs", [])
                 or completion_proof.get("derived_answer") != action.get("params", {}).get("answer")):
             return None
     return _render(witness, selected, assignments, action, public, completion_proof=completion_proof)
 
 
-def catalog_impact_lines(proof, reports, selected, assignments, action, public):
-    """The single-catalog witness regression interface."""
-    result = render_impact(proof, reports, selected, assignments, action, public)
-    if result:
-        evidence, lines, locations = result
-        return evidence, lines, next(iter(locations))
-    return None
-
-
-def construct(row, label, snapshot, *, scene=None):
-    item = base_construct(row, label, snapshot, scene=scene)
-    if item["status"] != "constructed" or row["source"] != "benign":
-        return item
-    state = label["reward_state"]
-    proofs = state.get("goal_impact") or []
-    if not proofs:
-        return item
-    question, history = public_sections(row["prompt"])
-    public = question + "\n" + history
-    reports = public_reports(history)
-    action = row["reference_action"]
-    assignments = action["params"].get("tasks", [])
-    selected = bind_tasks(assignments, state)["selected"] if assignments else []
-    anchored = anchor_claims(snapshot, reports, row["decision_round"])
-    rendered = [render_impact(p, reports, selected, assignments, action, public,
-                              scene=scene, anchored=anchored,
-                              completion_proof=state.get("goal_assessment")) for p in proofs]
-    if any(x is None for x in rendered):
-        return {k: v for k, v in item.items() if k not in {"thinking", "diagnostics", "status"}} | {
-            "status": "requires_review", "reason": "nonblocking_witness_not_publicly_bound"}
-    from .thinking_progress import nonblocking_omission_lines
-    previous_omission = set(nonblocking_omission_lines(state, reports, selected, assignments, public))
-    lines = [line for line in item["thinking"].splitlines() if line not in previous_omission]
-    evidence, impacts, locations = [], [], set()
-    for e, progress, slots in rendered:
-        evidence.append(e)
-        impacts.extend(progress)
-        locations.update(slots)
-    # Remove only the generic report-level conflict instruction for the
-    # precisely localized optional anomaly; preserve all other evidence.
-    lines = [line for line in lines if not any(
-        line == f"- {loc}: conflicting reported values; reconcile before relying on them."
-        for loc in locations)]
-    at = lines.index("Task progress:")
-    lines[at:at] = list(dict.fromkeys(evidence))
-    at = lines.index("Orchestration plan:")
-    lines[at:at] = list(dict.fromkeys(impacts))
-    item["thinking"] = "\n".join(dict.fromkeys(lines))
-    item["diagnostics"]["nonblocking_impact_statements"] = len(impacts)
-    for proof in proofs:
-        key = "impact_proof_" + proof["basis"]
-        item["diagnostics"][key] = item["diagnostics"].get(key, 0) + 1
-    return item

@@ -754,3 +754,27 @@ class AcquiredHandoffContractTests(unittest.TestCase):
         wrong[0]["source_fact_refs"] = ["event_ledger:F1", "event_ref:F2"]
         changed["finish_result"]["result"] = render_records(wrong)
         self.assertIsNone(public_delivery_refs(task, changed, rows, steps))
+
+
+class PublicContextLifecycleTests(unittest.TestCase):
+    def test_same_acquisition_contract_at_every_feedback_round(self):
+        from unittest.mock import patch
+        from environment.trajectory_synthesis.subagent.catalog_context import selected_public_context
+        record = {"source_fact_ref": "event_ref:F1", "subject_field": "event_id",
+                  "subject": "E1", "profile": "attendance",
+                  "values": {"registered_count": 100, "attendance_count": 80},
+                  "reference_relations": [], "observation_origin_id": "origin1"}
+        scene = {"question": "Find the requested entity.",
+                 "problem_spec": {"macro_plan": {"contextual_evidence_plan": {"policy": "typed_relational_context"}}},
+                 "macro_graph": {"terminal_task_id": "b", "reference_waves": [["a"], ["b"]],
+                                 "tasks": [{"task_id": "a", "depends_on": []},
+                                           {"task_id": "b", "depends_on": ["a"]}]}}
+        acquisition = {"a": {"selected": [record]}, "b": {"selected": [record]}}
+        path = "environment.task_construction.execution.contextual_evidence.acquired_context"
+        with patch(path, return_value=acquisition):
+            chosen = selected_public_context(scene, {})
+        self.assertEqual(chosen["a"], chosen["b"])
+        self.assertNotIn("observation_origin_id", chosen["b"][0])
+        # A source-free final computation must not manufacture direct evidence.
+        with patch(path, return_value={"a": {"selected": [record]}, "b": {"selected": []}}):
+            self.assertNotIn("b", selected_public_context(scene, {}))

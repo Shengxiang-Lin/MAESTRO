@@ -50,10 +50,12 @@ def selected_public_context(scene, execution):
     records = acquired_context(scene, execution)
     tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
     order = [tid for wave in scene["macro_graph"]["reference_waves"] for tid in wave]
-    terminal = scene["macro_graph"]["terminal_task_id"]
     chosen = defaultdict(dict)
+    # The evidence acquisition contract, not the position in the lifecycle,
+    # determines reportable context. A source-free task has no new direct
+    # acquisition and cannot acquire extra facts merely by being terminal.
     by_task = {tid: {record_key(c): c for c in info["selected"]}
-               for tid, info in records.items() if tid != terminal}
+               for tid, info in records.items()}
     def room(tid, key):
         return key in chosen[tid] or len(chosen[tid]) < MAX_RECORDS_PER_MACRO
     for tid in order:
