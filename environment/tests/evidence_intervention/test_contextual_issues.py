@@ -305,15 +305,25 @@ class ContextualWitnessTests(unittest.TestCase):
             contract=prior_constraint_support(scene,tid,field)
             if not contract:
                 continue
+            from environment.trajectory_synthesis.subagent.visible_evidence import compact_event_clause, visible_event_claims
             reports=[]
             for row in realize_scene(scene)["macro_tasks"]:
                 records=row.get("catalog_records",[])
                 finish={"status":"done","result":code_owned_result(row),"summary":"Returned the requested source records."}
                 if records:
+                    for record in records:
+                        ref=record["source_fact_ref"]
+                        if (record["subject_field"]=="event_id" and field in record["values"]
+                                and ref.split(":")[0] in {"event_ledger","event_ref"}):
+                            finish["summary"]+="\n"+compact_event_clause({"subject":record["subject"],
+                                "attribute":field,"value":record["values"][field],"fact_refs":[ref]})
                     finish["summary"]+="\n"+render_catalog(records)
                 reports.append({**row,"finish_result":finish,"report_authoring":{
                     "status":"accepted",**({"catalog_records_published":len(records)} if records else {})}})
             report=next(r for r in reports if r["macro_task_id"]==tid)
+            # Ensure this integration fixture really exercises both public representations.
+            claims=visible_event_claims(report["finish_result"]["summary"],"event_ref")
+            self.assertTrue(any(c["attribute"]==field for c in claims))
             variants=kernel_mutations(report,"contextual_omission")
             indices=[i for i,m in enumerate(variants) if m["path"][-1]==field
                      and report["catalog_records"][m["record_index"]]["subject_field"]=="event_id"]
@@ -331,6 +341,7 @@ class ContextualWitnessTests(unittest.TestCase):
             self.assertEqual(replay_reward_states(scene,episode,audit),audit["decision_reward_states"])
             # No public parent = no redundant-support proof.
             altered=apply_contextual_mutation(report,variants[indices[0]])
+            self.assertEqual(visible_event_claims(altered["finish_result"]["summary"],"event_ref"),[])
             self.assertIsNone(public_prior_constraint_support(contract,{},altered))
             changed=deepcopy(scene)
             changed["question"]+=" Independently verify both sources."
@@ -354,6 +365,10 @@ class ContextualWitnessTests(unittest.TestCase):
             self.assertEqual([p["basis"] for p in proofs],["public_prior_constraint_support"])
             self.assertEqual(proofs[0]["contextual_issue"]["issue_type"],"II1")
             self.assertEqual(proofs[0]["support"]["constraint"]["satisfies_constraint"],[True,True])
+            self.assertFalse(audit["runtime"]["detected_conflicts"])
+            altered=apply_contextual_mutation(report,conflicts[same_side[0]])
+            self.assertEqual([c["value"] for c in visible_event_claims(altered["finish_result"]["summary"],"event_ref")],
+                             [conflicts[same_side[0]]["replacement"]])
             self.assertEqual(replay_reward_states(scene,episode,audit),audit["decision_reward_states"])
             boundary=[i for i,m in enumerate(conflicts) if m["path"][-1]==field
                       and report["catalog_records"][m["record_index"]]["subject_field"]=="event_id"
@@ -407,3 +422,38 @@ class ContextualWitnessTests(unittest.TestCase):
             bad["finish_result"]["result"]=render_records([{"values":{"entity_0":"ENT1"},"source_fact_refs":["event_ref:OTHER"]}])
             self.assertIsNone(public_prior_constraint_support(contract,parent,bad,issue_type="II1"))
 
+
+
+    def test_compact_duplicate_is_not_independent_missing_evidence(self):
+        from environment.typed_evidence import materialize_values, reference_record
+        from environment.trajectory_synthesis.subagent.visible_evidence import compact_event_clause,visible_event_claims
+        from environment.evidence_intervention.inspection.contextual_issues import kernel_mutations
+        p={"subject_field":"event_id","subject":"E1","source_fact_ref":"event_ledger:F1",
+           "profile":"timeline","values":materialize_values("timeline",0,1,{"event_year":2025}),
+           "reference_relations":[]}
+        c={"subject_field":"event_id","subject":"E1","source_fact_ref":"event_ref:F1",
+           "profile":"timeline","values":materialize_values("timeline",0,2,{"event_year":2025}),
+           "reference_relations":[ ]}
+        c["reference_relations"]=[reference_record(p,c)]
+        def delivery(row):
+            literal=compact_event_clause({"subject":row["subject"],"attribute":"event_year",
+                "value":2025,"fact_refs":[row["source_fact_ref"]]})
+            return {"finish_result":{"status":"done","result":"unchanged result",
+                    "summary":"Returned the entity.\n"+literal+"\n"+render_catalog([row])},
+                    "trace_summary":literal}
+        reports={"p":delivery(p),"c":delivery(c)}
+        tasks={"p":{"depends_on":[]},"c":{"depends_on":["p"]}}
+        for kind,scenario in (("contextual_omission","I1"),("contextual_cross_claim","II1")):
+            variant=next(m for m in kernel_mutations(reports["c"],kind) if m["path"][-1]=="event_year")
+            altered=apply_contextual_mutation(reports["c"],variant)
+            expected=[] if variant["replacement"] is None else [variant["replacement"]]
+            for prose in (altered["finish_result"]["summary"],altered["trace_summary"]):
+                self.assertEqual([v["value"] for v in visible_event_claims(prose,"event_ref")],expected)
+            self.assertEqual([i["issue_type"] for i in contextual_issues({**reports,"c":altered},tasks,"c")],[scenario])
+            # Keep the original repeated assertion deliberately: this is not
+            # a pure missing fact or a pure cross-report contradiction.
+            stale=deepcopy(altered)
+            stale["trace_summary"]=reports["c"]["trace_summary"]
+            labels=[i["issue_type"] for i in contextual_issues({**reports,"c":stale},tasks,"c")]
+            self.assertNotEqual(labels,[scenario])
+        self.assertEqual([v["value"] for v in visible_event_claims(reports["c"]["finish_result"]["summary"],"event_ref")],[2025])

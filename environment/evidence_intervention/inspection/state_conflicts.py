@@ -192,6 +192,14 @@ class PublicConflictInspection:
                             or (type(earlier["value"]), earlier["value"])
                                == (type(later["value"]), later["value"])):
                         continue
+                    # A compact clause and the linked typed record may
+                    # describe exactly the same public contradiction. Let
+                    # the contextual inspector own that relation once;
+                    # its ordinary scheduling/repair path still applies.
+                    if scope=="event_eligibility":
+                        from .contextual_issues import same_contextual_event_conflict
+                        if same_contextual_event_conflict(self.scene,self.tasks,self.public_reports,earlier,later):
+                            continue
                     # Same-round independent reports are actionable as
                     # soon as both arrive. Delayed disagreements are also
                     # actionable; only ACTUAL prior downstream consumers
