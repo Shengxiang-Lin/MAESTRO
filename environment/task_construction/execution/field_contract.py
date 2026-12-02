@@ -353,8 +353,8 @@ def prior_constraint_support(scene, task_id, field):
             or field != condition.get("field")
             or field not in {"event_year", "event_status"}):
         return None
-    if condition not in ({"field":"event_year","op":"filter_gte","value":2025},
-                         {"field":"event_status","op":"filter_eq","value":"completed"}):
+    from environment.task_construction.planning.evidence_plan import valid_event_condition
+    if not valid_event_condition(condition):
         return None
     # Never weaken an explicit multi-source verification request.
     question = scene.get("question", "")

@@ -523,6 +523,11 @@ def quality_report(scenes: list[dict], *, no_progress: bool = False) -> dict:
                     s["problem_spec"]["macro_plan"]["mode"]
                     for s in current_scenes
                 )),
+                "event_condition_distribution": dict(Counter(
+                    (f"{c['field']}:{c['op']}:{c['value']}" if c else "none")
+                    for x in current_scenes
+                    for c in [x["problem_spec"]["macro_plan"].get("condition")]
+                )),
                 "goal_profile_distribution": dict(Counter(
                     x["problem_spec"]["macro_plan"].get(
                         "goal_spec", {}).get("source_profile", "unknown")
@@ -961,7 +966,7 @@ def production_report(report: dict) -> dict:
         plan = grounding.get("single_task_plan")
         if plan is not None:
             keys = ("scenes", "necessity_passed", "mode_distribution",
-                    "goal_output_distribution", "goal_operation_distribution",
+                    "event_condition_distribution", "goal_output_distribution", "goal_operation_distribution",
                     "capability_combinations", "macro_decision_opportunities",
                     "grounded_evidence", "answer_shortcut_warning_fields",
                     "macro_task_count_range", "mean_macro_tasks",

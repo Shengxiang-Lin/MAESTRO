@@ -86,7 +86,7 @@ def _intent_reference_question(spec: dict) -> str:
             elif condition["field"] == "event_status":
                 qualifier = "Considering only its completed review session, "
             else:
-                qualifier = "Considering only its review sessions from 2025 onward, "
+                qualifier = f"Considering only its review sessions from {condition['value']} onward, "
             if plan["mode"] == "verify":
                 qualifier += "using the corroborated reference, "
             target_question = goal["question"]
@@ -104,7 +104,7 @@ def _intent_reference_question(spec: dict) -> str:
         if condition:
             qualifying = (
                 "the completed archive session" if condition["field"] ==
-                "event_status" else "the archive session recorded in or after 2025"
+                "event_status" else f"the archive session recorded in or after {condition['value']}"
             )
             if plan["mode"] == "verify":
                 instruction = (
@@ -347,21 +347,25 @@ def _unlicensed_task_plan_condition(question: str, plan: dict) -> list[str]:
     errors = []
     if status_terms:
         errors.append("task_plan_unlicensed_status_condition")
-    # "in or after 2025" and "on or after 2025" are INCLUSIVE;
-    # a bare "after 2025" or "later than 2025" is exclusive.
+    threshold = str(condition["value"])
+    goal_years = {str(node["year_gte"]) for node in plan["goal_spec"]["operations"]
+                  if node["op"] == "count_aggregate"}
+    if set(re.findall(r"\b(?:19|20)\d{2}\b", q)) - goal_years - {threshold}:
+        errors.append("task_plan_unlicensed_year_condition")
     # Check the preceding context instead of a substring match.
+    # The observation-count cutoff is a separate Goal operand.
     exclusive = any(
         not re.search(
             r"\b(?:in|on)\s+(?:or|and)\s+$",
             q[max(0, match.start() - 20):match.start()],
         )
         for match in re.finditer(
-            r"\b(?:after|later than)\s+2025\b", q
+            r"\b(?:after|later than)\s+" + re.escape(threshold) + r"\b", q
         )
     )
     if exclusive:
         errors.append("task_plan_exclusive_year_threshold")
-    if re.search(r"\b(?:before|prior to|earlier than)\s+2025\b", q):
+    if re.search(r"\b(?:before|prior to|earlier than)\s+" + re.escape(threshold) + r"\b", q):
         errors.append("task_plan_reversed_year_threshold")
     return errors
 
@@ -452,7 +456,7 @@ def guard_question(question: str, spec: dict,
             if plan["condition"]["field"] == "event_status":
                 if not re.search(r"\bcompleted\b", q, re.I):
                     errors.append("task_plan_required_status_missing")
-            elif not re.search(r"\b2025\b", q):
+            elif not re.search(r"\b" + re.escape(str(plan["condition"]["value"])) + r"\b", q):
                 errors.append("task_plan_required_year_missing")
         errors.extend(_unlicensed_task_plan_condition(q, plan))
         if plan.get("composer_policy") == "output_first":
@@ -639,8 +643,8 @@ def naturalize_one(spec: dict, *, author, critic, max_revisions: int = 2,
                 condition = plan["condition"]
                 if condition and condition["field"] == "event_year":
                     author_contract["event_condition_scope"] = (
-                        "Select review sessions held IN OR AFTER 2025 "
-                        "(2025 inclusive). No completion, cancellation, or "
+                        f"Select review sessions held IN OR AFTER {condition['value']} "
+                        f"({condition['value']} inclusive). No completion, cancellation, or "
                         "other status criterion is authorized."
                     )
                 elif condition and condition["field"] == "event_status":
@@ -680,19 +684,19 @@ def naturalize_one(spec: dict, *, author, critic, max_revisions: int = 2,
                         0, "The previous candidate ADDED an unauthorized "
                         "event STATUS condition (for example 'completed'). "
                         "Remove every event-status restriction. The ONLY "
-                        "eligibility predicate is event_year >= 2025; "
-                        "write 'in or after 2025' or 'from 2025 onward'."
+                        f"eligibility predicate is event_year >= {condition['value']}; "
+                        f"write 'in or after {condition['value']}' or 'from {condition['value']} onward'."
                     )
                 if "task_plan_exclusive_year_threshold" in prior_errors:
                     author_contract["repair_priority"].insert(
-                        0, "Use an INCLUSIVE year condition: 'in or after "
-                        "2025' or 'from 2025 onward'. Do not say only "
-                        "'after 2025' or 'later than 2025'."
+                        0, f"Use an INCLUSIVE year condition: 'in or after "
+                        f"{condition['value']}' or 'from {condition['value']} onward'. Do not say only "
+                        f"'after {condition['value']}' or 'later than {condition['value']}'."
                     )
                 if "task_plan_unlicensed_year_condition" in prior_errors:
                     author_contract["repair_priority"].insert(
-                        0, "The frozen event condition has NO year "
-                        "restriction. Remove the invented year filter."
+                        0, "Remove invented year filters. Preserve only the frozen "
+                        "event criterion and any separately required Goal observation cutoff."
                     )
                 if "task_plan_unlicensed_event_condition" in prior_errors:
                     author_contract["repair_priority"].insert(

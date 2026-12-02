@@ -37,7 +37,7 @@ def intent_contract(spec: dict) -> dict:
         constraints.append(
             "Only completed events qualify."
             if condition["field"] == "event_status"
-            else "Only events in or after 2025 qualify."
+            else f"Only events in or after {condition['value']} qualify."
         )
     compact = plan.get("question_surface_policy") == "macro_goal_reference_card"
     if compact:

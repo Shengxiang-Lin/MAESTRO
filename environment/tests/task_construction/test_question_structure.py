@@ -477,3 +477,66 @@ class StructuralStage1Tests(unittest.TestCase):
         stats = summarize_decision_opportunities(list(observed.values()))["measurement_acquisition"]
         self.assertEqual(stats["source_access_counts"], {"browse": 4, "keyed_lookup": 4})
         self.assertEqual(len(stats["scene_access_layouts"]), 4)
+
+
+    def test_diverse_event_thresholds_preserve_route_and_frozen_legacy_plan(self):
+        from environment.task_construction.planning.evidence_plan import (
+            BLIND_EVENTS, DIVERSE_EVENT_ELIGIBILITY, EVENT_YEAR_THRESHOLDS,
+        )
+        from environment.task_construction.execution.task_plan_runtime import _condition_rows
+        from environment.task_construction.authoring.question import _unlicensed_task_plan_condition
+        thresholds = set()
+        for ordinal in range(60):
+            args = dict(seed=17, ordinal=ordinal, hops=3,
+                        goal_keys=("birthplace", "containedinplace", "containedinplace"))
+            old = compose_goal_plan(**args, evidence_sampling_policy=BLIND_EVENTS)
+            new = compose_goal_plan(**args, evidence_sampling_policy=DIVERSE_EVENT_ELIGIBILITY)
+            self.assertEqual(old["macro_tasks"], new["macro_tasks"])
+            self.assertEqual(old["goal_spec"], new["goal_spec"])
+            self.assertEqual(old["mode"], new["mode"])
+            condition = new["condition"]
+            if not condition or condition["field"] != "event_year":
+                self.assertEqual(old["condition"], condition)
+                continue
+            self.assertEqual(old["condition"]["value"], 2025)
+            year = condition["value"]
+            thresholds.add(year)
+            good, other = _condition_rows(new)
+            self.assertGreaterEqual(good["event_year"], year)
+            self.assertLess(other["event_year"], year)
+            self.assertEqual(good["event_status"], other["event_status"])
+            self.assertEqual(new["information_requirements"]["requested"]["event_eligibility"], condition)
+            self.assertEqual(_unlicensed_task_plan_condition(f"Use the review event in or after {year}.", new), [])
+            self.assertIn("task_plan_exclusive_year_threshold",
+                          _unlicensed_task_plan_condition(f"Use the review event after {year}.", new))
+        self.assertGreaterEqual(len(thresholds), 3)
+        self.assertTrue(thresholds <= set(EVENT_YEAR_THRESHOLDS))
+
+    def test_diverse_event_thresholds_compile_and_replay(self):
+        from environment.tests.task_construction.test_question_generation import fixture
+        from environment.task_construction.planning.task_plan import make_spec
+        from environment.task_construction.authoring.question import reference_question, guard_question
+        from environment.task_construction.auditing.quality import compile_and_validate, validate_replay
+        from environment.task_construction.execution.field_contract import prior_constraint_support
+        from environment.task_construction.planning.evidence_plan import DIVERSE_EVENT_ELIGIBILITY
+        accepted = []
+        for ordinal in range(80):
+            try:
+                spec = make_spec(fixture(), seed=17, ordinal=ordinal)
+                plan = spec["macro_plan"]
+                condition = plan["condition"]
+                if plan["mode"] != "event" or not condition or condition["field"] != "event_year" or condition["value"] == 2025:
+                    continue
+                scene = compile_and_validate(spec, reference_question(spec))
+            except ValueError:
+                continue
+            self.assertEqual(plan["evidence_sampling_policy"], DIVERSE_EVENT_ELIGIBILITY)
+            self.assertEqual(validate_replay(scene)["status"], "valid")
+            self.assertNotIn("task_plan_required_year_missing", guard_question(scene["question"], spec))
+            self.assertTrue(scene["difficulty_audit"]["realized_evidence_relations"]["passed"])
+            task = next(t for t in scene["macro_graph"]["tasks"] if t["source_ids"] == ["event_ref"])
+            self.assertIsNotNone(prior_constraint_support(scene, task["task_id"], "event_year"))
+            accepted.append(condition["value"])
+            if len(set(accepted)) >= 2:
+                break
+        self.assertGreaterEqual(len(set(accepted)), 2)

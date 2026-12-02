@@ -25,7 +25,9 @@ SALT = "maestro-single-task-plan-frozen"
 MODES = ("trace", "event", "verify")
 # Sampling policies within the single maintained Task Plan generator.
 CALIBRATED = "calibrated_structural_difficulty_v1"
-BLIND_EVENTS = "eligibility_blind_event_names_v1"
+from environment.task_construction.planning.evidence_plan import (
+    BLIND_EVENTS, DIVERSE_EVENT_ELIGIBILITY, valid_event_condition,
+)
 GOAL_QUESTIONS = "grounded_relation_goal_question_v1"
 MACRO_GOAL_QUESTION = "macro_goal_reference_card"
 SEMANTIC_GOALS = "goal_constrained_yago_grounding_v1"
@@ -573,6 +575,7 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
         macro_task_range=macro_task_range,
         delivery_policy=RELATIONAL_DELIVERY if difficulty is None else None,
         acquisition_policy=DIVERSE_ACQUISITION if difficulty is None else None,
+        evidence_sampling_policy=DIVERSE_EVENT_ELIGIBILITY if difficulty is None else BLIND_EVENTS,
     )
     from environment.task_construction.execution.alternative_access import frozen_alternative, POLICY as ALTERNATIVE_POLICY
     if difficulty is None:
@@ -914,7 +917,8 @@ def validate_spec(spec: dict) -> list[str]:
         if sampling not in (None, CALIBRATED, "macro_budget_v1"):
             return ["task_plan_unknown_sampling_policy"]
         if sampling in (CALIBRATED, "macro_budget_v1") and (
-            plan.get("evidence_sampling_policy") != BLIND_EVENTS
+            plan.get("evidence_sampling_policy") not in (
+                {BLIND_EVENTS, DIVERSE_EVENT_ELIGIBILITY} if sampling == "macro_budget_v1" else {BLIND_EVENTS})
             or plan.get("question_sampling_policy") != GOAL_QUESTIONS
         ):
             return ["task_plan_missing_blind_evidence_contract"]
@@ -942,6 +946,7 @@ def validate_spec(spec: dict) -> list[str]:
             macro_task_range=budget,
             delivery_policy=plan.get("delivery_policy"),
             acquisition_policy=plan.get("acquisition_policy"),
+            evidence_sampling_policy=plan.get("evidence_sampling_policy", BLIND_EVENTS),
         )
         if (plan["goal_recipe_keys"] != [
                 _predicate_key(fact["predicate"])
@@ -1004,12 +1009,7 @@ def validate_spec(spec: dict) -> list[str]:
                     s["source_id"] for s in spec["sources"]}):
             return ["task_plan_source_or_terminal_mismatch"]
         if (plan["mode"] == "trace" and plan["condition"] is not None
-                or plan["mode"] != "trace" and plan["condition"] not in (
-                    {"field": "event_status", "op": "filter_eq",
-                     "value": "completed"},
-                    {"field": "event_year", "op": "filter_gte",
-                     "value": 2025},
-                )):
+                or plan["mode"] != "trace" and not valid_event_condition(plan["condition"])):
             return ["task_plan_condition_contract_mismatch"]
         from environment.task_construction.execution.evidence_tools import validate_bound_sources
         return validate_bound_sources(spec)
