@@ -360,7 +360,9 @@ def build_faulted_decision(
                   or terminal_nonblocking_completion(state, scheduling,
                       diagnostics=completion_diagnostics)) if recent_issue else None
     completion_diagnostics.setdefault("nonblocking_completion",
-        "legacy_terminal_rederivation" if assessment else "no_current_visible_issue")
+        ("public_goal_missing_terminal_resolution" if assessment.get("missing_terminal_delivery")
+         else "public_goal_terminal_rederivation") if assessment and assessment.get("resolution_engine") == "public_goal_replay"
+        else "legacy_terminal_rederivation" if assessment else "no_current_visible_issue")
     if not recent_issue:
         stopped = "no_current_visible_issue"
     elif assessment is not None:

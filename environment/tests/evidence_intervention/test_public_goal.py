@@ -75,3 +75,123 @@ class PublicGoalTests(unittest.TestCase):
         terminal=scene["macro_graph"]["tasks"][-1]
         terminal["source_ids"]=["external"]
         self.assertEqual(replay_public_goal(scene,reports)["status"],"requires_source")
+
+
+class ObservationSurfaceTests(unittest.TestCase):
+    fields = ["entity_final", "observation_id", "observation_year"]
+
+    def parse(self, text):
+        return parse_goal_rows({"finish_result":{"status":"done","result":text}}, self.fields)
+
+    def test_quoted_subject_and_suffix(self):
+        for head, subject in (
+                ("Two observation records match the field 'computational linguistics'", "computational linguistics"),
+                ("Two observation records for Harrowgate Township were retrieved", "Harrowgate Township")):
+            rows = self.parse(head + ": OBS-A (2025), and OBS-B (2026).")
+            self.assertEqual(rows, [{"entity_final":subject,"observation_id":"OBS-A","observation_year":2025},
+                                    {"entity_final":subject,"observation_id":"OBS-B","observation_year":2026}])
+
+    def test_complete_numbered_and_bullet_deliveries(self):
+        numbered = ("2 distinct observation records were retrieved for Eastford District, spanning years 2025 and 2026.\n"
+                    "1. OBS-A (2025)\n2. OBS-B (2026)")
+        bullets = ("Two observation records link to Northbridge Valley with years 2025 and 2026.\n\n"
+                   "- OBS-A, 2025\n- OBS-B, 2026")
+        for text in (numbered,bullets):
+            self.assertEqual(len(self.parse(text)),2)
+        for text in (numbered.replace("2. OBS-B","3. OBS-B"),
+                     numbered.replace("2 distinct","3 distinct"),
+                     bullets.replace("2025 and 2026.","2024 and 2026."),
+                     bullets.replace("OBS-B","OBS-A"),
+                     bullets + "\n- preview"):
+            self.assertIsNone(self.parse(text))
+
+    def test_two_entity_ids_require_explicit_order(self):
+        fields = ["entity_final","entity_1","entity_2"]
+        report = {"finish_result":{"status":"done","result":"City of Bellwater (ENT-A) and ENT-B"},
+                  "task_instruction":"Return the values for entity_final, entity_1, and entity_2 from these records."}
+        self.assertEqual(parse_goal_rows(report,fields),
+                         [{"entity_final":"City of Bellwater","entity_1":"ENT-A","entity_2":"ENT-B"}])
+        report["task_instruction"] = "Return entity_final, entity_2, and entity_1."
+        self.assertIsNone(parse_goal_rows(report,fields))
+
+
+def comparison_fixture():
+    scene,reports=fixture()
+    task=scene["macro_graph"]["tasks"][-1]
+    op=task["operator_chain"][1]["goal_operation"]
+    op["output"]="higher_source"
+    task["operator_chain"][1]["output_field"]="higher_source"
+    verification={"id":"v","op":"verify","inputs":["higher_source","a","b"],
+                  "output":"conclusion","type":"str","relation":"higher_count"}
+    task["operator_chain"].insert(2,{"id":"verify","op":"goal_compute","inputs":["compute"],
+                        "goal_operation":verification,"input_fields":["higher_source","metric_a","metric_b"],
+                        "output_field":"conclusion"})
+    fields={"conclusion":"str","first_count":"int","second_count":"int"}
+    task["operator_chain"][-1].update(inputs=["verify"],output_kind="evidence_based_explanation",
+                        field_types=fields,bindings={"conclusion":"conclusion","first_count":"metric_a","second_count":"metric_b"})
+    spec=scene["problem_spec"]["macro_plan"]["goal_spec"]
+    spec["operations"] += [verification,
+                           {"op":"source_value","output":"first_count","source_field":"metric_a"},
+                           {"op":"source_value","output":"second_count","source_field":"metric_b"}]
+    spec["output_spec"]={"kind":"evidence_based_explanation","fields":fields,
+                         "bindings":{k:k for k in fields}}
+    scene["question"]="Compare the recorded counts and return conclusion, first_count and second_count."
+    scene["gold_answer"]=[{"answer":{"conclusion":"second","first_count":38,"second_count":266}}]
+    reports["t"]={"task_instruction":"Compare the two values to determine which is higher, then return conclusion, first_count and second_count.",
+                  "finish_result":{"status":"done","result":"The count comparison concludes 'first' with a first_count of 38 and a second_count of 266."}}
+    return scene,reports
+
+
+class CorrectiveResolutionTests(unittest.TestCase):
+    def test_public_comparison_witness_has_no_gold_dependency(self):
+        from environment.evidence_intervention.inspection.public_goal import public_comparison_witness
+        scene,reports=comparison_fixture()
+        proof=public_comparison_witness(scene,"t",reports)
+        self.assertEqual(proof["calculation_operands"],[38,266])
+        self.assertEqual(proof["expected"],scene["gold_answer"])
+        del scene["gold_answer"]
+        del scene["task_feedback"]
+        self.assertEqual(public_comparison_witness(scene,"t",reports),proof)
+        reports["t"]["finish_result"]["result"]=reports["t"]["finish_result"]["result"].replace("266","267")
+        self.assertIsNone(public_comparison_witness(scene,"t",reports))
+
+    def test_current_missing_or_wrong_terminal_can_complete_only_from_valid_public_parents(self):
+        from types import SimpleNamespace
+        from environment.evidence_intervention.inspection.goal_assessment import terminal_derivation
+        scene,reports=comparison_fixture()
+        state=SimpleNamespace(scene=scene,tasks={t["task_id"]:t for t in scene["macro_graph"]["tasks"]},
+                              public_reports=reports,
+                              public_status=lambda tid: (reports[tid].get("finish_result") or {}).get("status","missing"),
+                              usable=lambda tid, required=None: tid!="t",
+                              visible_discrepancy=lambda tid: "observable mismatch" if tid=="t" else None,
+                              active_public_conflicts=lambda:[])
+        scheduling={"repair":["t"],"ready":[],"blocked":[]}
+        proof=terminal_derivation(state,scheduling)
+        self.assertIsNotNone(proof)
+        self.assertEqual(proof["resolution_engine"],"public_goal_replay")
+        self.assertEqual(proof["bypassed_repairs"],["t"])
+        reports["t"]["finish_result"]=None
+        self.assertTrue(terminal_derivation(state,scheduling)["missing_terminal_delivery"])
+        reports["b"]["finish_result"]["result"]="Ravenfield Province: 267"
+        self.assertIsNone(terminal_derivation(state,scheduling))
+
+
+class ComparisonWitnessScopeTests(unittest.TestCase):
+    def test_unsupported_goal_and_incomplete_graph_are_not_anomalies(self):
+        from environment.evidence_intervention.inspection.public_goal import public_comparison_witness
+        for scene in (
+                {},
+                {"macro_graph":{"terminal_task_id":"M1"}},
+                {"macro_graph":{"terminal_task_id":"M1","tasks":[]}},
+                {"problem_spec":{"macro_plan":{"goal_spec":{"operations":[]}}},
+                 "macro_graph":{"terminal_task_id":"M1"}},
+                {"problem_spec":{"macro_plan":{"goal_spec":{"operations":[]}}},
+                 "macro_graph":{"terminal_task_id":"M1","tasks":[{"task_id":"M2"}]}}):
+            with self.subTest(scene=scene):
+                self.assertIsNone(public_comparison_witness(scene,"M1",{}))
+
+    def test_current_contract_still_detects_actual_mismatch(self):
+        from environment.evidence_intervention.inspection.public_goal import public_comparison_witness
+        scene,reports=comparison_fixture()
+        self.assertIsNotNone(public_comparison_witness(scene,"t",reports))
+        self.assertIsNone(public_comparison_witness(scene,"a",reports))
