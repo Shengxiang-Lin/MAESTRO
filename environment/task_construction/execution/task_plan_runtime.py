@@ -29,8 +29,12 @@ def _event(pid, which):
     return "urn:maestro:fictional:event:" + digest(pid, which)[:20]
 
 
-def _condition_rows(plan):
-    """Only the chosen status OR year differentiates eligible events."""
+def _condition_rows(plan, *, case_index=None):
+    """Vary real eligible years across projects while preserving each predicate.
+
+    Old frozen banks have no value policy and keep their original values.
+    The reference and ledger are still projections of the SAME typed World.
+    """
     condition = plan["condition"]
     if condition["field"] == "event_status":
         return (
@@ -40,8 +44,11 @@ def _condition_rows(plan):
     if not valid_event_condition(condition):
         raise ValueError("unsupported_event_condition")
     year = condition["value"]
+    from environment.task_construction.planning.task_plan import EVENT_VALUE_DIVERSITY
+    offset = (case_index % 2 if case_index is not None
+              and plan.get("event_value_policy") == EVENT_VALUE_DIVERSITY else 0)
     return (
-        {"event_status": "recorded", "event_year": year},
+        {"event_status": "recorded", "event_year": year + offset},
         {"event_status": "recorded", "event_year": year - 1},
     )
 

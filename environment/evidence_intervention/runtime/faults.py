@@ -592,7 +592,7 @@ def run_attempt(
         # The compact event attribute is an observed source assertion,
         # not a WorkProduct column. One variant misreports that assertion
         # while preserving the executed handoff and its original citations.
-        compact = None
+        compact = []
         if kind == "fabricated_claim" and set(sources) == {"event_ref"}:
             observations = sources["event_ref"]["observations"]
             refs = {ref for row in correct.rows for ref in row["support"]}
@@ -604,23 +604,23 @@ def run_attempt(
                 # qualifier has a real contrasting observation; other
                 # attributes need not vary across the event candidates.
                 varying = [
-                    (field, other["values"][field])
+                    (field, value)
                     for field in fields
-                    for other in observations
-                    if field in other["values"]
-                    and other["values"][field] != obs["values"][field]
+                    for value in sorted({o["values"][field] for o in observations
+                                         if field in o["values"]
+                                         and type(o["values"][field]) is type(obs["values"][field])
+                                         and o["values"][field] != obs["values"][field]})
                 ]
-                if varying:
-                    field, replacement = varying[0]
-                    compact = {"subject": obs["values"]["event_id"],
-                               "attribute": field, "value": replacement,
-                               "fact_refs": list(obs["fact_refs"])}
+                compact = [{"subject": obs["values"]["event_id"],
+                            "attribute": field, "value": replacement,
+                            "fact_refs": list(obs["fact_refs"])}
+                           for field, replacement in varying]
         variant = fault.variant_index
         payload = (
-            {"compact_event_claim": compact} if compact and variant == 0 else
+            {"compact_event_claim": compact[variant]} if variant < len(compact) else
             None if kind in {"report_missing", "certainty_inflation"} else
             _report_fault_payload(correct, sources,
-                                  variant_index=variant - int(compact is not None))
+                                  variant_index=variant - len(compact))
         )
         if (payload is None and kind == "fabricated_claim" and not sources
                 and parents and task.get("operator_chain")

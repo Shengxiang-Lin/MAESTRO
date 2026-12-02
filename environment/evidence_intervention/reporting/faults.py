@@ -15,6 +15,62 @@ from environment.evidence_intervention.runtime.faults import relation_rows
 from .surface import render_records
 
 
+def native_event_substitution(base, claim):
+    """Apply one source-bound assertion substitution without dropping context.
+
+    Mixed surfaces use the existing structured mutation whenever the same
+    field is represented there. Unknown/multiple representations abstain.
+    """
+    from environment.trajectory_synthesis.subagent.visible_evidence import visible_event_claims
+    from environment.trajectory_synthesis.subagent.catalog_context import (
+        HEADER, PREFIX, TYPED_HEADER, TYPED_RECORD, parse_catalog,
+    )
+    from ..inspection.contextual_issues import (
+        _rewrite_event_clauses, kernel_mutations, apply_contextual_mutation,
+    )
+    report = deepcopy(base)
+    finish = report.get("finish_result") or {}
+    summary = finish.get("summary")
+    if finish.get("status") != "done" or not isinstance(summary, str):
+        return None
+    field = claim["attribute"]
+    ref, = claim["fact_refs"]
+    source = ref.split(":", 1)[0]
+    matches = [x for x in visible_event_claims(summary, source)
+               if x["attribute"] == field and x["subject"] == claim["subject"]
+               and x["fact_refs"] == [ref]]
+    if len(matches) != 1 or matches[0]["value"] == claim["value"]:
+        return None
+    record = {"subject_field": "event_id", "subject": claim["subject"],
+              "source_fact_ref": ref, "values": {field: matches[0]["value"]}}
+    for text in (summary, finish.get("result"), report.get("trace_summary")):
+        if any(x["value"] != matches[0]["value"] for x in visible_event_claims(text, source)
+               if x["subject"] == claim["subject"] and x["attribute"] == field
+               and x["fact_refs"] == [ref]):
+            return None
+    parsed = parse_catalog(summary)
+    if parsed:
+        represented = [i for i, row in enumerate(parsed["records"])
+                       if row["subject_field"] == "event_id" and row["subject"] == claim["subject"]
+                       and row["source_fact_ref"] == ref and field in row["values"]]
+        if represented:
+            variants = [m for m in kernel_mutations(report, "contextual_cross_claim")
+                        if m["path"] == ["records", represented[0], "values", field]
+                        and m["replacement"] == claim["value"]]
+            if len(represented) != 1 or len(variants) != 1:
+                return None
+            return apply_contextual_mutation(report, variants[0])
+    elif any(marker in summary for marker in (HEADER, PREFIX, TYPED_HEADER, TYPED_RECORD)):
+        return None
+    # The assertion is compact-only. Preserve every unrelated report
+    # statement and all delivered values, status and citations.
+    finish["summary"] = _rewrite_event_clauses(summary, record, field, claim["value"])
+    if isinstance(report.get("trace_summary"), str):
+        report["trace_summary"] = _rewrite_event_clauses(
+            report["trace_summary"], record, field, claim["value"])
+    return report
+
+
 def render_report_fault(base: dict, attempt) -> tuple[dict, dict]:
     kind = attempt.runtime.get("report_fault_kind")
     from ..inspection.contextual_issues import KERNEL_SCENARIOS, apply_contextual_mutation
@@ -94,15 +150,10 @@ def render_report_fault(base: dict, attempt) -> tuple[dict, dict]:
     if not isinstance(payload, dict):
         raise ValueError("missing_grounded_report_fault_payload")
     if kind == "fabricated_claim" and payload.get("compact_event_claim"):
-        from environment.trajectory_synthesis.subagent.visible_evidence import compact_event_clause
-        finish = report.get("finish_result")
-        if not isinstance(finish, dict):
-            raise ValueError("compact_event_fault_requires_delivered_result")
-        # The record citation identifies the assertion being misreported;
-        # no handoff field, earlier feedback or executor fact is altered.
-        finish["summary"] = compact_event_clause(payload["compact_event_claim"])
-        report["trace_summary"] = "The event-specific reference was inspected and the requested subject was returned."
-        return report, review
+        altered = native_event_substitution(report, payload["compact_event_claim"])
+        if altered is None:
+            raise ValueError("compact_event_fault_requires_bound_single_assertion")
+        return altered, review
     field, replacement = payload["field"], payload["replacement"]
     rows = relation_rows(attempt.product)
     row_index = payload.get("row_index", 0)

@@ -312,7 +312,8 @@ class ContextualWitnessTests(unittest.TestCase):
             except ValueError:
                 continue
             field=spec["macro_plan"]["condition"]["field"]
-            if field!="event_year":
+            if field!="event_year" or "event_ref" not in spec["macro_plan"].get(
+                    "contextual_evidence_plan", {}).get("sources", {}):
                 continue
             candidate=next((t for t in scene["macro_graph"]["tasks"] if t["source_ids"]==["event_ref"]),None)
             if not candidate:
@@ -526,7 +527,8 @@ class NativePriorConstraintSupportTests(unittest.TestCase):
             try:
                 spec = make_spec(fixture(), seed=17, ordinal=ordinal)
                 plan = spec["macro_plan"]
-                if plan["mode"] != "event" or plan["condition"]["field"] != "event_year":
+                if (plan["mode"] != "event" or plan["condition"]["field"] != "event_year"
+                        or "event_ref" in plan["contextual_evidence_plan"]["sources"]):
                     continue
                 scene = compile_and_validate(spec, reference_question(spec))
             except ValueError:
@@ -543,13 +545,21 @@ class NativePriorConstraintSupportTests(unittest.TestCase):
             for wave, ids in enumerate(scene["macro_graph"]["reference_waves"], 1):
                 for task_id in ids:
                     row = records[task_id]
-                    state.register(task_id)
                     summary = "Returned the requested source records."
-                    if task_id in (pid, tid):
-                        claim = dict(row["compact_event_claim"])
-                        if task_id == tid:
-                            claim["value"] += 1
+                    if task_id == tid:
+                        from environment.evidence_intervention.runtime.faults import Fault
+                        # First source-backed value crosses the threshold;
+                        # second is a different real eligible year.
+                        attempt = state.register(task_id, fault=Fault(task_id, "report",
+                            atom_kind="fabricated_claim", variant_index=1))
+                        claim = attempt.runtime["report_fault_payload"]["compact_event_claim"]
+                        self.assertNotEqual(claim["value"], row["compact_event_claim"]["value"])
+                        self.assertGreaterEqual(claim["value"], contract["condition"]["value"])
                         summary = compact_event_clause(claim)
+                    else:
+                        state.register(task_id)
+                        if task_id == pid:
+                            summary = compact_event_clause(row["compact_event_claim"])
                     instruction = "Retrieve the requested records."
                     if task_id == pid:
                         instruction = "Filter event_year >= " + str(contract["condition"]["value"])

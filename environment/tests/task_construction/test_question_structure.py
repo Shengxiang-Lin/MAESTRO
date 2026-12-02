@@ -551,3 +551,40 @@ class StructuralStage1Tests(unittest.TestCase):
             if len(set(accepted)) >= 2:
                 break
         self.assertGreaterEqual(len(set(accepted)), 2)
+
+
+class NativeEventInventoryTests(unittest.TestCase):
+    def test_frozen_event_year_diversity_and_native_surface_cohort(self):
+        from environment.tests.task_construction.test_question_generation import fixture
+        from environment.task_construction.planning.task_plan import make_spec, EVENT_VALUE_DIVERSITY
+        from environment.task_construction.authoring.question import reference_question
+        from environment.task_construction.auditing.quality import compile_and_validate, validate_replay
+        from environment.trajectory_synthesis.subagent.realize import realize_scene
+        cohorts = set()
+        for ordinal in range(60):
+            try:
+                spec = make_spec(fixture(), seed=17, ordinal=ordinal)
+                plan = spec["macro_plan"]
+                if plan.get("event_value_policy") != EVENT_VALUE_DIVERSITY:
+                    continue
+                scene = compile_and_validate(spec, reference_question(spec))
+            except ValueError:
+                continue
+            self.assertEqual(validate_replay(scene)["status"], "valid")
+            threshold = plan["condition"]["value"]
+            events = plan["world_binding"]["world_model"]["event_links"]
+            self.assertEqual({row["event_year"] for row in events if row["event_role"] == "qualified"},
+                             {threshold, threshold + 1})
+            self.assertEqual({row["event_year"] for row in events if row["event_role"] == "other"},
+                             {threshold - 1})
+            scopes = plan["contextual_evidence_plan"]["sources"]
+            self.assertEqual("event_ledger" in scopes, "event_ref" in scopes)
+            cohorts.add("event_ref" in scopes)
+            if "event_ref" not in scopes:
+                rows = [r for r in realize_scene(scene)["macro_tasks"]
+                        if r["authorized_source_ids"] in (["event_ledger"], ["event_ref"])]
+                self.assertEqual(len(rows), 2)
+                self.assertTrue(all(r.get("compact_event_claim") and not r.get("catalog_records") for r in rows))
+            if cohorts == {True, False}:
+                break
+        self.assertEqual(cohorts, {True, False})

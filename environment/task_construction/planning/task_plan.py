@@ -21,6 +21,7 @@ PATTERN = "task_plan"
 VERSION = "maestro.task_plan.v1"
 POLICY = "single_task_plan_counterfactual_v1"
 COMPACT_CLAIMS = "compact_claims_v1"
+EVENT_VALUE_DIVERSITY = "varied_eligible_event_years"
 SALT = "maestro-single-task-plan-frozen"
 MODES = ("trace", "event", "verify")
 # Sampling policies within the single maintained Task Plan generator.
@@ -247,9 +248,9 @@ def _compose_ground(kg, index, plan, *, seed: int, ordinal: int):
             composed_project_id, composed_event_id, KEYED_EVENT_VERSION,
         )
         from environment.task_construction.execution.task_plan_runtime import _condition_rows
-        qualified, other = _condition_rows(plan)
         links = []
         for i, case in enumerate(cases):
+            qualified, other = _condition_rows(plan, case_index=i)
             pid = composed_project_id(seed, ordinal, case)
             world_model["entities"][pid] = {
                 "entity_id": pid, "type": "project",
@@ -581,6 +582,8 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
     from environment.task_construction.execution.alternative_access import frozen_alternative, POLICY as ALTERNATIVE_POLICY
     if difficulty is None:
         plan["claim_policy"] = COMPACT_CLAIMS
+        if plan["mode"] == "event" and plan["condition"]["field"] == "event_year":
+            plan["event_value_policy"] = EVENT_VALUE_DIVERSITY
         alternative = frozen_alternative(
             seed, ordinal,
             subject_producer=plan["information_requirements"]["selected_producer"],
@@ -730,6 +733,13 @@ def validate_spec(spec: dict) -> list[str]:
             if plan["contextual_evidence_plan"] != frozen_contextual_evidence_plan(spec):
                 return ["task_plan_contextual_evidence_not_frozen"]
         claim_policy = plan.get("claim_policy")
+        if "event_value_policy" in plan and (
+                plan["event_value_policy"] != EVENT_VALUE_DIVERSITY
+                or plan.get("macro_task_range") is None
+                or plan.get("mode") != "event"
+                or (plan.get("condition") or {}).get("field") != "event_year"
+                or claim_policy != COMPACT_CLAIMS):
+            return ["task_plan_invalid_event_value_policy"]
         if claim_policy not in (None, COMPACT_CLAIMS) or (
                 claim_policy is not None and plan.get("macro_task_range") is None):
             return ["task_plan_unknown_claim_policy"]
@@ -790,14 +800,13 @@ def validate_spec(spec: dict) -> list[str]:
                         or event_source["key_field"] != "project_id"):
                     return ["task_plan_event_source_not_keyed"]
                 from environment.task_construction.execution.task_plan_runtime import _condition_rows
-                qualified, other = _condition_rows(plan)
+                case_index = {case: i for i, case in enumerate(cases)}
+                def expected_event(link):
+                    rows = _condition_rows(plan, case_index=case_index[link["case_id"]])
+                    return rows[0 if link["event_role"] == "qualified" else 1]
                 if any(
-                    link["event_status"] !=
-                        (qualified if link["event_role"] == "qualified"
-                         else other)["event_status"]
-                    or link["event_year"] !=
-                        (qualified if link["event_role"] == "qualified"
-                         else other)["event_year"]
+                    any(link[field] != expected_event(link)[field]
+                        for field in ("event_status", "event_year"))
                     for link in event_links
                 ):
                     return ["task_plan_event_eligibility_not_from_world"]

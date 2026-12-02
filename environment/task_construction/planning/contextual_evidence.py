@@ -9,7 +9,7 @@ _CONTEXT_SOURCES = {"entity_index", "project_ref", "event_ledger",
                     "event_ref", "link_a", "link_b"}
 
 
-def _compose(plan, profiles=None):
+def _compose(plan, profiles=None, *, excluded_sources=()):
     """One source/dependency traversal for both persisted record formats."""
     from environment.typed_evidence import POLICY as typed_policy, PROFILES
     schemas = plan["source_schemas"]
@@ -17,7 +17,7 @@ def _compose(plan, profiles=None):
     sources = {}
     for sid, schema in sorted(schemas.items()):
         subject_fields = [f for f in SUBJECT_FIELDS if f in schema]
-        if sid not in _CONTEXT_SOURCES or not subject_fields:
+        if sid not in _CONTEXT_SOURCES or sid in excluded_sources or not subject_fields:
             continue
         config = {"subject_fields": subject_fields}
         if profiles is None:
@@ -67,7 +67,16 @@ def typed_contextual_evidence_plan(plan, seed, ordinal):
     names = sorted(PROFILES)
     profiles = {field: names[int(digest(seed, ordinal, field, "context-profile")[:12], 16) % len(names)]
                 for field in SUBJECT_FIELDS}
-    return _compose(plan, profiles)
+    # A deterministic portion of fresh event-year scenes exercises
+    # native-only assertions at BOTH necessary event endpoints. Retain
+    # supplemental profiles elsewhere until native coverage is measured.
+    # This changes the evidence inventory, not the execution or fault API.
+    from .task_plan import EVENT_VALUE_DIVERSITY
+    excluded = ({"event_ledger", "event_ref"}
+                if plan.get("event_value_policy") == EVENT_VALUE_DIVERSITY
+                and int(digest(seed, ordinal, "native-event-surface")[:12], 16) % 3 == 0
+                else ())
+    return _compose(plan, profiles, excluded_sources=excluded)
 
 
 def frozen_contextual_evidence_plan(spec):
