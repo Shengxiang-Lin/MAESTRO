@@ -84,3 +84,35 @@ class UniformImpactTests(unittest.TestCase):
         bad = deepcopy(p); bad["expected"][0]["description"] = "unseen"
         self.assertIsNone(render(bad, [a,b], scene=scene, anchored=anchored))
         self.assertIsNone(render(p, [a,b], scene=scene, anchored={"b": anchored["b"]}))
+
+    def test_projection_supervision_binds_the_changed_row_not_first_row(self):
+        fields = ["project_id", "description"]
+        parent = task("p", fields)
+        child = task("q", fields, ["p"], [{"id": "out", "op": "project", "inputs": ["p_node"], "fields": fields}])
+        scene = {"macro_graph": {"tasks": [parent, child]}}
+        a = report(1, {"project_id": "PRJ-A", "description": "Concert"})
+        b = report(1, {"project_id": "PRJ-A", "description": "Concert"},
+                   instruction="Return project id and description.", round_number=2)
+        rows = [{"values": {"project_id": "PRJ-A", "description": "Concert"}},
+                {"values": {"project_id": "PRJ-B", "description": "Workshop"}}]
+        a["result"] = render_records(rows)
+        changed = deepcopy(rows)
+        changed[1]["values"]["description"] = "Exhibition"
+        b["result"] = render_records(list(reversed(changed)))
+        to_report = lambda r: {"finish_result": {k: r[k] for k in ("status", "result", "summary")},
+                               "task_instruction": r["task"]}
+        witness = public_projection_witness(child, {"p": parent, "q": child},
+                                            {"p": to_report(a), "q": to_report(b)})
+        self.assertIsNotNone(witness)
+        p = proof("public_unchanged_consumer_projection", task_id="q", **{
+            k: witness[k] for k in ("issue_type", "relation", "changed_field", "identity_fields",
+                                    "parent_task_ids", "expected", "returned")})
+        anchored = {"a": {"task_id": "p", "report": a}, "b": {"task_id": "q", "report": b}}
+        result = render(p, [a,b], scene=scene, anchored=anchored)
+        self.assertIsNotNone(result)
+        self.assertIn("PRJ-B", result[0])
+        self.assertIn("Exhibition", result[0])
+        self.assertIn("Workshop", result[0])
+        bad = deepcopy(p)
+        bad["returned"][0]["description"] = "Wrong"
+        self.assertIsNone(render(bad, [a,b], scene=scene, anchored=anchored))

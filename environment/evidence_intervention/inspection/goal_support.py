@@ -96,7 +96,7 @@ def public_filter_clause(instruction, step):
     operators = (r"(?:(?:is|must be)\s+)?(?:>=|at least|greater than or equal to|no less than|not less than|minimum(?: of)?)"
                  if op == "filter_gte" else r"(?:must be\s+)?(?:=|equals|equal to|is(?:\s+exactly)?|must be(?:\s+exactly)?)")
     # Bind the field, comparator and value in one explicit clause.
-    pattern = r"(?<!\w)" + name + r"\s+" + operators + r"\s*" + literal + r"(?!\w|\.\d)"
+    pattern = r"(?<!\w)" + name + r"(?:\s+|(?=[=>]))" + operators + r"\s*" + literal + r"(?!\w|\.\d)"
     return bool(re.search(pattern, text))
 
 
