@@ -23,3 +23,22 @@ class TrainingSamplingTests(unittest.TestCase):
             sample(rows,fraction=0)
         with self.assertRaisesRegex(ValueError,"non_intervention_training_source"):
             sample({**rows,"train":[{"id":"clean","source":"clean"}]})
+
+    def test_lifecycle_keeps_sparse_boundaries_and_stratifies_other_rows(self):
+        from train_maestro.data.sampling import select_lifecycle_rows
+        rows = {s: [] for s in ("train", "val", "test")}
+        for s in rows:
+            for source, state, action, n in (("clean", "initial_planning", "delegate_task", 3),
+                    ("clean", "completion", "complete", 3), ("clean", "normal_progression", "delegate_task", 6),
+                    ("benign", "completion", "complete", 2), ("benign", "benign_decision", "delegate_task", 4),
+                    ("untrusted", "untrusted_decision", "delegate_task", 4)):
+                for i in range(n):
+                    rows[s].append({"decision_id": f"{s}-{source}-{state}-{i}", "source": source,
+                        "state_type": state, "scenario": None if source == "clean" else "I2",
+                        "action": {"action": action}})
+        selected, report = select_lifecycle_rows(rows, fraction=.5)
+        self.assertEqual(report["selected_by_split_and_source"]["train"], {"clean": 9, "benign": 4, "untrusted": 2})
+        self.assertEqual(sum(r["action"]["action"] == "complete" for r in selected["train"]), 5)
+        self.assertEqual(selected["val"], rows["val"])
+        self.assertEqual(selected["test"], rows["test"])
+        self.assertEqual(select_lifecycle_rows(rows, fraction=.5), (selected, report))

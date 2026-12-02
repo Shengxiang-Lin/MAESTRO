@@ -184,7 +184,7 @@ def _signature(inputs: tuple[Path, Path], settings: dict) -> dict:
         "../trajectory_synthesis/subagent/auxiliary_evidence.py",
         "../trajectory_synthesis/subagent/catalog_context.py",
         "../typed_evidence.py",
-        "inspection/contextual_issues.py",
+        "inspection/contextual_issues.py", "../supervision/intervention_thinking.py",
         "../task_construction/execution/contextual_evidence.py",
         "../trajectory_synthesis/subagent/realize.py",
         "config.py",

@@ -248,6 +248,14 @@ def capacity_report(rows, *, target, per_round_cap, attempted=(), accepted=()):
         "structural_target_gap": structural_gap,
         "capacity_per_scene": round(ceiling / len({k[0] for k in counts}), 3) if counts else 0.0,
         "eligible_by_scenario": dict(sorted(Counter(r["realized_scenario"] for r in eligible.values()).items())),
+        "eligible_by_action_transition": dict(sorted(Counter(r.get("action_transition", "unknown")
+                                                   for r in eligible.values()).items())),
+        "accepted_by_action_transition": dict(sorted(Counter(eligible[i].get("action_transition", "unknown")
+                                                   for i in accepted).items())),
+        "eligible_by_impact_proof": dict(sorted(Counter(p for r in eligible.values()
+                                                  for p in r.get("impact_proof_bases", [])).items())),
+        "accepted_by_impact_proof": dict(sorted(Counter(p for i in accepted
+                                                  for p in eligible[i].get("impact_proof_bases", [])).items())),
         "review_attempts": len(attempted), "accepted": len(accepted),
         "review_acceptance_rate": round(len(accepted)/len(attempted), 4) if attempted else None,
         "remaining_capped_reserve": remaining, "reachable_upper_bound": reachable,
@@ -309,7 +317,7 @@ def select_single_turn_candidates(
                       and snapshot.get("scorable") is True
                       and snapshot.get("can_complete") is True
                       and goal.get("completion_supported") is True
-                      and goal.get("basis") == "public_terminal_rederivation"
+                      and goal.get("basis") in {"public_terminal_rederivation", "public_terminal_nonblocking_context"}
                       and action.get("params") == {"answer": goal.get("derived_answer")}
                       and snapshot.get("expected_completion_answer") == goal.get("derived_answer"))
         completion = completion and action.get("result") == {}
@@ -344,6 +352,13 @@ def select_single_turn_candidates(
                                   (data or {}).get("episode"), audit)
                   if valid and canonical_episodes is not None else "unclassified")
         partition_match = impact_partition == "all" or impact == impact_partition
+        clean_episode = (canonical_episodes or {}).get(plan["task_id"]) or {}
+        old = next((step for step in clean_episode.get("trajectory", [])
+                    if step.get("attempt") == plan["branch_round"]), {})
+        transition = str(old.get("action", "unknown")) + "->" + str(action.get("action", "unknown"))
+        proof_bases = sorted({p["basis"] for p in snapshot.get("goal_impact", [])
+                              if isinstance(p.get("basis"), str)}
+                             | ({goal["basis"]} if isinstance(goal.get("basis"), str) else set()))
         novel = valid and partition_match and signature not in unique
         if novel:
             unique.add(signature)
@@ -367,6 +382,8 @@ def select_single_turn_candidates(
             "evidence_relation": relation,
             "coordination_pattern": pattern,
             "decision_action": action.get("action"),
+            "action_transition": transition,
+            "impact_proof_bases": proof_bases,
             "goal_partition": impact,
             "visible_anomaly_fields": sorted({i["contextual_issue"]["field"] for i in issues if i.get("contextual_issue")}
                                              | {i["changed_field"] for i in issues if isinstance(i.get("changed_field"), str)}
@@ -408,7 +425,7 @@ def select_single_turn_candidates(
             pools[(
                 row["realized_scenario"], row["question_id"],
                 row["feedback_round"], describe(kind)["operation"], relation,
-                pattern, operations, focus, row["decision_effect"],
+                (pattern, transition, tuple(proof_bases)), operations, focus, row["decision_effect"],
             )].append(row)
 
     for pool in pools.values():
@@ -539,6 +556,8 @@ def select_single_turn_candidates(
             row["coordination_pattern"] for row in selected)),
         "available_action_types": dict(Counter(row["decision_action"] for row in available)),
         "selected_action_types": dict(Counter(row["decision_action"] for row in selected)),
+        "selected_action_transitions": dict(Counter(row["action_transition"] for row in selected)),
+        "selected_impact_proofs": dict(Counter(p for row in selected for p in row["impact_proof_bases"])),
         "available_decision_effects": dict(Counter(row["decision_effect"] for row in available)),
         "selected_decision_effects": dict(Counter(row["decision_effect"] for row in selected)),
         "selected_behavior_distribution": dict(Counter(

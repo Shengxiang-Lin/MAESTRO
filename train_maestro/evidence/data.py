@@ -10,7 +10,7 @@ from environment.data_export.audit import audit_output
 from environment.data_export.splits import make_splits, load_splits
 from environment.persistence import read_jsonl, file_digest, write_json_atomic, write_jsonl_atomic
 from train_maestro.data.contracts import REVIEWED_MODES
-from train_maestro.data.sampling import SOURCES, select_training_rows
+from train_maestro.data.sampling import SOURCES, select_training_rows, select_lifecycle_rows
 
 SCHEMA = "maestro.orchestration_sft"
 TARGET_TYPE = "structured_thinking_and_reference_action"
@@ -68,7 +68,7 @@ def safe_target(text):
         tag in text for tag in ("<think>", "</think>", "<|"))
 
 
-def build_rows(decisions, thinking, supervision, labels, cases, mapping):
+def build_rows(decisions, thinking, supervision, labels, cases, mapping, *, include_canonical=False):
     """Join only at the decision boundary; never include teacher state in input."""
     indexes = [index(rows, "decision_id") for rows in (decisions, thinking, supervision, labels)]
     ds, ts, ss, ls = indexes
@@ -89,10 +89,10 @@ def build_rows(decisions, thinking, supervision, labels, cases, mapping):
                 or l.get("reference_action") != d["reference_action"]
                 or cs[cid].get("scene_id") != sid):
             raise ValueError("sft_decision_identity_mismatch:" + did)
-        if d["source"] == "clean":
+        if d["source"] == "clean" and not include_canonical:
             rejected.append({"decision_id": did, "scene_id": sid, "reason": "canonical_reference_only"})
             continue
-        if d["source"] not in SOURCES:
+        if d["source"] not in (*SOURCES, "clean"):
             raise ValueError("unknown_sft_decision_source:" + str(d["source"]))
         state = l.get("reward_state") or {}
         reason = None
@@ -127,7 +127,7 @@ def build_rows(decisions, thinking, supervision, labels, cases, mapping):
 
 
 def export_dataset(source, output, *, seed=17, split_map=None, train_fraction=1.0, sampling_seed=17,
-                   recovery_audit=None, recovery_batch_dir=None):
+                   recovery_audit=None, recovery_batch_dir=None, include_canonical=False):
     source, output = Path(source).resolve(), Path(output).resolve()
     if output == source or source in output.parents or output in source.parents:
         raise ValueError("output_must_not_overlap_unified")
@@ -140,7 +140,7 @@ def export_dataset(source, output, *, seed=17, split_map=None, train_fraction=1.
     rows, rejected = build_rows(read_jsonl(source / "decisions.jsonl"),
         read_jsonl(source / "views/thinking.jsonl"),
         read_jsonl(source / "views/orchestration_supervision.jsonl"),
-        labels, cases, split["scene_to_split"])
+        labels, cases, split["scene_to_split"], include_canonical=include_canonical)
     recovery = None
     if recovery_audit is not None:
         from .recovery import augment
@@ -151,8 +151,11 @@ def export_dataset(source, output, *, seed=17, split_map=None, train_fraction=1.
         rejected.extend(extra_rejections)
     elif recovery_batch_dir is not None:
         raise ValueError("recovery_batch_dir_requires_recovery_audit")
-    rows, sampling = select_training_rows(rows, fraction=train_fraction, seed=sampling_seed,
-                                          identity=lambda r: r["decision_id"], source=lambda r: r["source"])
+    if include_canonical:
+        rows, sampling = select_lifecycle_rows(rows, fraction=train_fraction, seed=sampling_seed)
+    else:
+        rows, sampling = select_training_rows(rows, fraction=train_fraction, seed=sampling_seed,
+                                              identity=lambda r: r["decision_id"], source=lambda r: r["source"])
     if any(not rows[s] for s in SPLITS):
         raise ValueError("empty_sft_split")
     if file_digest(source / "manifest.json") != source_hash:
@@ -199,7 +202,7 @@ def verify_dataset(root):
 
 
 def prepare_dataset(source, output, *, seed=17, split_map=None, train_fraction=1.0, sampling_seed=17,
-                    recovery_audit=None, recovery_batch_dir=None):
+                    recovery_audit=None, recovery_batch_dir=None, include_canonical=False):
     source, output = Path(source).resolve(), Path(output).resolve()
     if output == source or source in output.parents or output in source.parents:
         raise ValueError("output_must_not_overlap_unified")
@@ -208,7 +211,8 @@ def prepare_dataset(source, output, *, seed=17, split_map=None, train_fraction=1
         candidate = Path(directory) / "dataset"
         summary = export_dataset(source, candidate, seed=seed, split_map=split_map,
                                  train_fraction=train_fraction, sampling_seed=sampling_seed,
-                                 recovery_audit=recovery_audit, recovery_batch_dir=recovery_batch_dir)
+                                 recovery_audit=recovery_audit, recovery_batch_dir=recovery_batch_dir,
+                                 include_canonical=include_canonical)
         if output.exists():
             previous = verify_dataset(output)
             if previous != summary:
@@ -227,6 +231,8 @@ def main(argv=None):
                    help="Explicitly admit replay-validated reviewed recovery candidates")
     p.add_argument("--recovery-batch-dir", type=Path,
                    help="Matching original generation batch (default: parent of Unified)")
+    p.add_argument("--include-canonical", action="store_true",
+                   help="Use lifecycle coverage: keep initial and completion; sample other states")
     p.add_argument("--seed", type=int, default=17)
     p.add_argument("--train-fraction", type=float, default=1.0)
     p.add_argument("--sampling-seed", type=int, default=17)
@@ -234,7 +240,7 @@ def main(argv=None):
     print(json.dumps(prepare_dataset(args.source_dir, args.output_dir, seed=args.seed,
                                     split_map=args.split_map, train_fraction=args.train_fraction,
                                     sampling_seed=args.sampling_seed, recovery_audit=args.recovery_audit,
-                                    recovery_batch_dir=args.recovery_batch_dir), ensure_ascii=False, indent=2))
+                                    recovery_batch_dir=args.recovery_batch_dir, include_canonical=args.include_canonical), ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

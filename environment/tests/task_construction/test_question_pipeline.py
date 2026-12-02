@@ -32,7 +32,7 @@ def accepted_reports(scene):
 
 class CurrentStagePipelineTests(unittest.TestCase):
     def test_default_author_critic_models_use_current_local_vllm(self):
-        """All active Stage 1–4 API roles share the configured local backend."""
+        """Each phase uses its configured local backend; intervention banks may use distinct servers."""
         from pathlib import Path
         import yaml
         root = Path(__file__).resolve().parents[3]
@@ -54,14 +54,19 @@ class CurrentStagePipelineTests(unittest.TestCase):
         self.assertIsNone(trusted["model"]["api_key_env"])
         self.assertEqual(trusted["generation"]["sub_model"], model)
 
-        s4 = yaml.safe_load((configs / "goal_disrupting.yaml").read_text())
-        self.assertEqual(s4["generation"]["sub_model"], model)
-        for section in ("model", "subagent_model"):
-            cfg = s4[section]
-            self.assertEqual(cfg["author_model"], model)
-            self.assertEqual(cfg["critic_model"], model)
-            self.assertEqual(cfg["author_api_base"], endpoint)
-            self.assertIsNone(cfg["api_key_env"])
+        for filename, service_model, service_endpoint in (
+            ("goal_preserving.yaml", model, endpoint),
+            ("goal_disrupting.yaml", "local-qwen3.5-9b", "http://127.0.0.1:8807/v1"),
+        ):
+            with self.subTest(config=filename):
+                intervention = yaml.safe_load((configs / filename).read_text())
+                self.assertEqual(intervention["generation"]["sub_model"], model)
+                for section in ("model", "subagent_model"):
+                    cfg = intervention[section]
+                    self.assertEqual(cfg["author_model"], service_model)
+                    self.assertEqual(cfg["critic_model"], service_model)
+                    self.assertEqual(cfg["author_api_base"], service_endpoint)
+                    self.assertIsNone(cfg["api_key_env"])
 
     def test_no_dangling_question_imports_in_any_current_environment_module(self):
         """Deleting old modules must not strand less frequently used consumers."""

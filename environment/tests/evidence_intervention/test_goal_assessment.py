@@ -77,6 +77,29 @@ class GoalAssessmentTests(unittest.TestCase):
         self.assertEqual(state.public_reports, before)
         self.assertEqual(scheduling["repair"], ["t"])
 
+    def test_nonblocking_terminal_requires_public_answer_and_no_pending_work(self):
+        from environment.evidence_intervention.inspection.goal_assessment import terminal_nonblocking_completion
+        state, _ = fixture()
+        state.public_reports["t"]["finish_result"]["result"] = "2.75"
+        state.usable = lambda tid, required=None: True
+        state.effective_answer = lambda: [{"answer": 2.75}]
+        issue = {"task_id": "t", "goal_impact": {"task_id": "t",
+                  "basis": "public_disjoint_catalog_context", "decision_effect": "invariance_allowed",
+                  "impact_level": "none", "contextual_issue": {"field": "catalog_revision"}}}
+        state.observable_issues = lambda: [issue]
+        scheduling = {"repair": [], "ready": [], "blocked": []}
+        proof = terminal_nonblocking_completion(state, scheduling)
+        self.assertIsNotNone(proof)
+        self.assertEqual(proof["derived_answer"], "2.75")
+        self.assertEqual(proof["bypassed_repairs"], [])
+        self.assertIn("does not prevent completion", completion_template(proof, state.public_reports)["reasoning"])
+        self.assertIsNone(terminal_nonblocking_completion(state, {**scheduling, "repair": ["t"]}))
+        state.public_reports["t"]["finish_result"]["result"] = "275.0"
+        self.assertIsNone(terminal_nonblocking_completion(state, scheduling))
+        state.public_reports["t"]["finish_result"]["result"] = "2.75"
+        issue["goal_impact"]["impact_level"] = "required"
+        self.assertIsNone(terminal_nonblocking_completion(state, scheduling))
+
     def test_missing_calculation_can_use_public_operands_in_continuation(self):
         state, scheduling = fixture()
         state.public_reports["t"]["finish_result"] = None

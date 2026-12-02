@@ -50,6 +50,16 @@ def decision_impact(canonical, episode, audit):
                 and new.get("params") == {"answer": proof.get("derived_answer")}
                 and state.get("expected_completion_answer") == proof.get("derived_answer")):
             return "goal_disrupting"
+        if (old.get("action") == "complete"
+                and proof.get("basis") == "public_terminal_nonblocking_context"
+                and state.get("can_complete") is True and proof.get("completion_supported") is True
+                and not state.get("actionable") and not state.get("blocked_task_ids")
+                and not state.get("event_pending") and not state.get("public_conflict_blocked_task_ids")
+                and issues and not conflicts and proof.get("nonblocking_proofs")
+                and all(i.get("goal_impact") in proof["nonblocking_proofs"] for i in issues)
+                and old.get("params") == new.get("params") == {"answer": proof.get("derived_answer")}
+                and state.get("expected_completion_answer") == proof.get("derived_answer")):
+            return "goal_preserving"
         # A final arithmetic report can be wrong while the already
         # received operands still independently establish the same answer.
         # The public derivation must cover the actual terminal anomaly.

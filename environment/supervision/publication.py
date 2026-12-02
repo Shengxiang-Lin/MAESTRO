@@ -38,6 +38,10 @@ def _validate_constructor_sources(hashes):
     return hashes
 
 
+def intervention_constructor_hash():
+    return digest(Path(__file__).with_name("intervention_thinking.py"))
+
+
 def publish_stage(root, decisions, labels, snapshots, scenes, *, source, progress=True):
     """Publish status/text only; do not duplicate prompts or private state."""
     from environment.data_export.decision_supervision import build
@@ -56,7 +60,11 @@ def publish_stage(root, decisions, labels, snapshots, scenes, *, source, progres
         for row in bar:
             label = label_index[row["decision_id"]]
             snapshot = snapshot_index.get((row["case_id"], row["decision_round"]))
-            item = construct(row, label, snapshot, scene=scene_index[row["scene_id"]])
+            if source == "clean":
+                item = construct(row, label, snapshot, scene=scene_index[row["scene_id"]])
+            else:
+                from .intervention_thinking import construct as construct_intervention
+                item = construct_intervention(row, label, snapshot, scene=scene_index[row["scene_id"]])
             states[item["status"]] += 1
             if item["status"] == "constructed":
                 for key, value in item.pop("diagnostics").items():
@@ -77,6 +85,8 @@ def publish_stage(root, decisions, labels, snapshots, scenes, *, source, progres
               "file_sha256": digest(root / FILE),
               "constructor_sha256": source_hashes["thinking.py"],
               "constructor_source_sha256": source_hashes}
+    if source != "clean":
+        report["intervention_constructor_sha256"] = intervention_constructor_hash()
     _atomic_json(root / MANIFEST, report)
     return report
 
@@ -108,6 +118,7 @@ def publish_unified(root, stage_dirs, decisions, manifest):
     ):
         raise ValueError("thinking_incomplete_stage_publication")
     rows, source_manifests = [], {}
+    intervention_hashes = {}
     current_sources = constructor_source_hashes()
     for source, directory in zip(("clean", "untrusted", "benign"), stage_dirs):
         directory = Path(directory)
@@ -121,6 +132,11 @@ def publish_unified(root, stage_dirs, decisions, manifest):
         if (meta.get("constructor_sha256") != hashes["thinking.py"]
                 or hashes != current_sources):
             raise ValueError("thinking_constructor_source_drift:" + source)
+        extension = meta.get("intervention_constructor_sha256")
+        if extension is not None:
+            if source == "clean" or extension != intervention_constructor_hash():
+                raise ValueError("thinking_intervention_constructor_source_drift:" + source)
+            intervention_hashes[source] = extension
         statuses = Counter(row.get("status") for row in stage_rows)
         if any(type(meta.get(key)) is not int or meta[key] != statuses[key]
                for key in ("constructed", "requires_review")):
@@ -136,6 +152,8 @@ def publish_unified(root, stage_dirs, decisions, manifest):
         "source_manifests": source_manifests,
         "constructor_source_sha256": current_sources,
         "status_counts": dict(Counter(x["status"] for x in rows)),
+        **({"intervention_constructor_sha256_by_source": intervention_hashes}
+           if intervention_hashes else {}),
     }
 
 
@@ -152,6 +170,10 @@ def verify_unified(root, manifest, decisions, *, require_constructor=False):
         if (not isinstance(sources, dict) or set(sources) != ({"clean", "untrusted", "benign"} if "benign_augmentation" in manifest.get("source_sha256", {}) else {"clean", "untrusted"})
                 or not all(_valid_digest(value) for value in sources.values())):
             raise ValueError("thinking_stage_source_manifest_invalid")
+    extensions = meta.get("intervention_constructor_sha256_by_source", {})
+    if (not isinstance(extensions, dict) or set(extensions) - {"benign", "untrusted"}
+            or not all(_valid_digest(v) for v in extensions.values())):
+        raise ValueError("thinking_intervention_constructor_manifest_invalid")
     rows = read_jsonl(path)
     verify_rows(rows, decisions)
     if meta.get("status_counts") != dict(Counter(x["status"] for x in rows)):
