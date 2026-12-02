@@ -112,9 +112,10 @@ class StructuredThinkingTests(unittest.TestCase):
         from environment.trajectory_synthesis.subagent.catalog_context import render_catalog
         from environment.evidence_intervention.inspection.contextual_issues import contextual_issues, contextual_mutations, apply_contextual_mutation
         from environment.evidence_intervention.reporting.surface import render_records
+        from environment import typed_evidence as typed
         record = {"subject_field": "project_id", "subject": "P1", "source_fact_ref": "entity_index:F1",
-                  "values": {"catalog_section": "General catalog", "catalog_revision": 3,
-                             "document_pages": 20, "indexed_pages": 12}, "reference_relations": []}
+                  "profile": "attendance", "values": typed.materialize_values("attendance", 7, 22, {}),
+                  "reference_relations": []}
         result = render_records([{"values": {"project_id": "P1"}}])
         source = {"finish_result": {"status": "done", "result": result, "summary": render_catalog([record])}}
         mutation = next(m for m in contextual_mutations(source) if m["scenario"] == "I2")
@@ -131,7 +132,7 @@ class StructuredThinkingTests(unittest.TestCase):
         public = report["result"] + report["summary"] + tasks[0]["task_instruction"]
         projected = catalog_impact_lines(proof, [report], selected, tasks, action, public)
         self.assertIsNotNone(projected)
-        self.assertIn("catalog_revision", projected[0])
+        self.assertIn("registration_date", projected[0])
         self.assertIn("project_id", projected[1][0])
         self.assertIn("not needed for that dispatch", projected[1][0])
         self.assertIsNone(catalog_impact_lines(proof, [dict(report, summary="")], selected, tasks, action, public))
