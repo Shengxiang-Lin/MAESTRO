@@ -13,6 +13,34 @@ if TYPE_CHECKING:
     from ..state_machine import ExecutionState
 
 
+def delivered_prefix(scene, episode, *, before_round):
+    """Bind only actually delivered canonical batches before a decision.
+
+    A Main-local completion is not a new feedback batch. An incomplete
+    or unaligned assignment batch cannot introduce an assigned predicate.
+    Legacy report-only fixtures may still expose their own instructions.
+    """
+    waves = scene["macro_graph"]["reference_waves"]
+    reports = {}
+    for action in (episode or {}).get("trajectory", []):
+        rnd = action.get("attempt")
+        if (action.get("action") != "delegate_task" or type(rnd) is not int
+                or not 1 <= rnd < before_round or rnd > len(waves)):
+            continue
+        wave = waves[rnd - 1]
+        returned = (action.get("result") or {}).get("subtask_results") or []
+        assignments = (action.get("params") or {}).get("tasks") or []
+        if len(returned) != len(wave) or (assignments and len(assignments) != len(wave)):
+            continue
+        if not all(isinstance(row, dict) for row in returned + assignments):
+            continue
+        for index, (tid, report) in enumerate(zip(wave, returned)):
+            instruction = (assignments[index].get("task_instruction") or ""
+                           if assignments else report.get("task_instruction") or "")
+            reports[tid] = {**report, "task_instruction": instruction}
+    return reports
+
+
 def public_claims(state: "ExecutionState") -> list[dict]:
     """Only explicit, delivered Result assertions with a real task binding."""
     collected = []
