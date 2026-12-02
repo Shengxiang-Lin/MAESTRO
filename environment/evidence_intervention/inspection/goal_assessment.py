@@ -106,9 +106,15 @@ def _local_final_operands(state, tid):
     from environment.trajectory_synthesis.main.trajectory_builder import _main_local_terminal
     from environment.task_construction.execution.program_ir import Relation, _apply, ProgramError
     scene, task = state.scene, state.tasks[tid]
+    plan = scene.get("problem_spec", {}).get("macro_plan", {})
+    if plan.get("goal_spec"):
+        from .public_goal import replay_public_goal
+        proof = replay_public_goal(scene, state.public_reports)
+        if proof.get("completion_supported") and proof.get("main_local_recommended"):
+            return proof["expected"], proof["public_operands"], proof["relation"]
+        return None
     if not _main_local_terminal(scene["macro_graph"]):
         return None
-    plan = scene.get("problem_spec", {}).get("macro_plan", {})
     kind = plan.get("goal_resolution", {}).get("kind")
     question = scene.get("question", "").casefold()
     expected_fields = {
