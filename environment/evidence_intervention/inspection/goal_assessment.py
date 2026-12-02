@@ -95,9 +95,49 @@ def terminal_derivation(state, scheduling: dict, *, allow_missing=False) -> dict
     }
 
 
+def terminal_nonblocking_completion(state, scheduling):
+    """Preserve completion only from an explicitly delivered terminal relation.
+
+    Gold and the effective product are independent vetoes, never operands.
+    The current observable discrepancy must have a verified optionality proof.
+    Unknown or missing goal evidence remains non-completable.
+    """
+    if any(scheduling.get(k) for k in ("repair", "ready", "blocked")) or state.active_public_conflicts():
+        return None
+    tid = state.scene["macro_graph"]["terminal_task_id"]
+    if not hasattr(state, "observable_issues"):
+        return None
+    issues = state.observable_issues()
+    proofs = [i.get("goal_impact") for i in issues]
+    if (not proofs or any(not p or p.get("basis") != "public_disjoint_catalog_context"
+                          or p.get("task_id") != tid
+                          or p.get("decision_effect") != "invariance_allowed"
+                          or p.get("impact_level") != "none" for p in proofs)):
+        return None
+    for parent, task in state.tasks.items():
+        if (state.public_status(parent) != "done"
+                or not state.usable(parent, required=set(task["outputs"]["typed_relation"]))
+                or (parent != tid and state.visible_discrepancy(parent))):
+            return None
+    fields = state.tasks[tid]["outputs"]["typed_relation"]
+    rows = public_rows(state.public_reports.get(tid), fields)
+    if (not rows or any(set(r) != set(fields) or any(v is None for v in r.values()) for r in rows)
+            or rows != state.effective_answer() or rows != state.scene["gold_answer"]):
+        return None
+    from environment.trajectory_synthesis.main.trajectory_builder import _answer_text
+    answer = _answer_text({"gold_answer": rows})
+    if not answer:
+        return None
+    return {"status": "satisfied", "basis": "public_terminal_nonblocking_context",
+            "completion_supported": True, "terminal_task_id": tid,
+            "supporting_task_ids": [tid], "public_operands": {tid: rows},
+            "derived_answer": answer, "bypassed_repairs": [],
+            "nonblocking_proofs": proofs}
+
+
 def completion_template(assessment: dict, reports: dict) -> dict:
     """Explain the public derivation without treating the faulty result as true."""
-    if (assessment.get("basis") != "public_terminal_rederivation"
+    if (assessment.get("basis") not in {"public_terminal_rederivation", "public_terminal_nonblocking_context"}
             or not assessment.get("completion_supported")):
         raise ValueError("completion_requires_public_goal_proof")
     quotes = []
@@ -108,6 +148,14 @@ def completion_template(assessment: dict, reports: dict) -> dict:
             quotes.append(quote)
     if not quotes:
         raise ValueError("completion_requires_visible_operands")
+    if assessment["basis"] == "public_terminal_nonblocking_context":
+        fields = sorted(assessment["public_operands"][assessment["terminal_task_id"]][0])
+        disputed = sorted({p["contextual_issue"]["field"] for p in assessment["nonblocking_proofs"]})
+        reason = ("The returned result supplies " + ", ".join(fields)
+                  + ". The discrepancy in " + ", ".join(disputed)
+                  + " is outside the required output and does not prevent completion. "
+                  + 'The returned finding states: "' + quotes[-1] + '".')
+        return {"action": "complete", "reasoning": reason, "params": {"answer": assessment["derived_answer"]}}
     reason = (
         ("The delegated final calculation did not return a result. "
          if assessment.get("missing_terminal_delivery") else

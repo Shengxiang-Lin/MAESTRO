@@ -248,8 +248,6 @@ def feasible_fault_targets(
             continue
         for tid in round_plan["incoming_task_ids"]:
             report = reports.get(tid, {})
-            if tid == scene["macro_graph"]["terminal_task_id"]:
-                continue
             if any(contextual_issues({**reports, tid: apply_contextual_mutation(report, mutation)}, tasks, tid)
                    for mutation in kernel_mutations(report, kind)):
                 targets.append((scenario, tid, kind))

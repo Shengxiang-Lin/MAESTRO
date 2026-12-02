@@ -31,7 +31,7 @@ from environment.evidence_intervention.inspection.visible_claim_state import (
     audit_visible_claim_states,
 )
 
-from .inspection.goal_assessment import terminal_derivation, completion_template
+from .inspection.goal_assessment import terminal_derivation, terminal_nonblocking_completion, completion_template
 from .state_machine import ExecutionState, public_history_item
 from .reporting.author import naturalize_report
 
@@ -355,7 +355,8 @@ def build_faulted_decision(
 
     evidence_plan, decisions, turns, main_reviews, reward_states = [], [], [], [], []
     stopped = None
-    assessment = terminal_derivation(state, scheduling) if recent_issue else None
+    assessment = (terminal_derivation(state, scheduling)
+                  or terminal_nonblocking_completion(state, scheduling)) if recent_issue else None
     if not recent_issue:
         stopped = "no_current_visible_issue"
     elif assessment is not None:

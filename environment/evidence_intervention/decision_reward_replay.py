@@ -15,7 +15,7 @@ from copy import deepcopy
 from environment.task_construction.execution.program_ir import Relation
 from environment.evidence_intervention.runtime.faults import relation_rows
 from environment.evidence_intervention.state_machine import Attempt, ExecutionState
-from .inspection.goal_assessment import terminal_derivation
+from .inspection.goal_assessment import terminal_derivation, terminal_nonblocking_completion
 from environment.evidence_intervention.trajectory_builder import (
     _main_local_terminal, source_catalog,
 )
@@ -142,7 +142,7 @@ def replay_decision_context(scene, episode, audit, *,
             raise ValueError("single_turn_has_future_decision")
         chosen = decisions[0]
         scheduling = state.scheduling_state()
-        assessment = terminal_derivation(state, scheduling)
+        assessment = terminal_derivation(state, scheduling) or terminal_nonblocking_completion(state, scheduling)
         if step["action"] == "complete":
             if (chosen["decision_kind"] != "complete" or chosen.get("task_ids")
                     or result or assessment is None

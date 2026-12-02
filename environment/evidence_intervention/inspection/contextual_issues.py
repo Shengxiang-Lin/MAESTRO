@@ -195,7 +195,6 @@ def contextual_report_impact(state, task_id):
     from .goal_assessment import static_consumer_requirements
     scene, tasks = state.scene, state.tasks
     if (not scene.get("problem_spec", {}).get("macro_plan", {}).get("contextual_evidence_plan")
-            or task_id == scene["macro_graph"]["terminal_task_id"]
             or FIELDS_IN_QUESTION.search(scene.get("question", ""))
             or state.active_public_conflicts()):
         return None
@@ -258,9 +257,17 @@ def contextual_report_impact(state, task_id):
         if not a or not b or a == b or state.public_report_rounds.get(parent_id, 0) >= state.public_report_rounds.get(task_id, 0):
             return None
     from environment.task_construction.execution.field_contract import scoped_consumer_requirements
+    terminal = task_id == scene["macro_graph"]["terminal_task_id"]
     consumers = scoped_consumer_requirements(state, task_id)
-    if not consumers or any(not set(c["required_fields"]) <= set(state.current[task_id].available_fields)
-                            for c in consumers):
+    if terminal:
+        # The entire terminal output is live; only truly separate context
+        # is optional. Empty consumer lists are expected at completion.
+        output = set(tasks[task_id]["outputs"]["typed_relation"])
+        if not output or reserved & output or not output <= set(state.current[task_id].available_fields):
+            return None
+        consumers = []
+    elif not consumers or any(not set(c["required_fields"]) <= set(state.current[task_id].available_fields)
+                              for c in consumers):
         return None
     return {"basis": "public_disjoint_catalog_context", "task_id": task_id,
             "contextual_issue": issue, "direct_consumers": consumers,
