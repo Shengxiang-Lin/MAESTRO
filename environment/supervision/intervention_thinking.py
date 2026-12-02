@@ -89,6 +89,39 @@ def _catalog(proof, reports):
     return ImpactWitness(evidence, (endpoint,))
 
 
+def _prior_support(proof, reports, scene):
+    """Reuse the same public support validator on the serialized history."""
+    from environment.task_construction.execution.field_contract import prior_constraint_support
+    from environment.evidence_intervention.inspection.contextual_issues import public_prior_constraint_support
+    if scene is None:
+        return None
+    found=_visible_catalog_witness(reports,proof.get("contextual_issue") or {})
+    if not found:
+        return None
+    child,issue=found
+    contract=prior_constraint_support(scene,proof["task_id"],issue["field"])
+    if not contract or contract["parent_task_id"]!=proof.get("supporting_task_id"):
+        return None
+    matches=[]
+    for parent in reports:
+        if parent["round"]>=child["round"]:
+            continue
+        support=public_prior_constraint_support(contract,_finish(parent),_finish(child))
+        if support is not None and support==proof.get("support"):
+            matches.append(parent)
+    if len(matches)!=1:
+        return None
+    base=_catalog(proof,reports)
+    if base is None:
+        return None
+    support=proof["support"]
+    evidence=(f"- {_report_name(child)} omits {support['field']} for {support['subject']}; "
+              f"{_report_name(matches[0])} already returned {_literal(support['value'])} "
+              f"for the same event under the assigned eligibility condition. "
+              "The earlier evidence supports eligibility; the missing repeated assertion is not filled in.")
+    return ImpactWitness(evidence,base.endpoints)
+
+
 def _omission(proof, reports):
     missing, available = set(proof.get("missing_fields", [])), set(proof.get("available_fields", []))
     matches = []
@@ -255,6 +288,8 @@ def render_impact(proof, reports, selected, assignments, action, public, *, scen
     basis = proof.get("basis")
     if basis == "public_disjoint_catalog_context":
         witness = _catalog(proof, reports)
+    elif basis == "public_prior_constraint_support":
+        witness = _prior_support(proof,reports,scene)
     elif basis == "public_complete_rows_unused_fields":
         witness = _omission(proof, reports)
     elif basis == "public_unused_display_claim_conflict":

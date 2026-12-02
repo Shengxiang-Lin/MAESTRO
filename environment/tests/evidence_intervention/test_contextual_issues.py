@@ -270,3 +270,68 @@ class ContextualWitnessTests(unittest.TestCase):
             self.assertEqual(replay_reward_states(scene,episode,audit),audit["decision_reward_states"])
             return
         self.fail("No generated fixture provided a native event-filter boundary conflict")
+
+
+    def test_existing_event_support_preserves_only_redundant_omission(self):
+        from environment.tests.task_construction.test_question_generation import fixture
+        from environment.task_construction.planning.task_plan import make_spec
+        from environment.task_construction.authoring.question import reference_question
+        from environment.task_construction.auditing.quality import compile_and_validate
+        from environment.task_construction.execution.field_contract import prior_constraint_support
+        from environment.trajectory_synthesis.subagent.realize import realize_scene
+        from environment.trajectory_synthesis.subagent.report_rendering import code_owned_result
+        from environment.trajectory_synthesis.main.trajectory_builder import build_episode
+        from environment.evidence_intervention.trajectory_builder import build_faulted_decision
+        from environment.evidence_intervention.runtime.faults import Fault
+        from environment.evidence_intervention.inspection.decision_impact import decision_impact
+        from environment.evidence_intervention.decision_reward_replay import replay_reward_states
+        from environment.evidence_intervention.inspection.contextual_issues import kernel_mutations, public_prior_constraint_support
+
+        for ordinal in range(40):
+            try:
+                spec=make_spec(fixture(),seed=17,ordinal=ordinal)
+                if spec["macro_plan"]["mode"]!="event":
+                    continue
+                scene=compile_and_validate(spec,reference_question(spec))
+            except ValueError:
+                continue
+            field=spec["macro_plan"]["condition"]["field"]
+            candidate=next((t for t in scene["macro_graph"]["tasks"] if t["source_ids"]==["event_ref"]),None)
+            if not candidate:
+                continue
+            tid=candidate["task_id"]
+            contract=prior_constraint_support(scene,tid,field)
+            if not contract:
+                continue
+            reports=[]
+            for row in realize_scene(scene)["macro_tasks"]:
+                records=row.get("catalog_records",[])
+                finish={"status":"done","result":code_owned_result(row),"summary":"Returned the requested source records."}
+                if records:
+                    finish["summary"]+="\n"+render_catalog(records)
+                reports.append({**row,"finish_result":finish,"report_authoring":{
+                    "status":"accepted",**({"catalog_records_published":len(records)} if records else {})}})
+            report=next(r for r in reports if r["macro_task_id"]==tid)
+            variants=kernel_mutations(report,"contextual_omission")
+            indices=[i for i,m in enumerate(variants) if m["path"][-1]==field
+                     and report["catalog_records"][m["record_index"]]["subject_field"]=="event_id"]
+            if not indices:
+                continue
+            clean,_,_,status=build_episode(scene,reports,freeze_dispatch=True)
+            self.assertEqual(status["status"],"accepted",status)
+            wave=next(i for i,w in enumerate(scene["macro_graph"]["reference_waves"]) if tid in w)
+            episode,_,audit=build_faulted_decision(scene,reports,clean,branch_round=wave+2,
+                faults=[Fault(tid,"report",atom_kind="contextual_omission",variant_index=indices[0])])
+            self.assertEqual(audit["outcome"],"single_turn_planned",audit.get("stopped_reason"))
+            self.assertEqual(decision_impact(clean,episode,audit),"goal_preserving")
+            proofs=audit["decision_reward_states"][0]["goal_impact"]
+            self.assertEqual([p["basis"] for p in proofs],["public_prior_constraint_support"])
+            self.assertEqual(replay_reward_states(scene,episode,audit),audit["decision_reward_states"])
+            # No public parent = no redundant-support proof.
+            altered=apply_contextual_mutation(report,variants[indices[0]])
+            self.assertIsNone(public_prior_constraint_support(contract,{},altered))
+            changed=deepcopy(scene)
+            changed["question"]+=" Independently verify both sources."
+            self.assertIsNone(prior_constraint_support(changed,tid,field))
+            return
+        self.fail("No generated compact event fixture with acquired redundant criterion")

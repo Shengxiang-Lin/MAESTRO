@@ -28,6 +28,7 @@ def audit_opportunities(scenes_path, reports_path=None, episodes_path=None):
     comparable = defaultdict(list)
     relational = Counter()
     contract_counts = Counter()
+    support_counts = Counter()
     for scene in scenes:
         sid = scene["task_id"]
         tasks = {task["task_id"]: task for task in scene["macro_graph"]["tasks"]}
@@ -47,6 +48,49 @@ def audit_opportunities(scenes_path, reports_path=None, episodes_path=None):
             for key in ("records", "acquired_context_records", "selected_context_records",
                         "selected_cross_report_relation_anchors", "macros_with_selected_context"):
                 relational[key] += context_audit[key]
+        # Distinguish already-acquired redundant constraint support from
+        # mirror endpoints and optional catalog fields. These are structural
+        # opportunities, not published counterfactual labels.
+        from environment.task_construction.execution.field_contract import prior_constraint_support
+        from environment.trajectory_synthesis.subagent.catalog_context import parse_catalog
+        from environment.evidence_intervention.reporting.surface import delivered_records
+        record_by_task={r["macro_task_id"]:r for r in teacher["macro_tasks"]}
+        condition=scene["problem_spec"]["macro_plan"].get("condition") or {}
+        for tid in tasks:
+            contract=prior_constraint_support(scene,tid,condition.get("field"))
+            if not contract:
+                continue
+            support_counts["structural_contracts"]+=1
+            pid=contract["parent_task_id"]
+            field=condition["field"]
+            def pairs_for(a,b):
+                return [(p,c) for p in a for c in b
+                        if p["subject_field"]==c["subject_field"]=="event_id"
+                        and p["subject"]==c["subject"]
+                        and field in p["values"] and field in c["values"]
+                        and p["values"][field] is not None and p["values"][field]==c["values"][field]
+                        and any(link["parent_fact_ref"]==p["source_fact_ref"] and field in link["shared_fields"]
+                                for link in c["reference_relations"])]
+            pairs=pairs_for(record_by_task[pid].get("catalog_records",[]),
+                            record_by_task[tid].get("catalog_records",[]))
+            support_counts["selected_record_pairs"]+=len(pairs)
+            for p,c in pairs:
+                roots={obs.get("evidence_origin_id") for source in scene["world"]["sources"].values()
+                       for obs in source["observations"]
+                       if set(obs["fact_refs"]) & {p["source_fact_ref"],c["source_fact_ref"]}}
+                if len(roots)!=2 or None in roots:
+                    continue
+                support_counts["distinct_origin_selected_pairs"]+=1
+                def public_record(tid,record):
+                    old=reports.get((sid,tid)) or {}
+                    finish=old.get("finish_result") or {}
+                    parsed=parse_catalog(finish.get("summary"))
+                    rows=delivered_records(finish.get("result"))
+                    return (finish.get("status")=="done" and record in (parsed or {}).get("records",[])
+                            and bool(rows and any(record["source_fact_ref"] in row.get("source_fact_refs",[]) for row in rows)))
+                if public_record(pid,p) and public_record(tid,c):
+                    support_counts["cited_visible_pairs"]+=1
+                    current["cited_goal_support_pairs"]+=1
         for record in teacher["macro_tasks"]:
             tid = record["macro_task_id"]
             task = tasks[tid]
@@ -122,6 +166,9 @@ def audit_opportunities(scenes_path, reports_path=None, episodes_path=None):
             "projected_field_macro_counts": dict(projected_fields),
             "unused_handoff_field_macro_counts": dict(unused_fields),
             "counts": dict(counts), "field_contract_counts": dict(contract_counts),
+            "goal_support": {**{k:support_counts[k] for k in ("structural_contracts","selected_record_pairs",
+                       "distinct_origin_selected_pairs","cited_visible_pairs")},
+                       "limits":"Prior event eligibility support for a later redundant native assertion; not independent replacement of the original acquisition or an accepted intervention."},
             "context_by_field": dict(fields), "context_by_macro_role": dict(roles),
             **({"relational_context": dict(relational)} if relational else {}),
             "scenes_with_context_opportunity": sum(v["macros_with_context_opportunity"] > 0 for v in by_scene.values()),

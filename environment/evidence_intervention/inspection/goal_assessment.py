@@ -227,7 +227,7 @@ def terminal_nonblocking_completion(state, scheduling, *, diagnostics=None):
     proofs = [i.get("goal_impact") for i in issues]
     # Local/field proofs must identify their actual endpoint. Cross-report
     # completion remains conservative until its endpoint replay is supported.
-    supported = {"public_disjoint_catalog_context", "public_complete_rows_unused_fields",
+    supported = {"public_disjoint_catalog_context", "public_prior_constraint_support", "public_complete_rows_unused_fields",
                  "public_unused_display_claim_conflict", "public_unchanged_consumer_projection"}
     if (not proofs or any(not p or p.get("basis") not in supported
                           or p.get("task_id") != i.get("task_id")
