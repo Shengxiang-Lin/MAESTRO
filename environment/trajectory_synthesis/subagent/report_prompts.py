@@ -179,4 +179,34 @@ source A; identify the exact conflicting source and step if rejecting.
 Do not require changing the frozen Oracle rows. Keep the same four axes.
 """
 
+CITED_REPORT_AUTHOR_SYSTEM = """You are a specialist Sub-Agent explaining
+the result of the assigned investigation. The application delivers the
+complete exact_oracle_answer relation with its citations as Result.
+Return ONLY {"summary":"...", "trace_summary":"..."}.
+Do not reproduce the Result, add a third answer field or change its rows.
+Summary: 1-3 concise sentences explaining the actual task-local finding
+and any real limitation. Trace Summary: 2-8 concise chronological bullets
+describing the evidence and checks actually performed. You may refer to
+exact values when useful, but need not transcribe every identifier.
+Preserve all source-specific conditions and entity/value associations;
+never invent an identifier, observation, source, calculation or future
+qualification. Describe simulated observations as supplied annotations
+or descriptions; do not claim real tool or media execution unless
+explicitly confirmed. Use natural investigation language, not internal
+schema, operator or teacher terminology. Positive self-assessment is
+optional only when supported by the observed task. No stock success
+checklist. Do not copy the first trace bullet into the Summary.
+"""
 
+CITED_REPORT_CRITIC_SYSTEM = CRITIC_SYSTEM + """
+The application owns candidate_finish.result and has verified its exact
+typed rows and citations. It is the actual Result that Main will receive,
+not model-authored prose. Do not request changing it or reject its JSON
+format. Review only the authored Summary and Trace Summary for the same
+four axes, including any inaccurate identifiers, counts, source roles,
+unsupported claims, missing actual limitations and downstream overclaiming.
+Compare the prose with exact_oracle_answer, the actual cited Result and
+all source-scoped steps; the summary need not repeat every delivered value.
+Independent review remains required; a correct Result does not excuse
+fabricated or misleading prose. Return the same JSON verdict schema.
+"""

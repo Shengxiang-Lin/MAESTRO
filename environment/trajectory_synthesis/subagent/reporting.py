@@ -11,7 +11,10 @@ import json
 from environment.task_construction.authoring.surface_quality import SCHEMA_LABELS
 from .macro_claim_scope import compile_claim_contract, macro_claim_issues, normalize_report_language
 from .oracle_review import entry_fact_index, positive_entry_provenance, mismatched_entry_refs
-from .report_prompts import CRITIC_SYSTEM, SUBAGENT_REPORT_AUTHOR_SYSTEM, SUBAGENT_REPORT_CRITIC_SYSTEM
+from .report_prompts import (
+    CRITIC_SYSTEM, SUBAGENT_REPORT_AUTHOR_SYSTEM, SUBAGENT_REPORT_CRITIC_SYSTEM,
+    CITED_REPORT_AUTHOR_SYSTEM, CITED_REPORT_CRITIC_SYSTEM,
+)
 from .report_contract import _canonical, _source_scoped_filter_steps, _teacher_contract
 from .report_rendering import (
     _readable_value, _public_field_text, _readable_verified_answer,
@@ -35,8 +38,9 @@ def author_critic_report(
 ) -> tuple[dict | None, dict]:
     """Review one current Task-Plan Sub-Agent handoff against immutable evidence.
 
-    The Author writes an answer, summary and trace narrative; only code owns
-    typed evidence, provenance and completion status. A rejected report fails.
+    Cited handoffs use the exact code-owned Result. The Author supplies only
+    Summary and Trace Summary for these handoffs. Concise terminal prose
+    retains its existing independent answer review. A rejected report fails.
     """
     if type(max_revisions) is not int or not 0 <= max_revisions <= 8:
         raise ValueError("max_revisions must be 0..8")
@@ -53,7 +57,13 @@ def author_critic_report(
     contract["result_encoding"] = "typed_evidence_json_v1"
     contract["code_owned_expected_result"] = frozen_result
     contract["requires_o1_answer"] = True
-    contract["answer_required_literals"] = _o1_answer_requirements(teacher_record)
+    catalog_records = teacher_record.get("catalog_records", [])
+    publish_cited = (not is_terminal
+                     or teacher_record.get("closed_candidate_delivery") is True
+                     or bool(catalog_records))
+    contract["frozen_public_result"] = publish_cited
+    if not publish_cited:
+        contract["answer_required_literals"] = _o1_answer_requirements(teacher_record)
     author_contract = deepcopy(contract)
     # Internal Oracle and graph metadata must never be echoed to Main.
     for field in ("overall_question_for_context_only",
@@ -64,6 +74,8 @@ def author_critic_report(
         "Intermediate lookups and comparisons do not establish later "
         "eligibility or source agreement unless explicitly checked."
     )
+    if publish_cited:
+        author_contract["result_policy"] = "The application renders the exact cited Result; author only Summary and Trace Summary."
     failures = []
     for revision in range(max_revisions + 1):
         request = {
@@ -117,14 +129,29 @@ def author_critic_report(
                 "Oracle relation remains frozen separately."
             ),
         }
+        if publish_cited:
+            request["style"] = "Return only summary and trace_summary. Explain the exact delivered records without copying the complete Result or inventing further observations."
+            request["previous_review_feedback"] = [{
+                "stage": f.get("stage"), "errors": f.get("errors", []),
+                "reason": f.get("reason"),
+                "repair_hint": "Revise only summary and trace_summary against the frozen local evidence.",
+            } for f in failures[-2:]]
         try:
             candidate = author.complete_json(
-                SUBAGENT_REPORT_AUTHOR_SYSTEM,
+                CITED_REPORT_AUTHOR_SYSTEM if publish_cited else SUBAGENT_REPORT_AUTHOR_SYSTEM,
                 json.dumps(request, ensure_ascii=False),
             )
-            ignored_model_result = isinstance(candidate, dict) and "result" in candidate
+            ignored_model_result = isinstance(candidate, dict) and (
+                "result" in candidate or (publish_cited and "answer" in candidate))
             structured_answer_coerced = False
-            if isinstance(candidate, dict):
+            if isinstance(candidate, dict) and publish_cited:
+                candidate = {
+                    "result": frozen_result,
+                    "summary": candidate.get("summary"),
+                    "trace_summary": candidate.get("trace_summary"),
+                    "status": "done",
+                }
+            elif isinstance(candidate, dict):
                 authored_answer = candidate.get("answer")
                 if type(authored_answer) in {int, float}:
                     exact = _exact_single_field_scalar_text(
@@ -154,7 +181,8 @@ def author_critic_report(
                     step["operation"]
                     for step in teacher_record["trace_summary"]["steps"]
                 }
-                for field in ("result", "summary", "trace_summary"):
+                for field in (("summary", "trace_summary") if publish_cited
+                              else ("result", "summary", "trace_summary")):
                     value = candidate.get(field)
                     if not isinstance(value, str):
                         continue
@@ -195,7 +223,7 @@ def author_critic_report(
             # Never normalize or truncate the full frozen evidence JSON.
             normalized_result = candidate["result"]
             decision = critic.complete_json(
-                SUBAGENT_REPORT_CRITIC_SYSTEM,
+                CITED_REPORT_CRITIC_SYSTEM if publish_cited else SUBAGENT_REPORT_CRITIC_SYSTEM,
                 json.dumps({
                     "frozen_task_and_evidence": contract,
                     "candidate_finish": {
@@ -204,9 +232,8 @@ def author_critic_report(
                         "trace_summary": candidate["trace_summary"],
                         "status": "done",
                     },
-                    "author_result_was_structured": not isinstance(
-                        candidate["result"], str,
-                    ),
+                    "author_result_was_structured": structured_answer_coerced,
+                    "result_is_code_owned": publish_cited,
                 }, ensure_ascii=False),
             )
             axes = (
@@ -240,21 +267,9 @@ def author_critic_report(
                 if context_claims:
                     witnessed = " ".join(filter(None, [witnessed, *(
                         render_context_claim(claim) for claim in context_claims)]))
-                # Every intermediate handoff is a closed, cited relation.
-                # Review the natural answer first; publish the same local
-                # delivered values with their actual citations, regardless
-                # of whether Catalog context or redundancy was selected.
-                # Keep concise terminal answers unless an existing explicit
-                # context or closed-set contract requires cited records.
-                catalog_records = teacher_record.get("catalog_records", [])
-                publish_cited = (not is_terminal
-                                 or teacher_record.get("closed_candidate_delivery") is True
-                                 or bool(catalog_records))
+                # Publish the same Result reviewed by the Critic.
                 row["finish_result"] = {
-                    "result": (
-                        frozen_result if publish_cited
-                        else normalized_result
-                    ),
+                    "result": normalized_result,
                     "status": "done",
                     "summary": (
                         summary_text + " " + witnessed
@@ -271,6 +286,7 @@ def author_critic_report(
                         else "natural_answer"
                     ),
                     "oracle_result_immutable": True,
+                    "result_is_code_owned": publish_cited,
                     **({"catalog_records_published": len(catalog_records)} if catalog_records else {}),
                     **({"context_claims_published": len(context_claims)} if context_claims else {}),
                     "ignored_model_result": ignored_model_result,
@@ -291,6 +307,8 @@ def author_critic_report(
                 "candidate_summary": candidate.get("summary"),
                 "candidate_trace_summary": candidate.get("trace_summary"),
                 "repair_hint": (
+                    "Correct the summary and trace_summary against the exact delivered Result."
+                    if publish_cited else
                     "Correct the natural answer and trace_summary, preserving "
                     "all original identifiers and their values, without "
                     "pre-filtering or changing frozen Oracle rows."

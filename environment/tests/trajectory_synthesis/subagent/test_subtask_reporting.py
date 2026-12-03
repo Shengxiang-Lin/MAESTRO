@@ -462,8 +462,8 @@ class ReportingUnitTests(unittest.TestCase):
         from environment.evidence_intervention.reporting.surface import delivered_records
         self.assertEqual(delivered_records(reviewed["finish_result"]["result"]),
                          record["answer_with_provenance"])
-        self.assertIn("assigned investigation returned",
-                      critic.calls[0]["candidate_finish"]["result"])
+        self.assertTrue(info["result_is_code_owned"])
+        self.assertEqual(critic.calls[0]["candidate_finish"]["result"], code_owned_result(record))
         self.assertEqual(reviewed["finish_result"]["result"], code_owned_result(record))
         self.assertEqual(
             reviewed["trace_summary"]["steps"],
@@ -477,82 +477,47 @@ class ReportingUnitTests(unittest.TestCase):
             "trace_summary", critic.calls[0]["candidate_finish"]
         )
 
-    def test_wrong_opaque_ids_trigger_specific_retry_without_fallback(self):
-        # Real frozen Task-Plan outputs: independently cited multi-row route
-        # handoff and an intermediate one-field project identifier.
+    def test_cited_result_is_not_regenerated_by_model(self):
         sibling = next(
             item for item in realize_scene(scene(1, "hard"))["macro_tasks"]
             if item["authorized_source_ids"] == ["link_a"]
             and set(item["output_schema"]) == {"route_key", "entity_0"}
         )
-        project = next(
-            item for item in realize_scene(scene(42, "medium"))["macro_tasks"]
-            if item["output_schema"] == ["project_id"]
-        )
-
-        class TypoThenCorrect:
-            def __init__(self):
-                self.requests = []
-
-            def complete_json(self, system_prompt, user_prompt):
-                request = json.loads(user_prompt)
-                self.requests.append(request)
-                contract = request["frozen_task_and_evidence"]
-                answer = _mock_o1_draft(contract)
-                if len(self.requests) == 1:
-                    # Deliberately return a different opaque key even when
-                    # all the other grounded fields remain in place.
-                    literal = str(next(iter(contract["exact_oracle_answer"][0].values())))
-                    answer["answer"] = answer["answer"].replace(
-                        literal, literal + "-WRONG", 1
-                    )
-                return answer
-
-        for record in (sibling, project):
-            with self.subTest(fields=record["output_schema"]):
-                author, critic = TypoThenCorrect(), ReportCritic()
-                accepted, metadata = author_critic_report(
-                    record, question=None, author=author, critic=critic,
-                    max_revisions=1,
-                )
-                self.assertEqual(metadata["status"], "accepted", metadata)
-                self.assertEqual(metadata["attempts"], 2)
-                self.assertEqual(len(author.requests), 2)
-                feedback = author.requests[1]["previous_review_feedback"]
-                self.assertTrue(any(
-                    issue.startswith("answer_missing_required_values:")
-                    for item in feedback for issue in item["errors"]
-                ), feedback)
-                self.assertIn(
-                    "character-for-character", feedback[-1]["repair_hint"]
-                )
-                self.assertEqual(len(critic.calls), 1)
-                self.assertIsNotNone(accepted)
-
-        # A model that repeatedly changes an ID still fails the original
-        # guard and must never get a code-owned corrected public answer.
-        class AlwaysWrong:
+        class NarrativeAuthor:
+            def __init__(self, extra):
+                self.extra = extra
             def complete_json(self, system_prompt, user_prompt):
                 contract = json.loads(user_prompt)["frozen_task_and_evidence"]
+                self.system_prompt = system_prompt
                 answer = _mock_o1_draft(contract)
-                literal = str(next(iter(contract["exact_oracle_answer"][0].values())))
-                answer["answer"] = answer["answer"].replace(
-                    literal, literal + "-WRONG", 1
-                )
+                answer.pop("answer")
+                if self.extra:
+                    answer["answer"] = "route:WRONG"
                 return answer
 
-        critic = ReportCritic()
-        accepted, metadata = author_critic_report(
-            sibling, question=None, author=AlwaysWrong(), critic=critic,
-            max_revisions=2,
+        for extra in (False, True):
+            author, critic = NarrativeAuthor(extra), ReportCritic()
+            reviewed, info = author_critic_report(
+                sibling, question=None, author=author, critic=critic,
+                max_revisions=0,
+            )
+            self.assertEqual(info["status"], "accepted", info)
+            self.assertEqual(info["ignored_model_result"], extra)
+            self.assertTrue(info["result_is_code_owned"])
+            self.assertEqual(info["attempts"], 1)
+            self.assertEqual(reviewed["finish_result"]["result"], code_owned_result(sibling))
+            self.assertEqual(critic.calls[0]["candidate_finish"]["result"], code_owned_result(sibling))
+            self.assertNotIn("route:WRONG", str(reviewed))
+            self.assertIn("Return ONLY", author.system_prompt)
+
+        # A frozen Result must not bypass independent prose review.
+        critic = ReportCritic(reject_first=True)
+        reviewed, info = author_critic_report(
+            sibling, question=None, author=NarrativeAuthor(False), critic=critic,
+            max_revisions=0,
         )
-        self.assertIsNone(accepted)
-        self.assertEqual(metadata["status"], "failed")
-        self.assertEqual(len(metadata["failures"]), 3)
-        self.assertTrue(all(
-            failure["stage"] == "guard" for failure in metadata["failures"]
-        ))
-        self.assertEqual(critic.calls, [])
+        self.assertIsNone(reviewed)
+        self.assertEqual(info["failures"][0]["stage"], "critic")
 
     def test_reviewed_sibling_route_reports_keep_public_citations(self):
         """Real Stage-2 Author/Critic reports must remain B3-comparable."""
@@ -1100,7 +1065,7 @@ class ReportingUnitTests(unittest.TestCase):
         self.assertEqual(info["status"], "accepted", info)
         self.assertEqual(info["attempts"], 1)
         self.assertEqual(published["finish_result"]["result"], code_owned_result(record))
-        self.assertEqual(critic.calls[0]["candidate_finish"]["result"], expected)
+        self.assertEqual(critic.calls[0]["candidate_finish"]["result"], code_owned_result(record))
         self.assertEqual(published["answer"], record["answer"])
         self.assertEqual(published["answer_with_provenance"],
                          record["answer_with_provenance"])
