@@ -56,6 +56,14 @@ def fixture():
 
 
 class GoalAssessmentTests(unittest.TestCase):
+    def test_historical_adapter_cannot_resolve_typed_contracts(self):
+        from environment.evidence_intervention.inspection.historical_completion import assess_historical_completion
+        state, scheduling = fixture()
+        state.scene["problem_spec"] = {"macro_plan": {"goal_spec": {"operations": []}}}
+        self.assertIsNone(terminal_derivation(state, scheduling))
+        self.assertIsNone(terminal_nonblocking_completion(state, scheduling))
+        self.assertIsNone(assess_historical_completion(state, scheduling))
+
     def test_public_operands_support_completion_without_repairing_product(self):
         state, scheduling = fixture()
         before = deepcopy(state.public_reports)
