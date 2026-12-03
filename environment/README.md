@@ -40,7 +40,7 @@ bash environment/run_batch.sh environment/data/pilots/phase_pilot_50_250_250 50 
 ```
 
 The runner ends with the strict production acceptance gate. Alternatively,
-use `--capacity-only --public-goal-resolution` with a fresh root to generate
+use `--capacity-only` with a fresh root to generate
 reviewed Canonical data and screen both partitions without intervention
 language review, publication or training. Capacity diagnostics are saved
 separately and can be followed by production intervention on the same
@@ -243,7 +243,7 @@ Execution outcomes and evidence disputes are separate: a failed delivery stays
 failed in `Attempt`, while a completed delivery can carry a version-bound
 `evidence_diagnostics` dispute. Sufficient public operands may justify completion
 without registering a synthetic terminal execution. Generation and reward replay
-both call `analyze_decision()` and `capture_context()`; opt-in v2 canonical reward
+both call `analyze_decision()` and `capture_context()`; v2 canonical reward
 export uses the same context without synthesizing terminal execution. Canonical
 and intervention completion share bounded public evidence rendering. Reward and Thinking consume
 the same serialized context. Before Main language review, the final reviewed
@@ -283,8 +283,7 @@ by the union of obligation IDs; duplicate producers cannot manufacture parallel
 credit for the same obligation.
 
 Fresh manifests hash the shared implementation and record the decision-semantics
-version. New canonical episodes record their semantics version and, with
-`--public-goal-resolution`, can omit redundant terminal delegation. Frozen older
+version. New canonical episodes record their semantics version and can omit redundant terminal delegation. Frozen older
 canonical references retain their original schedule when independently checked;
 using them for before/after diagnostics does not make their old action policy a
 new training reference. Existing published files are never relabeled in place.
@@ -300,3 +299,7 @@ published training data.
 ### Process obligation contract
 
 Explicit required-delivery entries are part of the frozen Task Plan hash. The shared contract rejects malformed, duplicated or unknown task owners before generation/replay. A mandatory delivery must be actually received, usable and free of unresolved discrepancies; local answer derivation is not a substitute. Once fulfilled, an independent scalar dispute can still be proved goal-invariant. No new mandatory delivery tasks are sampled by this change; a future production question using these obligations must state the corresponding requirement publicly. Regression fixtures recompile a new frozen Scene rather than mutating an audited one. Historical replay adapters remain only for existing references, pending removal after the new bank is validated. Do not edit existing published datasets in place.
+
+### Production entrypoint consolidation
+
+The canonical CLI and batch runner always use the shared v2 goal-resolution policy. The experimental public-goal-resolution CLI/YAML switch is removed; a fresh batch requires no extra flag. New typed canonical completion is checked against the actual returned prefix by analyze_decision before publication. Local derivation and actual complete terminal delivery are two explicit support routes, both subject to public parsing and a separate private admission veto. A source-dependent terminal must really return its answer. Unparseable or disputed required output is rejected rather than reconstructed from hidden WorkProducts. Historical frozen-reference replay is isolated from the normal generation configuration; low-level compatibility helpers are still retained for old fixtures and read-only comparison. Fresh production capacity and review must be validated before deleting these adapters entirely.

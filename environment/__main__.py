@@ -58,8 +58,6 @@ def parser() -> argparse.ArgumentParser:
     trusted.add_argument("--scenes", type=Path)
     trusted.add_argument("--output-dir", type=Path)
     trusted.add_argument("--max-scenes", type=int)
-    trusted.add_argument("--public-goal-resolution", action=argparse.BooleanOptionalAction, default=None,
-                         help="Enable bounded Main-local resolution from verified public operands")
     trusted.add_argument("--diagnostics", action=argparse.BooleanOptionalAction, default=None,
                          help="Publish optional detailed review projections")
     for command, config, partition in (
@@ -116,7 +114,6 @@ def main(argv: list[str] | None = None) -> int:
         overrides = _cli_overrides(cli, (
             ("scenes", "scenes_path"), ("output_dir", "output_dir"),
             ("max_scenes", "max_scenes"), ("diagnostics", "diagnostics"),
-            ("public_goal_resolution", "public_goal_resolution"),
         ))
         out = overrides.get("output_dir") or load_trusted_config(
             cli.config

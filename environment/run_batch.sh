@@ -2,7 +2,7 @@
 # Run a fresh real-model batch, or stop after both pre-review capacity screens.
 set -Eeuo pipefail
 if [[ $# -lt 4 ]]; then
-  echo "Usage: bash environment/run_batch.sh BATCH_ROOT TASK_CANDIDATES PRESERVING_TARGET DISRUPTING_TARGET [--capacity-only] [--public-goal-resolution]" >&2
+  echo "Usage: bash environment/run_batch.sh BATCH_ROOT TASK_CANDIDATES PRESERVING_TARGET DISRUPTING_TARGET [--capacity-only]" >&2
   exit 2
 fi
 BATCH="$1"
@@ -11,11 +11,9 @@ BENIGN="$3"
 TARGET="$4"
 shift 4
 CAPACITY_ONLY=0
-CANONICAL_OPTIONS=()
 while (( $# )); do
   case "$1" in
     --capacity-only) CAPACITY_ONLY=1 ;;
-    --public-goal-resolution) CANONICAL_OPTIONS=(--public-goal-resolution) ;;
     *) echo "Unknown batch option: $1" >&2; exit 2 ;;
   esac
   shift
@@ -37,7 +35,7 @@ python -m environment construct-tasks \
   --target "$QUESTIONS" --output-dir "$BATCH/tasks"
 python -m environment synthesize-trajectories \
   --scenes "$BATCH/tasks/questions/scenes.jsonl" \
-  --max-scenes "$QUESTIONS" --output-dir "$BATCH/canonical" "${CANONICAL_OPTIONS[@]}"
+  --max-scenes "$QUESTIONS" --output-dir "$BATCH/canonical"
 if (( CAPACITY_ONLY )); then
   # Canonical generation still uses the real review models. From here on
   # the audit and two capacity screens do not initialize review clients.

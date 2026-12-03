@@ -76,6 +76,28 @@ class DecisionContextTests(unittest.TestCase):
         self.assertFalse(score_decision({'action': 'complete', 'params': {'answer': 'first'}},
                                          snapshot)['valid'])
 
+    def test_actual_terminal_delivery_can_satisfy_goal_without_local_capability(self):
+        state = received_state()
+        policy = MainCapabilityPolicy(allow_local_derivation=False)
+        self.assertIsNone(assess_typed_completion(state, state.scheduling_state(), policy=policy))
+        rows = [{"answer": "second"}]
+        state.scene["task_feedback"].append({"task_id": "t",
+                                             "workproduct": [{"values": rows[0]}]})
+        product = Relation(("answer",), ({"values": rows[0], "support": ()},))
+        attempt = Attempt("t", 1, "done", product, ("answer",), {"a": 1, "b": 1},
+                          {"status": "done", "available_fields": ["answer"]})
+        state.current["t"] = attempt
+        state.attempts["t"].append(attempt)
+        state.set_public_report("t", {"finish_result": {"status": "done",
+                                "result": "second", "summary": "The second source is higher."}},
+                                round_number=2)
+        proof = assess_typed_completion(state, state.scheduling_state(), policy=policy)
+        self.assertEqual(proof["completion_route"], "delivered_terminal")
+        self.assertEqual(proof["public_operands"], {"t": rows})
+        self.assertTrue(validate_public_goal(state.scene, proof))
+        state.public_reports["t"]["finish_result"]["result"] = "An unspecified answer."
+        self.assertIsNone(assess_typed_completion(state, state.scheduling_state(), policy=policy))
+
     def test_failed_delivery_does_not_make_sufficient_operands_disappear(self):
         state = received_state()
         attempt = Attempt('t', 1, 'missing', None, (), {'a': 1, 'b': 1},

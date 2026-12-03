@@ -63,11 +63,14 @@ def answer_text(rows):
 
 def terminal_rows(scene, report):
     from environment.evidence_intervention.inspection.joint_evidence import (
-        joint_result_rows, structured_binding_fields)
+        joint_result_rows, structured_binding_fields, public_rows)
     graph = scene['macro_graph']
     task = next(t for t in graph['tasks'] if t['task_id'] == graph['terminal_task_id'])
-    return joint_result_rows(report, task['outputs']['typed_relation'],
-                             structured_binding_fields(task))
+    fields = task['outputs']['typed_relation']
+    # Closed typed Result rows also represent structured answers. The
+    # narrow natural-language structured parser remains an alternative.
+    return public_rows(report, fields) or joint_result_rows(
+        report, fields, structured_binding_fields(task))
 
 def terminal_witness(scene, task_id, reports):
     """A terminal mismatch witnessed by actual public operands, never Gold."""
@@ -105,10 +108,10 @@ def assess_typed_completion(state, scheduling, *, diagnostics=None, policy=POLIC
     tasks, reports = state.tasks, state.public_reports
     tid = scene['macro_graph']['terminal_task_id']
     proof = solve_public_goal(scene, reports, policy=policy)
-    if not proof.get('completion_supported'):
-        return reject(proof['status'])
-    if not policy.allow_local_derivation:
-        return reject('local_derivation_disabled')
+    local = proof.get("completion_supported") and policy.allow_local_derivation
+    if not local and state.public_status(tid) != "done":
+        return reject(proof["status"] if not proof.get("completion_supported")
+                      else "local_derivation_disabled")
     required_process = required_process_tasks(scene)
     if required_process is None:
         return reject('unsupported_process_obligation')
@@ -141,16 +144,35 @@ def assess_typed_completion(state, scheduling, *, diagnostics=None, policy=POLIC
         owner = issue.get('task_id')
         if owner != tid and owner in needed and not issue.get('goal_impact'):
             return reject('uncovered_required_anomaly', blocking_task=owner)
+    route = "main_local"
+    if not local:
+        # Source-bound or unsupported computations can complete after an
+        # actual, usable delivery. Never synthesize an execution or infer
+        # the returned answer from the private WorkProduct.
+        gap = state.visible_discrepancy(tid)
+        if (bypass or (gap and not nonblocking_report_impact(state, tid))
+                or not state.usable(tid, required=set(tasks[tid]["outputs"]["typed_relation"]))):
+            return reject("unusable_delivered_terminal")
+        rows = terminal_rows(scene, reports[tid])
+        fields = set(tasks[tid]["outputs"]["typed_relation"])
+        if (not rows or any(set(row) != fields or any(v is None for v in row.values())
+                            for row in rows)):
+            return reject("terminal_output_not_publicly_supported")
+        if any(issue.get("task_id") == tid and not issue.get("goal_impact") for issue in issues):
+            return reject("uncovered_required_anomaly", blocking_task=tid)
+        proof = {"supporting_task_ids": [tid], "public_operands": {tid: rows},
+                 "expected": rows, "relation": "delivered goal output"}
+        route = "delivered_terminal"
     basis = ('public_terminal_rederivation' if bypass else
              'public_terminal_nonblocking_context' if harmless else 'public_goal_support')
     result = {'status': 'satisfied', 'basis': basis,
               'semantics_version': SEMANTICS_VERSION, 'capability_policy': policy.as_dict(),
-              'resolution_engine': 'public_goal_replay', 'completion_route': 'main_local',
+              'resolution_engine': 'public_goal_replay', 'completion_route': route,
               'completion_supported': True, 'terminal_task_id': tid,
               'supporting_task_ids': proof['supporting_task_ids'],
               'relation': proof['relation'], 'public_operands': proof['public_operands'],
               'expected': proof['expected'], 'derived_answer': answer_text(proof['expected']),
-              'bypassed_repairs': bypass, 'nonblocking_proofs': harmless,
+              'bypassed_repairs': bypass, 'nonblocking_proofs': harmless or [],
               'required_support_tasks': sorted(needed),
               'irrelevant_task_ids': sorted(set(tasks) - needed - {tid} - required_process),
               **({'missing_terminal_delivery': True} if missing else {})}

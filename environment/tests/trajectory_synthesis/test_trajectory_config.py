@@ -70,6 +70,10 @@ class TrajectoryConfigurationTests(TestCase):
         self.assertEqual(kwargs["author_model"], "local-qwen3.5-9b-1")
         self.assertEqual(kwargs["critic_model"], "local-qwen3.5-9b-1")
         self.assertTrue(kwargs["scenes_path"].is_absolute())
+        self.assertNotIn("public_goal_resolution", kwargs)
+        for option in ("--public-goal-resolution", "--no-public-goal-resolution"):
+            with self.assertRaises(SystemExit):
+                parser().parse_args(["synthesize-trajectories", option])
 
     def test_removed_fallback_and_old_cli_are_rejected(self):
         with self.assertRaisesRegex(ValueError, "trusted_unknown_override"):
