@@ -722,6 +722,7 @@ def generate_interventions(
             "candidate_screening_outcomes": dict(screening),
             "eligible_visible_attributes_by_scenario": {k: dict(v) for k,v in sorted(eligible_attributes.items())},
             "capacity": pre_review_capacity,
+            "execution_coverage": selection_stats["execution_coverage"],
             "would_select_for_review": len(selected_indices),
             "would_select_by_action_transition": selection_stats["selected_action_transitions"],
             "would_select_by_impact_proof": selection_stats["selected_impact_proofs"],
@@ -1051,6 +1052,10 @@ def generate_interventions(
             "file": CATALOG, "sha256": _hash_file(output / CATALOG),
             "rows": len(catalog["entries"])}
 
+    from environment.tool_coverage import counts_by_tool
+    # Count final, reviewed actions directly from the publication, not preview plans.
+    selection_stats["execution_coverage"]["published"] = counts_by_tool(
+        row["output"] for row in read_jsonl(output / "main_turns.jsonl"))
     selection_stats["published_by_perturbation"] = dict(sorted(Counter(
         describe(row.get("atom_kind"))["operation"] for row in published_rows
     ).items()))

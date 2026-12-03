@@ -31,6 +31,14 @@ from .report_validation import (
 PRESENTATION = "o1_cited_handoff_and_trace"
 
 
+def requires_cited_result(record, *, is_terminal):
+    """Specialist results must retain exact, replayable public records."""
+    from environment.evidence_semantics.policy import specialist_tools
+    return (not is_terminal or bool(specialist_tools(record))
+            or record.get("closed_candidate_delivery") is True
+            or bool(record.get("catalog_records")))
+
+
 def author_critic_report(
     teacher_record: dict, *, question: str | None,
     author, critic, max_revisions: int = 2,
@@ -58,9 +66,7 @@ def author_critic_report(
     contract["code_owned_expected_result"] = frozen_result
     contract["requires_o1_answer"] = True
     catalog_records = teacher_record.get("catalog_records", [])
-    publish_cited = (not is_terminal
-                     or teacher_record.get("closed_candidate_delivery") is True
-                     or bool(catalog_records))
+    publish_cited = requires_cited_result(teacher_record, is_terminal=is_terminal)
     contract["frozen_public_result"] = publish_cited
     if not publish_cited:
         contract["answer_required_literals"] = _o1_answer_requirements(teacher_record)

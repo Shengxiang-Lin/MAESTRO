@@ -163,11 +163,24 @@ def run(root, *, questions, target, benign_target=None):
                 or shared.get("capacity") != {k: v for k, v in bcap.items() if k != "phase"}):
             raise ValueError("benign_capacity_summary_mismatch")
         benign = {**shared, "accepted": shared["main_training_turns"]}
-    return evaluate(read("tasks/summary.json"), read("canonical/summary.json"),
+    result = evaluate(read("tasks/summary.json"), read("canonical/summary.json"),
                     read("goal_disrupting/summary.json"), read("goal_disrupting/capacity.json"),
                     read("unified/manifest.json"), quality,
                     questions=questions, target=target, benign_target=benign_target,
                     benign=benign)
+    from environment.tool_coverage import canonical_tool_coverage
+    from environment.persistence import read_jsonl
+    unified = root / "unified"
+    coverage = canonical_tool_coverage(read_jsonl(unified / "private/scenes.jsonl"),
+                                       read_jsonl(unified / "decisions.jsonl"))
+    result["execution_coverage"] = coverage
+    if coverage["canonical_dispatch_mismatch_count"]:
+        result["errors"].append("canonical_tool_dispatch_mismatch")
+    if coverage["published"]["unknown_tools"]:
+        result["errors"].append("unknown_published_tools")
+    if result["errors"]:
+        result["status"] = "fail"
+    return result
 
 
 def main(argv=None):

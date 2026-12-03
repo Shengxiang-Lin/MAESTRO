@@ -123,6 +123,10 @@ class CombinedStage2Tests(unittest.TestCase):
                 (out / "subtasks.jsonl").read_text().splitlines()
             ]
             self.assertEqual(len(oracle), len(finished))
+            # Terminal identity comes from the frozen Scene graph, not a
+            # heuristic over the output field names.
+            terminals = {s["task_id"]: s["macro_graph"]["terminal_task_id"]
+                         for s in map(json.loads, source.read_text().splitlines())}
             for before, after in zip(oracle, finished):
                 self.assertEqual(before["answer"], after["answer"])
                 self.assertEqual(before["trace_summary"]["steps"],
@@ -139,7 +143,11 @@ class CombinedStage2Tests(unittest.TestCase):
                      _o1_answer_requirements(before)},
                 ), [])
                 self.assertEqual(after["report_authoring"]["status"], "accepted")
-                if before["output_schema"] != ["answer"] or before.get("catalog_records") or before.get("closed_candidate_delivery"):
+                is_terminal = (before["macro_task_id"] == terminals[before["scene_task_id"]])
+                expected_cited = (not is_terminal or bool(before["required_tools"])
+                                  or bool(before.get("catalog_records"))
+                                  or before.get("closed_candidate_delivery") is True)
+                if expected_cited:
                     self.assertEqual(after["report_authoring"]["public_result_format"],
                                      "typed_cited_result")
                     self.assertEqual(after["finish_result"]["result"], code_owned_result(before))

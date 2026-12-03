@@ -448,6 +448,7 @@ def journal(issue="Different returned keys", *, status="single_turn_planned"):
     return {"status": status,
             "episode": {"trajectory": [{
                 "attempt": 2, "action": "delegate_task",
+                "params": {"tasks": [{"tools": ["GoogleSearchAction"]}]},
                 "result": {"pending": True, "subtask_results": []},
             }]},
             "private_audit": {

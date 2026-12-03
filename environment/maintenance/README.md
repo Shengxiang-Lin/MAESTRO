@@ -18,3 +18,14 @@ python -m environment.maintenance.audit_goal_contrast --batch-dir "$ROOT"
 ```
 
 This optional diagnostic never guides generation, admission, or training.
+
+
+### Execution coverage audit
+
+```bash
+python -m environment.maintenance.audit_tool_coverage --input-dir "$ROOT/unified"
+```
+
+Optional `--sft-dir` and `--length-report` audit sampled and actually retained
+SFT rows. The latter verifies the ordered retained-ID digest. Counts come
+only from delegate_action task tool lists, never from prompt availability.

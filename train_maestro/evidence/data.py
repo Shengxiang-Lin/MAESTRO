@@ -180,6 +180,8 @@ def export_dataset(source, output, *, seed=17, split_map=None, train_fraction=1.
         rejected.extend(extra_rejections)
     elif recovery_batch_dir is not None:
         raise ValueError("recovery_batch_dir_requires_recovery_audit")
+    from environment.tool_coverage import row_tool_coverage
+    available_tool_coverage = {s: row_tool_coverage(rows[s], action_key="action") for s in SPLITS}
     if train_budget is not None or lifecycle_weights is not None:
         if not include_canonical or train_fraction != 1.0:
             raise ValueError("lifecycle_budget_requires_canonical_and_unit_train_fraction")
@@ -217,6 +219,9 @@ def export_dataset(source, output, *, seed=17, split_map=None, train_fraction=1.
                             | {"action": dict(Counter(r["action"]["action"] for r in rows[s]))}
                             for s in SPLITS},
                "file_sha256": {name: file_digest(output / name) for name in DATA_FILES}}
+    summary["execution_coverage"] = {
+        "available": available_tool_coverage,
+        "selected": {s: row_tool_coverage(rows[s], action_key="action") for s in SPLITS}}
     if train_budget is not None:
         for s in SPLITS:
             summary["coverage"][s]["lifecycle_group"] = dict(Counter(lifecycle_group(r) for r in rows[s]))

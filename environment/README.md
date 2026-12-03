@@ -397,3 +397,24 @@ Cross-goal catalog comparison is offline only:
 ```bash
 python -m environment.maintenance.audit_goal_contrast --batch-dir "$ROOT"
 ```
+
+
+### Specialist execution boundary
+
+The public IR evaluator is a verifier, not a Main Agent tool. A frozen
+Macro with required professional tools must be dispatched and its result
+received; a tool-bearing terminal may not be omitted merely because the
+offline evaluator can derive its output. This applies to all six registered
+O1 tools. Tool-free terminal reasoning retains the existing bounded public
+support policy. The compiler's nontrivial calculation classification remains
+the source of ExecuteCodeAction requirements; no artificial tool quota or
+extra user-facing process requirement is injected. Specialist terminal
+Results use exact cited records; review and public/private admission remain
+separate. The capability-policy version and generation fingerprints change;
+use a fresh batch, not an old canonical prefix or incomplete journal.
+
+Batch acceptance compares the planned and actual canonical tool assignment
+multisets per Scene, including zero-count tool classes. Intervention summaries
+separate eligible and initially selected tool-bearing decisions from actual
+reviewed published actions. Missing coverage in an intervention partition is
+diagnostic, not a reason to manufacture a task or relabel an anomaly.

@@ -134,9 +134,9 @@ def _strict_reports(scene: dict, rows: list[dict]) -> dict[str, dict]:
         from environment.trajectory_synthesis.subagent.reporting import PRESENTATION, code_owned_result
         authoring = row["report_authoring"]
         if authoring.get("presentation") == PRESENTATION:
-            cited = (tid != scene["macro_graph"]["terminal_task_id"]
-                     or oracle.get("closed_candidate_delivery") is True
-                     or bool(oracle.get("catalog_records")))
+            from environment.trajectory_synthesis.subagent.reporting import requires_cited_result
+            cited = requires_cited_result(
+                oracle, is_terminal=tid == scene["macro_graph"]["terminal_task_id"])
             if (authoring.get("public_result_format") !=
                     ("typed_cited_result" if cited else "natural_answer")
                     or (cited and finish["result"] != code_owned_result(oracle))):
@@ -290,9 +290,9 @@ def build_episode(
     public_goal_proof = None
     if shared_goal and local_process_ready and waves[-1] == [graph["terminal_task_id"]]:
         from environment.evidence_semantics.support import solve_public_goal, validate_public_goal
-        from environment.evidence_semantics.policy import POLICY
+        from environment.evidence_semantics.policy import permits_local_completion
         candidate = solve_public_goal(scene, preview_prior)
-        local = POLICY.allow_local_derivation and validate_public_goal(scene, candidate)
+        local = permits_local_completion(scene) and validate_public_goal(scene, candidate)
         if candidate.get("completion_supported") and local:
             public_goal_proof = candidate
             main_compute = True

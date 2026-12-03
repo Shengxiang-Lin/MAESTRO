@@ -5,7 +5,7 @@ PUBLIC_OPERATORS = frozenset({'join', 'project', 'unique', 'filter_eq',
                              'filter_gte', 'group_count', 'goal_compute', 'goal_format'})
 @dataclass(frozen=True)
 class MainCapabilityPolicy:
-    version: str = 'bounded_public_ir.v2'
+    version: str = 'specialist_execution_boundary.v1'
     allow_local_derivation: bool = True
     max_hypotheses: int = 16
     max_operators: int = 32
@@ -19,6 +19,29 @@ class MainCapabilityPolicy:
     def as_dict(self):
         return asdict(self)
 POLICY = MainCapabilityPolicy()
+
+
+def specialist_tools(task):
+    """Frozen Macro/Oracle tool contract, not a guess from generated prose.
+
+    The compiler assigns source acquisition tools and nontrivial computation
+    tools through the same required_tools field. Tool-free comparison,
+    projection and formatting may still be resolved by Main.
+    """
+    return tuple(task.get("required_tools", ()))
+
+
+def terminal_specialist_tools(scene):
+    graph = scene["macro_graph"]
+    terminal = next(task for task in graph["tasks"]
+                    if task["task_id"] == graph["terminal_task_id"])
+    return specialist_tools(terminal)
+
+
+def permits_local_completion(scene, *, policy=POLICY):
+    """Verifier derivability is independent of Main's execution capability."""
+    return policy.allow_local_derivation and not terminal_specialist_tools(scene)
+
 
 
 def has_current_canonical_semantics(scene, episode):

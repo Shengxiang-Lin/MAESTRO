@@ -343,3 +343,55 @@ class DecisionContextTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SpecialistExecutionTests(unittest.TestCase):
+    def test_all_registered_tools_require_actual_terminal_delivery(self):
+        from environment.evidence_semantics.policy import permits_local_completion
+        from environment.task_construction.execution.evidence_tools import registered_o1_tool_names
+        from environment.trajectory_synthesis.subagent.reporting import requires_cited_result
+        for tool in registered_o1_tool_names():
+            with self.subTest(tool=tool):
+                state = received_state()
+                state.tasks["t"]["required_tools"] = [tool]
+                self.assertFalse(permits_local_completion(state.scene))
+                self.assertTrue(requires_cited_result(state.tasks["t"], is_terminal=True))
+                # Even a fully replayable answer does not certify execution.
+                self.assertTrue(solve_public_goal(state.scene, state.public_reports)["completion_supported"])
+                context = analyze_decision(state)
+                self.assertIsNone(context.completion)
+                self.assertIn("t", context.ready)
+                self.assertEqual(context.diagnostics["required_specialist_tools"], [tool])
+                self.assertEqual(context.diagnostics["goal_support_status"], "specialist_delivery_required")
+        state = received_state()
+        self.assertTrue(permits_local_completion(state.scene))
+        self.assertIsNotNone(analyze_decision(state).completion)
+        self.assertFalse(requires_cited_result(state.tasks["t"], is_terminal=True))
+
+    def test_specialist_result_must_arrive_and_agree_with_public_operands(self):
+        state = received_state()
+        state.tasks["t"]["required_tools"] = ["ExecuteCodeAction"]
+        state.scene["task_feedback"].append({"task_id": "t",
+            "workproduct": [{"values": {"answer": "second"}}]})
+        product = Relation(("answer",), ({"values": {"answer": "second"}, "support": ()},))
+        attempt = Attempt("t", 1, "done", product, ("answer",), {"a": 1, "b": 1},
+                          {"status": "done", "available_fields": ["answer"]})
+        state.current["t"] = attempt
+        state.attempts["t"].append(attempt)
+        report = {"finish_result": {"status": "done",
+                  "result": "second", "summary": "The second source is higher."}}
+        state.set_public_report("t", report, round_number=2)
+        proof = analyze_decision(state).completion
+        self.assertIsNotNone(proof)
+        self.assertEqual(proof["completion_route"], "delivered_terminal")
+        self.assertTrue(validate_public_goal(state.scene, proof))
+        state.public_reports["t"]["finish_result"]["result"] = "first"
+        self.assertIsNone(analyze_decision(state).completion)
+        state.public_reports["t"]["finish_result"] = None
+        self.assertIsNone(analyze_decision(state).completion)
+
+    def test_joint_invariance_cannot_bypass_specialist_execution(self):
+        state = received_state(4, 10)
+        state.tasks["t"]["required_tools"] = ["ExecuteCodeAction"]
+        conflict(state, "a", 8)
+        self.assertIsNone(analyze_decision(state).completion)
