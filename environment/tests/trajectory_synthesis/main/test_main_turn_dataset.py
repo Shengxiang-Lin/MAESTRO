@@ -1232,7 +1232,7 @@ class MainTurnDatasetTests(unittest.TestCase):
             first_before = first_round.read_bytes()
             resumed_author = Author()
             resumed = generate_turns(
-                **common, author=resumed_author, output_dir=output, max_attempts=16,
+                **common, author=resumed_author, output_dir=output,
             )
             self.assertEqual(resumed["accepted_scenes"], 1)
             self.assertEqual(first_before, first_round.read_bytes())
@@ -1251,7 +1251,7 @@ class MainTurnDatasetTests(unittest.TestCase):
             )
             # Repeating the command does not double-publish accepted turns.
             again = generate_turns(
-                **common, author=Author(), output_dir=output, max_attempts=16,
+                **common, author=Author(), output_dir=output,
             )
             self.assertEqual(resumed, again)
             self.assertEqual(
