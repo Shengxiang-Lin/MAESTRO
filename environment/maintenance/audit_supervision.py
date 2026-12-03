@@ -92,6 +92,8 @@ def run(root, *, sample_limit=6):
     state_samples = {}
     lengths = defaultdict(list)
     completion_fallbacks = []
+    recovery_longest = []
+    growth_samples = []
     for row in rows:
         did, cid, rnd = row["decision_id"], row["case_id"], row["decision_round"]
         case = by_case[cid]
@@ -127,14 +129,28 @@ def run(root, *, sample_limit=6):
                         "recovery_effect_statements", "operator_completion_replayed",
                         "operator_completion_fallback", "aggregated_claims",
                         "operator_reasoning_units", "recovery_compacted_claims",
-                        "recovery_compact_units"):
+                        "recovery_compact_units", "recovery_compacted_decisions",
+                        "recovery_indexed_result_candidates", "emitted_atomic_claims"):
                 state_stats[key] += item["diagnostics"].get(key, 0)
             if item["diagnostics"].get("operator_completion_fallback"):
                 completion_fallbacks.append({
                     "decision_id": did, "reason": item["diagnostics"]["completion_replay_status"],
                     "thinking": item["thinking"]})
-            if "action_reasoning_target" in item:
-                state_stats["projectable_actions"] += 1
+            state_stats["projectable_actions"] += int("action_reasoning_target" in item)
+            if after > before or row["source"] == "untrusted":
+                detail = {"source": state_key[0], "state_type": state_key[1],
+                          "action": state_key[2], "scenario": group,
+                          "decision_id": did, "before_characters": before,
+                          "after_characters": after, "growth_characters": after - before,
+                          "thinking": item["thinking"], "diagnostics": item["diagnostics"]}
+                if after > before:
+                    growth_samples.append(detail)
+                    growth_samples.sort(key=lambda x: (-x["growth_characters"], x["decision_id"]))
+                    del growth_samples[12:]
+                if row["source"] == "untrusted":
+                    recovery_longest.append(detail)
+                    recovery_longest.sort(key=lambda x: (-x["after_characters"], x["decision_id"]))
+                    del recovery_longest[12:]
             # Deterministic first representative for every lifecycle group,
             # independent of the scenario sample budget.
             state_samples.setdefault(state_key, {
@@ -182,6 +198,8 @@ def run(root, *, sample_limit=6):
             "by_state": {"/".join(k): dict(v) for k, v in sorted(by_state.items())},
             "state_samples": [v for _, v in sorted(state_samples.items())],
             "largest_growth": growth,
+            "largest_growth_samples": growth_samples,
+            "longest_recovery_samples": recovery_longest,
             "completion_fallbacks": completion_fallbacks,
             "limits": "Read-only replay of frozen decisions and bindings. No LLM calls, new action reviews, reward replay, or proof of production capacity."}
 
