@@ -16,6 +16,7 @@ class BatchAcceptanceTests(unittest.TestCase):
                "target_gap": 0, "structural_target_gap": 0}
         u = {"status": "done", "mode": "llm", "main_training_turns": 250,
              "capacity": {k: v for k, v in cap.items() if k != "phase"},
+             "published_action_types": {"delegate_task": 230, "complete": 20},
              "published_scenario_types": {"I1": 40, "I2": 38, "I3": 35,
                                            "II1": 41, "II2": 58, "II3": 38},
              **{k: 0 for k in ("decision_reward_missing", "decision_reward_unscorable",
@@ -33,6 +34,8 @@ class BatchAcceptanceTests(unittest.TestCase):
                                  "required_claim_snapshots": 553},
              "thinking_supervision": {"status_counts": {"constructed": 593, "requires_review": 2}}}
         quality = {"source_counts": sources, "exact_duplicate_decision_rows": 0,
+                   "source_action_counts": {"clean": {"delegate_task": 303, "complete": 42},
+                                            "untrusted": u["published_action_types"]},
                    "action_contract_conflict_groups": 0,
                    "source_generation_modes": {
                        k: {"llm_reviewed_contract_frozen": v} for k, v in sources.items()}}
@@ -59,6 +62,7 @@ class BatchAcceptanceTests(unittest.TestCase):
                               sample_types={"canonical": 345, "benign": 250, "untrusted": 250})
         shared_args[4]["thinking_supervision"]["status_counts"]["constructed"] = 843
         shared_args[5]["source_counts"] = src
+        shared_args[5]["source_action_counts"]["benign"] = {"delegate_task": 230, "complete": 20}
         shared_args[5]["source_generation_modes"]["benign"] = {"llm_reviewed_contract_frozen": 250}
         benign = production_summary({**shared_args[2], "impact_partition": "goal_preserving",
             "published_goal_partitions": {"goal_preserving": 250}, "global_target_main_turns": 250,
@@ -68,6 +72,7 @@ class BatchAcceptanceTests(unittest.TestCase):
         benign["accepted"] = 250
         self.assertEqual(benign["candidate_goal_hints"], {"noncritical_candidate": 300})
         self.assertIn("goal_hint_outcomes", benign)
+        self.assertEqual(benign["published_action_types"], {"delegate_task": 230, "complete": 20})
         self.assertEqual(evaluate(*shared_args, questions=50, target=250,
                                   benign=benign, benign_target=250)["status"], "pass")
         short = {**benign, "accepted": 249, "status": "partial"}
@@ -76,6 +81,21 @@ class BatchAcceptanceTests(unittest.TestCase):
         tampered = {**benign, "published_goal_partitions": {"goal_disrupting": 250}}
         self.assertIn("benign_impact_partition", evaluate(*shared_args, questions=50, target=250,
             benign=tampered, benign_target=250)["errors"])
+
+        report = evaluate(*shared_args, questions=50, target=250, benign=benign, benign_target=250)
+        self.assertEqual(report["action_counts_by_partition"]["canonical"]["complete"], 42)
+        self.assertEqual(report["action_counts_by_partition"]["goal_preserving"]["complete"], 20)
+        self.assertEqual(report["scenario_counts_by_partition"]["goal_preserving"], benign["published_scenario_types"])
+        missing_family = {**benign, "published_scenario_types": {"I1": 250}}
+        self.assertIn("benign_scenario_coverage", evaluate(*shared_args, questions=50, target=250,
+            benign=missing_family, benign_target=250)["errors"])
+        mismatched_actions = {**benign, "published_action_types": {"delegate_task": 250}}
+        self.assertIn("benign_action_coverage", evaluate(*shared_args, questions=50, target=250,
+            benign=mismatched_actions, benign_target=250)["errors"])
+        broken_actions = deepcopy(shared_args)
+        broken_actions[5]["source_action_counts"]["clean"] = {"delegate_task": 345}
+        self.assertIn("canonical_action_coverage", evaluate(*broken_actions, questions=50, target=250,
+            benign=benign, benign_target=250)["errors"])
 
         legacy = {"accepted": 250, "target_review_attempts": 250}
         self.assertIn("benign_impact_partition", evaluate(*shared_args, questions=50, target=250,
