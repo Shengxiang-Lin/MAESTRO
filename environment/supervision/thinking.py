@@ -1,4 +1,4 @@
-"""Deterministic semi-structured Thinking from audited decision supervision.
+"""Deterministic, state-adaptive Thinking from audited decision supervision.
 
 No LLM, synthetic naturalization, Critic, or revision loop. The existing
 reviewed action explanation is reused as the assessment, not independently
@@ -24,6 +24,30 @@ from .thinking_witnesses import (
 )
 from .thinking_progress import output_goal_lines, progress_lines, dependency_impact_lines
 from .intervention_thinking import render_impact, render_invariant_completion, render_scoped_omissions, render_alternative_support, render_sensitive_effect
+
+
+def _render_reasoning(*groups):
+    """Render grounded semantic units, not mandatory reasoning sections.
+
+    Exact deduplication only: similar statements may carry different scope
+    or provenance. Preserve the reviewed wording and literal evidence.
+    """
+    seen, paragraphs = set(), []
+    duplicates = 0
+    for group in groups:
+        units = []
+        for line in group:
+            unit = line.strip().removeprefix("- ").strip()
+            if not unit:
+                continue
+            if unit in seen:
+                duplicates += 1
+                continue
+            seen.add(unit)
+            units.append(unit)
+        if units:
+            paragraphs.append(" ".join(units))
+    return "\n\n".join(paragraphs), duplicates
 
 
 def construct(row, label, snapshot, *, scene=None):
@@ -169,25 +193,13 @@ def construct(row, label, snapshot, *, scene=None):
         evidence, explanation = sensitivity
         impact_evidence.extend(evidence)
         recovery_impacts.extend(explanation)
-    # The same three sections cover planning, normal progress, recovery
-    # and termination. No future dispatch or hidden fault label is needed.
-    lines = ["Goal Impact Assessment:", *goals,
-             "- The requested outcome still requires evidence or synthesis." if selected
-             else "- The current evidence supports the requested outcome.",
-             "Evidence Assessment:"]
-    if rnd == 1:
-        lines.append("- No Sub-Agent reports yet.")
-    else:
-        lines.extend(claims)
-        lines.extend(line for line, _ in direct)
-        lines.extend(line for line, _ in relations)
-        lines.extend(joints)
-        lines.extend(repair_joints)
-        lines.extend(historical_joints)
-        lines.extend(historical_links)
-    lines.extend(impact_evidence)
-    if lines[-1] == "Evidence Assessment:":
-        lines.append("- Assess the previously returned evidence using the rationale below.")
+    # Keep semantic groups separate until rendering. Only the initial
+    # state has no reports; do not add a generic assessment to every turn.
+    evidence = (["No Sub-Agent reports yet."] if rnd == 1 else
+                [*claims, *(line for line, _ in direct),
+                 *(line for line, _ in relations), *joints, *repair_joints,
+                 *historical_joints, *historical_links])
+    evidence.extend(impact_evidence)
     # Keep only specific input dependencies/status problems from the old
     # report status projection. Do not repeat generic ready/remaining prose.
     concrete_progress = [line for line in progress if
@@ -196,21 +208,19 @@ def construct(row, label, snapshot, *, scene=None):
     concrete_progress = [line for line in concrete_progress if not any(
         line == f"- {loc}: conflicting reported values; reconcile before relying on them."
         for loc in nonblocking_locations)]
-    lines.extend(concrete_progress[:5])
     impacts = dependency_impact_lines(selected, reports, anchored, state, public)
-    lines.extend(impacts)
-    lines.extend(nonblocking)
-    lines.extend(recovery_impacts)
+    goal_effects = [*nonblocking, *recovery_impacts, *impacts]
+    decision = []
     if selected:
         ready = [", ".join(o["target_fields"]) for o in selected if o["operation"] not in REPAIR]
         repair = [", ".join(o["target_fields"]) for o in selected if o["operation"] in REPAIR]
         if ready:
-            lines.append("- Ready: " + "; ".join(ready) + ".")
+            decision.append("The next investigation can retrieve " + "; ".join(ready) + ".")
         if repair:
-            lines.append("- Needs verification or repair: " + "; ".join(repair) + ".")
-    else:
-        lines.append("- Final synthesis supported by the current decision; no further dispatch.")
-    lines.extend(["Action Decision:", "- " + action["reasoning"].strip()])
+            decision.append("Verification or repair is needed for " + "; ".join(repair) + ".")
+    # Reviewed reasoning may contain the only public explanation of goal
+    # sufficiency or a complex constraint. Do not drop it by fuzzy matching.
+    rationale = action["reasoning"].strip()
     repair_needs = []
     if selected:
         for i, (opt, task) in enumerate(zip(selected, tasks), 1):
@@ -224,7 +234,7 @@ def construct(row, label, snapshot, *, scene=None):
             required = sorted({f for fs in opt.get("required_parent_fields", {}).values() for f in fs
                                if _mentions(task["context"], f) or _mentions(task["task_instruction"], f)})
             if required:
-                lines.append(f"- Dispatch {i} input dependencies: " + ", ".join(required) + ".")
+                decision.append(f"Dispatch {i} input dependencies: " + ", ".join(required) + ".")
             if operation in REPAIR:
                 marker = " Current evidence need: "
                 need = task["context"].rsplit(marker, 1)[1].strip() if marker in task["context"] else ""
@@ -233,27 +243,21 @@ def construct(row, label, snapshot, *, scene=None):
         if repair_needs:
             # Retain explicit verification scope, but don't repeat an
             # identical justification already in the reviewed rationale.
-            lines.extend("- Verification focus: " + n for n in repair_needs
+            decision.extend("Verification focus: " + n for n in repair_needs
                          if n.casefold() not in action["reasoning"].casefold())
         if len(selected) > 1:
-            lines.append("- Dispatch the selected independent tasks in parallel.")
+            decision.append("Dispatch the selected independent tasks in parallel.")
         if repairing:
-            lines.append("- Defer work that requires the unresolved findings until usable evidence returns.")
+            decision.append("Defer work that requires the unresolved findings until usable evidence returns.")
+    # Planning starts from the goal; subsequent turns start from what was
+    # observed. Concrete goal effects precede execution.
+    if rnd == 1:
+        groups_to_render = (goals, evidence, [rationale, *decision])
     else:
-        lines.append("- Complete with the requested output format.")
-    # Stable exact deduplication: no paraphrasing, value edits or
-    # semantic similarity heuristics. Keep the reviewed rationale intact.
-    rationale = "- " + action["reasoning"].strip()
-    seen = set()
-    rendered = []
-    for line in lines:
-        if line == rationale and line in seen:
-            continue
-        if line not in seen:
-            rendered.append(line)
-            seen.add(line)
-    thinking = "\n".join(rendered)
-    if not _safe(thinking, public):
+        groups_to_render = (evidence, [*goals, *concrete_progress[:5], *goal_effects],
+                            [rationale, *decision])
+    thinking, duplicates = _render_reasoning(*groups_to_render)
+    if not thinking or not _safe(thinking, public):
         return rejected("unsafe_structured_analysis")
     return {**base, "status": "constructed", "thinking": thinking,
             "diagnostics": {
@@ -270,7 +274,8 @@ def construct(row, label, snapshot, *, scene=None):
                 "recovery_effect_statements": len(recovery_impacts),
                 **{"impact_proof_" + basis: sum(p["basis"] == basis for p in impact_proofs)
                    for basis in sorted({p["basis"] for p in impact_proofs})},
-                "duplicate_lines_removed": len(lines) - len(rendered),
+                "duplicate_lines_removed": duplicates,
+                "rendering": "state_adaptive_prose",
                 "emitted_direct_results": len(direct),
                 "emitted_literal_results": sum(kind == "literal_result" for _, kind in direct),
                 "emitted_historical_links": len(historical_links),
