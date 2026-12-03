@@ -115,24 +115,31 @@ def _dispatch_focus(selected):
 def _compact_record_claims(candidates, public):
     """Group repeated public record values without losing row identity.
 
-    This is a lossless observation summary, not a completeness or truth
-    assertion. Keep report, owner, subject, field, scope and source separate.
+    This is an observation summary, not a completeness or truth assertion.
+    Scope stays in the original claim and relation ledger. For rendering
+    only, group different row scopes in one report and preserve the public
+    record-index-to-value mapping; never infer equality across records.
     """
     from collections import defaultdict
     buckets = defaultdict(list)
     for cid, item in candidates:
         claim = item["claim"]
         index = claim.get("record_index")
+        scope = claim.get("valid_scope")
         if (claim["surface"] != "result" or type(index) is not int or index < 1
-                or claim["attribute"] == "identifier_present"):
+                or claim["attribute"] == "identifier_present"
+                or not isinstance(scope, str) or not scope or scope == "same_record"):
             continue
+        # The parser deliberately gives separate observations different
+        # valid_scope values. Including the scope in this display key
+        # prevented real multi-row reports from ever being compacted.
         key = (_report_key(item["report"]), item["task_id"], claim["subject"],
-               claim["attribute"], claim.get("valid_scope"), claim.get("source_id"))
+               claim["attribute"], claim.get("source_id"))
         if not all(v is None or isinstance(v, (str, tuple)) for v in key):
             continue
         buckets[key].append((cid, item))
     summaries, consumed = [], set()
-    for (_, _, subject, field, _, _), entries in buckets.items():
+    for (_, _, subject, field, _), entries in buckets.items():
         if len(entries) < 3:
             continue
         by_value, indices = {}, set()
@@ -144,8 +151,8 @@ def _compact_record_claims(candidates, public):
             indices.add(index)
             by_value.setdefault(_literal(claim["value"]), []).append(index)
         else:
-            groups = "; ".join(value + " in records " + ", ".join(map(str, sorted(ids)))
-                               for value, ids in by_value.items())
+            groups = "; ".join(value + (" in record " if len(ids) == 1 else " in records ")
+                               + ", ".join(map(str, sorted(ids))) for value, ids in by_value.items())
             line = (f"- {_report_name(entries[0][1]['report'])} result reports "
                     f"{subject} / {field}: {groups}.")
             original = sum(len(_claim_line(item)) for _, item in entries)
@@ -438,6 +445,14 @@ def construct(row, label, snapshot, *, scene=None):
                 "operator_reasoning_units": len(aggregate_lines),
                 "recovery_compacted_claims": len(compact_ids),
                 "recovery_compact_units": len(compact),
+                "recovery_compacted_decisions": bool(compact_ids),
+                "recovery_indexed_result_candidates": sum(
+                    item["claim"]["surface"] == "result"
+                    and type(item["claim"].get("record_index")) is int
+                    and item["claim"]["record_index"] > 0
+                    and item["claim"]["attribute"] != "identifier_present"
+                    for _, item in candidates) if repairing else 0,
+                "emitted_atomic_claims": len(emitted_ids),
                 "completion_replay_status": replay_diagnostics.get("status", "not_applicable"),
                 "global_claims_emitted": sum(anchored[cid]["task_id"] not in relevant_ids for cid in emitted_ids),
                 "repair_focus_statements": len(repair_needs),
