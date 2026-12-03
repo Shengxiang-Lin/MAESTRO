@@ -377,6 +377,17 @@ class SingleTurnBranchTests(unittest.TestCase):
             ]) == 1 for ep in episodes))
             for file in (output / "journal").glob("*.json"):
                 entry = json.loads(file.read_text())
+                if entry["status"] == "single_turn_accepted":
+                    from environment.evidence_intervention.decision_reward_replay import replay_reward_states
+                    audit = entry["private_audit"]
+                    settings = audit["decision_reward_settings"]
+                    replayed = replay_reward_states(
+                        self.scene, entry["episode"], audit,
+                        max_parallel_tasks=settings["max_parallel_tasks"],
+                        max_retries=settings["max_retries"],
+                        model_alias=settings["model_alias"],
+                    )
+                    self.assertEqual(replayed, audit["decision_reward_states"])
                 if entry["status"] == "not_selected_for_language_review":
                     self.assertNotIn("private_audit", entry)
                     self.assertIsNone(entry["episode"])

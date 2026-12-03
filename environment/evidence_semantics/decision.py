@@ -1,5 +1,6 @@
 """One action-independent decision context for generation, reward and replay."""
 from copy import deepcopy
+import json
 from dataclasses import dataclass
 from .policy import POLICY, SEMANTICS_VERSION
 from .support import ancestor_tasks, required_process_tasks
@@ -82,4 +83,8 @@ def capture_context(state, context, *, round_number, max_parallel_tasks,
         goal_assessment=context.completion)
     snapshot['decision_context'] = context.as_dict()
     snapshot['decision_semantics_version'] = SEMANTICS_VERSION
-    return snapshot
+    # Reward snapshots cross an actual JSON persistence boundary. Internal
+    # conflict keys may be tuples (including nested tuples); publish their
+    # JSON-native representation now, before any strict replay comparison.
+    # Preserve array order and all values; never sort or discard evidence.
+    return json.loads(json.dumps(snapshot, ensure_ascii=False, allow_nan=False))
