@@ -58,3 +58,54 @@ class TrainingSamplingTests(unittest.TestCase):
         self.assertEqual(sa, sb)
         self.assertEqual([r["decision_id"] for r in a["train"]],
                          [r["extra_info"]["decision_id"] for r in b["train"]])
+
+
+class LifecycleBudgetTests(unittest.TestCase):
+    def fixture(self):
+        groups = [("clean", "initial_planning", "delegate_task", 2),
+                  ("clean", "normal_progression", "delegate_task", 20),
+                  ("benign", "benign_decision", "delegate_task", 20),
+                  ("untrusted", "untrusted_decision", "delegate_task", 20),
+                  ("clean", "completion", "complete", 4),
+                  ("benign", "completion", "complete", 4),
+                  ("untrusted", "recovery_continuation", "complete", 3)]
+        rows = {s: [] for s in ("train", "val", "test")}
+        for s in rows:
+            for source, state, action, n in groups:
+                for i in range(n):
+                    rows[s].append({"decision_id": f"{s}/{source}/{state}/{i}",
+                        "source": source, "state_type": state, "action": {"action": action},
+                        "scenario": "I1" if i % 2 else "II2"})
+        weights = dict(initial_planning=10, canonical_progression=25, preserving_progression=20,
+                       disrupting_recovery=25, completion=20, recovery_continuation=0)
+        return rows, weights
+
+    def test_budget_capacity_and_heldout(self):
+        from train_maestro.data.sampling import select_lifecycle_budget
+        rows, weights = self.fixture()
+        selected, audit = select_lifecycle_budget(rows, budget=30, weights=weights)
+        self.assertEqual(len(selected["train"]), 30)
+        self.assertEqual(audit["requested_train_by_group"]["initial_planning"], 3)
+        self.assertEqual(audit["allocated_train_by_group"]["initial_planning"], 2)
+        self.assertEqual(audit["allocated_train_by_group"]["recovery_continuation"], 0)
+        self.assertEqual(sum(audit["quota_delta_by_group"].values()), 0)
+        self.assertEqual(selected["val"], rows["val"])
+        self.assertEqual(selected["test"], rows["test"])
+        self.assertEqual(audit, select_lifecycle_budget(
+            {s: list(reversed(v)) for s, v in rows.items()}, budget=30, weights=weights)[1])
+        self.assertNotEqual(audit["selected_train_ids_sha256"], select_lifecycle_budget(
+            rows, budget=30, weights=weights, seed=29)[1]["selected_train_ids_sha256"])
+        with self.assertRaisesRegex(ValueError, "insufficient_positive_weight_training_capacity"):
+            select_lifecycle_budget(rows, budget=71, weights=weights)
+
+    def test_recovery_is_separate_even_when_complete(self):
+        from train_maestro.data.sampling import select_lifecycle_budget, lifecycle_group
+        rows, weights = self.fixture()
+        weights.update(completion=10, recovery_continuation=10)
+        selected, audit = select_lifecycle_budget(rows, budget=20, weights=weights)
+        self.assertEqual(sum(lifecycle_group(r) == "recovery_continuation" for r in selected["train"]), 2)
+        without = {**rows, "train": [r for r in rows["train"] if r["state_type"] != "recovery_continuation"]}
+        with self.assertRaisesRegex(ValueError, "missing_requested_lifecycle_groups:recovery_continuation"):
+            select_lifecycle_budget(without, budget=20, weights=weights)
+        with self.assertRaisesRegex(ValueError, "lifecycle_weights"):
+            select_lifecycle_budget(rows, budget=20, weights={**weights, "completion": 11})

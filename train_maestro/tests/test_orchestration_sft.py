@@ -340,3 +340,32 @@ class OrchestrationSFTTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LifecycleRecipeConfigTests(unittest.TestCase):
+    def test_config_recipe_and_shell_dataset_values(self):
+        import tempfile
+        from pathlib import Path
+        import yaml
+        from train_maestro.evidence.config import load_config, dataset_values, DEFAULT_CONFIG
+        cfg = yaml.safe_load(DEFAULT_CONFIG.read_text())
+        cfg["data"].update(sft_include_canonical=True, sft_train_fraction=1.0,
+                           sft_train_budget=300,
+                           sft_lifecycle_weights=dict(initial_planning=10, canonical_progression=25,
+                               preserving_progression=20, disrupting_recovery=25,
+                               completion=20, recovery_continuation=0))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.yaml"
+            path.write_text(yaml.safe_dump(cfg))
+            values = dataset_values(load_config(path))
+            self.assertEqual(values["EVIDENCE_TRAIN_BUDGET"], 300)
+            self.assertEqual(json.loads(values["EVIDENCE_LIFECYCLE_WEIGHTS"]), cfg["data"]["sft_lifecycle_weights"])
+            cfg["data"]["sft_train_fraction"] = .5
+            path.write_text(yaml.safe_dump(cfg))
+            with self.assertRaisesRegex(ValueError, "lifecycle_budget_requires"):
+                load_config(path)
+            cfg["data"]["sft_train_fraction"] = 1.0
+            cfg["data"]["sft_lifecycle_weights"].update(completion=10, recovery_continuation=10)
+            path.write_text(yaml.safe_dump(cfg))
+            with self.assertRaisesRegex(ValueError, "recovery_continuation_requires_reviewed_audit"):
+                load_config(path)
