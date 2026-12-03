@@ -76,6 +76,17 @@ class DecisionContextTests(unittest.TestCase):
         self.assertFalse(score_decision({'action': 'complete', 'params': {'answer': 'first'}},
                                          snapshot)['valid'])
 
+    def test_typed_decision_never_uses_historical_completion_adapter(self):
+        from unittest.mock import patch
+
+        state = received_state()
+        with patch("environment.evidence_intervention.inspection.historical_completion.assess_historical_completion",
+                   side_effect=AssertionError("typed goal entered historical policy")):
+            self.assertEqual(analyze_decision(state).completion["derived_answer"], "second")
+            # Incomplete typed evidence must not fall through to old proofs.
+            state.public_reports.pop("b")
+            self.assertIsNone(analyze_decision(state).completion)
+
     def test_actual_terminal_delivery_can_satisfy_goal_without_local_capability(self):
         state = received_state()
         policy = MainCapabilityPolicy(allow_local_derivation=False)

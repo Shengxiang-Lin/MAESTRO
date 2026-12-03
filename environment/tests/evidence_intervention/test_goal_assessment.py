@@ -6,8 +6,9 @@ from unittest.mock import patch
 
 from environment.tests.evidence_intervention.test_joint_evidence import report, task
 from environment.tests.evidence_intervention.test_intervention_decisions import journal, trial
-from environment.evidence_intervention.inspection.goal_assessment import (
-    terminal_derivation, completion_template,
+from environment.evidence_intervention.inspection.goal_assessment import completion_template
+from environment.evidence_intervention.inspection.historical_completion import (
+    terminal_derivation, terminal_nonblocking_completion,
 )
 from environment.evidence_intervention.inspection.joint_evidence import joint_witness
 from environment.evidence_intervention.scenario.single_turn_selection import select_single_turn_candidates
@@ -78,7 +79,6 @@ class GoalAssessmentTests(unittest.TestCase):
         self.assertEqual(scheduling["repair"], ["t"])
 
     def test_nonblocking_terminal_requires_public_answer_and_no_pending_work(self):
-        from environment.evidence_intervention.inspection.goal_assessment import terminal_nonblocking_completion
         state, _ = fixture()
         state.public_reports["t"]["finish_result"]["result"] = "2.75"
         state.usable = lambda tid, required=None: True
@@ -102,7 +102,6 @@ class GoalAssessmentTests(unittest.TestCase):
         self.assertIsNone(terminal_nonblocking_completion(state, scheduling))
 
     def test_final_feedback_nonblocking_local_comparison(self):
-        from environment.evidence_intervention.inspection.goal_assessment import terminal_nonblocking_completion
         state, _ = fixture()
         terminal = state.tasks["t"]
         terminal["outputs"]["typed_relation"] = ["higher_count_source"]
@@ -376,7 +375,6 @@ class FieldOmissionImpactTests(unittest.TestCase):
 
 class CrossReportCompletionTests(unittest.TestCase):
     def test_completion_requires_current_two_endpoint_proof(self):
-        from environment.evidence_intervention.inspection.goal_assessment import terminal_nonblocking_completion
         state, _ = fixture()
         state.public_reports["t"]["finish_result"]["result"] = "2.75"
         state.usable = lambda tid, required=None: True

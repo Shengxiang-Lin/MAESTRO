@@ -15,7 +15,6 @@ from copy import deepcopy
 from environment.task_construction.execution.program_ir import Relation
 from environment.evidence_intervention.runtime.faults import relation_rows
 from environment.evidence_intervention.state_machine import Attempt, ExecutionState
-from .inspection.goal_assessment import assess_completion
 from environment.evidence_intervention.trajectory_builder import (
     _main_local_terminal, source_catalog,
 )
