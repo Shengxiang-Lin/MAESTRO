@@ -54,8 +54,9 @@ fault or Gold value never establishes an observable witness.
 - `runtime/`: actual atomic faults, evidence requests and replay
 - `inspection/`, `state_machine.py`: Main-visible claim/source/dependency
   state and independent contradictions
-- `reporting/`, `review_pipeline.py`: Sub-Agent feedback naturalization,
-  Main Author/Critic and guarded next action
+- `reporting/review.py`: review and restore the actual delivered Sub-Agent batch
+- `review_pipeline.py`: Main Author/Critic and guarded pending action
+- `decision_reward_replay.py`: shared reviewed-witness replay and refreshed claim supervision
 - `publication.py`: separate positive turns, failed trials and private
   audit/supervision labels
 - `generate_interventions.py`: shared candidate simulation, review and publication orchestration

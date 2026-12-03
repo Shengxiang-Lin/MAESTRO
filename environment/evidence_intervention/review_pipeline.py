@@ -1,10 +1,8 @@
-"""Review Untrusted execution reports before reviewing Main actions.
+"""Review the pending Main decision from finalized, received Sub-Agent reports.
 
-Evidence simulation freezes requests, actual Attempt traces and batch ordering.
-Report review changes only language. Main authoring uses finalized public
-history and prior actions, never private Attempt data or Gold as evidence.
-Evidence-bound assignments keep their scope and tools while using the final
-public context.
+Evidence-bound assignments keep their scope and tools. Independent replay
+owns witness admission and decision-time reward states; this module owns
+language authoring and action review.
 """
 from __future__ import annotations
 
@@ -22,10 +20,10 @@ from environment.trajectory_synthesis.main.action_author import (
 from environment.trajectory_synthesis.main.prompt_renderer import (
     o1_prompt, o1_history, source_catalog,
 )
-from environment.trajectory_synthesis.main.trajectory_builder import _strict_reports
-from environment.task_construction.execution.program_ir import Relation
-from .reporting.author import naturalize_report
 from .reporting.surface import sanitize_public_report
+from .decision_reward_replay import (
+    refresh_received_decision, refresh_visible_claim_supervision, replay_reviewed_witness,
+)
 from environment.evidence_intervention.orchestration.reasoning_fidelity import (
     reasoning_evidence_issues, reasoning_action_issues,
     reasoning_source_attribution_issues,
@@ -38,162 +36,12 @@ from environment.decision_supervision import (
     author_context as task_aware_author_context, task_progress,
     uses_task_aware_supervision,
 )
-from .state_machine import Attempt
 from .inspection.goal_assessment import completion_template
 from environment.trajectory_synthesis.main.action_validation import completion_issues
 from .runtime.evidence_planning import evidence_handoff_context
-from environment.evidence_intervention.inspection.visible_claim_state import audit_visible_claim_states
 from .trajectory_builder import (
     _MAIN_DECISION_AUTHOR_SYSTEM, _MAIN_REASONING_CRITIC_SYSTEM, _history_batch,
-    _as_public,
 )
-
-
-def _attempt_from_audit(task: dict, entry: dict) -> Attempt:
-    runtime = entry["runtime"]
-    # A previously executed attempt can become 'stale' or 'disputed' later.
-    # Report the original delivery outcome rather than the *later* plan state.
-    status = runtime.get("status", entry["status"])
-    rows = entry["rows"]
-    relation = None if status == "missing" else Relation(
-        tuple(task["outputs"]["typed_relation"]), tuple({
-            "values": deepcopy(row["values"]),
-            "support": tuple(row["source_fact_refs"]),
-        } for row in rows),
-    )
-    return Attempt(
-        task_id=task["task_id"], version=entry["version"], status=status,
-        product=relation,
-        available_fields=tuple(runtime.get("available_fields", [])),
-        used_parent_versions=entry["used_parent_versions"],
-        runtime=deepcopy(runtime), cost=entry["cost"],
-    )
-
-
-def _refresh_visible_claim_supervision(
-    scene: dict, episode: dict, audit: dict, *,
-    observed_rounds: set[int] | None = None,
-) -> None:
-    """Recompute teacher-only evidence state from FINAL Main-visible reports.
-
-    4A's preliminary text and 4B's finalized Sub-Agent prose are NOT
-    interchangeable. When 4C stops at an invalid Main turn, only reports
-    received before that failure may contribute to the diagnostic state.
-    """
-    fork = audit["branch_round"]
-    plan = {d["round"]: d["task_ids"]
-            for d in audit.get("decision_audit", [])
-            if d.get("decision_kind") == "delegate"}
-    waves = scene["macro_graph"]["reference_waves"]
-    bindings, visible_steps = {}, []
-    for step in episode["trajectory"]:
-        if step.get("action") != "delegate_task":
-            continue
-        if (step.get("result") or {}).get("pending"):
-            # Single-turn mode has a next action, not a returned batch.
-            continue
-        number = step["attempt"]
-        if observed_rounds is not None and number not in observed_rounds:
-            continue
-        if number < fork:
-            ids = waves[number - 1]
-        else:
-            ids = plan[number]
-        bindings[number] = ids
-        visible_steps.append(step)
-    audit["visible_claim_state"] = audit_visible_claim_states(
-        scene, visible_steps, task_ids_by_round=bindings,
-    )
-
-
-def author_branch_reports(scene: dict, trusted_reports: list[dict],
-                          episode: dict, audit: dict, *,
-                          author=None, critic=None, max_revisions: int = 2,
-                          on_report=None, resume_reports=None,
-                          on_report_checkpoint=None) -> tuple[dict, dict]:
-    """4B authors *only* actual previously simulated Attempt returns.
-
-    The original trusted prefix reports are reused verbatim. 4B does not
-    schedule tasks, invoke Main, or redo the underlying poisoned program.
-    """
-    episode, audit = deepcopy(episode), deepcopy(audit)
-    # Untrusted changes the latest delivered report and may expose an
-    # already-executed older record; it never adds a hidden verifier task.
-    reviewed = _strict_reports(scene, trusted_reports)
-    tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
-    versions = audit["runtime"]["attempt_versions"]
-    decision_ids = {
-        d["round"]: d["task_ids"]
-        for d in audit["decision_audit"] if d.get("decision_kind") == "delegate"
-    }
-    waves = scene["macro_graph"]["reference_waves"]
-    fork = audit["branch_round"]
-    review_rows = []
-    saved_reports = list(resume_reports or [])
-    if len(saved_reports) > len(audit["subagent_report_reviews"]):
-        raise ValueError("untrusted_feedback_checkpoint_exceeds_report_count")
-    for index, scheduled in enumerate(audit["subagent_report_reviews"]):
-        tid, version, round_number = (
-            scheduled["task_id"], scheduled["attempt_version"],
-            scheduled["round"],
-        )
-        wave = (waves[round_number - 1] if round_number < fork
-                else decision_ids[round_number])
-        slot = wave.index(tid)
-        step = next(
-            x for x in episode["trajectory"]
-            if x["action"] == "delegate_task" and x["attempt"] == round_number
-        )
-        old = step["result"]["subtask_results"][slot]
-        record = next(
-            v for v in versions[tid] if v["version"] == version
-        )
-        actual = _attempt_from_audit(tasks[tid], record)
-        if index < len(saved_reports):
-            cached = saved_reports[index]
-            if (cached.get("ordinal") != index + 1
-                    or cached.get("task_id") != tid
-                    or cached.get("attempt_version") != version
-                    or cached.get("round") != round_number
-                    or cached.get("task_instruction") != old["task_instruction"]
-                    or cached.get("model") != old["model"]):
-                raise ValueError("untrusted_feedback_checkpoint_report_alignment_changed")
-            report = deepcopy(cached["report"])
-            status = deepcopy(cached["authoring"])
-        else:
-            report, status = naturalize_report(
-                tasks[tid], actual,
-                instruction=old["task_instruction"], model_alias=old["model"],
-                reviewed=reviewed.get(tid), author=author, critic=critic,
-                max_revisions=max_revisions,
-            )
-            if on_report_checkpoint is not None:
-                on_report_checkpoint({
-                    "ordinal": index + 1,
-                    "task_id": tid,
-                    "attempt_version": version,
-                    "round": round_number,
-                    "task_instruction": old["task_instruction"],
-                    "model": old["model"],
-                    "report": deepcopy(report),
-                    "authoring": deepcopy(status),
-                })
-        report["subtask_index"] = slot
-        step["result"]["subtask_results"][slot] = _as_public(
-            sanitize_public_report(report)
-        )
-        review_rows.append({
-            **scheduled, "authoring": deepcopy(status),
-        })
-        if round_number == fork - 1:
-            for fault in audit["faults"]:
-                if fault["task_id"] == tid:
-                    fault["report_mode"] = deepcopy(status)
-        if on_report is not None:
-            on_report(status)
-    audit["subagent_report_reviews"] = review_rows
-    _refresh_visible_claim_supervision(scene, episode, audit)
-    return episode, audit
 
 
 def _public_done_null_fields(entries: list[dict]) -> set[str]:
@@ -341,102 +189,6 @@ def _validate_evidence_dispatch(plan: dict, assignments: list[dict],
         )
 
 
-def _replay_final_witness(scene, episode, audit, *, selected_realization, model_alias):
-    """One private replay implementation for pre-review and publication."""
-    from .decision_reward_replay import replay_reward_states
-    from .scenario.single_turn_selection import (
-        current_public_witness, admissible_realization, joint_accessibility,
-    )
-    from .scenario.observable_scenarios import classify_observable_scenario
-    settings = audit.get("decision_reward_settings") or {}
-    fork = audit["branch_round"]
-    witness = {"fault_events_applied": audit.get("fault_events_applied", [])}
-    states = replay_reward_states(
-        scene, episode, audit,
-        max_parallel_tasks=settings.get("max_parallel_tasks", 4),
-        max_retries=settings.get("max_retries", 1),
-        model_alias=settings.get("model_alias", model_alias),
-        witness_audit=witness,
-    )
-    original_states = audit.get("decision_reward_states") or []
-    if len(original_states) == len(states) == 1 and (
-            original_states[0].get("goal_impact", []) != states[0].get("goal_impact", [])):
-        raise ValueError("reviewed_goal_impact_changed")
-    issues, conflicts = current_public_witness(witness, fork)
-    realized = classify_observable_scenario(issues, conflicts)
-    accessibility = joint_accessibility(
-        issues, episode, scene["macro_graph"]["reference_waves"][fork - 2], fork,
-    )
-    if (not admissible_realization(realized)
-            or realized["scenario_id"] != selected_realization["scenario_id"]
-            or (realized["scenario_id"] == "II3" and any(
-                row["accessibility"] == "report_local" for row in accessibility))):
-        raise ValueError("reviewed_report_lost_target_public_witness")
-    if uses_task_aware_supervision(scene):
-        if len(states) != 1 or not states[0].get("scorable"):
-            raise ValueError("reviewed_decision_state_not_publicly_scorable")
-        # A retained scenario label alone is insufficient. Verify the
-        # exact planned operation, fields and claim focus still follow
-        # from final reports. Group per-field requests by original slot.
-        planned = {}
-        for plan in audit.get("evidence_plan", []):
-            if plan["round"] != fork:
-                continue
-            for request in plan["evidence_requests"]:
-                tid = request["execution_binding"]["macro_task_id"]
-                planned.setdefault(tid, []).append(request)
-        replayed = {req["execution_binding"]["macro_task_id"]: req
-                    for req in witness["replayed_requests"]}
-        if set(planned) != set(replayed):
-            raise ValueError("reviewed_dispatch_binding_changed")
-        for tid, group in planned.items():
-            actual = replayed[tid]
-            fields = {f for req in group for f in req["target_fields"]}
-            if fields != set(actual["target_fields"]):
-                raise ValueError("reviewed_evidence_need_changed")
-            for req in group:
-                if req["operation"] != actual["operation"]:
-                    raise ValueError("reviewed_evidence_operation_changed")
-                before, after = req.get("verification_focus") or {}, actual.get("verification_focus") or {}
-                if any(before.get(k) != after.get(k)
-                       for k in ("subject", "attribute", "basis")):
-                    raise ValueError("reviewed_verification_focus_changed")
-    return states, witness, accessibility
-
-
-
-def refresh_received_decision(scene, episode, audit, *, model_alias):
-    """Rebind the decision and scenario to FINAL reviewed public reports.
-
-    The preliminary simulation is a capacity estimate. Before Main review,
-    accepted report prose may expose a different observable anomaly family.
-    Reclassification is allowed only after the same action independently replays;
-    missing witnesses, changed required work and unsafe completion still fail.
-    """
-    from .decision_reward_replay import replay_reward_states
-    from .scenario.single_turn_selection import current_public_witness, admissible_realization
-    from .scenario.observable_scenarios import classify_observable_scenario
-    settings = audit.get("decision_reward_settings") or {}
-    witness = {"fault_events_applied": audit.get("fault_events_applied", [])}
-    states = replay_reward_states(
-        scene, episode, audit,
-        max_parallel_tasks=settings.get("max_parallel_tasks", 4),
-        max_retries=settings.get("max_retries", 1),
-        model_alias=settings.get("model_alias", model_alias), witness_audit=witness)
-    issues, conflicts = current_public_witness(witness, audit["branch_round"])
-    realized = classify_observable_scenario(issues, conflicts)
-    if not admissible_realization(realized):
-        raise ValueError("reviewed_report_lost_public_witness")
-    result = deepcopy(audit)
-    old_issues, old_conflicts = current_public_witness(audit, audit["branch_round"])
-    result["pre_review_realization"] = classify_observable_scenario(old_issues, old_conflicts)
-    result["observable_issue_snapshots"] = witness["observable_issue_snapshots"]
-    result["runtime"]["detected_conflicts"] = witness["runtime"]["detected_conflicts"]
-    result["decision_reward_states"] = states
-    result["selected_realization"] = realized
-    return result
-
-
 def _restore_main_checkpoint(saved_actions, *, ordinal, round_number, kind, prompt_sha256):
     """Read the reviewed action/status for the exact current public prompt."""
     if ordinal > len(saved_actions):
@@ -461,7 +213,7 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                        model_alias: str = "model_1",
                        on_main=None, resume_actions=None,
                        on_main_checkpoint=None) -> tuple[dict, list[dict], dict]:
-    """4C writes all Main turns after 4B has completed, from public history."""
+    """Author the pending Main action from the finalized public history."""
     episode, audit = deepcopy(episode), deepcopy(audit)
     # Trusted Main prefix reports may still contain synthetic Macro /
     # primitive IDs. Normalize their public PROSE before building either
@@ -522,7 +274,7 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                 if (uses_task_aware_supervision(scene)
                         and audit.get("execution_outcome") == "single_turn_planned"):
                     try:
-                        pre_states, _, _ = _replay_final_witness(
+                        pre_states, _, _ = replay_reviewed_witness(
                             scene, episode, audit, selected_realization=selected_realization,
                             model_alias=model_alias,
                         )
@@ -754,7 +506,7 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                 # or restoring a completion. Never cite the disputed output
                 # as sufficient evidence or copy a hidden answer into a label.
                 try:
-                    pre_states, _, _ = _replay_final_witness(
+                    pre_states, _, _ = replay_reviewed_witness(
                         scene, episode, audit, selected_realization=selected_realization,
                         model_alias=model_alias,
                     )
@@ -878,7 +630,7 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
     # Use only the reports actually added to Main's O1 history.
     # A failed 4C turn does not grant access to this turn's future
     # simulated Sub-Agent returns, even if 4A/4B precomputed them.
-    _refresh_visible_claim_supervision(
+    refresh_visible_claim_supervision(
         scene, episode, audit,
         observed_rounds={item["attempt"] for item in entries},
     )
@@ -887,7 +639,7 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
     # on 4A-only snapshots which might disagree with final visible history.
     if outcome == "single_turn_accepted":
         try:
-            states, final_witness, accessibility = _replay_final_witness(
+            states, final_witness, accessibility = replay_reviewed_witness(
                 scene, episode, audit, selected_realization=selected_realization,
                 model_alias=model_alias,
             )

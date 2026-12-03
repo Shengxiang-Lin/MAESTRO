@@ -48,7 +48,7 @@ def generation_signature(inputs: tuple[Path, ...], settings: dict) -> dict:
         "trajectory_builder.py", "generate_interventions.py",
         "publication.py", "storage.py", "output_layout.py", "../identifiers.py",
         "../streaming.py", "perturbation.py",
-        "review_pipeline.py", "decision_reward_replay.py",
+        "reporting/review.py", "review_pipeline.py", "decision_reward_replay.py",
         "runtime/evidence_operators.py",
         "../task_construction/execution/compiler.py",
         "../task_construction/execution/program_ir.py",

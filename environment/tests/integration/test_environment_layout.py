@@ -33,7 +33,8 @@ class CanonicalStagePathsTests(TestCase):
             self.assertEqual(signature["decision_semantics_version"], SEMANTICS_VERSION)
             root = Path(__file__).resolve().parents[2] / "evidence_intervention"
             for name in ("generate_interventions.py", "storage.py", "scenario/round_sampling.py",
-                         "../streaming.py", "perturbation.py"):
+                         "../streaming.py", "perturbation.py", "reporting/review.py",
+                         "decision_reward_replay.py", "review_pipeline.py"):
                 self.assertEqual(signature["source_code_sha256"][name], file_digest(root / name))
             inputs[0].write_text("changed", encoding="utf-8")
             self.assertNotEqual(signature, generation_signature(inputs, settings))
