@@ -92,7 +92,7 @@ environment/
   persistence.py         # strict JSONL reader, file hashes, atomic publication
   streaming.py           # durable ordered generation journals
   supervision/          # decision labels and structured Thinking
-  data_export/           # clean/fault decision views + same-round pairs
+  data_export/           # canonical/intervention Cases, decisions and same-round pairs
 ```
 
 `trajectory_synthesis/subagent/` and `trajectory_synthesis/main/` are **internal steps of the same
@@ -372,3 +372,5 @@ which checks actually passed. Intermediate experiments are retained separately.
 Unified export qualifies Goal-preserving case IDs with `goal_preserving:` after independent bank replay. Candidate slots are bank-local because the two partitions may enumerate different perturbations at the same ordinal. The unified Case, decision/label foreign keys, claim snapshots and evidence-product joins use the qualified ID; stage decision IDs, source journals, prompts, reference actions and reward payloads remain unchanged. Goal-disrupting IDs retain their established form. Existing completed intervention banks can be re-exported without rerunning model generation.
 
 Shared decision reward capture emits JSON-native snapshots before persistence and replay comparison. Runtime conflict-pair keys may remain tuples internally; nested arrays in persisted snapshots retain their original order and values. Strict equality against the final journal and published reward sidecar is unchanged. Already reviewed banks with serialization-only tuple/list drift can be re-exported without regenerating their reports or actions; fresh production must use the current source fingerprint.
+
+Unified export uses `data_export/cases.py` for Case construction and journal collection in both partitions, and `source_io.py` for bank-local reward snapshot indexing. The partition verifier no longer imports the top-level exporter. Raw journal identity is retained until independent replay succeeds, then preserving foreign keys are qualified at the unified merge boundary. Serialized Case, Decision, reward and claim formats are unchanged.

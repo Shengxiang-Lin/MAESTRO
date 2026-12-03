@@ -6,6 +6,15 @@ never add the resolved episode to a Main policy prompt.
 """
 from __future__ import annotations
 
+from collections import Counter
+from copy import deepcopy
+import json
+from pathlib import Path
+from tqdm.auto import tqdm
+
+from .source_io import index_rows, read_jsonl
+
+CASE_SCHEMA = "maestro.orchestration_case"
 CASE_LAYOUT = "clean_reference_links"
 PRESERVING_CASE_PREFIX = "goal_preserving:"
 
@@ -116,3 +125,168 @@ def with_clean_episode(case, clean_cases):
     episode = resolve_clean_episode(case, clean_cases)
     return {**{k: v for k, v in case.items() if k != "clean_case_id"},
             "clean": episode}
+
+
+def clean_case(scene: dict, episode: dict):
+    return {
+        "schema": CASE_SCHEMA, "case_id": "clean:" + scene["task_id"],
+        "scene_id": scene["task_id"],
+        "question": scene["question"],
+        "clean_reference_id": episode["clean_reference_id"],
+        "kind": "clean",
+        "clean": deepcopy(episode),
+        "untrusted": None,
+        "fault": {"atoms": [], "applied_events": []},
+        "recovery": {
+            "publication_status": "accepted",
+            "execution_outcome": "clean_completed",
+            "globally_recovered": None,
+            "observable_issues": [],
+            "main_decisions": [],
+            "invalidations": [],
+            "revalidations": [],
+        },
+    }
+
+
+def intervention_case(
+    scene: dict, clean: dict, entry: dict, journal: dict, *,
+    published: bool,
+):
+    scenario_id = entry["round_sample_id"]
+    audit = journal.get("private_audit") or {}
+    ep = journal.get("episode")
+    if not isinstance(ep, dict):
+        return None
+    if (journal.get("task_id") != scene["task_id"]
+            or journal.get("round_sample_id") != scenario_id
+            or ep.get("task_id") != scene["task_id"]
+            or ep.get("branch_round") != entry["main_decision_round"]):
+        raise ValueError("untrusted_journal_identity_mismatch:" + scenario_id)
+    if ep.get("clean_reference_id") != clean["clean_reference_id"]:
+        raise ValueError("untrusted_clean_reference_mismatch:" + scenario_id)
+    recorded = (audit.get("clean_reference_identity") or {}).get(
+        "clean_reference_id"
+    )
+    if recorded is not None and recorded != clean["clean_reference_id"]:
+        raise ValueError("untrusted_private_clean_identity_mismatch")
+    if published and journal.get("status") != "single_turn_accepted":
+        raise ValueError("untrusted_published_case_not_accepted")
+    if published and audit.get("parallel_batches_verified") is not True:
+        raise ValueError("untrusted_published_case_not_dependency_safe")
+    from environment.evidence_intervention.scenario.single_turn_selection import current_public_witness
+    from environment.evidence_intervention.scenario.observable_scenarios import classify_observable_scenario
+    issues, conflicts = current_public_witness(audit, entry["main_decision_round"])
+    observable_scenario = classify_observable_scenario(issues, conflicts)
+    invalidations = (audit.get("runtime") or {}).get("invalidations") or []
+    return {
+        "schema": CASE_SCHEMA,
+        "case_id": scenario_id,
+        "scene_id": scene["task_id"],
+        "question": scene["question"],
+        "clean_reference_id": clean["clean_reference_id"],
+        "kind": "fault_injected",
+        "clean_case_id": "clean:" + scene["task_id"],
+        "untrusted": {
+            "episode": deepcopy(ep),
+            "fork_round": entry["main_decision_round"],
+            "scenario_blueprint": entry.get("scenario_blueprint"),
+            "observable_scenario": observable_scenario,
+            "publication_status": journal.get("status"),
+        },
+        # All of this belongs in the private paired Case, not in prompts.
+        "fault": {
+            "atoms": deepcopy(
+                (audit.get("event_scenario") or {}).get("fault_atoms")
+                or audit.get("faults") or []
+            ),
+            "applied_events": deepcopy(audit.get("fault_events_applied") or []),
+            "injection_details": deepcopy(audit.get("faults") or []),
+        },
+        "recovery": {
+            "publication_status": journal.get("status"),
+            "execution_outcome": audit.get("execution_outcome"),
+            "decision_accepted": published,
+            # Single-turn publication validates the next decision only; it
+            # never executes the pending Sub-Agent batch or proves recovery.
+            "globally_recovered": None,
+            "observable_issues": deepcopy(
+                audit.get("observable_issue_snapshots") or []
+            ),
+            "main_decisions": [{
+                "round": row.get("round"),
+                "decision_kind": row.get("decision_kind"),
+                "task_ids": row.get("task_ids", []),
+                "mode": row.get("mode"),
+            } for row in audit.get("decision_audit") or []],
+            "invalidations": deepcopy(invalidations),
+            "revalidations": deepcopy(
+                (audit.get("runtime") or {}).get("revalidations") or []
+            ),
+        },
+    }
+
+
+def collect_intervention_cases(bank_dir: Path, scenes: dict, clean: dict,
+                  *, progress: bool = False):
+    """Read reviewed and diagnostic cases from either intervention partition."""
+    index_path = bank_dir / "round_index.jsonl"
+    if not index_path.is_file():
+        raise FileNotFoundError("untrusted_round_index_missing:" + str(index_path))
+    published = index_rows(
+        read_jsonl(bank_dir / "episodes.jsonl", progress=progress,
+                   desc="Read Intervention episodes"),
+        "round_sample_id", "untrusted_published_episode",
+    )
+    cases, seen = [], set()
+    status_counts = Counter()
+    entries = read_jsonl(index_path, progress=progress, desc="Read Intervention candidate index")
+    bar = tqdm(enumerate(entries), total=len(entries), desc="Intervention Cases",
+               unit="case", disable=not progress, mininterval=0.5)
+    def update_counts(number: int) -> None:
+        if progress and ((number + 1) % 128 == 0 or number + 1 == len(entries)):
+            bar.set_postfix(
+                accepted=status_counts["accepted"],
+                diagnostic=status_counts["diagnostic"],
+                skipped=(status_counts["screened_out"] +
+                         status_counts["missing_final_journal"] +
+                         status_counts["no_episode"]),
+                refresh=number + 1 == len(entries),
+            )
+
+    for number, item in bar:
+        case_id = item["round_sample_id"]
+        if case_id in seen:
+            raise ValueError("duplicate_untrusted_round_index_case")
+        seen.add(case_id)
+        journal_path = bank_dir / "journal" / f"{number:06d}.json"
+        if not journal_path.is_file():
+            status_counts["missing_final_journal"] += 1
+            update_counts(number)
+            continue
+        data = json.loads(journal_path.read_text(encoding="utf-8"))
+        if data.get("status") == "not_selected_for_language_review":
+            # Simulation may enumerate thousands of legitimate alternatives,
+            # but these were not reviewed as trainable complete Episodes.
+            status_counts["screened_out"] += 1
+            update_counts(number)
+            continue
+        scene_id = item["question_id"]
+        if scene_id not in scenes or scene_id not in clean:
+            raise ValueError("untrusted_scene_without_clean_pair:" + scene_id)
+        case = intervention_case(
+            scenes[scene_id], clean[scene_id], item, data,
+            published=case_id in published,
+        )
+        if case is not None:
+            cases.append(case)
+            status_counts["accepted" if case_id in published
+                          else "diagnostic"] += 1
+        else:
+            status_counts["no_episode"] += 1
+        update_counts(number)
+    if not set(published) <= {
+        c["case_id"] for c in cases if c["recovery"]["decision_accepted"]
+    }:
+        raise ValueError("unmatched_untrusted_published_episodes")
+    return cases, status_counts
