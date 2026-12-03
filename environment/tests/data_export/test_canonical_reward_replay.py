@@ -5,7 +5,7 @@ import unittest
 from environment.data_export.canonical_reward_replay import replay_canonical_decisions
 from environment.tests.task_fixtures import current_scene
 from environment.tests.task_construction.test_question_pipeline import accepted_reports
-from environment.trajectory_synthesis.main.trajectory_builder import build_episode
+from environment.trajectory_synthesis.main.trajectory_builder import build_episode, build_canonical_episode
 from environment.evidence_intervention.rewards.orchestration_reward import score_decision, _legal_optima
 
 
@@ -107,9 +107,7 @@ class TrustedRewardReplayTests(unittest.TestCase):
 
         with patch("environment.evidence_semantics.decision.analyze_decision",
                    side_effect=observe):
-            episode, turns, _, status = build_episode(
-                scene, reports, freeze_dispatch=True, public_goal_resolution=True,
-            )
+            episode, turns, _, status = build_canonical_episode(scene, reports)
         self.assertEqual(status["status"], "accepted")
         expected_prefixes = [()]
         for wave in graph["reference_waves"][:-1]:
@@ -126,9 +124,7 @@ class TrustedRewardReplayTests(unittest.TestCase):
                    side_effect=blocked_frontier), patch(
                        "environment.trajectory_synthesis.main.trajectory_builder.author_delegate_action"
                    ) as author:
-            rejected, rejected_turns, rejected_audit, failure = build_episode(
-                scene, reports, freeze_dispatch=True, public_goal_resolution=True,
-            )
+            rejected, rejected_turns, rejected_audit, failure = build_canonical_episode(scene, reports)
         author.assert_not_called()
         self.assertIsNone(rejected)
         self.assertEqual((rejected_turns, rejected_audit), ([], []))
@@ -178,8 +174,8 @@ class TrustedRewardReplayTests(unittest.TestCase):
             if row["macro_task_id"] in tasks[terminal]["depends_on"]:
                 row["finish_result"]["result"] = json.dumps(
                     row["answer_with_provenance"], ensure_ascii=False)
-        required_episode, required_turns, _, required_status = build_episode(
-            mandatory, mandatory_reports, freeze_dispatch=True, public_goal_resolution=True)
+        required_episode, required_turns, _, required_status = build_canonical_episode(
+            mandatory, mandatory_reports)
         self.assertEqual(required_status['status'], 'accepted')
         self.assertFalse(required_status['main_local_goal_resolution'])
         self.assertEqual(len(required_turns), len(turns) + 1)

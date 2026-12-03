@@ -343,6 +343,28 @@ def _history_item(sub_result: dict) -> dict:
     }
 
 
+def build_canonical_episode(
+    scene: dict, trusted_reports: list[dict], *, author=None, critic=None,
+    max_revisions: int = 2, max_attempts: int = 16,
+    sub_model: str = "qwen3-8b", model_alias: str = "model_1",
+    resume_rounds: list[dict] | None = None,
+    on_round=None, on_episode_start=None,
+) -> tuple[dict | None, list[dict], list[dict], dict]:
+    """The production entrypoint has exactly one typed decision policy."""
+    goal = scene.get("problem_spec", {}).get("macro_plan", {}).get("goal_spec")
+    if not isinstance(goal, dict) or not goal:
+        return None, [], [], {"status": "rejected",
+                              "cause": "canonical_typed_goal_required"}
+    return build_episode(
+        scene, trusted_reports, author=author, critic=critic,
+        max_revisions=max_revisions, max_attempts=max_attempts,
+        sub_model=sub_model, model_alias=model_alias, resume_rounds=resume_rounds,
+        on_round=on_round, on_episode_start=on_episode_start,
+        freeze_dispatch=True, public_goal_resolution=True,
+        evidence_semantics_version=SEMANTICS_VERSION,
+    )
+
+
 def build_episode(
     scene: dict, trusted_reports: list[dict], *, author=None, critic=None,
     max_revisions: int = 2, max_attempts: int = 16,
@@ -353,7 +375,11 @@ def build_episode(
     public_goal_resolution: bool = False,
     evidence_semantics_version: str | None = SEMANTICS_VERSION,
 ) -> tuple[dict | None, list[dict], list[dict], dict]:
-    """Return (public Episode, reviewed-turn turns, PRIVATE alignments, status)."""
+    """Internal implementation and frozen historical fixture adapter.
+
+    Production callers must use build_canonical_episode, never select a policy
+    through these legacy compatibility arguments.
+    """
     if max_attempts < 2:
         raise ValueError("trusted_main_max_attempts_too_small")
     if not isinstance(model_alias, str) or not model_alias:

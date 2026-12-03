@@ -12,7 +12,7 @@ import unittest
 from environment.tests.task_fixtures import current_scene
 from environment.trajectory_synthesis.subagent.realize import realize_scene
 from environment.trajectory_synthesis.main.trajectory_builder import build_episode
-from environment.trajectory_synthesis.main.generate_turns import generate_turns
+from environment.trajectory_synthesis.main.generate_turns import generate_historical_turns as generate_turns
 from environment.trajectory_synthesis.main.prompt_renderer import o1_prompt, o1_history, o1_prompt_from_turn
 from environment.trajectory_synthesis.main.action_author import action_issues
 

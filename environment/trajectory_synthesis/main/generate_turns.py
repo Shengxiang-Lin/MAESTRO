@@ -20,7 +20,7 @@ from environment.persistence import (
     read_jsonl, file_digest as _digest, write_json_atomic as _dump_json,
     write_jsonl_atomic as _write_jsonl,
 )
-from .trajectory_builder import build_episode
+from .trajectory_builder import build_canonical_episode, build_episode
 
 
 def _signature(scenes: Path, reports: Path, *, max_scenes, sub_model,
@@ -203,13 +203,40 @@ def generate_turns(
     author=None, critic=None, max_revisions: int = 2,
     max_attempts: int = 10, sub_model: str = "qwen3-8b",
     model_alias: str = "model_1",
+    author_model: str | None = None, critic_model: str | None = None,
+    overwrite: bool = False, no_progress: bool = False,
+    verbose_progress: bool = False, workers: int = 16,
+) -> dict:
+    """Generate current Canonical turns; no historical policy options."""
+    return _generate_turns(
+        scenes_path=scenes_path, reports_path=reports_path, output_dir=output_dir,
+        max_scenes=max_scenes, author=author, critic=critic,
+        max_revisions=max_revisions, max_attempts=max_attempts, sub_model=sub_model,
+        model_alias=model_alias, author_model=author_model, critic_model=critic_model,
+        overwrite=overwrite, no_progress=no_progress, verbose_progress=verbose_progress,
+        workers=workers, freeze_dispatch=True, episode_builder=build_canonical_episode,
+    )
+
+
+def generate_historical_turns(**kwargs) -> dict:
+    """Reproduce historical fixture schedules; never called by production CLI."""
+    return _generate_turns(episode_builder=build_episode, **kwargs)
+
+
+def _generate_turns(
+    *, scenes_path: Path, reports_path: Path, output_dir: Path,
+    max_scenes: int | None = None,
+    author=None, critic=None, max_revisions: int = 2,
+    max_attempts: int = 10, sub_model: str = "qwen3-8b",
+    model_alias: str = "model_1",
     author_model: str | None = None,
     critic_model: str | None = None,
     overwrite: bool = False, no_progress: bool = False,
     verbose_progress: bool = False, workers: int = 16,
     freeze_dispatch: bool = False,
-    public_goal_resolution: bool = False,
+    episode_builder,
 ) -> dict:
+    current_policy = episode_builder is build_canonical_episode
     scenes_path, reports_path = Path(scenes_path), Path(reports_path)
     output_dir = Path(output_dir)
     from environment.input_validation import require_input_files
@@ -247,7 +274,7 @@ def generate_turns(
         sub_model=sub_model, model_alias=model_alias,
         max_attempts=max_attempts, max_revisions=max_revisions, mode=mode,
         author_model=author_model, critic_model=critic_model,
-        freeze_dispatch=freeze_dispatch, public_goal_resolution=public_goal_resolution,
+        freeze_dispatch=freeze_dispatch, public_goal_resolution=current_policy,
     )
     if output_dir.exists() and overwrite:
         if output_dir.resolve() in {
@@ -311,14 +338,14 @@ def generate_turns(
 
         try:
             try:
-                episode, turns, alignments, status = build_episode(
+                episode, turns, alignments, status = episode_builder(
                     scene, reports[task_id],
                     author=author, critic=critic,
                     max_revisions=max_revisions, max_attempts=max_attempts,
                     sub_model=sub_model, model_alias=model_alias,
                     resume_rounds=saved_rounds, on_round=on_round,
                     on_episode_start=on_episode_start,
-                    freeze_dispatch=freeze_dispatch, public_goal_resolution=public_goal_resolution,
+                    **({} if current_policy else {"freeze_dispatch": freeze_dispatch}),
                 )
             except (ValueError, KeyError, TypeError) as exc:
                 episode, turns, alignments = None, [], []
