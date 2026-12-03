@@ -1,4 +1,4 @@
-"""Untrusted (Stage 3) Main-observable single-turn unreliable-feedback decisions.
+"""Generate reviewed goal-preserving and goal-disrupting single-turn decisions.
 
 Each candidate mutates exactly one already-returned Sub-Agent feedback batch.
 The previously published Trusted Main and Sub-Agent history stays immutable.
@@ -7,14 +7,11 @@ This module never schedules future evidence or executes a recovery rollout.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from concurrent.futures import (
-    FIRST_COMPLETED, ProcessPoolExecutor, ThreadPoolExecutor, wait,
-)
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from copy import deepcopy
 from pathlib import Path
 import json
 import os
-import random
 import shutil
 from threading import Lock
 
@@ -22,7 +19,6 @@ from tqdm.auto import tqdm
 
 from environment.evidence_intervention.runtime.faults import FaultUnsupported
 from environment.evidence_intervention.runtime.atomic_faults import ATOM_TO_MODE
-from .scenario.scenario_generator import make_scenario
 from .trajectory_builder import build_faulted_decision
 from environment.trajectory_synthesis.main.trajectory_builder import (
     _strict_reports, clean_reference_identity,
@@ -32,7 +28,8 @@ from .canonical_prefix import compile_canonical_prefixes
 from .publication import _publish
 from .output_layout import production_summary
 from .inspection.publication_guard import review_turn_surface
-from .storage import _atomic_json, _atomic_jsonl
+from .storage import _atomic_json, _atomic_jsonl, generation_signature
+from environment.streaming import run_bounded
 from environment.input_validation import require_input_files
 from environment.persistence import file_digest as _hash_file, read_jsonl
 from .scenario.candidate_exploration import expand_all_rounds
@@ -40,7 +37,7 @@ from .scenario.single_turn_selection import select_single_turn_candidates, capac
 from .scenario.contrast import CATALOG, ContrastIndex, load_catalog, make_catalog, descriptors
 from .scenario.observable_scenarios import classify_observable_scenario
 from hashlib import sha256
-from .scenario.round_sampling import select_feedback_rounds
+from .scenario.round_sampling import plan_feedback_rounds
 from environment.evidence_intervention.inspection.evidence_affordances import analyze_scene_evidence_affordances
 
 
@@ -95,181 +92,6 @@ def _execute_evidence_candidate(plan: dict) -> str:
         Path(ctx["journal_dir"]) / f"{plan['index']:06d}.json", result,
     )
     return result["status"]
-
-
-def _run_bounded(pool, worker, items, *, max_pending, on_complete=None):
-    """Submit only a bounded window of independent candidate tasks."""
-    if type(max_pending) is not int or max_pending < 1:
-        raise ValueError("untrusted_invalid_pending_limit")
-    remaining = iter(items)
-    futures = {}
-
-    def fill():
-        while len(futures) < max_pending:
-            try:
-                item = next(remaining)
-            except StopIteration:
-                break
-            futures[pool.submit(worker, item)] = item
-
-    try:
-        fill()
-        while futures:
-            done, _ = wait(futures, return_when=FIRST_COMPLETED)
-            for future in done:
-                item = futures.pop(future)
-                result = future.result()
-                if on_complete is not None:
-                    on_complete(item, result)
-            fill()
-    finally:
-        # Cancel queued work on error; already running tasks may still
-        # finish and atomically publish their resumable journals.
-        for future in futures:
-            future.cancel()
-
-
-def _signature(inputs: tuple[Path, Path], settings: dict) -> dict:
-    directory = Path(__file__).resolve().parent
-    code_files = (
-        "../evidence_semantics/__init__.py", "../evidence_semantics/policy.py",
-        "../evidence_semantics/support.py", "../evidence_semantics/decision.py",
-        "../evidence_semantics/completion_contract.py", "../evidence_semantics/support_trace.py",
-        "../evidence_semantics/alternatives.py", "../evidence_semantics/diagnostics.py", "../evidence_semantics/materialized_support.py", "../evidence_semantics/rationale_claims.py",
-        "runtime/faults.py", "runtime/atomic_faults.py", "reporting/faults.py",
-        "scenario/scenario_generator.py", "scenario/round_sampling.py",
-        "scenario/candidate_exploration.py", "scenario/counterfactual_candidates.py",
-        "scenario/observable_scenarios.py",
-        "scenario/single_turn_selection.py", "scenario/contrast.py",
-        "inspection/evidence_affordances.py", "inspection/goal_assessment.py",
-        "inspection/historical_completion.py", "inspection/public_goal.py", "inspection/decision_impact.py", "orchestration/reasoning_fidelity.py",
-        "inspection/history_reports.py", "inspection/visible_history.py", "inspection/visible_claim_state.py",
-        "inspection/visible_claim_extraction.py",
-        "inspection/joint_evidence.py", "inspection/joint_constraints.py",
-        "reporting/constraint_delivery.py",
-        "inspection/cardinality.py",
-        "reporting/joint_delivery.py",
-        "inspection/claim_comparison.py",
-        "orchestration/main_decision_contract.py",
-        "reporting/contract.py", "reporting/surface.py",
-        "orchestration/action_binding.py",
-        "runtime/evidence_planning.py",
-        "rewards/decision_reward_state.py",
-        "rewards/orchestration_reward.py",
-        "reporting/validation.py",
-        "reporting/work_evidence.py",
-        "inspection/publication_guard.py",
-        "state_machine.py", "reporting/author.py",
-        "inspection/state_evidence.py", "inspection/state_conflicts.py",
-        "canonical_prefix.py",
-        "trajectory_builder.py", "generate_interventions.py",
-        "publication.py", "storage.py", "output_layout.py", "../identifiers.py",
-        "review_pipeline.py", "decision_reward_replay.py",
-        "runtime/evidence_operators.py",
-        "../task_construction/execution/compiler.py",
-        "../task_construction/execution/program_ir.py",
-        "../trajectory_synthesis/main/prompt_renderer.py",
-        "../trajectory_synthesis/main/trajectory_builder.py",
-        "../trajectory_synthesis/main/action_author.py",
-        "../trajectory_synthesis/main/action_prompts.py",
-        "../trajectory_synthesis/main/action_assignment.py",
-        "../trajectory_synthesis/main/action_review.py",
-        "../trajectory_synthesis/main/action_validation.py",
-        "../trajectory_synthesis/main/task_contract.py",
-        "../decision_supervision.py", "../input_validation.py", "../persistence.py",
-        "../authoring/clients.py", "../task_construction/authoring/backend.py",
-        "../task_construction/execution/field_scope.py",
-        "../task_construction/execution/field_contract.py",
-        "../trajectory_synthesis/main/generation_meta.py",
-        "../trajectory_synthesis/subagent/reporting.py",
-        "../trajectory_synthesis/subagent/report_prompts.py",
-        "../trajectory_synthesis/subagent/report_contract.py",
-        "../trajectory_synthesis/subagent/report_rendering.py",
-        "../trajectory_synthesis/subagent/report_validation.py",
-        "../trajectory_synthesis/subagent/oracle_review.py",
-        "../trajectory_synthesis/subagent/public_surface.py",
-        "../trajectory_synthesis/subagent/visible_evidence.py",
-        "../trajectory_synthesis/subagent/auxiliary_evidence.py",
-        "../trajectory_synthesis/subagent/catalog_context.py",
-        "../typed_evidence.py",
-        "inspection/contextual_issues.py", "../supervision/intervention_thinking.py",
-        "../task_construction/execution/contextual_evidence.py",
-        "../trajectory_synthesis/subagent/realize.py",
-        "config.py",
-        "../../orchestra/base_main_agent.py",
-    )
-    return {
-        "version": "maestro.untrusted.single_turn_v1",
-        "decision_semantics_version": "maestro.evidence_semantics.v2",
-        "input_sha256": [_hash_file(path) for path in inputs],
-        "source_code_sha256": {
-            name: _hash_file(directory / name) for name in code_files
-        },
-        "settings": settings,
-    }
-
-
-
-def _plan_fault_candidates(
-    scenes: list[dict], base: dict[str, dict], *,
-    branches_per_scene: int | None = None, seed: int = 17,
-    round_sampling_strategy: str = "chronological",
-) -> tuple[list[dict], int, int]:
-    """Extract genuine returned Trusted batches without selecting old faults."""
-    if branches_per_scene is not None and (
-        type(branches_per_scene) is not int or branches_per_scene < 1
-    ):
-        raise ValueError("invalid_debug_round_cap")
-    planned, no_base, no_rounds = [], 0, 0
-    for scene_index, scene in enumerate(scenes):
-        episode = base.get(scene["task_id"])
-        if episode is None:
-            no_base += 1
-            continue
-        delegates = [
-            row for row in episode["trajectory"]
-            if row["action"] == "delegate_task"
-        ]
-        waves = scene["macro_graph"]["reference_waves"]
-        if len(delegates) > len(waves):
-            raise ValueError("trusted_delegate_exceeds_reference_waves")
-        rounds = []
-        for index, delegate in enumerate(delegates):
-            if delegate.get("attempt") != index + 1:
-                raise ValueError("trusted_delegate_round_alignment_invalid")
-            results = (delegate.get("result") or {}).get("subtask_results")
-            if not isinstance(results, list) or len(results) != len(waves[index]):
-                raise ValueError("trusted_returned_batch_alignment_invalid")
-            rounds.append((index + 2, delegate))
-        rounds = select_feedback_rounds(
-            rounds, limit=branches_per_scene,
-            strategy=round_sampling_strategy,
-            seed=seed + scene_index * 1009, scene=scene,
-        )
-        if not rounds:
-            no_rounds += 1
-        for decision_round, previous_delegate in rounds:
-            plan = {
-                "index": len(planned),
-                "unit": "main_feedback_round",
-                "sample_id": (
-                    scene["task_id"] + f"-fork-round-{decision_round:02d}"
-                ),
-                "scene_index": scene_index,
-                "task_id": scene["task_id"],
-                "branch_round": decision_round,
-                "received_from_delegate_round": decision_round - 1,
-                "incoming_task_ids": list(waves[decision_round - 2]),
-                "incoming_subtask_count": len(
-                    previous_delegate["result"]["subtask_results"]
-                ),
-                "fault_mode": None,
-                "faults": [],
-                "skip_reason": None,
-            }
-            plan["scenario_plan"] = make_scenario(scene, plan)
-            planned.append(plan)
-    return planned, no_base, no_rounds
 
 
 def generate_interventions(
@@ -414,7 +236,7 @@ def generate_interventions(
         # Eligible catalogs guide priority only, not accepted pair counts.
         settings["contrast_reference_sha256"] = reference_sha
     contrast_index = ContrastIndex(reference)
-    signature = _signature(paths, settings)
+    signature = generation_signature(paths, settings)
     scenes = read_jsonl(paths[0])[:max_scenes]
     question_digests = {s["task_id"]: sha256(" ".join(s["question"].casefold().split()).encode()).hexdigest()
                         for s in scenes}
@@ -471,7 +293,7 @@ def generate_interventions(
             del base[tid]
             continue
         validated_references[tid] = (reviewed, identity)
-    planned, no_base, no_eligible = _plan_fault_candidates(
+    planned, no_base, no_eligible = plan_feedback_rounds(
         scenes, base, branches_per_scene=branches_per_scene,
         round_sampling_strategy=round_sampling_strategy, seed=seed,
     )
@@ -834,7 +656,7 @@ def generate_interventions(
                             commit_round(plan, process_status=status)
                             tick()
 
-                        _run_bounded(
+                        run_bounded(
                             pool, _execute_evidence_candidate, pending,
                             max_pending=2 * process_count,
                             on_complete=evidence_completed,
@@ -844,7 +666,7 @@ def generate_interventions(
                     max_workers=workers,
                     thread_name_prefix="untrusted-" + stage,
                 ) as pool:
-                    _run_bounded(
+                    run_bounded(
                         pool, run_one, pending, max_pending=2 * workers,
                     )
             # Main progress includes explicitly skipped downstream

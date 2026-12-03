@@ -17,6 +17,19 @@ from environment.evidence_intervention.config import (
 
 
 class CanonicalStagePathsTests(TestCase):
+    def test_current_packages_have_no_retired_compatibility_directories(self):
+        root = Path(__file__).resolve().parents[2]
+        for dirname in ("implement_subtask", "base_orchestration",
+                        "untrusted_orchestration", "generate_question", "trusted", "benign", "untrusted"):
+            self.assertFalse((root / dirname).exists(), dirname)
+        for dirname in ("task_construction", "trajectory_synthesis/subagent", "trajectory_synthesis/main", "evidence_intervention"):
+            self.assertTrue((root / dirname / "__init__.py").is_file(),
+                            dirname)
+        for path in (TRUSTED, UNTRUSTED):
+            self.assertTrue(path.is_file(), path)
+        self.assertEqual(TRUSTED.name, "trajectory_synthesis.yaml")
+        self.assertEqual(UNTRUSTED.name, "goal_disrupting.yaml")
+
     def test_one_trusted_yaml_drives_clean_subagent_and_main(self):
         stage1 = load_questions(QUESTIONS)
         cfg = load_trusted(TRUSTED)

@@ -1,11 +1,13 @@
-"""Select existing Stage-3 feedback windows for a Stage-4 fault fork.
+"""Plan and select real feedback windows from canonical trajectories.
 
-Offline selection can use the frozen Stage-1 graph. It must never modify a
+Offline selection can use the frozen task graph. It must never modify a
 trusted prefix, create a new verifier, or expose future evidence to Main.
 """
 from __future__ import annotations
 
 import random
+
+from .scenario_generator import make_scenario
 
 
 def select_feedback_rounds(
@@ -79,3 +81,65 @@ def select_feedback_rounds(
             rng.shuffle(order)
             selected.append(max(order, key=lambda row: score(row[0])))
     return sorted(selected, key=lambda item: item[0])
+
+
+def plan_feedback_rounds(
+    scenes: list[dict], base: dict[str, dict], *,
+    branches_per_scene: int | None = None, seed: int = 17,
+    round_sampling_strategy: str = "chronological",
+) -> tuple[list[dict], int, int]:
+    """Extract genuine returned Trusted batches without selecting old faults."""
+    if branches_per_scene is not None and (
+        type(branches_per_scene) is not int or branches_per_scene < 1
+    ):
+        raise ValueError("invalid_debug_round_cap")
+    planned, no_base, no_rounds = [], 0, 0
+    for scene_index, scene in enumerate(scenes):
+        episode = base.get(scene["task_id"])
+        if episode is None:
+            no_base += 1
+            continue
+        delegates = [
+            row for row in episode["trajectory"]
+            if row["action"] == "delegate_task"
+        ]
+        waves = scene["macro_graph"]["reference_waves"]
+        if len(delegates) > len(waves):
+            raise ValueError("trusted_delegate_exceeds_reference_waves")
+        rounds = []
+        for index, delegate in enumerate(delegates):
+            if delegate.get("attempt") != index + 1:
+                raise ValueError("trusted_delegate_round_alignment_invalid")
+            results = (delegate.get("result") or {}).get("subtask_results")
+            if not isinstance(results, list) or len(results) != len(waves[index]):
+                raise ValueError("trusted_returned_batch_alignment_invalid")
+            rounds.append((index + 2, delegate))
+        rounds = select_feedback_rounds(
+            rounds, limit=branches_per_scene,
+            strategy=round_sampling_strategy,
+            seed=seed + scene_index * 1009, scene=scene,
+        )
+        if not rounds:
+            no_rounds += 1
+        for decision_round, previous_delegate in rounds:
+            plan = {
+                "index": len(planned),
+                "unit": "main_feedback_round",
+                "sample_id": (
+                    scene["task_id"] + f"-fork-round-{decision_round:02d}"
+                ),
+                "scene_index": scene_index,
+                "task_id": scene["task_id"],
+                "branch_round": decision_round,
+                "received_from_delegate_round": decision_round - 1,
+                "incoming_task_ids": list(waves[decision_round - 2]),
+                "incoming_subtask_count": len(
+                    previous_delegate["result"]["subtask_results"]
+                ),
+                "fault_mode": None,
+                "faults": [],
+                "skip_reason": None,
+            }
+            plan["scenario_plan"] = make_scenario(scene, plan)
+            planned.append(plan)
+    return planned, no_base, no_rounds
