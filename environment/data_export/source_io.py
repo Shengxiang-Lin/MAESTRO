@@ -59,3 +59,29 @@ def settings_for(turns_path: Path, scenes_path: Path, stage: str) -> dict:
         "sub_model": sub_model,
         "model_alias": model_alias,
     }
+
+
+def index_rows(items, field, description):
+    result = {}
+    for row in items:
+        key = row.get(field)
+        if not isinstance(key, str) or not key or key in result:
+            raise ValueError("missing_or_duplicate_" + description)
+        result[key] = row
+    return result
+
+
+def read_reward_snapshots(path, *, source, progress=False):
+    """Index a single bank's raw journal IDs; qualification happens after replay."""
+    if source not in {"benign", "untrusted"}:
+        raise ValueError("invalid_reward_snapshot_source")
+    states = {}
+    for row in read_jsonl(path, progress=progress, desc="Read reward snapshots"):
+        cid, rnd = row["round_sample_id"], row["decision_round"]
+        if not isinstance(cid, str) or not cid or type(rnd) is not int or rnd < 1:
+            raise ValueError("invalid_" + source + "_reward_snapshot_identity")
+        key = (cid, rnd)
+        if key in states:
+            raise ValueError("duplicate_" + source + "_reward_snapshot")
+        states[key] = row["state"]
+    return states

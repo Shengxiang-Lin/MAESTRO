@@ -1,7 +1,6 @@
 """Verify the shared simulator's disjoint goal-impact banks at export."""
 from __future__ import annotations
 
-from copy import deepcopy
 import json
 from pathlib import Path
 
@@ -10,8 +9,8 @@ from environment.evidence_intervention.decision_reward_replay import replay_rewa
 from environment.evidence_intervention.inspection.decision_impact import decision_impact
 from environment.evidence_intervention.scenario.single_turn_selection import current_public_witness
 from environment.evidence_intervention.scenario.observable_scenarios import classify_observable_scenario
-from .source_io import digest, read_jsonl, settings_for
-from .cases import unified_intervention_case_id
+from .source_io import digest, read_jsonl, settings_for, read_reward_snapshots
+from .cases import unified_intervention_case_id, collect_intervention_cases
 
 
 def verify_partition(directory, scenes, clean, cases, states, partition,
@@ -56,16 +55,11 @@ def verify_partition(directory, scenes, clean, cases, states, partition,
 
 def collect_goal_preserving(root, *, scenes, clean, accepted_scenes_path,
                             episodes_path, reports_path, progress=False):
-    from .export import _untrusted_cases
-    cases, _ = _untrusted_cases(root, scenes, clean, progress=progress)
+    cases, _ = collect_intervention_cases(root, scenes, clean, progress=progress)
     cases = [c for c in cases if c["recovery"]["decision_accepted"]]
     accepted = {c["case_id"] for c in cases}
-    states = {}
-    for item in read_jsonl(root / "private/decision_reward_states.jsonl"):
-        key = (item["round_sample_id"], item["decision_round"])
-        if key in states:
-            raise ValueError("duplicate_benign_reward_snapshot")
-        states[key] = item["state"]
+    states = read_reward_snapshots(root / "private/decision_reward_states.jsonl",
+                                  source="benign", progress=progress)
     verify_partition(root, scenes, clean, cases, states, "goal_preserving",
                      accepted_scenes_path, episodes_path, reports_path)
     settings = settings_for(root / "main_turns.jsonl", accepted_scenes_path, "untrusted")

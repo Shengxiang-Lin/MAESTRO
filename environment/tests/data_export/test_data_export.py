@@ -21,6 +21,29 @@ from environment.data_export.splits import (
 
 
 class PartitionIdentityTests(unittest.TestCase):
+    def test_shared_reward_reader_preserves_bank_local_identity_and_rejects_duplicates(self):
+        from environment.data_export.source_io import read_reward_snapshots
+        from environment.data_export.cases import unified_intervention_case_id
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            raw = "question-fork-round-02-candidate-003"
+            for source, answer in (("benign", "preserved"), ("untrusted", "disrupted")):
+                path = root / (source + ".jsonl")
+                row = {"round_sample_id": raw, "decision_round": 2,
+                       "state": {"expected_completion_answer": answer}}
+                line = json.dumps(row) + "\n"
+                path.write_text(line, encoding="utf-8")
+                self.assertEqual(read_reward_snapshots(path, source=source),
+                                 {(raw, 2): row["state"]})
+                path.write_text(line + line, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "duplicate_" + source + "_reward_snapshot"):
+                    read_reward_snapshots(path, source=source)
+                path.write_text(json.dumps({**row, "decision_round": True}) + "\n", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "invalid_" + source + "_reward_snapshot_identity"):
+                    read_reward_snapshots(path, source=source)
+            self.assertNotEqual(unified_intervention_case_id("benign", raw),
+                                unified_intervention_case_id("untrusted", raw))
+
     def test_bank_local_slot_collision_does_not_change_stage_supervision(self):
         from environment.data_export.goal_partition import qualify_preserving_export
         from environment.data_export.cases import unified_intervention_case_id
@@ -94,7 +117,7 @@ class FrozenSplitTests(unittest.TestCase):
 
 class SingleTurnCaseSemanticsTests(unittest.TestCase):
     def test_published_single_turn_is_not_claimed_to_be_globally_recovered(self):
-        from environment.data_export.export import _case_for_branch
+        from environment.data_export.cases import intervention_case
         scene = {"task_id": "scene-1", "question": "Check the evidence"}
         clean = {"clean_reference_id": "clean-1"}
         sample_id = "scene-1-fork-round-02-candidate-001"
@@ -110,7 +133,7 @@ class SingleTurnCaseSemanticsTests(unittest.TestCase):
             },
             "private_audit": {"parallel_batches_verified": True},
         }
-        case = _case_for_branch(scene, clean, entry, journal, published=True)
+        case = intervention_case(scene, clean, entry, journal, published=True)
         self.assertTrue(case["recovery"]["decision_accepted"])
         self.assertEqual(case["clean_case_id"], "clean:scene-1")
         self.assertNotIn("clean", case)
