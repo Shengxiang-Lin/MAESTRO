@@ -112,6 +112,7 @@ def audit_dataset(cases: list[dict], decisions: list[dict],
     identical = Counter()
     sources, source_mode, modes, actions = Counter(), Counter(), Counter(), Counter()
     fault_decisions, scene_decisions = Counter(), Counter()
+    source_actions = defaultdict(Counter)
     for row in tqdm(decisions, desc="Audit base decisions", unit="decision",
                     disable=not progress, leave=False):
         did, cid, scene = (
@@ -172,7 +173,8 @@ def audit_dataset(cases: list[dict], decisions: list[dict],
         mode = str(row.get("generation_mode", "unknown"))
         modes[mode] += 1
         source_mode[(source, mode)] += 1
-        actions[row["reference_action"]["action"]] += 1
+        actions[action["action"]] += 1
+        source_actions[source][action["action"]] += 1
         scene_decisions[scene] += 1
         if source == "untrusted":
             atoms = (case_by_id[cid].get("fault") or {}).get("atoms") or []
@@ -214,6 +216,8 @@ def audit_dataset(cases: list[dict], decisions: list[dict],
         },
         "generation_modes": dict(sorted(modes.items())),
         "action_counts": dict(sorted(actions.items())),
+        "source_action_counts": {source: dict(sorted(counts.items()))
+                                 for source, counts in sorted(source_actions.items())},
         "fault_cases_by_kind": dict(sorted(fault_by_kind.items())),
         "fault_decisions_by_kind": dict(sorted(fault_decisions.items())),
         "unique_prompt_count": len(prompts),

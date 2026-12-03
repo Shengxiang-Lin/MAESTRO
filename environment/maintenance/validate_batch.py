@@ -16,6 +16,16 @@ from environment.data_export.export import DATASET_SCHEMA
 from environment.data_export.pairing import PAIR_SCHEMA, PAIR_VIEW
 
 SCENARIOS = {"I1", "I2", "I3", "II1", "II2", "II3"}
+ACTIONS = {"delegate_task", "complete"}
+
+
+def _coverage(counts, expected, *, allowed, require_all=False):
+    """Validate published positive-row counts, not candidate capacity."""
+    return (isinstance(counts, dict) and bool(counts)
+            and set(counts) <= allowed
+            and (not require_all or set(counts) == allowed)
+            and all(type(value) is int and value > 0 for value in counts.values())
+            and sum(counts.values()) == expected)
 
 
 def evaluate(question, trusted, fault, capacity, manifest, quality, *,
@@ -50,8 +60,15 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
     require(fault.get("capacity") == {k: v for k, v in capacity.items() if k != "phase"},
             "capacity_summary_mismatch")
     counts = fault.get("published_scenario_types", {})
-    require(set(counts) == SCENARIOS and all(v > 0 for v in counts.values())
-            and sum(counts.values()) == n, "scenario_coverage")
+    require(_coverage(counts, n, allowed=SCENARIOS, require_all=True), "scenario_coverage")
+    source_actions = quality.get("source_action_counts", {})
+    require(_coverage(fault.get("published_action_types"), n, allowed=ACTIONS)
+            and fault.get("published_action_types") == source_actions.get("untrusted"),
+            "untrusted_action_coverage")
+    clean_actions = source_actions.get("clean", {})
+    require(_coverage(clean_actions, manifest.get("decision_sources", {}).get("clean", 0),
+                      allowed=ACTIONS) and clean_actions.get("complete") == t,
+            "canonical_action_coverage")
     for key in ("decision_reward_missing", "decision_reward_unscorable",
                 "decision_reward_replay_failures", "publication_generation_process_leaks"):
         require(fault.get(key) == 0, key)
@@ -87,6 +104,11 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
                 and bcap.get("target_gap") == 0 and bcap.get("structural_target_gap") == 0,
                 "benign_capacity_target_mismatch")
         require(benign.get("published_goal_partitions") == {"goal_preserving": b}, "benign_impact_partition")
+        require(_coverage(benign.get("published_scenario_types"), b, allowed=SCENARIOS,
+                          require_all=True), "benign_scenario_coverage")
+        require(_coverage(benign.get("published_action_types"), b, allowed=ACTIONS)
+                and benign.get("published_action_types") == source_actions.get("benign"),
+                "benign_action_coverage")
         require(fault.get("impact_partition") == "goal_disrupting"
                 and fault.get("published_goal_partitions") == {"goal_disrupting": n}, "untrusted_impact_partition")
         for key in ("decision_reward_missing", "decision_reward_unscorable",
@@ -107,7 +129,19 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
                 "benign_target_gap": benign_target - (benign or {}).get("accepted", 0)} if benign_target is not None else {}),
             "question_candidates": questions, "accepted_questions": q,
             "trusted_scenes": t, "untrusted_target": target, "untrusted_accepted": n,
-            "scenario_counts": counts, "thinking_status_counts": thinking,
+            "scenario_counts": counts,
+            "scenario_counts_by_partition": {
+                "goal_disrupting": counts,
+                **({"goal_preserving": (benign or {}).get("published_scenario_types", {})}
+                   if benign_target is not None else {}),
+            },
+            "action_counts_by_partition": {
+                "canonical": clean_actions,
+                "goal_disrupting": source_actions.get("untrusted", {}),
+                **({"goal_preserving": source_actions.get("benign", {})}
+                   if benign_target is not None else {}),
+            },
+            "thinking_status_counts": thinking,
             "requires_manual_review": thinking.get("requires_review", 0),
             "quality_warnings": quality.get("warnings", []),
             "limits": "Integrity and count checks only; inspect evidence and Thinking semantics separately. requires_review rows are not valid Thinking targets."}

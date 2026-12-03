@@ -20,6 +20,7 @@ SUMMARY_FIELDS = (
     "single_turn_accepted", "published_episodes", "main_training_turns",
     "available_scenarios", "selected_scenarios", "published_scenario_types",
     "published_scenario_families", "published_by_perturbation", "published_by_fault_kind",
+    "published_action_types",
     "published_single_turn_evidence_relations",
     "published_single_turn_coordination_patterns",
     "published_single_turn_parallelism", "published_single_turn_trusted_prior_history",
