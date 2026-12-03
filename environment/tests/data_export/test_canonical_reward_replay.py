@@ -210,7 +210,8 @@ class TrustedRewardReplayTests(unittest.TestCase):
     def test_shared_canonical_dispatch_guard(self):
         from types import SimpleNamespace
         from environment.evidence_semantics.decision import canonical_dispatch_issue
-        context = SimpleNamespace(completion=None, repairs=[], ready=["a", "b"])
+        context = SimpleNamespace(completion=None, repairs=[], ready=["a", "b"],
+                                  scheduling={"repair": []})
         self.assertIsNone(canonical_dispatch_issue(context, ["a"]))
         self.assertIsNone(canonical_dispatch_issue(context, ["a", "b"]))
         self.assertEqual(canonical_dispatch_issue(context, ["a", "a"]),
@@ -218,6 +219,9 @@ class TrustedRewardReplayTests(unittest.TestCase):
         self.assertEqual(canonical_dispatch_issue(context, []), "invalid_reference_wave")
         self.assertEqual(canonical_dispatch_issue(context, ["c"]), "reference_wave_not_ready")
         context.repairs = ["a"]
+        self.assertEqual(canonical_dispatch_issue(context, ["b"]), "clean_repair_required")
+        context.repairs = []
+        context.scheduling["repair"] = ["a"]
         self.assertEqual(canonical_dispatch_issue(context, ["b"]), "clean_repair_required")
         context.completion = {"completion_supported": True}
         self.assertEqual(canonical_dispatch_issue(context, ["b"]), "goal_already_satisfied")

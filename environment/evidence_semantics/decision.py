@@ -59,7 +59,9 @@ def canonical_dispatch_issue(context, wave):
     """
     if context.completion is not None:
         return "goal_already_satisfied"
-    if context.repairs:
+    # max_retries=0 removes exhausted repairs from the actionable frontier,
+    # not from the observed evidence state. A clean teacher cannot ignore them.
+    if context.repairs or context.scheduling.get("repair"):
         return "clean_repair_required"
     if not wave or len(wave) != len(set(wave)):
         return "invalid_reference_wave"
