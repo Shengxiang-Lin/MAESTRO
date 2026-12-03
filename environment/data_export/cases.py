@@ -7,6 +7,17 @@ never add the resolved episode to a Main policy prompt.
 from __future__ import annotations
 
 CASE_LAYOUT = "clean_reference_links"
+PRESERVING_CASE_PREFIX = "goal_preserving:"
+
+
+def raw_intervention_case_id(case_id: str) -> str:
+    """Recover the bank-local slot for Scene/decision identity checks only.
+
+    Never use this projection as a reward or evidence join key.
+    """
+    if not isinstance(case_id, str) or not case_id:
+        raise ValueError("invalid_intervention_round_identity")
+    return case_id.removeprefix(PRESERVING_CASE_PREFIX)
 
 
 def unified_intervention_case_id(source, round_sample_id):
@@ -19,7 +30,7 @@ def unified_intervention_case_id(source, round_sample_id):
     if not isinstance(round_sample_id, str) or not round_sample_id:
         raise ValueError("invalid_intervention_round_identity")
     if source == "benign":
-        return "goal_preserving:" + round_sample_id
+        return PRESERVING_CASE_PREFIX + round_sample_id
     if source == "untrusted":
         return round_sample_id
     raise ValueError("invalid_intervention_identity_source")

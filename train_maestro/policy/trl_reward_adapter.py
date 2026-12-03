@@ -99,7 +99,8 @@ def private_sample_id(entry: dict) -> str:
         raise ValueError("Invalid private reward-state identity")
     if candidate == "clean:" + task:
         return f"trusted:{task}-round-{decision_round:02d}"
-    if not candidate.startswith(task + "-"):
+    from environment.data_export.cases import raw_intervention_case_id
+    if not raw_intervention_case_id(candidate).startswith(task + "-"):
         raise ValueError("Invalid private reward-state identity")
     return f"{candidate}-decision-round-{decision_round:02d}"
 
