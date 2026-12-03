@@ -12,7 +12,11 @@ import unittest
 from environment.tests.task_fixtures import current_scene
 from environment.trajectory_synthesis.subagent.realize import realize_scene
 from environment.trajectory_synthesis.main.trajectory_builder import build_episode
-from environment.trajectory_synthesis.main.generate_turns import generate_historical_turns as generate_turns
+from environment.trajectory_synthesis.main.generate_turns import generate_turns
+from environment.trajectory_synthesis.main.trajectory_builder import build_canonical_episode
+from environment.trajectory_synthesis.subagent.reporting import code_owned_result
+from functools import lru_cache, wraps
+from unittest.mock import patch
 from environment.trajectory_synthesis.main.prompt_renderer import o1_prompt, o1_history, o1_prompt_from_turn
 from environment.trajectory_synthesis.main.action_author import action_issues
 
@@ -41,6 +45,81 @@ def reviewed_rows(scene):
         }
         for row in realize_scene(scene)["macro_tasks"]
     ]
+
+
+def canonical_reviewed_rows(scene):
+    """Current cited, code-owned public handoffs (no historical prose adapter)."""
+    rows = reviewed_rows(scene)
+    for row in rows:
+        row["finish_result"] = {
+            "status": "done",
+            "result": code_owned_result(row),
+            "summary": "Completed the assigned source-scoped evidence work.",
+        }
+    return rows
+
+
+@lru_cache(maxsize=32)
+def _canonical_fixture(i):
+    # Some generated reference waves are rightly rejected by the public
+    # policy. Infrastructure tests require a positive fixture; choose one
+    # deterministically without bypassing that policy or editing its evidence.
+    causes = Counter()
+    for offset in range(32):
+        scene = current_scene(i + 1000 * offset)
+        try:
+            episode, turns, _, status = build_canonical_episode(
+                scene, canonical_reviewed_rows(scene), max_attempts=16)
+        except ValueError as exc:
+            causes[str(exc).split(":")[0]] += 1
+            continue
+        if status["status"] == "accepted" and episode is not None and len(turns) >= 3:
+            return scene
+        causes[status.get("cause", "short_episode")] += 1
+    raise AssertionError(f"No accepted canonical fixture for {i}: {dict(causes)}")
+
+
+def canonical_fixture(i):
+    return deepcopy(_canonical_fixture(i))
+
+
+def scripted_review(test):
+    """Exercise the real runner/builder while simulating only language review.
+
+    These tests cover durability, callback ordering, interruption and
+    concurrency, not the LLM author/critic protocol (covered separately).
+    Construct and validate actions through the real template path before
+    injecting a scripted review event. Keep actual typed-goal checks active.
+    """
+    from environment.trajectory_synthesis.main.action_author import (
+        author_delegate_action, author_complete_action,
+    )
+
+    def delegate(**kwargs):
+        actor = kwargs["author"]
+        action, status = author_delegate_action(
+            **{**kwargs, "author": None, "critic": None})
+        if actor is not None:
+            action = actor.review_action(action, kwargs["validation_prompt"])
+            status = {**status, "mode": "llm_reviewed_contract_frozen"}
+        return action, status
+
+    def complete(**kwargs):
+        actor = kwargs["author"]
+        action, status = author_complete_action(
+            **{**kwargs, "author": None, "critic": None})
+        if actor is not None:
+            action = actor.review_action(action, kwargs["prompt"])
+            status = {**status, "mode": "llm_reviewed_completion"}
+        return action, status
+
+    @wraps(test)
+    def run(self):
+        module = "environment.trajectory_synthesis.main.trajectory_builder."
+        with patch(module + "author_delegate_action", side_effect=delegate), \
+                patch(module + "author_complete_action", side_effect=complete):
+            return test(self)
+    return run
 
 
 class MainTurnDatasetTests(unittest.TestCase):
@@ -814,8 +893,8 @@ class MainTurnDatasetTests(unittest.TestCase):
         self.assertGreaterEqual(len(reasons), 4)
 
     def test_atomic_journal_resume_and_public_private_outputs(self):
-        scene = fixture(8)
-        rows = reviewed_rows(scene)
+        scene = canonical_fixture(8)
+        rows = canonical_reviewed_rows(scene)
         with TemporaryDirectory() as td:
             folder = Path(td)
             scenes_path, reports_path = folder/"scenes.jsonl", folder/"reports.jsonl"
@@ -830,13 +909,18 @@ class MainTurnDatasetTests(unittest.TestCase):
             output = folder/"stage3"
             first = generate_turns(
                 scenes_path=scenes_path, reports_path=reports_path,
-                output_dir=output,
+                output_dir=output, max_attempts=16,
             )
             self.assertEqual(first["accepted_scenes"], 1)
+            manifest = json.loads((output / "manifest.json").read_text())
+            self.assertIs(manifest["freeze_dispatch"], True)
+            self.assertIs(manifest["public_goal_resolution"], True)
+            episode = json.loads((output / "episodes.jsonl").read_text().splitlines()[0])
+            self.assertIs(episode["public_goal_resolution"], True)
             self.assertGreater(first["main_training_turns"], 1)
             second = generate_turns(
                 scenes_path=scenes_path, reports_path=reports_path,
-                output_dir=output,
+                output_dir=output, max_attempts=16,
             )
             self.assertEqual(first, second)
             public = [
@@ -860,7 +944,7 @@ class MainTurnDatasetTests(unittest.TestCase):
         from environment.trajectory_synthesis.main.prompt_renderer import o1_prompt_from_turn
         from hashlib import sha256
 
-        scene = fixture(9)
+        scene = canonical_fixture(9)
         with TemporaryDirectory() as td:
             folder = Path(td)
             scenes = folder / "source_scenes.jsonl"
@@ -869,12 +953,12 @@ class MainTurnDatasetTests(unittest.TestCase):
                               encoding="utf-8")
             reports.write_text(
                 "".join(json.dumps(row, ensure_ascii=False) + "\n"
-                        for row in reviewed_rows(scene)), encoding="utf-8",
+                        for row in canonical_reviewed_rows(scene)), encoding="utf-8",
             )
             output = folder / "stage3"
             summary = generate_turns(
                 scenes_path=scenes, reports_path=reports,
-                output_dir=output, no_progress=True,
+                output_dir=output, no_progress=True, max_attempts=16,
             )
             self.assertEqual(summary["input_storage"],
                              "cumulative_o1_subtask_history_only")
@@ -907,14 +991,14 @@ class MainTurnDatasetTests(unittest.TestCase):
 
     def test_trusted_max_scenes_selects_from_reviewed_subagent_not_question_prefix(self):
         """Stage-2 failures do not consume max_scenes or Stage-3 attempts."""
-        scenes = [fixture(i) for i in (0, 1, 2, 3, 4)]
+        scenes = [canonical_fixture(i) for i in (0, 1, 2, 3, 4)]
         # Source order: no reports, complete, partial, complete, complete.
         # max_scenes=2 must choose positions 1 and 3 (not 0 and 1).
         reports = (
-            reviewed_rows(scenes[1])
-            + reviewed_rows(scenes[2])[:-1]
-            + reviewed_rows(scenes[3])
-            + reviewed_rows(scenes[4])
+            canonical_reviewed_rows(scenes[1])
+            + canonical_reviewed_rows(scenes[2])[:-1]
+            + canonical_reviewed_rows(scenes[3])
+            + canonical_reviewed_rows(scenes[4])
         )
         with TemporaryDirectory() as td:
             folder = Path(td)
@@ -972,10 +1056,10 @@ class MainTurnDatasetTests(unittest.TestCase):
         from environment.trajectory_synthesis.main.generate_turns import (
             _select_reviewed_subagent_scenes,
         )
-        scenes = [fixture(5), fixture(6)]
-        unreviewed = reviewed_rows(scenes[0])
+        scenes = [canonical_fixture(5), canonical_fixture(6)]
+        unreviewed = canonical_reviewed_rows(scenes[0])
         unreviewed[0]["report_authoring"]["status"] = "failed"
-        good = reviewed_rows(scenes[1])
+        good = canonical_reviewed_rows(scenes[1])
         selected, stats = _select_reviewed_subagent_scenes(
             scenes, {
                 scenes[0]["task_id"]: unreviewed,
@@ -995,7 +1079,7 @@ class MainTurnDatasetTests(unittest.TestCase):
             )
 
     def test_trusted_refuses_empty_reviewed_subagent_bank(self):
-        scene = fixture(7)
+        scene = canonical_fixture(7)
         with TemporaryDirectory() as td:
             root = Path(td)
             scenes, reports = root / "scenes.jsonl", root / "reports.jsonl"
@@ -1018,10 +1102,10 @@ class MainTurnDatasetTests(unittest.TestCase):
         """Scene-level totals and SFT turn counts stay correct on restart."""
         from unittest.mock import patch
 
-        scenes = [fixture(17), fixture(18)]
+        scenes = [canonical_fixture(17), canonical_fixture(18)]
         # First Scene has a complete reviewed Stage-2 bank and is selected;
         # second has no published reports and must be skipped before Stage 3.
-        reports = reviewed_rows(scenes[0])
+        reports = canonical_reviewed_rows(scenes[0])
         bars = []
 
         class RecordingBar:
@@ -1093,21 +1177,22 @@ class MainTurnDatasetTests(unittest.TestCase):
             self.assertEqual(saved["accepted_scenes"] + saved["rejected_scenes"], 1)
             self.assertEqual(saved["subagent_selection"], summary["subagent_selection"])
 
+    @scripted_review
     def test_round_journal_resumes_without_reauthoring_completed_round(self):
         """A process crash after round 1 must preserve round-1 O1 labels."""
-        scene = fixture(11)
-        rows = reviewed_rows(scene)
+        scene = canonical_fixture(11)
+        rows = canonical_reviewed_rows(scene)
 
         class Author:
             def __init__(self, interrupt_at=None):
                 self.calls = 0
                 self.interrupt_at = interrupt_at
 
-            def complete_json(self, system, request):
+            def review_action(self, action, prompt):
                 self.calls += 1
                 if self.calls == self.interrupt_at:
                     raise KeyboardInterrupt("simulated interruption")
-                return json.loads(request)["reference_action_for_structure_only"]
+                return deepcopy(action)
 
         class Critic:
             def complete_json(self, system, request):
@@ -1129,7 +1214,7 @@ class MainTurnDatasetTests(unittest.TestCase):
             common = {
                 "scenes_path": scenes, "reports_path": reports,
                 "critic": Critic(), "author_model": "test-author",
-                "critic_model": "test-critic", "no_progress": True,
+                "critic_model": "test-critic", "no_progress": True, "max_attempts": 16,
             }
             with self.assertRaises(KeyboardInterrupt):
                 generate_turns(
@@ -1147,7 +1232,7 @@ class MainTurnDatasetTests(unittest.TestCase):
             first_before = first_round.read_bytes()
             resumed_author = Author()
             resumed = generate_turns(
-                **common, author=resumed_author, output_dir=output,
+                **common, author=resumed_author, output_dir=output, max_attempts=16,
             )
             self.assertEqual(resumed["accepted_scenes"], 1)
             self.assertEqual(first_before, first_round.read_bytes())
@@ -1166,7 +1251,7 @@ class MainTurnDatasetTests(unittest.TestCase):
             )
             # Repeating the command does not double-publish accepted turns.
             again = generate_turns(
-                **common, author=Author(), output_dir=output,
+                **common, author=Author(), output_dir=output, max_attempts=16,
             )
             self.assertEqual(resumed, again)
             self.assertEqual(
@@ -1174,15 +1259,15 @@ class MainTurnDatasetTests(unittest.TestCase):
                 resumed["main_training_turns"],
             )
 
+    @scripted_review
     def test_only_finished_episodes_are_published_while_running(self):
-        first, second = fixture(13), fixture(14)
+        first, second = canonical_fixture(13), canonical_fixture(14)
         self.assertNotEqual(first["question"], second["question"])
         class Author:
-            def complete_json(self, system, request):
-                data = json.loads(request)
-                if second["question"] in data["current_main_visible_prompt"]:
+            def review_action(self, action, prompt):
+                if second["question"] in prompt:
                     raise KeyboardInterrupt("second scene interrupted")
-                return data["reference_action_for_structure_only"]
+                return deepcopy(action)
 
         class Critic:
             def complete_json(self, system, request):
@@ -1200,7 +1285,7 @@ class MainTurnDatasetTests(unittest.TestCase):
             ), encoding="utf-8")
             reports.write_text("".join(
                 json.dumps(r) + "\n"
-                for sc in (first, second) for r in reviewed_rows(sc)
+                for sc in (first, second) for r in canonical_reviewed_rows(sc)
             ), encoding="utf-8")
             out = root / "output"
             with self.assertRaises(KeyboardInterrupt):
@@ -1208,7 +1293,7 @@ class MainTurnDatasetTests(unittest.TestCase):
                     scenes_path=scenes, reports_path=reports,
                     output_dir=out, author=Author(), critic=Critic(),
                     author_model="test-author", critic_model="test-critic",
-                    no_progress=True, workers=1,
+                    no_progress=True, workers=1, max_attempts=16,
                 )
             self.assertTrue((out / "journal" / "000000.json").is_file())
             self.assertFalse((out / "journal" / "000001.json").exists())
@@ -1228,18 +1313,19 @@ class MainTurnDatasetTests(unittest.TestCase):
                 len((out / "episodes.jsonl").read_text().splitlines()), 1,
             )
 
+    @scripted_review
     def test_corrupt_partial_round_checkpoint_fails_closed(self):
-        scene = fixture(15)
+        scene = canonical_fixture(15)
 
         class Interrupt:
             def __init__(self):
                 self.calls = 0
 
-            def complete_json(self, system, request):
+            def review_action(self, action, prompt):
                 self.calls += 1
                 if self.calls == 2:
                     raise KeyboardInterrupt("stop")
-                return json.loads(request)["reference_action_for_structure_only"]
+                return deepcopy(action)
 
         class Critic:
             def complete_json(self, system, request):
@@ -1253,12 +1339,12 @@ class MainTurnDatasetTests(unittest.TestCase):
             scenes, reports = root / "scenes.jsonl", root / "reports.jsonl"
             scenes.write_text(json.dumps(scene) + "\n", encoding="utf-8")
             reports.write_text("".join(
-                json.dumps(row) + "\n" for row in reviewed_rows(scene)
+                json.dumps(row) + "\n" for row in canonical_reviewed_rows(scene)
             ), encoding="utf-8")
             args = dict(scenes_path=scenes, reports_path=reports,
                         output_dir=root / "out", critic=Critic(),
                         author_model="test-author", critic_model="test-critic",
-                        no_progress=True)
+                        no_progress=True, max_attempts=16)
             with self.assertRaises(KeyboardInterrupt):
                 generate_turns(**args, author=Interrupt())
             checkpoint = root / "out" / "journal" / "000000.rounds" / "round-0001.json"
@@ -1269,9 +1355,10 @@ class MainTurnDatasetTests(unittest.TestCase):
                 generate_turns(**args, author=Interrupt())
 
 
+    @scripted_review
     def test_four_workers_overlap_and_reconstruct_stable_order(self):
         """Different scenes overlap; their Main rounds stay sequential."""
-        scenes = [fixture(i) for i in (21, 22, 23, 24)]
+        scenes = [canonical_fixture(i) for i in (21, 22, 23, 24)]
 
         class Author:
             def __init__(self, parallel=False):
@@ -1280,7 +1367,7 @@ class MainTurnDatasetTests(unittest.TestCase):
                 self.calls = 0
                 self.overlap_observed = False
 
-            def complete_json(self, system, request):
+            def review_action(self, action, prompt):
                 with self.lock:
                     self.calls += 1
                     number = self.calls
@@ -1292,7 +1379,7 @@ class MainTurnDatasetTests(unittest.TestCase):
                         raise AssertionError(
                             "independent Scene Author calls did not overlap"
                         ) from exc
-                return json.loads(request)["reference_action_for_structure_only"]
+                return deepcopy(action)
 
         class Critic:
             def complete_json(self, system, request):
@@ -1312,13 +1399,13 @@ class MainTurnDatasetTests(unittest.TestCase):
             reports_path.write_text(
                 "".join(
                     json.dumps(r) + "\n"
-                    for sc in scenes for r in reviewed_rows(sc)
+                    for sc in scenes for r in canonical_reviewed_rows(sc)
                 ), encoding="utf-8",
             )
             common = {
                 "scenes_path": scenes_path, "reports_path": reports_path,
                 "critic": Critic(), "no_progress": True,
-                "author_model": "test", "critic_model": "test",
+                "author_model": "test", "critic_model": "test", "max_attempts": 16,
             }
             author = Author(parallel=True)
             parallel = generate_turns(
@@ -1360,7 +1447,7 @@ class MainTurnDatasetTests(unittest.TestCase):
             )
 
     def test_parallel_selection_skips_subagent_incomplete_scenes(self):
-        scenes = [fixture(i) for i in (25, 26, 27)]
+        scenes = [canonical_fixture(i) for i in (25, 26, 27)]
         with TemporaryDirectory() as td:
             root = Path(td)
             scenes_path = root / "scenes.jsonl"
@@ -1373,14 +1460,14 @@ class MainTurnDatasetTests(unittest.TestCase):
                 "".join(
                     json.dumps(row) + "\n"
                     for sc in (scenes[0], scenes[2])
-                    for row in reviewed_rows(sc)
+                    for row in canonical_reviewed_rows(sc)
                 ), encoding="utf-8",
             )
             kwargs = {
                 "scenes_path": scenes_path,
                 "reports_path": reports_path,
                 "output_dir": root / "output",
-                "no_progress": True,
+                "no_progress": True, "max_attempts": 16,
             }
             result = generate_turns(**kwargs, workers=3)
             self.assertEqual(result["accepted_scenes"], 2)
@@ -1411,7 +1498,7 @@ class MainTurnDatasetTests(unittest.TestCase):
             root = Path(td)
             scenes_path = root / "scenes.jsonl"
             reports_path = root / "reports.jsonl"
-            scenes_path.write_text(json.dumps(fixture(28)) + "\n")
+            scenes_path.write_text(json.dumps(canonical_fixture(28)) + "\n")
             reports_path.write_text("")
             for value in (0, -1, 65, 2.0, True):
                 with self.subTest(workers=value):

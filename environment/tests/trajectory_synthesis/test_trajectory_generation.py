@@ -144,8 +144,11 @@ class UnifiedTrustedStageTests(unittest.TestCase):
 
     def test_production_turn_api_has_no_historical_policy_flags(self):
         from inspect import signature
+        from environment.trajectory_synthesis.main import generate_turns as runner
         from environment.trajectory_synthesis.main.generate_turns import generate_turns
         from environment.trajectory_synthesis.main.trajectory_builder import build_canonical_episode
+        self.assertFalse(hasattr(runner, "generate_historical_turns"))
+        self.assertFalse(hasattr(runner, "_generate_turns"))
         for function in (generate_turns, build_canonical_episode):
             for flag in ("public_goal_resolution", "evidence_semantics_version", "freeze_dispatch"):
                 self.assertNotIn(flag, signature(function).parameters)
