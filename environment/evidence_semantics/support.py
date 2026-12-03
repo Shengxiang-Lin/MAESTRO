@@ -82,6 +82,7 @@ def terminal_rows(scene, report):
     text = finish.get("result")
     if (fields == ["answer"] and output.get("kind") == "single_entity"
             and output.get("fields") == {"answer": "str"}
+            and output.get("bindings") == {"answer": "entity"}
             and any(step.get("op") == "lookup_by_key" for step in task.get("operator_chain", []))
             and finish.get("status") == "done" and isinstance(text, str)):
         name = text.strip().removesuffix(".")

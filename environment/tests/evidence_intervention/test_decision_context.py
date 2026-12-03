@@ -53,6 +53,8 @@ class DecisionContextTests(unittest.TestCase):
         scene, _ = fixture()
         task = scene["macro_graph"]["tasks"][-1]
         task["operator_chain"] = [{"op": "lookup_by_key"}, {"op": "project"}]
+        output = scene["problem_spec"]["macro_plan"]["goal_spec"]["output_spec"]
+        output["bindings"] = {"answer": "entity"}
         scene["gold_answer"] = [{"answer": "Hidden Other County"}]
         report = {"finish_result": {"status": "done", "result": "Lakehurst County"}}
         self.assertEqual(terminal_rows(scene, report), [{"answer": "Lakehurst County"}])
@@ -64,7 +66,10 @@ class DecisionContextTests(unittest.TestCase):
         report["finish_result"]["status"] = "partial"
         self.assertIsNone(terminal_rows(scene, report))
         report["finish_result"]["status"] = "done"
-        scene["problem_spec"]["macro_plan"]["goal_spec"]["output_spec"]["kind"] = "single_number"
+        output["bindings"] = {"answer": "higher_source"}
+        self.assertIsNone(terminal_rows(scene, report))
+        output["bindings"] = {"answer": "entity"}
+        output["kind"] = "single_number"
         self.assertIsNone(terminal_rows(scene, report))
 
     def test_completion_contract_exposes_public_alternatives_only(self):

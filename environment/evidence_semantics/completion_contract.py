@@ -26,11 +26,13 @@ def public_completion_contract(proof):
             'Explain the requested outputs using the previously returned operands and their actual roles.',
             'Any concrete output values or units stated in the rationale must agree with derived_outputs.',
             'A field required by the question is not automatically present in every report.',
+            'The outer operand group index enumerates alternatives; each inner group contains the received rows of one contributing report. Do not treat alternative values as simultaneously true.',
             'Explain why reported alternatives leave the requested output unchanged; keep the disputed values unresolved.'
         ] if proof.get('hypotheses') else [
             'Explain the requested outputs using the previously returned operands and their actual roles.',
             'Any concrete output values or units stated in the rationale must agree with derived_outputs.',
-            'A field required by the question is not automatically present in every report.'
+            'A field required by the question is not automatically present in every report.',
+            'If completion_route is delivered_terminal, cite the delivered result and its actual source; do not invent an independent recomputation.'
         ],
     }
 
