@@ -1,6 +1,7 @@
 """Minimal OpenAI-compatible JSON client for Stage-2 author and reviewer."""
 from __future__ import annotations
 import json,urllib.error,urllib.request
+import time
 from dataclasses import dataclass
 from typing import Any,Mapping
 class BackendError(RuntimeError):pass
@@ -38,6 +39,11 @@ class OpenAICompatibleBackend:
     base_url:str;model:str;api_key:str|None=None;temperature:float=.4;max_tokens:int=2048;timeout:float=180.;json_mode:bool=True
     enable_thinking:bool|None=None
     top_p:float|None=None
+    transport_retries:int=0
+
+    def __post_init__(self):
+        if type(self.transport_retries) is not int or not 0 <= self.transport_retries <= 3:
+            raise ValueError("transport_retries must be 0..3")
     def complete_json(
         self,system_prompt:str,user_prompt:str,*,
         response_schema:Mapping[str,Any]|None=None,
@@ -45,7 +51,8 @@ class OpenAICompatibleBackend:
         """JSON mode by default; optional schema-constrained JSON for vLLM.
 
         An explicit unsupported-schema HTTP 400/422 may downgrade this *one*
-        request to JSON object mode. Other errors are not silently retried.
+        request to JSON object mode. Configured transport retries apply only
+        to transient timeouts or temporary HTTP failures, not model JSON errors.
         The caller retains its own deterministic and semantic validators.
         """
         url=self.base_url.rstrip("/")
@@ -74,8 +81,19 @@ class OpenAICompatibleBackend:
                 url,data=json.dumps(request_body,ensure_ascii=False).encode("utf-8"),
                 headers=headers,method="POST",
             )
-            with urllib.request.urlopen(request,timeout=self.timeout) as response:
-                return json.loads(response.read().decode("utf-8"))
+            for attempt in range(self.transport_retries + 1):
+                try:
+                    with urllib.request.urlopen(request,timeout=self.timeout) as response:
+                        return json.loads(response.read().decode("utf-8"))
+                except urllib.error.HTTPError as exc:
+                    if exc.code not in (429, 502, 503, 504) or attempt >= self.transport_retries:
+                        raise
+                    exc.close()
+                except (urllib.error.URLError, TimeoutError) as exc:
+                    cause = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+                    if not isinstance(cause, TimeoutError) or attempt >= self.transport_retries:
+                        raise
+                time.sleep(min(2 ** attempt, 4))
 
         try:
             payload=invoke(body)

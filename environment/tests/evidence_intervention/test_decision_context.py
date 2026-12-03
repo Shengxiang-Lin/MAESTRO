@@ -47,6 +47,44 @@ def conflict(state, tid, alternate):
 
 
 class DecisionContextTests(unittest.TestCase):
+    def test_terminal_named_lookup_result_is_publicly_parsed(self):
+        from environment.evidence_semantics.support import terminal_rows
+
+        scene, _ = fixture()
+        task = scene["macro_graph"]["tasks"][-1]
+        task["operator_chain"] = [{"op": "lookup_by_key"}, {"op": "project"}]
+        scene["gold_answer"] = [{"answer": "Hidden Other County"}]
+        report = {"finish_result": {"status": "done", "result": "Lakehurst County"}}
+        self.assertEqual(terminal_rows(scene, report), [{"answer": "Lakehurst County"}])
+        for bad in ("Unknown County", "Lakehurst County or Riverton County",
+                    "The answer might be Lakehurst County.", ""):
+            report["finish_result"]["result"] = bad
+            self.assertIsNone(terminal_rows(scene, report))
+        report["finish_result"]["result"] = "Lakehurst County"
+        report["finish_result"]["status"] = "partial"
+        self.assertIsNone(terminal_rows(scene, report))
+        report["finish_result"]["status"] = "done"
+        scene["problem_spec"]["macro_plan"]["goal_spec"]["output_spec"]["kind"] = "single_number"
+        self.assertIsNone(terminal_rows(scene, report))
+
+    def test_completion_contract_exposes_public_alternatives_only(self):
+        from environment.evidence_semantics.completion_contract import public_completion_contract
+
+        proof = {"completion_supported": True, "expected": [{"answer": "second"}],
+                 "relation": "compare", "public_operands": {"work_a": [{"metric": 4}]},
+                 "public_hypothesis_operands": [{"work_a": [{"metric": 4}]},
+                                                {"work_a": [{"metric": 8}]}],
+                 "hypotheses": [{"bindings": [{"field": "metric", "subject": "A",
+                                             "observed_values": [4, 8]}]}],
+                 "gold_answer": "private"}
+        contract = public_completion_contract(proof)
+        self.assertEqual(contract["received_operand_groups"], [[[{"metric": 4}]], [[{"metric": 8}]]])
+        self.assertNotIn("gold_answer", contract)
+        self.assertNotIn("work_a", str(contract))
+        proof["public_hypothesis_operands"][0]["work_a"][0]["metric"] = 99
+        self.assertEqual(contract["received_operand_groups"][0], [[{"metric": 4}]])
+
+
     def test_public_derivation_does_not_read_gold_or_hidden_operands(self):
         state = received_state()
         proof = solve_public_goal(state.scene, state.public_reports)
