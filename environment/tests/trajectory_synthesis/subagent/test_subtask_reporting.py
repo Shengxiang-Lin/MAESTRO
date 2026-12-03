@@ -519,6 +519,65 @@ class ReportingUnitTests(unittest.TestCase):
         self.assertIsNone(reviewed)
         self.assertEqual(info["failures"][0]["stage"], "critic")
 
+    def test_cited_trace_surface_contract_and_diagnostics(self):
+        record = realize_scene(scene(42, "medium"))["macro_tasks"][0]
+
+        class TraceAuthor:
+            def __init__(self, mode):
+                self.mode = mode
+                self.requests = []
+
+            def complete_json(self, system_prompt, user_prompt):
+                request = json.loads(user_prompt)
+                self.requests.append(request)
+                draft = _mock_o1_draft(request["frozen_task_and_evidence"])
+                draft.pop("answer")
+                trace = draft.pop("trace_summary")
+                if self.mode == "retry" and len(self.requests) == 1:
+                    return draft
+                if self.mode == "missing":
+                    return draft
+                if self.mode == "nested":
+                    draft["trace_summary"] = {"steps": trace.splitlines()}
+                elif self.mode == "mixed":
+                    draft["trace_summary"] = [trace, 7]
+                elif self.mode == "unsafe":
+                    draft["trace_summary"] = [trace, "Used GoogleSearchAction."]
+                else:
+                    draft["trace_summary"] = trace.splitlines()
+                return draft
+
+        for mode in ("list", "retry"):
+            author, critic = TraceAuthor(mode), ReportCritic()
+            reviewed, info = author_critic_report(
+                record, question=None, author=author, critic=critic,
+                max_revisions=1,
+            )
+            self.assertEqual(info["status"], "accepted", info)
+            self.assertEqual(info["attempts"], 2 if mode == "retry" else 1)
+            self.assertEqual(reviewed["finish_result"]["result"], code_owned_result(record))
+            self.assertIn("text_list_to_string",
+                          [item["pattern"] for item in info["surface_rewrites"]])
+            self.assertIsInstance(critic.calls[0]["candidate_finish"]["trace_summary"], str)
+            if mode == "retry":
+                feedback = author.requests[1]["previous_review_feedback"]
+                self.assertIn("both required keys", feedback[-1]["repair_hint"])
+
+        for mode, expected_type in (("missing", "NoneType"), ("nested", "dict"),
+                                    ("mixed", "list"), ("unsafe", "list")):
+            author, critic = TraceAuthor(mode), ReportCritic()
+            reviewed, info = author_critic_report(
+                record, question=None, author=author, critic=critic, max_revisions=0,
+            )
+            self.assertIsNone(reviewed)
+            failure = info["failures"][0]
+            self.assertEqual(failure["raw_trace_summary_type"], expected_type)
+            self.assertEqual(failure["trace_summary_present"], mode != "missing")
+            self.assertEqual(critic.calls, [])
+            self.assertIn("trace_summary_claims_unperformed_tool_or_media_action"
+                          if mode == "unsafe" else "trace_summary_invalid_length_or_type",
+                          failure["errors"])
+
     def test_reviewed_sibling_route_reports_keep_public_citations(self):
         """Real Stage-2 Author/Critic reports must remain B3-comparable."""
         from environment.evidence_intervention.inspection.visible_claim_extraction import (
