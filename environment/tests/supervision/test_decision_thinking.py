@@ -4,7 +4,7 @@ import json
 import unittest
 
 from environment.supervision.thinking import (
-    construct, public_reports, evidence_relations, joint_witnesses,
+    construct, public_reports, evidence_relations, joint_witnesses, _render_reasoning,
     literal_identifier_list, historical_witnesses, direct_result_evidence,
 )
 
@@ -47,6 +47,19 @@ def example(round_number=2):
 
 
 class StructuredThinkingTests(unittest.TestCase):
+    def assert_no_fixed_sections(self, thinking):
+        for heading in ("Goal Impact Assessment:", "Evidence Assessment:", "Action Decision:"):
+            self.assertNotIn(heading, thinking)
+
+    def test_renderer_preserves_distinct_scope_and_deduplicates_exact_units(self):
+        thinking, count = _render_reasoning(
+            ["- Sales quantity is disputed.", "Sales quantity is disputed."],
+            [],
+            ["Sales quantity for 2023 is disputed.", "- Verify the 2024 quantity."])
+        self.assertEqual(count, 1)
+        self.assertEqual(thinking, "Sales quantity is disputed.\n\n"
+                                  "Sales quantity for 2023 is disputed. Verify the 2024 quantity.")
+
     def test_report_anchor_and_private_isolation(self):
         row, label, snap = example()
         before = deepcopy((row, label, snap))
@@ -143,9 +156,9 @@ class StructuredThinkingTests(unittest.TestCase):
         row, label, snap = example(1)
         result = construct(row, label, snap)
         self.assertIn("No Sub-Agent reports yet", result["thinking"])
-        self.assertTrue(result["thinking"].startswith("Goal Impact Assessment:"))
-        self.assertIn("Evidence Assessment:", result["thinking"])
-        self.assertIn("Action Decision:", result["thinking"])
+        self.assert_no_fixed_sections(result["thinking"])
+        self.assertIn("retrieve date_a", result["thinking"])
+        self.assertNotIn("Round 1, report", result["thinking"])
         self.assertEqual(result["thinking"].count(row["reference_action"]["reasoning"]), 1)
         self.assertEqual(result["diagnostics"]["anchored_claims"], 0)
         row, label, snap = example()
@@ -157,7 +170,11 @@ class StructuredThinkingTests(unittest.TestCase):
         label["reward_state"].update(can_complete=True, expected_completion_answer="2025-03-01")
         result = construct(row, label, snap)
         self.assertEqual(result["status"], "constructed")
-        self.assertIn("Complete with the requested output format", result["thinking"])
+        self.assert_no_fixed_sections(result["thinking"])
+        self.assertIn("2025-03-01", result["thinking"])
+        self.assertIn("The returned date answers the question.", result["thinking"])
+        self.assertNotIn("Verification or repair is needed", result["thinking"])
+        self.assertNotIn("next investigation can retrieve", result["thinking"])
         self.assertGreater(result["diagnostics"]["progress_statements"], 0)
         label["reward_state"]["expected_completion_answer"] = "HIDDEN_GOLD"
         self.assertEqual(construct(row, label, snap)["status"], "requires_review")
@@ -181,6 +198,8 @@ class StructuredThinkingTests(unittest.TestCase):
         snap["claim_relations"] = [{"from": "hidden_id", "to": "other", "relation": "same_report_conflict"}]
         result = construct(row, label, snap)
         self.assertEqual(result["status"], "constructed")
+        self.assert_no_fixed_sections(result["thinking"])
+        self.assertIn("Verification or repair is needed for date_a", result["thinking"])
         self.assertIn("Verification focus:", result["thinking"])
         self.assertIn("disagreement unresolved", result["thinking"])
         self.assertEqual(result["diagnostics"]["emitted_conflict_pairs"], 1)
@@ -192,10 +211,9 @@ class StructuredThinkingTests(unittest.TestCase):
     def test_normal_agreement_and_dependency_without_independence_claim(self):
         row, label, snap = example()
         result = construct(row, label, snap)
-        self.assertIn("Evidence Assessment:", result["thinking"])
-        self.assertIn("Goal Impact Assessment:", result["thinking"])
-        self.assertIn("Ready: date_a", result["thinking"])
-        self.assertIn("Action Decision:", result["thinking"])
+        self.assert_no_fixed_sections(result["thinking"])
+        self.assertIn("retrieve date_a", result["thinking"])
+        self.assertIn("2025-03-01", result["thinking"])
         report = {"round": 1, "slot": 1, "task": "Read source_a date_a",
                   "result": "REF-1", "status": "done"}
         claim = {"subject": "Dossier-ABC", "attribute": "date_a",

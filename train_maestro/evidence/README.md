@@ -1,7 +1,8 @@
 # Stage 1 — Evidence-aware Orchestration SFT
 
 Build one sample per independently reviewed Benign or Untrusted Decision
-from the frozen Unified dataset. Canonical decisions are reference-only.
+from the frozen Unified dataset. Canonical decisions are reference-only by
+default; the lifecycle recipe explicitly includes eligible Canonical turns.
 After the shared Scene split and eligibility checks, independently sample
 training decisions within each source using the configured fraction and seed;
 validation and test retain all eligible decisions. The production audit verifies all source
@@ -12,7 +13,13 @@ offline metadata; teacher labels, private reward state and Gold never enter
 the prompt. No counterfactual pairs or contrastive losses are used.
 
 The target is the complete native Qwen Thinking block, followed by the
-unchanged reference Action JSON and assistant terminator. Reasoning and
+unchanged reference Action JSON and assistant terminator. New Environment
+Thinking publications render grounded goal, evidence and decision units as
+state-adaptive prose without mandatory section headings or generic status
+filler. Exact duplicate units are removed; unique reviewed reasoning and
+public witnesses are retained. No additional model calls or loss changes.
+Existing Unified exports are immutable: regenerate Thinking publications
+and export a new Unified dataset before training on the revised targets. Reasoning and
 Action NLLs are each normalized over their own token span, default equal
 weights. The Thinking closure belongs to the Reasoning span and the
 assistant terminator to the Action span. Prompt tokens receive no loss.
