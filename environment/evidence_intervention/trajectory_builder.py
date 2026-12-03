@@ -338,9 +338,11 @@ def build_faulted_decision(
     # has an observable issue. Otherwise a pure B3 disagreement without an
     # accompanying B1/B2 witness exits as "no_current_visible_issue".
     # Reuse this snapshot for the subsequent decision: do not detect twice.
-    scheduling = state.scheduling_state()
-    visible_issues = state.observable_issues()
-    public_conflicts = state.active_public_conflicts()
+    from environment.evidence_semantics.decision import analyze_decision, capture_context
+    completion_diagnostics = {}
+    context = analyze_decision(state, max_retries=max_retries, diagnostics=completion_diagnostics)
+    scheduling = context.scheduling
+    visible_issues, public_conflicts = context.issues, context.conflicts
     observable_issue_snapshots = [{
         "decision_round": round_number,
         "issues": visible_issues, "private_only": True,
@@ -355,18 +357,17 @@ def build_faulted_decision(
 
     evidence_plan, decisions, turns, main_reviews, reward_states = [], [], [], [], []
     stopped = None
-    completion_diagnostics = {}
-    assessment = assess_completion(state, scheduling, diagnostics=completion_diagnostics) if recent_issue else None
+    assessment = context.completion if recent_issue else None
     completion_diagnostics.setdefault("nonblocking_completion", "no_current_visible_issue")
     if not recent_issue:
         stopped = "no_current_visible_issue"
     elif assessment is not None:
-        reward_states.append(capture_decision_state(
-            state, round_number=round_number, repairs=[], ready=[],
-            blocked=[], max_parallel_tasks=max_parallel_tasks, catalog=catalog,
-            model_alias=model_alias, event_pending=False, can_complete=True,
-            goal_assessment=assessment,
-        ))
+        from environment.evidence_semantics.support import validate_public_goal
+        if assessment.get("expected") is not None and not validate_public_goal(scene, assessment):
+            raise ValueError("public_goal_private_admission_failed")
+        reward_states.append(capture_context(
+            state, context, round_number=round_number, max_parallel_tasks=max_parallel_tasks,
+            catalog=catalog, model_alias=model_alias))
         delivered = {tid: state.public_reports[tid]
                      for tid in assessment["supporting_task_ids"]}
         prompt = o1_prompt(scene, task_entries, attempt=round_number,
@@ -400,27 +401,10 @@ def build_faulted_decision(
                                "params": deepcopy(action["params"]), "result": {}})
             stopped = "single_turn_planned"
     else:
-        repairs = [
-            tid for tid in scheduling["repair"]
-            if len(state.attempts[tid]) <= max_retries and state.ready(tid)
-        ]
-        ready = [
-            tid for tid in scheduling["ready"]
-            if tid not in repairs
-        ]
-        terminal = graph["terminal_task_id"]
-        if terminal in ready and _main_local_terminal(graph) and not repairs:
-            state.register(terminal)
-            ready.remove(terminal)
-        can_complete = (not repairs and state.effective_answer() is not None
-                        and not ready)
-        reward_states.append(capture_decision_state(
-            state, round_number=round_number, repairs=repairs,
-            ready=ready, blocked=scheduling["blocked"],
-            max_parallel_tasks=max_parallel_tasks, catalog=catalog,
-            model_alias=model_alias, event_pending=False,
-            can_complete=can_complete,
-        ))
+        repairs, ready = context.repairs, context.ready
+        reward_states.append(capture_context(
+            state, context, round_number=round_number, max_parallel_tasks=max_parallel_tasks,
+            catalog=catalog, model_alias=model_alias))
         if not repairs and not ready:
             stopped = "no_legal_current_action"
         elif state.total_cost > max_cost:
@@ -530,6 +514,7 @@ def build_faulted_decision(
         "task_id": scene["task_id"],
         "question": scene["question"],
         "format": "maestro_untrusted_single_turn.v1",
+        "decision_semantics_version": "maestro.evidence_semantics.v2",
         "clean_reference_id": clean_identity["clean_reference_id"],
         "branch_round": branch_round,
         "trajectory": trajectory,

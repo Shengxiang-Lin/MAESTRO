@@ -10,6 +10,9 @@ a prompt or training label.
 """
 from __future__ import annotations
 
+from environment.evidence_semantics.completion_contract import public_completion_contract
+from environment.evidence_semantics.policy import SEMANTICS_VERSION
+
 from copy import deepcopy
 import hashlib
 import json
@@ -348,6 +351,7 @@ def build_episode(
     on_round=None, on_episode_start=None,
     freeze_dispatch: bool = False,
     public_goal_resolution: bool = False,
+    evidence_semantics_version: str | None = "maestro.evidence_semantics.v2",
 ) -> tuple[dict | None, list[dict], list[dict], dict]:
     """Return (public Episode, reviewed-turn turns, PRIVATE alignments, status)."""
     if max_attempts < 2:
@@ -386,15 +390,28 @@ def build_episode(
     preview_prior = {
         tid: reports[tid] for wave in waves[:-1] for tid in wave
     }
+    from environment.evidence_semantics.support import required_process_tasks
+    process_tasks = required_process_tasks(scene) if evidence_semantics_version == SEMANTICS_VERSION else set()
+    if process_tasks is None:
+        raise ValueError('unsupported_process_obligation')
+    local_process_ready = process_tasks <= preview_prior.keys()
+    main_compute = main_compute and local_process_ready
     public_goal_proof = None
-    if public_goal_resolution and not main_compute and waves[-1] == [graph["terminal_task_id"]]:
+    if public_goal_resolution and local_process_ready and not main_compute and waves[-1] == [graph["terminal_task_id"]]:
         from environment.evidence_intervention.inspection.public_goal import replay_public_goal
-        candidate = replay_public_goal(scene, preview_prior)
-        if candidate.get("completion_supported") and candidate.get("main_local_recommended"):
+        from environment.evidence_semantics.support import solve_public_goal, validate_public_goal
+        from environment.evidence_semantics.policy import POLICY
+        if evidence_semantics_version == SEMANTICS_VERSION:
+            candidate = solve_public_goal(scene, preview_prior)
+            local = (POLICY.allow_local_derivation and validate_public_goal(scene, candidate))
+        else:
+            candidate = replay_public_goal(scene, preview_prior)
+            local = candidate.get("main_local_recommended")
+        if candidate.get("completion_supported") and local:
             public_goal_proof = candidate
             main_compute = True
     visible_answer_shortcut = (
-        waves[-1] == [graph["terminal_task_id"]]
+        local_process_ready and waves[-1] == [graph["terminal_task_id"]]
         and _visible_terminal_answer(scene, preview_prior, tasks)
     )
     scheduled = (waves[:-1] if (main_compute or visible_answer_shortcut)
@@ -611,7 +628,9 @@ def build_episode(
     if set(delivered) != required:
         raise ValueError("trusted_main_incomplete_macro_schedule")
     if public_goal_proof is not None:
-        verified = replay_public_goal(scene, delivered)
+        verified = (solve_public_goal(scene, delivered)
+                    if evidence_semantics_version == SEMANTICS_VERSION
+                    else replay_public_goal(scene, delivered))
         if verified != public_goal_proof:
             raise ValueError("trusted_main_public_goal_replay_drift")
     elif main_compute and not _can_derive_local_answer(scene, delivered, tasks):
@@ -639,25 +658,22 @@ def build_episode(
         )
     completion_template = {
         "action": "complete",
-        "reasoning": _grounded_completion_reasoning(
-            delivered, shortcut=visible_answer_shortcut,
-            main_compute=main_compute,
-        ),
+        "reasoning": ("The returned operands support the requested calculation."
+                      if public_goal_proof is not None else _grounded_completion_reasoning(
+                          delivered, shortcut=visible_answer_shortcut, main_compute=main_compute)),
         "params": {"answer": (_answer_text({"gold_answer": public_goal_proof["expected"]})
                               if public_goal_proof is not None else _answer_text(scene))},
     }
     if public_goal_proof is not None:
-        # Use the actually returned supporting reports, including earlier
-        # operands not in the final wave. The proof is private; no schema
-        # metadata or future report is exposed to the model.
-        excerpts = [delivered[tid]["finish_result"]["result"].strip()
-                    for tid in public_goal_proof["supporting_task_ids"]]
-        completion_template["reasoning"] = (
-            "The received findings establish the requested operands: "
-            + "; ".join(excerpts)
-            + ". The requested comparison or arithmetic can be completed "
-              "using these findings without another retrieval."
+        # Canonical and intervention completion use the same bounded public
+        # evidence renderer; full operand tables stay in the received history.
+        from environment.evidence_intervention.inspection.goal_assessment import (
+            completion_template as render_supported_completion,
         )
+        completion_template = render_supported_completion({
+            **public_goal_proof, "basis": "public_goal_support",
+            "derived_answer": _answer_text({"gold_answer": public_goal_proof["expected"]}),
+        }, delivered)
     prior_final = (saved_rounds[completion_round - 1]
                    if completion_round <= len(saved_rounds) else None)
     if prior_final is not None:
@@ -682,6 +698,8 @@ def build_episode(
             template=completion_template, prompt=completion_author_prompt,
             delivered=delivered, author=author, critic=critic,
             max_revisions=max_revisions,
+            **({'public_derivation': public_completion_contract(public_goal_proof)}
+               if public_goal_proof is not None and evidence_semantics_version == SEMANTICS_VERSION else {}),
         )
     # A failed Completion cannot be promoted to an accepted Scene.
     if (author is not None and (
@@ -756,6 +774,8 @@ def build_episode(
         "main_decision_rounds": len(trajectory),
         "trusted_subagent_feedback": True,
         **({"public_goal_resolution": True} if public_goal_resolution else {}),
+        **({"evidence_semantics_version": evidence_semantics_version}
+           if evidence_semantics_version is not None else {}),
     }, examples, audit, {
         "status": "accepted", "main_decision_rounds": len(trajectory),
         "parallel_delegation_rounds": len(scheduled),

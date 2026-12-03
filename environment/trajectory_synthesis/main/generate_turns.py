@@ -28,6 +28,8 @@ def _signature(scenes: Path, reports: Path, *, max_scenes, sub_model,
                author_model, critic_model, freeze_dispatch, public_goal_resolution=False) -> dict:
     root = Path(__file__).parent
     tracked = (
+        "../../evidence_semantics/policy.py", "../../evidence_semantics/support.py",
+        "../../evidence_semantics/decision.py", "../../evidence_semantics/completion_contract.py",
         "trajectory_builder.py", "action_author.py", "task_contract.py",
         "action_prompts.py", "action_assignment.py", "action_review.py", "action_validation.py",
         "reasoning_fidelity.py", "prompt_renderer.py", "generate_turns.py",

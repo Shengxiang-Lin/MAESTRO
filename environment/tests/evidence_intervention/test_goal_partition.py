@@ -248,6 +248,11 @@ class GoalPartitionTests(unittest.TestCase):
             "public_operands": {"a": [{"value": 209}], "b": [{"value": 76}]},
             "derived_answer": "2.75", "bypassed_repairs": ["p"]}
         self.assertEqual(decision_impact(clean, branch, audit), "goal_preserving")
+        # A v2 decision context can retain an independently checked legacy
+        # proof; the new typed-proof binder must not discard that adapter.
+        state["decision_context"] = {"schema": "maestro.evidence_semantics.v2",
+                                     "completion": deepcopy(state["goal_assessment"])}
+        self.assertEqual(decision_impact(clean, branch, audit), "goal_preserving")
         for key in ("public_operands", "bypassed_repairs", "completion_supported"):
             bad = deepcopy(audit)
             bad["decision_reward_states"][0]["goal_assessment"].pop(key)

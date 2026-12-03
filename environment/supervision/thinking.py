@@ -23,7 +23,7 @@ from .thinking_witnesses import (
     historical_witnesses, direct_result_evidence,
 )
 from .thinking_progress import output_goal_lines, progress_lines, dependency_impact_lines
-from .intervention_thinking import render_impact
+from .intervention_thinking import render_impact, render_invariant_completion
 
 
 def construct(row, label, snapshot, *, scene=None):
@@ -76,6 +76,12 @@ def construct(row, label, snapshot, *, scene=None):
     else:
         return rejected("unsupported_action")
 
+    context = state.get("decision_context")
+    if context is not None:
+        if context.get("completion") != state.get("goal_assessment"):
+            return rejected("decision_context_completion_mismatch")
+        if bool(context.get("completion")) != state.get("can_complete"):
+            return rejected("decision_context_action_mismatch")
     anchored = anchor_claims(snapshot, reports, rnd)
     relevant_ids = {opt["task_id"] for opt in selected}
     relevant_ids.update(parent for opt in selected for parent in opt.get("required_parent_fields", {}))
@@ -127,6 +133,16 @@ def construct(row, label, snapshot, *, scene=None):
     impact_evidence = [e for e, _, _ in rendered_impacts]
     nonblocking = [line for _, lines, _ in rendered_impacts for line in lines]
     nonblocking_locations = {loc for _, _, locations in rendered_impacts for loc in locations}
+    completion_proof = state.get("goal_assessment") or {}
+    if completion_proof.get("basis") == "public_goal_hypothesis_invariance":
+        invariant = render_invariant_completion(completion_proof, reports, public,
+                                                scene=scene, anchored=anchored)
+        if invariant is None:
+            return rejected("completion_hypotheses_not_publicly_bound")
+        evidence, explanation, locations = invariant
+        impact_evidence.extend(evidence)
+        nonblocking.extend(explanation)
+        nonblocking_locations.update(locations)
     # The same three sections cover planning, normal progress, recovery
     # and termination. No future dispatch or hidden fault label is needed.
     lines = ["Goal Impact Assessment:", *goals,

@@ -16,8 +16,6 @@ import re
 from environment.task_construction.execution.program_ir import Relation, ProgramError, _apply
 from .joint_evidence import public_rows
 
-_ALLOWED = {"join", "project", "unique", "filter_eq", "filter_gte",
-            "group_count", "goal_compute", "goal_format"}
 _SIMPLE = {"arithmetic", "compare_select", "verify"}
 _NUM = r"-?\d+(?:\.\d+)?"
 _DATE = r"\d{4}-\d{2}-\d{2}"
@@ -274,7 +272,7 @@ def replay_public_goal(scene, reports):
     return _replay_public_goal(scene, reports, validate_frozen=True)
 
 
-def _replay_public_goal(scene, reports, *, validate_frozen):
+def _replay_public_goal(scene, reports, *, validate_frozen, policy=None):
     """Public calculation; the witness path never reads frozen rows or Gold."""
     def reject(reason, **details):
         return {"status": reason, "completion_supported": False, **details}
@@ -289,10 +287,14 @@ def _replay_public_goal(scene, reports, *, validate_frozen):
         if not spec:
             return reject("unsupported_goal_contract")
         chain = terminal["operator_chain"]
+        from environment.evidence_semantics.policy import POLICY, PUBLIC_OPERATORS
+        policy = policy or POLICY
+        if len(chain) > policy.max_operators:
+            return reject("operator_budget_exceeded")
         parents = terminal["depends_on"]
         external = terminal["external_inputs"]
         if (not chain or chain[-1]["op"] != "goal_format" or
-                any(s["op"] not in _ALLOWED for s in chain) or
+                any(s["op"] not in PUBLIC_OPERATORS for s in chain) or
                 not parents or len(parents) != len(set(parents)) or
                 len(parents) != len(external) or len(set(external)) != len(external)):
             return reject("unsupported_terminal_chain")
@@ -329,6 +331,8 @@ def _replay_public_goal(scene, reports, *, validate_frozen):
             rows = parse_goal_rows(reports.get(pid),fields)
             if rows is None:
                 return reject("public_parent_parse_failed",parent=pid,fields=fields)
+            if len(rows) > policy.max_input_rows:
+                return reject("input_row_budget_exceeded", parent=pid)
             operands[pid] = rows
             products[node] = Relation(tuple(fields),tuple({"values":r,"support":(pid,)} for r in rows))
         for step in chain:
@@ -339,7 +343,11 @@ def _replay_public_goal(scene, reports, *, validate_frozen):
                 vals = [r["values"] for r in inputs[0].rows]
                 if not vals or any("observation_id" not in r for r in vals) or len({r["observation_id"] for r in vals}) != len(vals):
                     return reject("unproven_distinct_observation_count")
+            if step["op"] == "join" and len(inputs[0].rows) * len(inputs[1].rows) > policy.max_intermediate_rows:
+                return reject("join_work_budget_exceeded")
             products[step["id"]] = _apply(step,inputs)
+            if len(products[step["id"]].rows) > policy.max_intermediate_rows:
+                return reject("intermediate_row_budget_exceeded")
         result = products[terminal["program_node_id"]]
         if list(result.columns) != terminal["outputs"]["typed_relation"] or len(result.rows)!=1:
             return reject("ambiguous_goal_output")

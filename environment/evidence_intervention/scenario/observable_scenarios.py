@@ -86,9 +86,14 @@ def classify_observable_scenario(issues: list[dict], conflicts: list[dict]) -> d
         elif event.get("kind") in {"explicit_independent_claim_disagreement",
                                    "cross_round_report_disagreement"}:
             matched.add("II1")
-    primary = next((name for name in CONSTRUCTION_ORDER if name in matched), None)
     intra = any(name.startswith("I") and not name.startswith("II") for name in matched)
     inter = any(name.startswith("II") for name in matched)
+    # Search priority is not a license to label a mixed witness as pure II3.
+    # Retain every applicable tag, but use a supported non-II3 primary when
+    # a report-local witness also exists. This avoids discarding valid I1/I2/I3
+    # evidence solely because it additionally has a cross-report derivation.
+    primary = next((name for name in CONSTRUCTION_ORDER if name in matched
+                    and (name != "II3" or not intra)), None)
     family, comparison = TARGETS[primary][:2] if primary else (None, None)
     spans = {
         "cross_round" if (

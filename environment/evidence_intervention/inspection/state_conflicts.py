@@ -124,9 +124,8 @@ class PublicConflictInspection:
                         [conflict["earlier_value"], conflict["latest_value"]])
                      if conflict.get("comparison_kind", "same_claim") == "same_claim" else None)
             if proof is None:
-                current.status = "disputed"
                 history_messages.setdefault(target, []).append(message)
-                current.runtime["history_conflict_recheck_requested"] = True
+                self.mark_disputed(target, history_conflict_recheck_requested=True)
             self.detected_conflicts.append({
                 **({"goal_impact": proof} if proof else {}),
                 "kind": "cross_round_report_disagreement",
@@ -158,7 +157,7 @@ class PublicConflictInspection:
                 ),
             })
         for target, messages in history_messages.items():
-            self.current[target].runtime["visible_issue"] = " ".join(messages)
+            self.mark_disputed(target, visible_issue=" ".join(messages))
 
     def _detect_explicit_cross_report_disagreements(self) -> None:
         """Contested same-claim reports support bounded sequential rechecks.
@@ -264,9 +263,8 @@ class PublicConflictInspection:
                         {"subject": subject, "attribute": field, "valid_scope": scope},
                         [earlier["value"], later["value"]])
                     if proof is None:
-                        prev.status = "disputed"
-                        prev.runtime["visible_issue"] = message
-                        prev.runtime["cross_source_recheck_requested"] = True
+                        self.mark_disputed(target, visible_issue=message,
+                                           cross_source_recheck_requested=True)
                     self.detected_conflicts.append({
                         **({"goal_impact": proof} if proof else {}),
                         "kind": "explicit_independent_claim_disagreement",
@@ -573,18 +571,18 @@ class PublicConflictInspection:
                 add("stale_downstream_result",
                     "A previously used upstream report was replaced.", "II2",
                     self.tasks[tid]["depends_on"])
-            if item.runtime.get("history_conflict_recheck_requested"):
+            if self.evidence_runtime(tid).get("history_conflict_recheck_requested"):
                 event = next((e for e in reversed(self.active_public_conflicts())
                               if e.get("recheck_task_id") == tid), {})
                 if event:
-                    add("historical_report_conflict", item.runtime.get("visible_issue"),
+                    add("historical_report_conflict", self.evidence_runtime(tid).get("visible_issue"),
                         "II2" if event.get("comparison_kind") == "earlier_keyed_handoff"
                         else "II1", event.get("compared_parent_tasks", []))
-            if item.runtime.get("cross_source_recheck_requested"):
+            if self.evidence_runtime(tid).get("cross_source_recheck_requested"):
                 event = next((e for e in reversed(self.active_public_conflicts())
                               if e.get("recheck_task_id") == tid), {})
                 if event:
-                    add("cross_source_conflict", item.runtime.get("visible_issue"), "II1",
+                    add("cross_source_conflict", self.evidence_runtime(tid).get("visible_issue"), "II1",
                         event.get("compared_parent_tasks", []))
             projection = public_projection_witness(self.tasks[tid], self.tasks, self.public_reports)
             if projection and (proof := projection_impact(self, tid, projection)) is not None:

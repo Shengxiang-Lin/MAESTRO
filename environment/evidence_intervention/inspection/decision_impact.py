@@ -43,6 +43,32 @@ def decision_impact(canonical, episode, audit):
     issues, conflicts = current_public_witness(audit, rnd)
     if not issues and not conflicts:
         return unknown
+    # V2 partitions compare the frozen action's support, not the teacher's
+    # preference for repair. Completion has an action-independent public proof.
+    context = state.get("decision_context") or {}
+    if context.get("schema") == "maestro.evidence_semantics.v2":
+        proof = context.get("completion")
+        if (new.get("action") == "complete" and proof is not None
+                and proof.get("semantics_version") == "maestro.evidence_semantics.v2"):
+            from environment.evidence_semantics.support import completion_covers_witnesses
+            if (proof != state.get("goal_assessment")
+                    or not completion_covers_witnesses(proof, issues, conflicts)
+                    or state.get("expected_completion_answer") != proof.get("derived_answer")):
+                return unknown
+            if (state.get("can_complete") is not True or context.get("repairs")
+                    or context.get("blocked") or context.get("conflicts")
+                    or new.get("params") != {"answer": proof.get("derived_answer")}):
+                return unknown
+            if old.get("action") == "complete" and old.get("params") == new.get("params"):
+                return "goal_preserving"
+            # A newly available shortcut is not itself evidence that an anomaly
+            # forced adaptation. Keep optional improvements out of this bank.
+            return unknown
+        if new.get("action") == "delegate_task" and old.get("action") == "delegate_task":
+            original = bind_tasks(old.get("params", {}).get("tasks", []), state)
+            if original.get("valid") and any(r.get("kind") == "repair"
+                                               for r in state.get("actionable", [])):
+                return unknown
     if new.get("action") == "complete":
         proof = state.get("goal_assessment") or {}
         if (old.get("action") == "delegate_task" and state.get("can_complete") is True

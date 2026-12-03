@@ -73,8 +73,22 @@ class ScenarioTaxonomyTests(unittest.TestCase):
             {"kind": "intra_report_conflict"},
             {"kind": "arithmetic_inconsistency", "issue_type": "II3"},
         ], [])
-        self.assertEqual(state["scenario_id"], "II3")
+        self.assertEqual(state["scenario_id"], "I1")
         self.assertEqual(state["matched_scenarios"], ["II3", "I1", "I2"])
+        self.assertEqual(state["witness_scope"], "mixed")
+
+    def test_local_arithmetic_witness_is_not_discarded_as_impure_ii3(self):
+        state = classify_observable_scenario([
+            {"kind": "arithmetic_inconsistency", "issue_type": "I2"},
+            {"kind": "arithmetic_inconsistency", "issue_type": "II3"},
+        ], [])
+        self.assertEqual(state["scenario_id"], "I2")
+        self.assertEqual(state["matched_scenarios"], ["II3", "I2"])
+        from environment.evidence_intervention.scenario.single_turn_selection import admissible_realization
+        self.assertTrue(admissible_realization(state))
+        pure = classify_observable_scenario([{"kind": "arithmetic_inconsistency", "issue_type": "II3"}], [])
+        self.assertEqual(pure["scenario_id"], "II3")
+        self.assertEqual(pure["witness_scope"], "inter_only")
 
 
 class ScenarioFeasibilityTests(unittest.TestCase):

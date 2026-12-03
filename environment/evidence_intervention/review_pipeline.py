@@ -8,6 +8,8 @@ public context.
 """
 from __future__ import annotations
 
+from environment.evidence_semantics.completion_contract import public_completion_contract
+
 from copy import deepcopy
 from hashlib import sha256
 import json
@@ -401,6 +403,39 @@ def _replay_final_witness(scene, episode, audit, *, selected_realization, model_
     return states, witness, accessibility
 
 
+
+def refresh_received_decision(scene, episode, audit, *, model_alias):
+    """Rebind the decision and scenario to FINAL reviewed public reports.
+
+    The preliminary simulation is a capacity estimate. Before Main review,
+    accepted report prose may expose a different observable anomaly family.
+    Reclassification is allowed only after the same action independently replays;
+    missing witnesses, changed required work and unsafe completion still fail.
+    """
+    from .decision_reward_replay import replay_reward_states
+    from .scenario.single_turn_selection import current_public_witness, admissible_realization
+    from .scenario.observable_scenarios import classify_observable_scenario
+    settings = audit.get("decision_reward_settings") or {}
+    witness = {"fault_events_applied": audit.get("fault_events_applied", [])}
+    states = replay_reward_states(
+        scene, episode, audit,
+        max_parallel_tasks=settings.get("max_parallel_tasks", 4),
+        max_retries=settings.get("max_retries", 1),
+        model_alias=settings.get("model_alias", model_alias), witness_audit=witness)
+    issues, conflicts = current_public_witness(witness, audit["branch_round"])
+    realized = classify_observable_scenario(issues, conflicts)
+    if not admissible_realization(realized):
+        raise ValueError("reviewed_report_lost_public_witness")
+    result = deepcopy(audit)
+    old_issues, old_conflicts = current_public_witness(audit, audit["branch_round"])
+    result["pre_review_realization"] = classify_observable_scenario(old_issues, old_conflicts)
+    result["observable_issue_snapshots"] = witness["observable_issue_snapshots"]
+    result["runtime"]["detected_conflicts"] = witness["runtime"]["detected_conflicts"]
+    result["decision_reward_states"] = states
+    result["selected_realization"] = realized
+    return result
+
+
 def _restore_main_checkpoint(saved_actions, *, ordinal, round_number, kind, prompt_sha256):
     """Read the reviewed action/status for the exact current public prompt."""
     if ordinal > len(saved_actions):
@@ -446,6 +481,15 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
     # Lock the actual fault simulation classification, not its construction hint.
     initial_issues, initial_conflicts = current_public_witness(audit, fork)
     selected_realization = classify_observable_scenario(initial_issues, initial_conflicts)
+    if episode.get("decision_semantics_version") == "maestro.evidence_semantics.v2":
+        try:
+            audit = refresh_received_decision(scene, episode, audit, model_alias=model_alias)
+        except (ValueError, KeyError, TypeError, IndexError) as exc:
+            audit.update(outcome="language_review_unaccepted", language_review_accepted=False,
+                         accepted_turns=0, decision_reward_replay_error=str(exc)[:300])
+            audit["language_evidence_issues"] = ["final_report_context_not_supported"]
+            return episode, [], audit
+        selected_realization = audit["selected_realization"]
     audit["selected_realization"] = selected_realization
     plans = {p["round"]: p for p in audit.get("evidence_plan", [])}
     tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
@@ -732,6 +776,8 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                         delivered=delivered,
                         author=author, critic=critic,
                         max_revisions=max_revisions,
+                        public_derivation=(public_completion_contract(goal)
+                            if goal.get('semantics_version') == 'maestro.evidence_semantics.v2' else None),
                     )
                 if action is not None and completion_issues(
                         action, expected_answer=goal["derived_answer"], delivered=delivered):

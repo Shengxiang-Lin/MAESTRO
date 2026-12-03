@@ -113,11 +113,27 @@ class TrustedRewardReplayTests(unittest.TestCase):
         self.assertTrue(final["can_complete"])
         self.assertTrue(final["scorable"])
         self.assertEqual(final["actionable"], [])
+        self.assertEqual(final["decision_context"]["schema"], "maestro.evidence_semantics.v2")
+        self.assertNotIn(terminal, final["completed_task_ids"])
         self.assertEqual(score_decision(turns[-1]["output"], final)["reward"], 1.0)
         self.assertEqual(len(claims), len(turns) - 1)
         self.assertEqual((episode, turns, reports), before)
         self.assertTrue(all(not states[(case, i)]["can_complete"]
                             for i in range(1, len(turns))))
+
+        mandatory = deepcopy(scene)
+        mandatory['problem_spec']['macro_plan']['process_obligations'] = [
+            {'kind': 'required_delivery', 'task_id': terminal}]
+        required_episode, required_turns, _, required_status = build_episode(
+            mandatory, reports, freeze_dispatch=True, public_goal_resolution=True)
+        self.assertEqual(required_status['status'], 'accepted')
+        self.assertFalse(required_status['main_local_goal_resolution'])
+        self.assertEqual(len(required_turns), len(turns) + 1)
+        required_states, _ = replay_canonical_decisions(
+            mandatory, required_episode, required_turns, reports, model_alias='model_1')
+        required_final = required_states[(case, len(required_turns))]
+        self.assertTrue(required_final['can_complete'])
+        self.assertIn(terminal, required_final['completed_task_ids'])
 
         legacy = deepcopy(episode)
         legacy.pop("public_goal_resolution")

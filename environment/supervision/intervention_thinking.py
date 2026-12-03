@@ -356,3 +356,45 @@ def render_impact(proof, reports, selected, assignments, action, public, *, scen
     return _render(witness, selected, assignments, action, public, completion_proof=completion_proof)
 
 
+
+
+def render_invariant_completion(proof, reports, public, *, scene, anchored):
+    """Rebind and recompute a completion proof from the actual visible history."""
+    from environment.evidence_semantics.support import prove_public_invariance
+    from environment.evidence_intervention.inspection.public_goal import parse_goal_rows
+    if scene is None:
+        return None
+    task_map = {task['task_id']: task for task in scene['macro_graph']['tasks']}
+    mapped = _by_task(anchored)
+    operands = proof.get('public_operands') or {}
+    if set(operands) != set(proof.get('supporting_task_ids', [])):
+        return None
+    received, slots = {}, {}
+    for tid, expected in operands.items():
+        if tid not in task_map:
+            return None
+        fields = task_map[tid]['outputs']['typed_relation']
+        candidates = [mapped[tid]] if tid in mapped else reports
+        matches = [r for r in candidates
+                   if parse_goal_rows(_finish(r), fields) == expected]
+        if len(matches) != 1:
+            return None
+        slots[tid] = matches[0]
+        received[tid] = _finish(matches[0])
+    if len({(r['round'], r['slot']) for r in slots.values()}) != len(slots):
+        return None
+    rebuilt = prove_public_invariance(scene, received, set(proof.get('bypassed_repairs', [])))
+    if rebuilt != proof:
+        return None
+    evidence, locations = [], set()
+    for hypothesis in rebuilt['hypotheses']:
+        for binding in hypothesis['bindings']:
+            report = slots[binding['task_id']]
+            loc = _report_name(report)
+            locations.add(loc)
+            values = ' and '.join(_literal(value) for value in binding['observed_values'])
+            evidence.append(f"- {loc}: {binding['subject']} / {binding['field']} has reported alternatives {values}; the disputed value remains unresolved.")
+    impact = '- Evaluating all jointly reported alternatives through the requested computation gives the same final result; resolving these disputes is unnecessary for this outcome.'
+    if not all(_safe(line, public) for line in [*evidence, impact]):
+        return None
+    return evidence, [impact], locations

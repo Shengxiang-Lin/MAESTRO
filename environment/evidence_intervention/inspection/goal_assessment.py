@@ -428,10 +428,11 @@ def terminal_nonblocking_completion(state, scheduling, *, diagnostics=None):
 COMPLETION_BASES = frozenset({
     "public_terminal_rederivation", "public_terminal_nonblocking_context",
     "public_terminal_goal_invariance",
+    "public_goal_support", "public_goal_hypothesis_invariance",
 })
 
 
-def assess_completion(state, scheduling, *, diagnostics=None):
+def _legacy_assess_completion(state, scheduling, *, diagnostics=None):
     """One completion admission entrypoint shared by generation and replay."""
     proof = terminal_derivation(state, scheduling)
     if proof is None:
@@ -446,6 +447,30 @@ def assess_completion(state, scheduling, *, diagnostics=None):
                 else "legacy_terminal_rederivation")
         return proof
     return terminal_nonblocking_completion(state, scheduling, diagnostics=diagnostics)
+
+
+def assess_completion(state, scheduling, *, diagnostics=None):
+    """Shared goal support; old contracts retain their bounded proof adapters."""
+    if state.scene.get("problem_spec", {}).get("macro_plan", {}).get("goal_spec"):
+        from environment.evidence_semantics.support import assess_typed_completion
+        details = diagnostics if diagnostics is not None else {}
+        proof = assess_typed_completion(state, scheduling, diagnostics=details)
+        if proof is not None:
+            return proof
+        reason = details.get("goal_support_status")
+        from environment.evidence_semantics.support import assess_invariant_completion
+        proof = (assess_invariant_completion(state, scheduling, diagnostics=details)
+                 if reason in {"unresolved_required_evidence", "unusable_required_evidence",
+                               "uncovered_required_anomaly"} else None)
+        if proof is not None:
+            if diagnostics is not None:
+                diagnostics["nonblocking_completion"] = "public_goal_joint_hypothesis_invariance"
+            return proof
+        if diagnostics is not None:
+            diagnostics["nonblocking_completion"] = "blocking_work_or_conflict"
+            diagnostics["repair_count"] = len(scheduling.get("repair", []))
+        return None
+    return _legacy_assess_completion(state, scheduling, diagnostics=diagnostics)
 
 
 def completion_template(assessment: dict, reports: dict) -> dict:
@@ -505,6 +530,23 @@ def completion_template(assessment: dict, reports: dict) -> dict:
         reason = (support + scope
                   + 'The returned findings state: "' + '" and "'.join(quotes) + '".')
         return {"action": "complete", "reasoning": reason, "params": {"answer": assessment["derived_answer"]}}
+    if assessment["basis"] == "public_goal_hypothesis_invariance":
+        fields = sorted({b["field"] for h in assessment["hypotheses"] for b in h["bindings"]})
+        return {"action": "complete", "reasoning":
+                "The received reports disagree on " + ", ".join(fields)
+                + ". Evaluating all combinations of the explicitly reported alternatives "
+                + "gives the same requested result, " + assessment["derived_answer"]
+                + ". The disputed values remain unresolved; choosing between them "
+                + "is unnecessary for this answer. No further dispatch is required. "
+                + "The returned findings state: " + "; ".join(quotes) + ".",
+                "params": {"answer": assessment["derived_answer"]}}
+    if assessment["basis"] == "public_goal_support":
+        return {"action": "complete", "reasoning":
+                "The already returned findings support the requested "
+                + assessment["relation"].replace("_", " ").replace("+", " and ")
+                + ". No further retrieval is needed. The returned findings state: "
+                + "; ".join(quotes) + ".",
+                "params": {"answer": assessment["derived_answer"]}}
     reason = (
         ("The delegated final calculation did not return a result. "
          if assessment.get("missing_terminal_delivery") else

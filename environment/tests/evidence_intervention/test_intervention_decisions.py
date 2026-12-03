@@ -539,7 +539,7 @@ class SingleTurnSelectionTests(unittest.TestCase):
         self.assertEqual(post["target_gap"], 3)
         self.assertEqual(post["review_acceptance_rate"], 0.5)
 
-    def test_realized_label_recovers_cross_target_without_mixed_joint(self):
+    def test_realized_label_recovers_cross_target_and_valid_local_primary(self):
         plans=[{**trial(0), "target_scenario":"I2"},
                {**trial(1), "target_scenario":"I2"}]
         a=journal(None)
@@ -556,7 +556,9 @@ class SingleTurnSelectionTests(unittest.TestCase):
         self.assertIn(0,chosen)
         self.assertEqual(rows[0]["realized_scenario"],"II1")
         self.assertTrue(rows[0]["cross_target_realization"])
-        self.assertNotIn(1,chosen)
+        self.assertIn(1,chosen)
+        self.assertEqual(rows[1]["realized_scenario"], "I2")
+        self.assertIn("II3", rows[1]["matched_scenarios"])
         self.assertEqual(stats["recovered_cross_target_candidates"],{"I2->II1":1})
 
     def test_context_diagnostic_distinguishes_report_and_assignment_copies(self):

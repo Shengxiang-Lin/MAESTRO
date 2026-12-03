@@ -141,19 +141,20 @@ def replay_decision_context(scene, episode, audit, *,
         if rnd != fork or step is not episode["trajectory"][-1]:
             raise ValueError("single_turn_has_future_decision")
         chosen = decisions[0]
-        scheduling = state.scheduling_state()
-        assessment = assess_completion(state, scheduling)
+        from environment.evidence_semantics.decision import analyze_decision, capture_context
+        context = analyze_decision(state, max_retries=max_retries)
+        scheduling, assessment = context.scheduling, context.completion
         if step["action"] == "complete":
             if (chosen["decision_kind"] != "complete" or chosen.get("task_ids")
                     or result or assessment is None
                     or step.get("params") != {"answer": assessment["derived_answer"]}):
                 raise ValueError("single_turn_completion_not_publicly_supported")
-            snapshot = capture_decision_state(
-                state, round_number=rnd, repairs=[], ready=[], blocked=[],
-                max_parallel_tasks=max_parallel_tasks, catalog=catalog,
-                model_alias=model_alias, event_pending=False, can_complete=True,
-                goal_assessment=assessment,
-            )
+            from environment.evidence_semantics.support import validate_public_goal
+            if assessment.get("expected") is not None and not validate_public_goal(scene, assessment):
+                raise ValueError("public_goal_private_admission_failed")
+            snapshot = capture_context(
+                state, context, round_number=rnd, max_parallel_tasks=max_parallel_tasks,
+                catalog=catalog, model_alias=model_alias)
             if witness_audit is not None:
                 witness_audit.update({
                     "replayed_requests": [],
@@ -167,25 +168,10 @@ def replay_decision_context(scene, episode, audit, *,
             raise ValueError("single_turn_pending_batch_has_future_result")
         if assessment is not None:
             raise ValueError("single_turn_dispatch_after_public_goal_satisfied")
-        repairs = [
-            tid for tid in scheduling["repair"]
-            if len(state.attempts[tid]) <= max_retries and state.ready(tid)
-        ]
-        ready = [tid for tid in scheduling["ready"] if tid not in repairs]
-        terminal = graph["terminal_task_id"]
-        if terminal in ready and _main_local_terminal(graph) and not repairs:
-            _rehydrate(state, terminal, None, rnd, audit, positions)
-            ready.remove(terminal)
-        can_complete = (
-            not repairs and state.effective_answer() is not None and not ready
-        )
-        snapshot = capture_decision_state(
-            state, round_number=rnd, repairs=repairs,
-            ready=ready, blocked=scheduling["blocked"],
-            max_parallel_tasks=max_parallel_tasks, catalog=catalog,
-            model_alias=model_alias, event_pending=False,
-            can_complete=can_complete,
-        )
+        repairs, ready = context.repairs, context.ready
+        snapshot = capture_context(
+            state, context, round_number=rnd, max_parallel_tasks=max_parallel_tasks,
+            catalog=catalog, model_alias=model_alias)
         chosen = decisions[0]
         allowed = {x["task_id"] for x in snapshot["actionable"]}
         if not set(chosen["task_ids"]) <= allowed:

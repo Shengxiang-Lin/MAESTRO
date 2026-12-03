@@ -61,6 +61,7 @@ class ExecutionState(PublicEvidenceInspection, PublicConflictInspection):
         self.invalidations: list[dict] = []
         self.revalidations: list[dict] = []
         self._public_conflict_cache = None
+        self.evidence_diagnostics = {}
 
     def _dependents(self, task_id: str) -> set[str]:
         affected, queue = set(), [task_id]
@@ -78,11 +79,33 @@ class ExecutionState(PublicEvidenceInspection, PublicConflictInspection):
     required_parent_fields = staticmethod(_required_parent_fields)
     del _required_parent_fields
 
+    def evidence_runtime(self, task_id):
+        """Version-bound evidence annotations, separate from execution metadata."""
+        current = self.current.get(task_id)
+        if current is None:
+            return {}
+        annotation = self.evidence_diagnostics.get(task_id, {})
+        return {**current.runtime, **(annotation.get("details", {})
+                if annotation.get("version") == current.version else {})}
+
+    def mark_disputed(self, task_id, **details):
+        current = self.current[task_id]
+        old = self.evidence_diagnostics.get(task_id, {})
+        prior = old.get("details", {}) if old.get("version") == current.version else {}
+        self.evidence_diagnostics[task_id] = {"version": current.version,
+                                            "details": {**prior, **details}}
+
+    def evidence_disputed(self, task_id):
+        current = self.current.get(task_id)
+        finding = self.evidence_diagnostics.get(task_id, {})
+        return bool(current and finding.get("version") == current.version
+                    and finding.get("details", {}).get("visible_issue"))
+
     def usable(self, task_id: str, *, required: set[str] | None = None) -> bool:
         current = self.current.get(task_id)
         if current is None or current.product is None:
             return False
-        if task_id in self.contested_dependents():
+        if task_id in self.contested_dependents() or self.evidence_disputed(task_id):
             return False
         if current.status in {"missing", "disputed", "stale"} or (
             current.runtime.get("report_fault_kind") == "report_missing"
@@ -102,7 +125,7 @@ class ExecutionState(PublicEvidenceInspection, PublicConflictInspection):
         if item.runtime.get("report_fault_kind") == "report_missing":
             return True
         if item.status != "partial":
-            return item.status in {"missing", "disputed", "stale"}
+            return self.evidence_disputed(task_id) or item.status in {"missing", "disputed", "stale"}
         if task_id == self.scene["macro_graph"]["terminal_task_id"]:
             return not self.usable(
                 task_id,
@@ -243,6 +266,7 @@ class ExecutionState(PublicEvidenceInspection, PublicConflictInspection):
             raise ValueError("report_for_unexecuted_task")
         self._public_conflict_cache = None
         self.public_reports[task_id] = report
+        self.evidence_diagnostics.pop(task_id, None)
         self.public_report_rounds[task_id] = (
             round_number if round_number is not None
             else len(self.public_reports)
@@ -269,8 +293,7 @@ class ExecutionState(PublicEvidenceInspection, PublicConflictInspection):
             nonblocking = nonblocking_report_impact(self, tid) if discrepancy else None
             if discrepancy and item.status == "done" and nonblocking is None:
                 # Only goal-relevant or unproven observable contradictions block descendants.
-                item.status = "disputed"
-                item.runtime["visible_issue"] = discrepancy
+                self.mark_disputed(tid, visible_issue=discrepancy)
             if self.repair_required(tid):
                 disputed.append(tid)
         # Include the independent peer as a legal verification alternative
@@ -307,6 +330,7 @@ class ExecutionState(PublicEvidenceInspection, PublicConflictInspection):
 
     def audit(self) -> dict:
         return {
+            "evidence_diagnostics": deepcopy(self.evidence_diagnostics),
             "attempt_versions": {
                 tid: [{
                     "version": a.version,

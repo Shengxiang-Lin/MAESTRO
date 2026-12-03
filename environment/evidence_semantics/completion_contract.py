@@ -1,0 +1,45 @@
+"""Public derivation context shared by completion language Author and Critic."""
+from copy import deepcopy
+
+
+def public_completion_contract(proof):
+    """Describe publicly computed conclusions, never private admission state."""
+    if not proof or not proof.get('completion_supported') or not proof.get('expected'):
+        raise ValueError('completion_requires_public_derivation')
+    return {
+        'derived_outputs': deepcopy(proof['expected']),
+        'computation': proof['relation'],
+        'unresolved_reported_alternatives': [
+            {key: deepcopy(binding[key]) for key in ('field', 'subject', 'observed_values')}
+            for hypothesis in proof.get('hypotheses', []) for binding in hypothesis['bindings']],
+        'same_output_under_all_joint_alternatives': bool(proof.get('hypotheses')),
+        'requirements': [
+            'Explain the requested outputs using the previously returned operands and their actual roles.',
+            'Any concrete output values or units stated in the rationale must agree with derived_outputs.',
+            'A field required by the question is not automatically present in every report.',
+            'Explain why reported alternatives leave the requested output unchanged; keep the disputed values unresolved.'
+        ] if proof.get('hypotheses') else [
+            'Explain the requested outputs using the previously returned operands and their actual roles.',
+            'Any concrete output values or units stated in the rationale must agree with derived_outputs.',
+            'A field required by the question is not automatically present in every report.'
+        ],
+    }
+
+
+def completion_reasoning_issues(text, contract):
+    """Require the explicit public dispute to survive completion naturalization.
+
+    This checks observable anchors, not arbitrary prose truth; the independent
+    Critic still evaluates causal explanation, output claims and input roles.
+    """
+    import re
+    def mentions(value):
+        return re.search(r'(?<!\w)' + re.escape(str(value)) + r'(?!\w)', text, re.I)
+    issues = []
+    for binding in contract['unresolved_reported_alternatives']:
+        field = binding['field']
+        if not (mentions(field) or mentions(field.replace('_', ' '))):
+            issues.append('missing_unresolved_dispute_field:' + field)
+        if not all(mentions(value) for value in binding['observed_values']):
+            issues.append('missing_reported_alternatives:' + field)
+    return issues

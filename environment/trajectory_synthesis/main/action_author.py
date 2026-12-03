@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 from copy import deepcopy
+from environment.evidence_semantics.completion_contract import completion_reasoning_issues
 
 from .task_contract import (
     compile_task_contract, contract_prose_issues, critic_repair_guidance,
@@ -37,7 +38,8 @@ from .action_validation import (
 
 def author_complete_action(*, template: dict, prompt: str,
                            delivered: dict, author=None, critic=None,
-                           max_revisions: int = 2) -> tuple[dict | None, dict]:
+                           max_revisions: int = 2,
+                           public_derivation: dict | None = None) -> tuple[dict | None, dict]:
     """Naturalize a grounded completion; only publish independently reviewed prose.
 
     Exhausted Author/Critic attempts fail closed. Template-only generation
@@ -71,9 +73,18 @@ def author_complete_action(*, template: dict, prompt: str,
             "reference_action_for_structure_only": template,
             "previous_prose_feedback": failures[-2:],
         }
+        if public_derivation is not None:
+            request['public_derivation_to_explain'] = public_derivation
         try:
             proposed = author.complete_json(
-                _COMPLETE_AUTHOR_SYSTEM,
+                _COMPLETE_AUTHOR_SYSTEM + (
+                    '\nExplain public_derivation_to_explain when supplied. For each '
+                    'unresolved dispute, explicitly mention its field and both reported '
+                    'values, and explain why the requested output is identical under '
+                    'these alternatives while the disputed value stays unresolved. '
+                    'Keep source roles and concrete output values consistent with '
+                    'the public derivation. Do not add unrelated numeric claims.'
+                    if public_derivation is not None else ''),
                 json.dumps(request, ensure_ascii=False),
             )
         except Exception as exc:
@@ -86,6 +97,11 @@ def author_complete_action(*, template: dict, prompt: str,
             failures.append({"stage": "completion_shape"})
             continue
         authored = proposed["reasoning"].strip()
+        if public_derivation is not None:
+            issues = completion_reasoning_issues(authored, public_derivation)
+            if issues:
+                failures.append({'stage': 'completion_public_derivation_guard', 'errors': issues})
+                continue
         if _GENERATION_META.search(authored) or _FORBIDDEN.search(authored):
             failures.append({"stage": "completion_guard",
                              "errors": ["generation_process_leak"]})
@@ -139,6 +155,15 @@ def author_complete_action(*, template: dict, prompt: str,
                     "new source queries or a different calculation."
                 ),
             }
+            if public_derivation is not None:
+                review_payload['public_derivation_to_explain'] = public_derivation
+                review_payload['review_scope'] += (
+                    ' The public derivation is computed from received evidence. '
+                    'Check the rationale against every derived output and the actual '
+                    'input roles. Reject incorrect output values, units or source attribution, '
+                    'and explanations that ignore unresolved alternatives. '
+                    'A frozen answer never excuses a contradictory explanation.'
+                )
             review = critic.complete_json(
                 _COMPLETE_CRITIC_SYSTEM,
                 json.dumps(review_payload, ensure_ascii=False),

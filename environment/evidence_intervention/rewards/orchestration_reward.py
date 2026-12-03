@@ -42,8 +42,16 @@ def _parse_action(candidate):
 
 def _safe_subset(selected):
     ids = {x["task_id"] for x in selected}
-    return all(not ids.intersection(x["descendants"])
-               for x in selected)
+    independent = all(not ids.intersection(x["descendants"]) for x in selected)
+    # An alternative producer cannot earn another parallel slot for the same
+    # obligation unless it contributes some evidence the others do not target.
+    productive = all(_coverage(selected) > _coverage([y for y in selected if y is not x])
+                     for x in selected)
+    return independent and productive
+
+
+def _coverage(options):
+    return len({unit for option in options for unit in option["evidence_units"]})
 
 
 def _legal_optima(options, max_parallel):
@@ -59,7 +67,7 @@ def _legal_optima(options, max_parallel):
     # options fit, the full batch is exactly optimal (nonnegative coverage
     # and urgency), even for a wider frontier than the Untrusted cap.
     if len(options) <= max_parallel and _safe_subset(options):
-        return (sum(len(x["evidence_units"]) for x in options),
+        return (_coverage(options),
                 sum(x["priority"] for x in options), len(options))
     if max_parallel > 8:
         raise ValueError("unsupported decision width; do not approximate oracle")
@@ -70,7 +78,7 @@ def _legal_optima(options, max_parallel):
         for subset in combinations(options, n):
             if not _safe_subset(subset):
                 continue
-            coverage = max(coverage, sum(len(x["evidence_units"]) for x in subset))
+            coverage = max(coverage, _coverage(subset))
             priority = max(priority, sum(x["priority"] for x in subset))
             parallel = max(parallel, n)
     return coverage, priority, parallel
@@ -155,6 +163,8 @@ def score_decision(candidate, state) -> dict:
     if not binding["valid"]:
         return invalid(binding["reason"])
     selected = binding["selected"]
+    if state.get("decision_context") and not _safe_subset(selected):
+        return invalid("redundant_or_dependent_dispatch")
     ideal_coverage, ideal_priority, max_width = _legal_optima(
         options, max_parallel
     )
@@ -162,7 +172,7 @@ def score_decision(candidate, state) -> dict:
         return invalid("no_currently_admissible_tasks")
     coverage = min(
         1.0,
-        sum(len(x["evidence_units"]) for x in selected) / ideal_coverage,
+        _coverage(selected) / ideal_coverage,
     )
     # A task may target the correct evidence fields yet merely re-retrieve
     # values when the current goal actually calls for reconciliation or
@@ -174,7 +184,9 @@ def score_decision(candidate, state) -> dict:
         / ideal_priority,
     )
     parallel = min(1.0, len(selected) / max_width)
-    nonredundancy = binding["scope_precision"]
+    requested_units = sum(len(x["evidence_units"]) for x in selected)
+    nonredundancy = (binding["scope_precision"] * _coverage(selected) / requested_units
+                     if requested_units else 0.0)
     reward = (
         0.35 * coverage + 0.25 * priority
         + 0.25 * parallel + 0.15 * nonredundancy

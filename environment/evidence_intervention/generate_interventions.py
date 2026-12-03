@@ -132,6 +132,9 @@ def _run_bounded(pool, worker, items, *, max_pending, on_complete=None):
 def _signature(inputs: tuple[Path, Path], settings: dict) -> dict:
     directory = Path(__file__).resolve().parent
     code_files = (
+        "../evidence_semantics/__init__.py", "../evidence_semantics/policy.py",
+        "../evidence_semantics/support.py", "../evidence_semantics/decision.py",
+        "../evidence_semantics/completion_contract.py",
         "runtime/faults.py", "runtime/atomic_faults.py", "reporting/faults.py",
         "scenario/scenario_generator.py", "scenario/round_sampling.py",
         "scenario/candidate_exploration.py",
@@ -195,6 +198,7 @@ def _signature(inputs: tuple[Path, Path], settings: dict) -> dict:
     )
     return {
         "version": "maestro.untrusted.single_turn_v1",
+        "decision_semantics_version": "maestro.evidence_semantics.v2",
         "input_sha256": [_hash_file(path) for path in inputs],
         "source_code_sha256": {
             name: _hash_file(directory / name) for name in code_files

@@ -87,6 +87,7 @@ def compile_canonical_prefixes(
                 scene, grouped[task_id],
                 author=None, critic=None, max_attempts=max_rounds,
                 sub_model=sub_model, model_alias=model_alias,
+                evidence_semantics_version=(clean_episodes.get(task_id) or {}).get("evidence_semantics_version"),
                 public_goal_resolution=(clean_episodes.get(task_id) or {}).get("public_goal_resolution") is True,
             )
         except (ValueError, KeyError, TypeError, RuntimeError) as exc:

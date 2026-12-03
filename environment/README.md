@@ -231,3 +231,68 @@ Existing omission, display-conflict and projection proofs retain their public wi
 ### Decision-time goal supervision
 
 Current evidence-intervention labels and Thinking are single-step supervision, based on the exact received history and explicit goal obligations. The unified Thinking constructor uses Goal Impact Assessment, Evidence Assessment and Action Decision for all sources. No extra terminal-only intervention scheme is used. Directly acquired context is eligible at any lifecycle position. Re-run a fresh Canonical bank and both capacity screens after changing these report or constructor contracts; existing exported datasets are not silently rewritten. Inspect terminal scene coverage and blocker categories before scaling to the intended 500 candidate questions and 5,000 reviewed decisions in each impact partition.
+
+## Shared received-evidence decision semantics (v2)
+
+`evidence_semantics/` owns the capability policy, public goal-support proof and
+one-step `DecisionContext`. The existing Goal Plan, Program IR, report parsers,
+provenance and field contracts remain authoritative. No second World or
+LLM-written truth graph is introduced.
+
+Execution outcomes and evidence disputes are separate: a failed delivery stays
+failed in `Attempt`, while a completed delivery can carry a version-bound
+`evidence_diagnostics` dispute. Sufficient public operands may justify completion
+without registering a synthetic terminal execution. Generation and reward replay
+both call `analyze_decision()` and `capture_context()`; opt-in v2 canonical reward
+export uses the same context without synthesizing terminal execution. Canonical
+and intervention completion share bounded public evidence rendering. Reward and Thinking consume
+the same serialized context. Before Main language review, the final reviewed
+Sub-Agent reports rebuild the decision context and observable scenario. Main
+review and publication then freeze and reproduce that final proof. If both a
+report-local and joint witness exist, all tags are retained and a supported
+non-II3 primary is used; mixed evidence is never mislabeled as pure II3.
+
+The default `bounded_public_ir.v2` policy admits source-free typed derivations
+with at most 32 operators, 512 rows per input and 4096 intermediate rows. Join work
+is bounded before execution. Capability is independent of computational
+sufficiency and of the legacy `main_local_recommended` scheduling hint. Source
+acquisition, missing operands, ambiguous bindings and unsupported programs never
+become local calculations. Explicit `required_delivery` process obligations
+remain mandatory even if the output value is already derivable.
+
+`solve_public_goal()` reads only received Results and the frozen operation
+contract. `validate_public_goal()` is a separate private admission veto; World,
+Gold and unexecuted sources never supply operands or select a public hypothesis.
+For explicit source-bound typed numeric or ISO-date scalar contradictions, a bounded joint replay
+checks all combinations of the reported alternatives (at most 16 hypotheses).
+Identity/association fields are excluded; exact cited record binding is mandatory.
+Thinking independently rebinds the actual visible reports and recomputes this
+proof before describing a dispute as nonblocking. Completion language Author
+and Critic receive the same public derivation, derived outputs and unresolved
+alternatives; the latter must remain explicitly anchored in the authored text.
+Every required issue must be
+covered. This is a closed received-alternative
+proof, not arbitrary uncertainty inference, general source arbitration or a
+claim that one reporter is true.
+
+Impact partitioning checks the frozen action against the received-state
+contract. A teacher's repair preference alone does not establish disruption;
+optional shortcuts and unsupported comparisons remain unclassified. Completion
+proofs are bound to the actual anomaly owners/fields. Evidence coverage is counted
+by the union of obligation IDs; duplicate producers cannot manufacture parallel
+credit for the same obligation.
+
+Fresh manifests hash the shared implementation and record the decision-semantics
+version. New canonical episodes record their semantics version and, with
+`--public-goal-resolution`, can omit redundant terminal delegation. Frozen older
+canonical references retain their original schedule when independently checked;
+using them for before/after diagnostics does not make their old action policy a
+new training reference. Existing published files are never relabeled in place.
+Use fresh canonical/intervention/export directories for production.
+
+The first implementation unifies decision evaluation on existing task structures.
+It does not introduce new redundant acquisition tasks, general OR proof search,
+arbitrary task slicing or multi-round recovery publication. Diagnostic comparison,
+capacity screens and bounded real-model review artifacts for this change live in
+`environment/data/dev_goal_context_v2/`; capacity and review diagnostics are not
+published training data.
