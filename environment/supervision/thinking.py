@@ -112,6 +112,49 @@ def _dispatch_focus(selected):
     return groups
 
 
+def _compact_record_claims(candidates, public):
+    """Group repeated public record values without losing row identity.
+
+    This is a lossless observation summary, not a completeness or truth
+    assertion. Keep report, owner, subject, field, scope and source separate.
+    """
+    from collections import defaultdict
+    buckets = defaultdict(list)
+    for cid, item in candidates:
+        claim = item["claim"]
+        index = claim.get("record_index")
+        if (claim["surface"] != "result" or type(index) is not int or index < 1
+                or claim["attribute"] == "identifier_present"):
+            continue
+        key = (_report_key(item["report"]), item["task_id"], claim["subject"],
+               claim["attribute"], claim.get("valid_scope"), claim.get("source_id"))
+        if not all(v is None or isinstance(v, (str, tuple)) for v in key):
+            continue
+        buckets[key].append((cid, item))
+    summaries, consumed = [], set()
+    for (_, _, subject, field, _, _), entries in buckets.items():
+        if len(entries) < 3:
+            continue
+        by_value, indices = {}, set()
+        for cid, item in entries:
+            claim = item["claim"]
+            index = claim["record_index"]
+            if index in indices:
+                break
+            indices.add(index)
+            by_value.setdefault(_literal(claim["value"]), []).append(index)
+        else:
+            groups = "; ".join(value + " in records " + ", ".join(map(str, sorted(ids)))
+                               for value, ids in by_value.items())
+            line = (f"- {_report_name(entries[0][1]['report'])} result reports "
+                    f"{subject} / {field}: {groups}.")
+            original = sum(len(_claim_line(item)) for _, item in entries)
+            if len(line) < original and _safe(line, public):
+                summaries.append(line)
+                consumed.update(cid for cid, _ in entries)
+    return summaries, consumed
+
+
 def construct(row, label, snapshot, *, scene=None):
     """Return one analysis and diagnostics; a guard failure never changes Action."""
     action = row["reference_action"]
@@ -201,12 +244,18 @@ def construct(row, label, snapshot, *, scene=None):
         0 if _mentions(action["reasoning"], pair[1]["claim"]["subject"]) else 1,
         _order(pair[1]), pair[0]))
     completion_proof = state.get("goal_assessment") or {}
+    replay_diagnostics = {}
     aggregate = (completion_operation_evidence(completion_proof, action, reports, public,
-                                               scene=scene, anchored=anchored)
+                                               scene=scene, anchored=anchored,
+                                               diagnostics=replay_diagnostics)
                  if action["action"] == "complete" else None)
     aggregate_lines, aggregate_slots = aggregate or ([], set())
-    claims, emitted_ids, aggregated_ids = [], set(), set()
+    compact, compact_ids = (_compact_record_claims(candidates, public)
+                            if repairing else ([], set()))
+    claims, emitted_ids, aggregated_ids = list(compact), set(compact_ids), set()
     for cid, item in candidates:
+        if cid in compact_ids:
+            continue
         if _report_key(item["report"]) in aggregate_slots:
             aggregated_ids.add(cid)
             continue
@@ -352,7 +401,13 @@ def construct(row, label, snapshot, *, scene=None):
     thinking, duplicates = _render_reasoning(*groups_to_render)
     if not thinking or not _safe(thinking, public):
         return rejected("unsafe_structured_analysis")
-    return {**base, "status": "constructed", "thinking": thinking,
+    projection = {}
+    if aggregate:
+        projection["action_reasoning_target"] = (
+            "The received operands support all requested outputs; further retrieval is unnecessary."
+            if not nonblocking else
+            "The received evidence supports completion without resolving the remaining nonblocking discrepancies.")
+    return {**base, "status": "constructed", "thinking": thinking, **projection,
             "diagnostics": {
                 "public_reports": len(reports), "anchored_claims": len(anchored),
                 "emitted_claims": len(claims), "emitted_conflict_pairs": len(groups["conflict"]),
@@ -381,6 +436,9 @@ def construct(row, label, snapshot, *, scene=None):
                 "operator_completion_fallback": action["action"] == "complete" and not aggregate,
                 "aggregated_claims": len(aggregated_ids),
                 "operator_reasoning_units": len(aggregate_lines),
+                "recovery_compacted_claims": len(compact_ids),
+                "recovery_compact_units": len(compact),
+                "completion_replay_status": replay_diagnostics.get("status", "not_applicable"),
                 "global_claims_emitted": sum(anchored[cid]["task_id"] not in relevant_ids for cid in emitted_ids),
                 "repair_focus_statements": len(repair_needs),
                 "dispatch_width": len(selected), "mixed_repair_progress": bool(

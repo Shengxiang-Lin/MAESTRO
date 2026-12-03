@@ -24,6 +24,7 @@ cd "$ROOT"
 prepare_stage1_data() {
   local extra=()
   if [[ "${EVIDENCE_INCLUDE_CANONICAL:-0}" == "1" ]]; then extra+=(--include-canonical); fi
+  if [[ "${EVIDENCE_PROJECT_COMPLETION_REASONING:-0}" == "1" ]]; then extra+=(--project-completion-reasoning); fi
   if [[ -n "$DA_SPLIT_MAP" ]]; then extra+=(--split-map "$DA_SPLIT_MAP"); fi
   printf '[MAESTRO/Stage1 data] Source: %s\nOutput: %s\n' "$DA_UNIFIED_DIR" "$EVIDENCE_DATA"
   python -m train_maestro.evidence.data \
