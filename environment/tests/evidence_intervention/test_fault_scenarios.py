@@ -226,6 +226,9 @@ class ScenarioSelectionTests(unittest.TestCase):
             "status": "single_turn_planned",
             "episode": {"trajectory": [{
                 "attempt": 2, "action": "delegate_task",
+                "params": {"tasks": [{"task_instruction": "Verify the disputed date using the source.",
+                                     "context": "The returned date conflicts with the summary.",
+                                     "model": "model_1", "tools": ["GoogleSearchAction"]}]},
             }]},
             "private_audit": {
                 "observable_issue_snapshots": [{
@@ -253,6 +256,11 @@ class ScenarioSelectionTests(unittest.TestCase):
         self.assertEqual(rows[1]["selection_reason"],
                          "duplicate_public_issue_and_action")
         self.assertEqual(stats["selected_scenarios"], {"I2": 1})
+        self.assertEqual(rows[0]["delegated_tools"], ["GoogleSearchAction"])
+        self.assertEqual(stats["execution_coverage"]["eligible_decisions_by_tool"],
+                         {"GoogleSearchAction": 1})
+        self.assertEqual(stats["execution_coverage"]["initial_selected_decisions_by_tool"],
+                         {"GoogleSearchAction": 1})
 
     def test_publication_reports_scenarios_and_preserves_prefix(self):
         scene, reports, clean = canonical_sample(0)
