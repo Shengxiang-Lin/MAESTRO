@@ -144,6 +144,8 @@ def construct(row, label, snapshot, *, scene=None):
             return rejected("initial_history_not_empty")
     elif not reports:
         return rejected("public_history_not_parsed")
+    # Preserve the existing admission gate: the unchanged Action reasoning
+    # is still part of the SFT target even when Thinking can be replayed.
     if not _safe(action["reasoning"], public):
         return {**rejected("unsafe_existing_assessment"),
                 "unobserved_identifiers": unknown_public_identifiers(action["reasoning"], public)}

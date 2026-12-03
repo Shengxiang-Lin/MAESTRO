@@ -72,6 +72,55 @@ class ScalarInvarianceTests(unittest.TestCase):
         self.assertIsNone(render_invariant_completion(copied, [visible], public, scene=scene, anchored={}))
 
 
+    def test_operator_completion_replays_invariant_count_and_rejects_changed_history(self):
+        from environment.supervision.thinking_witnesses import completion_operation_evidence
+        from environment.evidence_semantics.support import answer_text
+        scene, reports = threshold_fixture()
+        proof = prove_public_invariance(scene, reports, {'source'})
+        visible = dict(reports['source']['finish_result'],
+                       task='Return observation_year and entity_final from catalog.', round=5, slot=1)
+        public = visible['task'] + '\n' + visible['result'] + '\n' + visible['summary']
+        action = {'params': {'answer': answer_text(proof['expected'])},
+                  'reasoning': 'Incorrect breakdown of observation years.'}
+        result = completion_operation_evidence(proof, action, [visible], public,
+                                               scene=scene, anchored={})
+        self.assertIsNotNone(result)
+        lines, slots = result
+        self.assertEqual(slots, {(5, 1)})
+        text = ' '.join(lines)
+        self.assertIn('retains 2 of 3 rows', text)
+        self.assertIn('supports 2', text)
+        self.assertNotIn('OBS-', text)
+        self.assertNotIn('Incorrect breakdown', text)
+        changed = dict(visible, summary='Record 3: observation_year = "2020".')
+        changed_public = changed['task'] + '\n' + changed['result'] + '\n' + changed['summary']
+        self.assertIsNone(completion_operation_evidence(
+            proof, action, [changed], changed_public, scene=scene, anchored={}))
+        wrong = deepcopy(action)
+        wrong['params']['answer'] = '999'
+        self.assertIsNone(completion_operation_evidence(
+            proof, wrong, [visible], public, scene=scene, anchored={}))
+
+    def test_operator_completion_replays_ordinary_public_operands(self):
+        from environment.supervision.thinking_witnesses import completion_operation_evidence
+        from environment.evidence_semantics.support import solve_public_goal, answer_text
+        scene, reports = threshold_fixture()
+        reports['source']['finish_result']['summary'] = ''
+        proof = solve_public_goal(scene, reports)
+        self.assertTrue(proof['completion_supported'])
+        proof['completion_route'] = 'main_local'
+        visible = dict(reports['source']['finish_result'],
+                       task='Return entity_final and observation_year from catalog.', round=5, slot=1)
+        public = visible['task'] + '\n' + visible['result']
+        action = {'params': {'answer': answer_text(proof['expected'])}}
+        result = completion_operation_evidence(proof, action, [visible], public,
+                                               scene=scene, anchored={})
+        self.assertIsNotNone(result)
+        self.assertIn('retains 2 of 3 rows', ' '.join(result[0]))
+        self.assertIsNone(completion_operation_evidence(
+            proof, action, [visible, visible], public, scene=scene, anchored={}))
+
+
 class CompletionContractTests(unittest.TestCase):
     def test_public_contract_requires_actual_alternatives_without_private_fields(self):
         from environment.evidence_semantics.completion_contract import (

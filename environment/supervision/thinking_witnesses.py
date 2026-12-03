@@ -319,8 +319,8 @@ def _operator_summary(scene, operands, expected, public):
     """Replay the existing terminal IR, summarize operations rather than cells.
 
     Counts are computed on the actual intermediate relations. group_count
-    counts rows, so distinct observations are claimed only after a verified
-    distinct projection/unique operation (or explicitly equal unique IDs).
+    counts rows; the summary never silently equates row count with
+    distinct IDs. The enclosing public goal replay checks the count contract.
     Unsupported or oversized summaries abstain, never truncate evidence.
     """
     from environment.task_construction.execution.program_ir import Relation, _apply
@@ -335,6 +335,7 @@ def _operator_summary(scene, operands, expected, public):
         tables[node] = Relation(tuple(fields), tuple(
             {"values": row, "support": (owner,)} for row in operands[owner]))
     lines = []
+    derived_fields = set()
     for step in terminal["operator_chain"]:
         inputs = [tables[k] for k in step["inputs"]]
         out = _apply(step, inputs)
@@ -368,7 +369,8 @@ def _operator_summary(scene, operands, expected, public):
             kind = step["goal_operation"]["op"]
             fields = (["latitude_a", "longitude_a", "latitude_b", "longitude_b"]
                       if kind == "geographic_distance" else step["input_fields"])
-            if len(out.rows) > 8 or not all(mentions_field(public, f) for f in fields):
+            if len(out.rows) > 8 or not all(
+                    f in derived_fields or mentions_field(public, f) for f in fields):
                 return None
             values = []
             for row in out.rows:
@@ -379,6 +381,7 @@ def _operator_summary(scene, operands, expected, public):
             if kind == "arithmetic":
                 operation = step["goal_operation"]["function"].replace("_", " ")
             lines.append(f"Applying {operation}: " + "; ".join(values) + ".")
+            derived_fields.add(step["output_field"])
         elif op not in {"project", "goal_format"}:
             return None
     if [row["values"] for row in tables[terminal["program_node_id"]].rows] != expected:
