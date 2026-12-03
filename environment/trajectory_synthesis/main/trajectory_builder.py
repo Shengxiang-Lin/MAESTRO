@@ -16,7 +16,6 @@ from environment.evidence_semantics.policy import SEMANTICS_VERSION
 from copy import deepcopy
 import hashlib
 import json
-import re
 from typing import Any
 
 from environment.task_construction.auditing.quality import validate_replay
@@ -157,147 +156,6 @@ def _strict_reports(scene: dict, rows: list[dict]) -> dict[str, dict]:
     return accepted
 
 
-def _main_local_terminal(graph: dict) -> bool:
-    terminal = next(row for row in graph["tasks"] if row["task_id"] ==
-                    graph["terminal_task_id"])
-    operations = [step["op"] for step in terminal["operator_chain"]]
-    return (
-        not terminal["source_ids"]
-        and bool(set(operations) & {"derive_comparison", "derive_percentage"})
-        and set(operations).issubset({
-            "join", "project", "unique",
-            "derive_comparison", "derive_percentage",
-        })
-    )
-
-
-def _can_derive_local_answer(scene: dict, delivered: dict,
-                             tasks: dict) -> bool:
-    """Use *delivered* trusted parent facts, not a private future result."""
-    if not _main_local_terminal(scene["macro_graph"]):
-        return False
-    terminal_id = scene["macro_graph"]["terminal_task_id"]
-    terminal = tasks[terminal_id]
-    parents = list(terminal["depends_on"])
-    if len(parents) != 2 or not all(p in delivered for p in parents):
-        return False
-    plan = scene["problem_spec"].get("macro_plan", {})
-    kind = plan.get("goal_resolution", {}).get("kind")
-    if kind not in ("comparison", "calculation"):
-        return False
-    values = {}
-    for parent in parents:
-        row = delivered[parent]
-        if len(row["answer"]) != 1:
-            return False
-        # A value in a private typed Oracle row is NOT sufficient to
-        # justify a Main-local calculation: the Sub-Agent must actually
-        # have communicated that value in the preceding visible message.
-        visible_text = (
-            row["finish_result"]["result"] + " " +
-            row["finish_result"]["summary"]
-        )
-        for value in row["answer"][0].values():
-            if type(value) is int and not re.search(
-                r"(?<!\d)" + re.escape(str(value)) + r"(?!\d)",
-                visible_text,
-            ):
-                return False
-        values.update(row["answer"][0])
-    first, second = (
-        ("metric_a", "metric_b") if kind == "comparison"
-        else ("completed_count", "total_count")
-    )
-    if first not in values or second not in values:
-        return False
-    from environment.task_construction.planning.goal_resolution import goal_values
-    actual = goal_values(kind, values[first], values[second])
-    field = plan["goal"]["answer_field"]
-    return scene["gold_answer"] == [{field: actual}]
-
-
-def _visible_terminal_answer(scene: dict, delivered: dict,
-                             tasks: dict) -> bool:
-    """Allow only answer-preserving terminal transforms over visible results.
-
-    In archived Easy plans, an initial Sub-Agent may already identify all
-    active Entry labels or the unique top-ranked Entry; a separate
-    take/project/unique delegation adds no evidence. Do not generalize this
-    to new-source, join, arithmetic, or otherwise nontrivial terminals.
-    The comparison uses the *public finish result*, not a private Oracle
-    value in the Sub-Agent's structured answer. Gold is only a verifier.
-    """
-    graph = scene["macro_graph"]
-    terminal_id = graph["terminal_task_id"]
-    if terminal_id in delivered:
-        return False
-    terminal = tasks[terminal_id]
-    if terminal["source_ids"] or len(terminal["depends_on"]) != 1:
-        return False
-    operators = [step["op"] for step in terminal["operator_chain"]]
-    if not operators or not set(operators).issubset(
-        {"take", "project", "unique"}
-    ):
-        return False
-    upstream = terminal["depends_on"][0]
-    if upstream not in delivered:
-        return False
-    answer = scene["gold_answer"]
-    if not answer or any(
-        set(row) != {"entry_label"} or
-        not isinstance(row["entry_label"], str) or
-        not re.fullmatch(r"Entry-\d+", row["entry_label"])
-        for row in answer
-    ):
-        return False
-    public_result = delivered[upstream]["finish_result"]["result"]
-    observed = set(re.findall(r"\bEntry-\d+\b", public_result))
-    expected = {row["entry_label"] for row in answer}
-    return bool(observed) and observed == expected
-
-
-def _grounded_completion_reasoning(delivered: dict, *,
-                                   shortcut: bool,
-                                   main_compute: bool) -> str:
-    """Phrase completion only from delivered Sub-Agent public feedback."""
-    if not delivered:
-        raise ValueError("completion_requires_visible_feedback")
-    recent = list(delivered.values())[-2:] if main_compute else [
-        list(delivered.values())[-1]
-    ]
-    excerpts = []
-    for report in recent:
-        finish = report["finish_result"]
-        statement = finish["result"].strip().replace("\n", " ")
-        # This is a quoted, already-visible Sub-Agent response, not the
-        # private target answer or an imagined tool result.
-        if statement:
-            excerpts.append(statement[:360].rstrip())
-    if not excerpts:
-        raise ValueError("completion_lacks_public_evidence")
-    cited = " ".join('The returned finding states: "' + part + '".'
-                     for part in excerpts)
-    if shortcut:
-        conclusion = (
-            "These observations already identify every requested entry. "
-            "A further extraction or deduplication delegation would not "
-            "add evidence, so I can finish using the reported result."
-        )
-    elif main_compute:
-        conclusion = (
-            "The required numerical inputs are now available in the "
-            "earlier feedback. Their verified comparison or calculation "
-            "determines the requested answer without another lookup."
-        )
-    else:
-        conclusion = (
-            "The completed investigation has supplied the requested "
-            "finding with its supporting evidence. No additional "
-            "Sub-Agent delegation is needed to answer."
-        )
-    return cited + " " + conclusion
-
-
 def _answer_text(scene: dict) -> str:
     rows = scene["gold_answer"]
     if len(rows) == 1 and len(rows[0]) == 1:
@@ -361,7 +219,6 @@ def build_canonical_episode(
         sub_model=sub_model, model_alias=model_alias, resume_rounds=resume_rounds,
         on_round=on_round, on_episode_start=on_episode_start,
         freeze_dispatch=True, public_goal_resolution=True,
-        evidence_semantics_version=SEMANTICS_VERSION,
     )
 
 
@@ -373,7 +230,6 @@ def build_episode(
     on_round=None, on_episode_start=None,
     freeze_dispatch: bool = False,
     public_goal_resolution: bool = False,
-    evidence_semantics_version: str | None = SEMANTICS_VERSION,
 ) -> tuple[dict | None, list[dict], list[dict], dict]:
     """Internal implementation and frozen historical fixture adapter.
 
@@ -404,11 +260,19 @@ def build_episode(
     waves = graph["reference_waves"]
     if not waves:
         raise ValueError("trusted_main_empty_reference_schedule")
-    shared_goal = (public_goal_resolution and evidence_semantics_version == SEMANTICS_VERSION
-                   and bool(scene.get("problem_spec", {}).get("macro_plan", {}).get("goal_spec")))
-    # Old narrow shortcuts are retained only for historical/fixture replay.
-    main_compute = (not shared_goal and _main_local_terminal(graph)
-                    and _can_derive_local_answer(scene, reports, tasks))
+    shared_goal = bool(public_goal_resolution)
+    if shared_goal and not scene.get("problem_spec", {}).get("macro_plan", {}).get("goal_spec"):
+        raise ValueError("canonical_typed_goal_required")
+    main_compute = False
+    if not shared_goal:
+        # Historical unit fixtures only. Current generation never imports
+        # or evaluates the retired answer-pattern shortcuts here.
+        from environment.evidence_intervention.inspection.historical_completion import (
+            legacy_local_terminal, legacy_local_answer_supported,
+            legacy_visible_answer_supported, legacy_completion_reasoning,
+        )
+        main_compute = (legacy_local_terminal(graph)
+                        and legacy_local_answer_supported(scene, reports, tasks))
     if main_compute and waves[-1] != [graph["terminal_task_id"]]:
         raise ValueError("trusted_main_terminal_not_separate_last_wave")
     # A teacher shortcut is legal only if its exact public upstream report
@@ -418,28 +282,23 @@ def build_episode(
         tid: reports[tid] for wave in waves[:-1] for tid in wave
     }
     from environment.evidence_semantics.support import required_process_tasks
-    process_tasks = required_process_tasks(scene) if evidence_semantics_version == SEMANTICS_VERSION else set()
+    process_tasks = required_process_tasks(scene)
     if process_tasks is None:
         raise ValueError('unsupported_process_obligation')
     local_process_ready = process_tasks <= preview_prior.keys()
     main_compute = main_compute and local_process_ready
     public_goal_proof = None
-    if public_goal_resolution and local_process_ready and not main_compute and waves[-1] == [graph["terminal_task_id"]]:
-        from environment.evidence_intervention.inspection.public_goal import replay_public_goal
+    if shared_goal and local_process_ready and waves[-1] == [graph["terminal_task_id"]]:
         from environment.evidence_semantics.support import solve_public_goal, validate_public_goal
         from environment.evidence_semantics.policy import POLICY
-        if evidence_semantics_version == SEMANTICS_VERSION:
-            candidate = solve_public_goal(scene, preview_prior)
-            local = (POLICY.allow_local_derivation and validate_public_goal(scene, candidate))
-        else:
-            candidate = replay_public_goal(scene, preview_prior)
-            local = candidate.get("main_local_recommended")
+        candidate = solve_public_goal(scene, preview_prior)
+        local = POLICY.allow_local_derivation and validate_public_goal(scene, candidate)
         if candidate.get("completion_supported") and local:
             public_goal_proof = candidate
             main_compute = True
     visible_answer_shortcut = (
         not shared_goal and local_process_ready and waves[-1] == [graph["terminal_task_id"]]
-        and _visible_terminal_answer(scene, preview_prior, tasks)
+        and legacy_visible_answer_supported(scene, preview_prior, tasks)
     )
     scheduled = (waves[:-1] if (main_compute or visible_answer_shortcut)
                  else waves)
@@ -678,14 +537,12 @@ def build_episode(
     if set(delivered) != required:
         raise ValueError("trusted_main_incomplete_macro_schedule")
     if public_goal_proof is not None:
-        verified = (solve_public_goal(scene, delivered)
-                    if evidence_semantics_version == SEMANTICS_VERSION
-                    else replay_public_goal(scene, delivered))
+        verified = solve_public_goal(scene, delivered)
         if verified != public_goal_proof:
             raise ValueError("trusted_main_public_goal_replay_drift")
-    elif main_compute and not _can_derive_local_answer(scene, delivered, tasks):
+    elif main_compute and not legacy_local_answer_supported(scene, delivered, tasks):
         raise ValueError("trusted_main_local_resolution_not_derived_from_reports")
-    if visible_answer_shortcut and not _visible_terminal_answer(
+    if visible_answer_shortcut and not legacy_visible_answer_supported(
             scene, delivered, tasks):
         raise ValueError("trusted_main_visible_answer_shortcut_not_justified")
     if state is not None:
@@ -718,7 +575,7 @@ def build_episode(
     completion_template = {
         "action": "complete",
         "reasoning": ("The returned operands support the requested calculation."
-                      if public_goal_proof is not None else _grounded_completion_reasoning(
+                      if public_goal_proof is not None else legacy_completion_reasoning(
                           delivered, shortcut=visible_answer_shortcut, main_compute=main_compute)),
         "params": {"answer": (_answer_text({"gold_answer": public_goal_proof["expected"]})
                               if public_goal_proof is not None else _answer_text(scene))},
@@ -758,7 +615,7 @@ def build_episode(
             delivered=delivered, author=author, critic=critic,
             max_revisions=max_revisions,
             **({'public_derivation': public_completion_contract(public_goal_proof)}
-               if public_goal_proof is not None and evidence_semantics_version == SEMANTICS_VERSION else {}),
+               if public_goal_proof is not None else {}),
         )
     # A failed Completion cannot be promoted to an accepted Scene.
     if (author is not None and (
@@ -833,8 +690,7 @@ def build_episode(
         "main_decision_rounds": len(trajectory),
         "trusted_subagent_feedback": True,
         **({"public_goal_resolution": True} if public_goal_resolution else {}),
-        **({"evidence_semantics_version": evidence_semantics_version}
-           if evidence_semantics_version is not None else {}),
+        "evidence_semantics_version": SEMANTICS_VERSION,
     }, examples, audit, {
         "status": "accepted", "main_decision_rounds": len(trajectory),
         "parallel_delegation_rounds": len(scheduled),
