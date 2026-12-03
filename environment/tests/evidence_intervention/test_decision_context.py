@@ -100,6 +100,28 @@ class DecisionContextTests(unittest.TestCase):
         self.assertFalse(solve_public_goal(state.scene, state.public_reports,
             policy=MainCapabilityPolicy(max_operators=1))['completion_supported'])
 
+    def test_fulfilled_process_does_not_block_an_independent_invariant_dispute(self):
+        state = received_state(4, 10)
+        state.scene["problem_spec"]["macro_plan"]["process_obligations"] = [
+            {"kind": "required_delivery", "task_id": "b"}]
+        conflict(state, "a", 8)
+        self.assertIsNotNone(analyze_decision(state).completion)
+        # The same dispute on a mandatory report cannot be bypassed.
+        state.scene["problem_spec"]["macro_plan"]["process_obligations"] = [
+            {"kind": "required_delivery", "task_id": "a"}]
+        self.assertIsNone(analyze_decision(state).completion)
+
+    def test_invalid_process_contract_is_not_silently_ignored(self):
+        state = received_state()
+        plan = state.scene["problem_spec"]["macro_plan"]
+        for obligations in (None, {}, [None], [{"kind": "other", "task_id": "a"}],
+                [{"kind": "required_delivery", "task_id": "missing"}],
+                [{"kind": "required_delivery", "task_id": "a"}] * 2):
+            with self.subTest(obligations=obligations):
+                plan["process_obligations"] = obligations
+                with self.assertRaisesRegex(ValueError, "unsupported_process_obligation"):
+                    analyze_decision(state)
+
     def test_joint_disputes_cannot_be_released_one_field_at_a_time(self):
         state = received_state(4, 10)
         conflict(state, 'a', 8)

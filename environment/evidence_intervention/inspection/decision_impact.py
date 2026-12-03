@@ -8,6 +8,7 @@ repair or a proved changed completion. Unknown cases are not positives.
 from __future__ import annotations
 
 from ..orchestration.action_binding import bind_tasks
+from environment.evidence_semantics.policy import SEMANTICS_VERSION
 
 PARTITIONS = ("all", "goal_preserving", "goal_disrupting")
 
@@ -46,10 +47,10 @@ def decision_impact(canonical, episode, audit):
     # V2 partitions compare the frozen action's support, not the teacher's
     # preference for repair. Completion has an action-independent public proof.
     context = state.get("decision_context") or {}
-    if context.get("schema") == "maestro.evidence_semantics.v2":
+    if context.get("schema") == SEMANTICS_VERSION:
         proof = context.get("completion")
         if (new.get("action") == "complete" and proof is not None
-                and proof.get("semantics_version") == "maestro.evidence_semantics.v2"):
+                and proof.get("semantics_version") == SEMANTICS_VERSION):
             from environment.evidence_semantics.support import completion_covers_witnesses
             if (proof != state.get("goal_assessment")
                     or not completion_covers_witnesses(proof, issues, conflicts)

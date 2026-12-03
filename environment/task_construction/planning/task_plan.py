@@ -716,6 +716,10 @@ def validate_spec(spec: dict) -> list[str]:
             plan, witness, spec["seed"], spec["ordinal"], SALT,
         ):
             return ["task_plan_frozen_hash_mismatch"]
+        from environment.evidence_semantics.policy import required_delivery_owners
+        if required_delivery_owners(
+                plan, ("work_" + task["macro_id"] for task in plan["macro_tasks"])) is None:
+            return ["task_plan_invalid_process_obligations"]
         from environment.task_construction.execution.alternative_access import (
             frozen_alternative, INDEPENDENT_POLICY,
         )

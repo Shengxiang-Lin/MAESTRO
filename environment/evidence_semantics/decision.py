@@ -2,7 +2,7 @@
 from copy import deepcopy
 from dataclasses import dataclass
 from .policy import POLICY, SEMANTICS_VERSION
-from .support import ancestor_tasks
+from .support import ancestor_tasks, required_process_tasks
 
 @dataclass
 class DecisionContext:
@@ -25,6 +25,9 @@ class DecisionContext:
 def analyze_decision(state, *, max_retries=1, diagnostics=None):
     """Compute obligations; never execute a new task or choose a teacher."""
     from environment.evidence_intervention.inspection.goal_assessment import assess_completion
+    process_tasks = required_process_tasks(state.scene)
+    if process_tasks is None:
+        raise ValueError("unsupported_process_obligation")
     scheduling = state.scheduling_state()
     details = diagnostics if diagnostics is not None else {}
     completion = assess_completion(state, scheduling, diagnostics=details)
@@ -33,10 +36,8 @@ def analyze_decision(state, *, max_retries=1, diagnostics=None):
                                state.active_public_conflicts(), details, [])
     tid = state.scene['macro_graph']['terminal_task_id']
     relevant = ancestor_tasks(state.tasks, tid) | {tid}
-    for process in state.scene.get('problem_spec', {}).get('macro_plan', {}).get('process_obligations', []):
-        owner = process.get('task_id')
-        if owner in state.tasks:
-            relevant |= ancestor_tasks(state.tasks, owner) | {owner}
+    for owner in process_tasks:
+        relevant |= ancestor_tasks(state.tasks, owner) | {owner}
     repairs = [t for t in scheduling['repair'] if t in relevant and state.ready(t)
                and len(state.attempts[t]) <= max_retries]
     ready = [t for t in scheduling['ready'] if t in relevant and t not in repairs]
@@ -46,9 +47,8 @@ def analyze_decision(state, *, max_retries=1, diagnostics=None):
                     'state': 'repair' if t in repairs else 'blocked' if t in blocked else 'ready'}
                    for t in sorted(set(repairs + ready + blocked))
                    for f in state.tasks[t]['outputs']['typed_relation']]
-    return DecisionContext(scheduling, completion, [] if completion else repairs,
-                           [] if completion else ready, [] if completion else blocked,
-                           issues, conflicts, details, [] if completion else obligations)
+    return DecisionContext(scheduling, None, repairs, ready, blocked,
+                           issues, conflicts, details, obligations)
 
 def capture_context(state, context, *, round_number, max_parallel_tasks,
                     catalog, model_alias):

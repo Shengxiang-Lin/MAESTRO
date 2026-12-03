@@ -296,3 +296,7 @@ arbitrary task slicing or multi-round recovery publication. Diagnostic compariso
 capacity screens and bounded real-model review artifacts for this change live in
 `environment/data/dev_goal_context_v2/`; capacity and review diagnostics are not
 published training data.
+
+### Process obligation contract
+
+Explicit required-delivery entries are part of the frozen Task Plan hash. The shared contract rejects malformed, duplicated or unknown task owners before generation/replay. A mandatory delivery must be actually received, usable and free of unresolved discrepancies; local answer derivation is not a substitute. Once fulfilled, an independent scalar dispute can still be proved goal-invariant. No new mandatory delivery tasks are sampled by this change; a future production question using these obligations must state the corresponding requirement publicly. Regression fixtures recompile a new frozen Scene rather than mutating an audited one. Historical replay adapters remain only for existing references, pending removal after the new bank is validated. Do not edit existing published datasets in place.

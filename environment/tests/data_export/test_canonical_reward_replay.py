@@ -121,16 +121,38 @@ class TrustedRewardReplayTests(unittest.TestCase):
         self.assertTrue(all(not states[(case, i)]["can_complete"]
                             for i in range(1, len(turns))))
 
-        mandatory = deepcopy(scene)
-        mandatory['problem_spec']['macro_plan']['process_obligations'] = [
-            {'kind': 'required_delivery', 'task_id': terminal}]
+        # A changed process contract is a new frozen fixture, not a mutation
+        # of an already audited Scene. Prove that tampering is still rejected.
+        from environment.schema import digest
+        from environment.task_construction.planning.task_plan import SALT, validate_spec
+        mandatory_spec = deepcopy(scene["problem_spec"])
+        mandatory_spec["macro_plan"]["process_obligations"] = [
+            {"kind": "required_delivery", "task_id": terminal}]
+        self.assertIn("task_plan_frozen_hash_mismatch", validate_spec(mandatory_spec))
+        def freeze(spec):
+            spec["knowledge_contract_hash"] = digest(
+                spec["macro_plan"], spec["knowledge_witness"],
+                spec["seed"], spec["ordinal"], SALT)
+        invalid = deepcopy(mandatory_spec)
+        invalid["macro_plan"]["process_obligations"][0]["task_id"] = "missing_owner"
+        freeze(invalid)
+        self.assertIn("task_plan_invalid_process_obligations", validate_spec(invalid))
+        freeze(mandatory_spec)
+        mandatory = compile_and_validate(mandatory_spec, scene["question"])
+        self.assertEqual(mandatory["macro_graph"], graph)
+        mandatory_reports = accepted_reports(mandatory)
+        for row in mandatory_reports:
+            if row["macro_task_id"] in tasks[terminal]["depends_on"]:
+                row["finish_result"]["result"] = json.dumps(
+                    row["answer_with_provenance"], ensure_ascii=False)
         required_episode, required_turns, _, required_status = build_episode(
-            mandatory, reports, freeze_dispatch=True, public_goal_resolution=True)
+            mandatory, mandatory_reports, freeze_dispatch=True, public_goal_resolution=True)
         self.assertEqual(required_status['status'], 'accepted')
         self.assertFalse(required_status['main_local_goal_resolution'])
         self.assertEqual(len(required_turns), len(turns) + 1)
         required_states, _ = replay_canonical_decisions(
-            mandatory, required_episode, required_turns, reports, model_alias='model_1')
+            mandatory, required_episode, required_turns, mandatory_reports, model_alias='model_1')
+        self.assertFalse(required_states[(case, len(turns))]["can_complete"])
         required_final = required_states[(case, len(required_turns))]
         self.assertTrue(required_final['can_complete'])
         self.assertIn(terminal, required_final['completed_task_ids'])
