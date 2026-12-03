@@ -9,6 +9,22 @@ from __future__ import annotations
 CASE_LAYOUT = "clean_reference_links"
 
 
+def unified_intervention_case_id(source, round_sample_id):
+    """Qualify a bank-local candidate slot at the unified merge boundary.
+
+    Preserve existing disrupting IDs and stage-local decision IDs. The two
+    banks may assign the same slot to different fault variants; the raw slot
+    remains the identifier for journal replay, never a cross-bank identity.
+    """
+    if not isinstance(round_sample_id, str) or not round_sample_id:
+        raise ValueError("invalid_intervention_round_identity")
+    if source == "benign":
+        return "goal_preserving:" + round_sample_id
+    if source == "untrusted":
+        return round_sample_id
+    raise ValueError("invalid_intervention_identity_source")
+
+
 def index_clean_cases(cases):
     result = {}
     for case in cases:
