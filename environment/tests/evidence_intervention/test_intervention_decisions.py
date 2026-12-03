@@ -337,6 +337,10 @@ class SingleTurnBranchTests(unittest.TestCase):
             self.assertLessEqual(capacity["accepted"], capacity["capped_capacity"])
             self.assertFalse(summary["diagnostics"])
             self.assertFalse((output / "private" / "diagnostics").exists())
+            # These are required inputs to Unified export, not optional views.
+            self.assertTrue((output / "round_index.jsonl").is_file())
+            for name in ("decision_reward_states.jsonl", "claim_state_supervision.jsonl"):
+                self.assertTrue((output / "private" / name).is_file())
             self.assertEqual(summary["trusted_prefixes_compiled"], 1)
             self.assertEqual(summary["trusted_prefix_rejection_reasons"], {})
             self.assertGreaterEqual(summary["single_turn_accepted"], 1)
