@@ -50,6 +50,24 @@ def analyze_decision(state, *, max_retries=1, diagnostics=None):
     return DecisionContext(scheduling, None, repairs, ready, blocked,
                            issues, conflicts, details, obligations)
 
+def canonical_dispatch_issue(context, wave):
+    """A frozen clean teacher may propose only distinct, currently ready work.
+
+    A legal frontier is not a requirement to use every available task.
+    Never let a reference schedule override completion or request a repair
+    in a clean trajectory. Generation and reward replay share this guard.
+    """
+    if context.completion is not None:
+        return "goal_already_satisfied"
+    if context.repairs:
+        return "clean_repair_required"
+    if not wave or len(wave) != len(set(wave)):
+        return "invalid_reference_wave"
+    if not set(wave) <= set(context.ready):
+        return "reference_wave_not_ready"
+    return None
+
+
 def capture_context(state, context, *, round_number, max_parallel_tasks,
                     catalog, model_alias):
     from environment.evidence_intervention.rewards.decision_reward_state import capture_decision_state

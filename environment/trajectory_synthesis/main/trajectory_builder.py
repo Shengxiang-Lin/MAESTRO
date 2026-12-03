@@ -435,7 +435,25 @@ def build_episode(
 
     task_entries, delivered = [], {}
     trajectory, examples, audit = [], [], []
+    state = None
+    if shared_goal:
+        from environment.evidence_intervention.state_machine import ExecutionState
+        from environment.evidence_semantics.decision import analyze_decision, canonical_dispatch_issue
+        from environment.evidence_semantics.support import validate_public_goal
+        state = ExecutionState(scene, reports)
     for wave_number, wave in enumerate(scheduled, 1):
+        if state is not None:
+            # Reference waves propose work; only the actual received prefix
+            # determines whether the next delegation is still legal.
+            context = analyze_decision(state, max_retries=0)
+            issue = canonical_dispatch_issue(context, wave)
+            if issue is not None:
+                return None, [], [], {
+                    "status": "rejected", "cause": "shared_goal_dispatch_not_supported",
+                    "round": wave_number, "issue": issue,
+                    "reference_wave": list(wave), "ready": context.ready,
+                    "blocked": context.blocked, "diagnostics": context.diagnostics,
+                }
         # Teacher uses the DAG to choose targets, but only existing
         # user-visible feedback enters the actual Main input prompt.
         if any(any(parent not in delivered for parent in tasks[tid]["depends_on"])
@@ -605,7 +623,12 @@ def build_episode(
         examples.append(example)
         audit.append(audit_row)
         trajectory.append(action_record)
-        for tid in wave:
+        for tid, result in zip(wave, sub_results):
+            if state is not None:
+                attempt = state.register(tid)
+                if attempt.status != "done" or attempt.product is None:
+                    raise ValueError("trusted_main_clean_execution_mismatch")
+                state.set_public_report(tid, result, round_number=wave_number)
             delivered[tid] = reports[tid]
         task_entries.append({
             "attempt": wave_number,
@@ -639,19 +662,9 @@ def build_episode(
     if visible_answer_shortcut and not _visible_terminal_answer(
             scene, delivered, tasks):
         raise ValueError("trusted_main_visible_answer_shortcut_not_justified")
-    if shared_goal:
-        # Validate the same actual received prefix used by reward replay.
-        # A preview proof may plan the last wave, but cannot certify a label.
-        from environment.evidence_intervention.state_machine import ExecutionState
-        from environment.evidence_semantics.decision import analyze_decision
-        from environment.evidence_semantics.support import validate_public_goal
-        state = ExecutionState(scene, reports)
-        for step, wave in zip(trajectory, scheduled):
-            for tid, report in zip(wave, step["result"]["subtask_results"]):
-                attempt = state.register(tid)
-                if attempt.status != "done" or attempt.product is None:
-                    raise ValueError("trusted_main_clean_execution_mismatch")
-                state.set_public_report(tid, report, round_number=step["attempt"])
+    if state is not None:
+        # The same incremental received state certifies the final label.
+        # A preview proof may plan the last wave, but cannot certify it.
         context = analyze_decision(state, max_retries=0)
         if (context.completion is None or not validate_public_goal(scene, context.completion)):
             return None, [], [], {"status": "rejected",
