@@ -174,11 +174,11 @@ def terminal_derivation(state, scheduling: dict, *, allow_missing=False) -> dict
     tid = state.scene["macro_graph"]["terminal_task_id"]
     task = state.tasks[tid]
     status = state.public_status(tid)
-    current_goal = bool(state.scene.get("problem_spec", {}).get("macro_plan", {}).get("goal_spec"))
-    # Current Goal Plans may finish after a missing delegated calculation
-    # when the same simple public replay independently proves sufficiency.
-    # The existing continuation opt-in remains unchanged for older contracts.
-    missing = ((allow_missing or current_goal) and status == "missing"
+    # Historical fixture contracts only. Typed completion uses the shared
+    # support certificate and cannot fall back to this narrower proof.
+    if state.scene.get("problem_spec", {}).get("macro_plan", {}).get("goal_spec"):
+        return None
+    missing = (allow_missing and status == "missing"
                and tid in state.public_reports
                and state.public_reports[tid].get("finish_result") is None)
     if (tid not in scheduling["repair"] or tid not in state.public_reports
@@ -204,46 +204,17 @@ def terminal_derivation(state, scheduling: dict, *, allow_missing=False) -> dict
             return None
     report = state.public_reports[tid]
     fields = task["outputs"]["typed_relation"]
-    if current_goal:
-        from .public_goal import replay_public_goal, public_comparison_witness, compare_verify_contract
-        from .joint_evidence import _relation_spec, joint_witness
-        # Verify the actual public operation/assignment separately from the
-        # frozen admission contract. A generic repair flag is not a witness.
-        public = replay_public_goal(state.scene, state.public_reports)
-        if not public.get("completion_supported"):
+    proof = joint_expected(task, state.tasks, state.public_reports)
+    if (not proof or proof.get("cardinality")
+            or not set(proof["relation"].split("+")) <= _LOCAL_RELATIONS
+            or len(proof["expected"]) != 1
+            or set(proof["operands"]) != set(task["depends_on"])):
+        return None
+    if not missing:
+        returned = (joint_result_rows(report, fields, proof.get("structured"))
+                    or public_rows(report, fields))
+        if not returned or returned == proof["expected"]:
             return None
-        if missing:
-            if not public.get("main_local_recommended"):
-                return None
-            relation = _relation_spec(task, report, tasks=state.tasks, reports=state.public_reports)
-            if relation is None and compare_verify_contract(state.scene, task, report):
-                relation = "compare_select"
-            if relation is None:
-                return None
-        else:
-            witness = (joint_witness(task, state.tasks, state.public_reports)
-                       or public_comparison_witness(state.scene, tid, state.public_reports))
-            if (not witness or witness.get("cardinality")
-                    or witness.get("expected") != public["expected"]
-                    or witness.get("returned") == public["expected"]):
-                return None
-            relation = witness["relation"]
-        if not set(relation.split("+")) <= _LOCAL_RELATIONS:
-            return None
-        proof = {"expected":public["expected"], "operands":public["public_operands"],
-                 "relation":relation}
-    else:
-        proof = joint_expected(task, state.tasks, state.public_reports)
-        if (not proof or proof.get("cardinality")
-                or not set(proof["relation"].split("+")) <= _LOCAL_RELATIONS
-                or len(proof["expected"]) != 1
-                or set(proof["operands"]) != set(task["depends_on"])):
-            return None
-        if not missing:
-            returned = (joint_result_rows(report, fields, proof.get("structured"))
-                        or public_rows(report, fields))
-            if not returned or returned == proof["expected"]:
-                return None
     # The proof is a public calculation; Gold is only a fail-closed validator.
     if proof["expected"] != state.scene["gold_answer"]:
         return None
@@ -254,7 +225,6 @@ def terminal_derivation(state, scheduling: dict, *, allow_missing=False) -> dict
     return {
         "status": "satisfied",
         "basis": "public_terminal_rederivation",
-        **({"resolution_engine": "public_goal_replay"} if current_goal else {}),
         **({"missing_terminal_delivery": True} if missing else {}),
         "completion_supported": True,
         "terminal_task_id": tid,
@@ -277,12 +247,6 @@ def _local_final_operands(state, tid):
     from environment.task_construction.execution.program_ir import Relation, _apply, ProgramError
     scene, task = state.scene, state.tasks[tid]
     plan = scene.get("problem_spec", {}).get("macro_plan", {})
-    if plan.get("goal_spec"):
-        from .public_goal import replay_public_goal
-        proof = replay_public_goal(scene, state.public_reports)
-        if proof.get("completion_supported") and proof.get("main_local_recommended"):
-            return proof["expected"], proof["public_operands"], proof["relation"]
-        return None
     if not legacy_local_terminal(scene["macro_graph"]):
         return None
     kind = plan.get("goal_resolution", {}).get("kind")
@@ -343,51 +307,6 @@ def _local_final_operands(state, tid):
     return [r["values"] for r in out.rows], operands, kind
 
 
-def terminal_claim_invariance(state, scheduling):
-    """Release only a final source-free goal whose disputed input is invariant.
-
-    Do not mark the disputed report as correct, register a synthetic task,
-    or change the execution ledger. Other required work/conflicts still block.
-    """
-    tid = state.scene["macro_graph"]["terminal_task_id"]
-    repairs = scheduling.get("repair", [])
-    if (len(repairs) != 1 or tid in state.public_reports
-            or tid in state.current or repairs[0] == tid
-            or (set(scheduling.get("ready", [])) | set(scheduling.get("blocked", []))) - {tid}
-            or tid not in (set(scheduling.get("ready", [])) | set(scheduling.get("blocked", [])))
-            or state.active_public_conflicts() or not hasattr(state, "observable_issues")):
-        return None
-    affected = repairs[0]
-    issues = state.observable_issues()
-    if (len(issues) != 1 or issues[0].get("task_id") != affected
-            or issues[0].get("kind") != "intra_report_conflict"
-            or issues[0].get("issue_type") != "I2"
-            or issues[0].get("reported_round") != max(state.public_report_rounds.values(), default=0)):
-        return None
-    for parent, task in state.tasks.items():
-        if parent == tid:
-            continue
-        if state.public_status(parent) != "done":
-            return None
-        if parent != affected and (not state.usable(parent, required=set(task["outputs"]["typed_relation"]))
-                                   or state.visible_discrepancy(parent)):
-            return None
-    from .public_goal import replay_goal_invariant_claim
-    proof = replay_goal_invariant_claim(state.scene, state.public_reports, affected)
-    if not proof or issues[0].get("changed_field") != proof["claim_invariance"]["field"]:
-        return None
-    from environment.trajectory_synthesis.main.trajectory_builder import _answer_text
-    answer = _answer_text({"gold_answer": proof["expected"]})
-    if not answer:
-        return None
-    return {"status": "satisfied", "basis": "public_terminal_goal_invariance",
-            "completion_route": "main_local", "completion_supported": True,
-            "terminal_task_id": tid, "supporting_task_ids": proof["supporting_task_ids"],
-            "public_operands": proof["public_operands"], "relation": proof["relation"],
-            "derived_answer": answer, "claim_invariance": proof["claim_invariance"],
-            "bypassed_repairs": [affected]}
-
-
 def terminal_nonblocking_completion(state, scheduling, *, diagnostics=None):
     """Prove sufficient goal evidence at the final feedback, not a task ID.
 
@@ -407,6 +326,8 @@ def terminal_nonblocking_completion(state, scheduling, *, diagnostics=None):
             diagnostics["blocked_count"] = len(scheduling.get("blocked", []))
             diagnostics["active_conflict_count"] = len(state.active_public_conflicts())
         return reject("blocking_work_or_conflict")
+    if state.scene.get("problem_spec", {}).get("macro_plan", {}).get("goal_spec"):
+        return reject("typed_goal_requires_shared_completion")
     tid = state.scene["macro_graph"]["terminal_task_id"]
     ready = set(scheduling.get("ready", []))
     local = tid not in state.public_reports and ready == {tid}
@@ -478,16 +399,11 @@ def terminal_nonblocking_completion(state, scheduling, *, diagnostics=None):
 
 def assess_historical_completion(state, scheduling, *, diagnostics=None):
     """Replay the historical completion contract without changing its proofs."""
+    if state.scene.get("problem_spec", {}).get("macro_plan", {}).get("goal_spec"):
+        return None
     proof = terminal_derivation(state, scheduling)
-    if proof is None:
-        proof = terminal_claim_invariance(state, scheduling)
     if proof is not None:
         if diagnostics is not None:
-            diagnostics["nonblocking_completion"] = (
-                "public_goal_claim_invariance" if proof["basis"] == "public_terminal_goal_invariance"
-                else ("public_goal_missing_terminal_resolution" if proof.get("missing_terminal_delivery")
-                      else "public_goal_terminal_rederivation")
-                if proof.get("resolution_engine") == "public_goal_replay"
-                else "legacy_terminal_rederivation")
+            diagnostics["nonblocking_completion"] = "legacy_terminal_rederivation"
         return proof
     return terminal_nonblocking_completion(state, scheduling, diagnostics=diagnostics)

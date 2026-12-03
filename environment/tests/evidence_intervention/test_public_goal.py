@@ -157,23 +157,31 @@ class CorrectiveResolutionTests(unittest.TestCase):
 
     def test_current_missing_or_wrong_terminal_can_complete_only_from_valid_public_parents(self):
         from types import SimpleNamespace
-        from environment.evidence_intervention.inspection.historical_completion import terminal_derivation
+        from environment.evidence_semantics.support import assess_completion, validate_public_goal
         scene,reports=comparison_fixture()
         state=SimpleNamespace(scene=scene,tasks={t["task_id"]:t for t in scene["macro_graph"]["tasks"]},
                               public_reports=reports,
                               public_status=lambda tid: (reports[tid].get("finish_result") or {}).get("status","missing"),
                               usable=lambda tid, required=None: tid!="t",
                               visible_discrepancy=lambda tid: "observable mismatch" if tid=="t" else None,
-                              active_public_conflicts=lambda:[])
+                              active_public_conflicts=lambda:[],
+                              nonblocking_public_conflicts=lambda:[],
+                              observable_issues=lambda:[{"task_id":"t","kind":"arithmetic_inconsistency"}])
         scheduling={"repair":["t"],"ready":[],"blocked":[]}
-        proof=terminal_derivation(state,scheduling)
+        proof=assess_completion(state,scheduling)
         self.assertIsNotNone(proof)
+        self.assertTrue(validate_public_goal(scene,proof))
         self.assertEqual(proof["resolution_engine"],"public_goal_replay")
         self.assertEqual(proof["bypassed_repairs"],["t"])
         reports["t"]["finish_result"]=None
-        self.assertTrue(terminal_derivation(state,scheduling)["missing_terminal_delivery"])
+        proof=assess_completion(state,scheduling)
+        self.assertTrue(proof["missing_terminal_delivery"])
+        self.assertTrue(validate_public_goal(scene,proof))
         reports["b"]["finish_result"]["result"]="Ravenfield Province: 267"
-        self.assertIsNone(terminal_derivation(state,scheduling))
+        proof=assess_completion(state,scheduling)
+        # Public derivation does not read the hidden workproduct. Independent
+        # admission must veto a candidate whose operands/output are wrong.
+        self.assertFalse(proof is not None and validate_public_goal(scene,proof))
 
 
 class ComparisonWitnessScopeTests(unittest.TestCase):
