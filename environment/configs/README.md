@@ -31,10 +31,10 @@ bash environment/run_batch.sh environment/data/pilots/production_verified_50 50 
 bash environment/run_batch.sh environment/data/batches/final_500_10000 500 5000 5000
 ```
 
-Use `--parallel-interventions` when both independent model services have
-capacity. This freezes a separate eligible preserving contrast catalog before
-launching both review processes. Eligible matches are not accepted pairs.
-The default serial runner instead uses the accepted preserving catalog.
+Use `--parallel-interventions` when model services have capacity. Both
+intervention commands consume only the shared reviewed Canonical bank.
+Serial and parallel execution use identical selection rules and differ only
+in scheduling; model review can remain nondeterministic.
 
 Use `--capacity-only` on a fresh root to run task and Canonical generation
 followed by model-free capacity screening. This mode does not publish
@@ -57,8 +57,7 @@ ROOT=environment/data/batches/final_500_10000
 python -m environment construct-tasks
 python -m environment synthesize-trajectories
 python -m environment intervene-preserving
-python -m environment intervene-disrupting \
-  --contrast-reference "$ROOT/goal_preserving/private/contrast_catalog.json"
+python -m environment intervene-disrupting
 python -m environment.data_export --batch-dir "$ROOT"
 python -m environment.maintenance.validate_batch \
   --batch-dir "$ROOT" --questions 500 --target 5000 --benign-target 5000

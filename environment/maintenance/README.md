@@ -8,3 +8,13 @@ These are read-only quality checks, not additional generation stages. Only the c
 The batch gate also requires the current Dataset/Case/Pair contract and all
 private evidence, decision supervision and Thinking manifest sections. Missing
 or obsolete production layouts are not accepted as completed batches.
+
+### Cross-goal contrast audit
+
+Read the two accepted private catalogs without modifying either bank:
+
+```bash
+python -m environment.maintenance.audit_goal_contrast --batch-dir "$ROOT"
+```
+
+This optional diagnostic never guides generation, admission, or training.

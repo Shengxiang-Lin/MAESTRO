@@ -35,7 +35,7 @@ from environment.input_validation import require_input_files
 from environment.persistence import file_digest as _hash_file, read_jsonl
 from .scenario.candidate_exploration import expand_all_rounds
 from .scenario.single_turn_selection import select_single_turn_candidates, capacity_report, current_public_witness
-from .scenario.contrast import CATALOG, ContrastIndex, load_catalog, make_catalog, descriptors
+from .scenario.contrast import CATALOG, make_catalog, descriptors
 from .scenario.observable_scenarios import classify_observable_scenario
 from hashlib import sha256
 from .scenario.round_sampling import plan_feedback_rounds
@@ -122,7 +122,6 @@ def generate_interventions(
     main_mode: str | None = None,
     report_mode: str | None = None,
     impact_partition: str = "all", capacity_only: bool = False,
-    contrast_reference: Path | None = None,
 ) -> dict:
     from .inspection.decision_impact import decision_impact, PARTITIONS
     if impact_partition not in PARTITIONS:
@@ -227,36 +226,10 @@ def generate_interventions(
         "report_mode": report_mode,
         "clean_reference_mode": "reviewed_trusted",
     }
-    reference = None
-    if contrast_reference is not None:
-        reference_path = Path(contrast_reference).resolve()
-        if output.resolve() in reference_path.parents:
-            raise ValueError("contrast_reference_inside_output")
-        reference, reference_sha = load_catalog(reference_path,
-            input_sha256=[_hash_file(path) for path in paths], partition=impact_partition)
-        # Eligible catalogs guide priority only, not accepted pair counts.
-        settings["contrast_reference_sha256"] = reference_sha
-    contrast_index = ContrastIndex(reference)
     signature = generation_signature(paths, settings)
     scenes = read_jsonl(paths[0])[:max_scenes]
     question_digests = {s["task_id"]: sha256(" ".join(s["question"].casefold().split()).encode()).hexdigest()
                         for s in scenes}
-    def publish_contrast(rows, stage):
-        if impact_partition == "all":
-            return None
-        catalog = make_catalog(rows, input_sha256=signature["input_sha256"],
-                               partition=impact_partition, stage=stage)
-        _atomic_json(output / CATALOG, catalog)
-        stats, pairs = contrast_index.pair(rows)
-        stats.update(stage=stage, reference_stage=reference["stage"] if reference else None,
-                     accepted_pair_count=stats["pairs"] if stage == "accepted" and reference and
-                         reference["stage"] == "accepted" else None,
-                     catalog=CATALOG, catalog_sha256=_hash_file(output / CATALOG))
-        if reference is not None:
-            _atomic_json(output / "private/contrast_pairs.json", {
-                "private_only": True, "stage": stage,
-                "reference_sha256": settings["contrast_reference_sha256"], "pairs": pairs})
-        return stats
     trusted_reports = read_jsonl(paths[1])
     rows_by_scene = defaultdict(list)
     for row in trusted_reports:
@@ -710,7 +683,7 @@ def generate_interventions(
             target_main_turns=target_main_turns,
             max_selected_per_round=max_selected_per_round,
             seed=seed, canonical_episodes=base, impact_partition=impact_partition,
-            contrast_index=contrast_index, question_digests=question_digests,
+            question_digests=question_digests,
         )
     )
     pre_review_capacity = selection_stats["capacity"]
@@ -758,8 +731,6 @@ def generate_interventions(
         }
         if diagnostics:
             _atomic_jsonl(output / "private/diagnostics/candidate_selection.jsonl", selection_rows)
-        result["goal_contrast"] = publish_contrast(
-            [r for r in selection_rows if r["candidate_rank"] is not None], "eligible")
         _atomic_json(output / "summary.json", result)
         return result
 
@@ -923,7 +894,7 @@ def generate_interventions(
                 )
                 pools[key].append(row)
         for pool in pools.values():
-            pool.sort(key=lambda row: (row["contrast_priority"], row["candidate_rank"]))
+            pool.sort(key=lambda row: row["candidate_rank"])
         accepted_by_round = Counter(
             (row["question_id"], row["feedback_round"])
             for row in selection_rows
@@ -938,7 +909,7 @@ def generate_interventions(
         keys = sorted(pools, key=lambda key: (
             not (key in failed_keys and key[4].startswith("complete->")),
             accepted_by_scenario[key[2]], key not in failed_keys,
-            pools[key][0]["contrast_priority"], accepted_by_round[key[:2]], key
+            accepted_by_round[key[:2]], key
         ))
         next_active = set()
         while remaining and any(pools.values()):
@@ -1070,7 +1041,16 @@ def generate_interventions(
         issues, conflicts = current_public_witness(audit, row["feedback_round"])
         final_contrast.append({**row, "contrast_descriptors": descriptors(
             issues, conflicts, classify_observable_scenario(issues, conflicts), row["perturbation"])})
-    selection_stats["goal_contrast"] = publish_contrast(final_contrast, "accepted")
+    # Each bank publishes only its own accepted witnesses for offline comparison.
+    # No peer catalog is loaded or used for generation or backfill.
+    if impact_partition != "all":
+        catalog = make_catalog(final_contrast, input_sha256=signature["input_sha256"],
+                               partition=impact_partition, stage="accepted")
+        _atomic_json(output / CATALOG, catalog)
+        selection_stats["contrast_catalog"] = {
+            "file": CATALOG, "sha256": _hash_file(output / CATALOG),
+            "rows": len(catalog["entries"])}
+
     selection_stats["published_by_perturbation"] = dict(sorted(Counter(
         describe(row.get("atom_kind"))["operation"] for row in published_rows
     ).items()))

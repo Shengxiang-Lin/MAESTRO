@@ -1,7 +1,6 @@
-"""Offline cross-goal contrast selection over already validated public witnesses.
+"""Public-witness descriptors and offline cross-goal contrast auditing.
 
-No label is inferred here. An opposite partition is supplied by independent
-decision-impact replay; matching only influences sampling. Exact and weaker
+No label or production selection priority is inferred here. Exact and weaker
 semantic matches are deliberately reported separately.
 """
 from __future__ import annotations
@@ -169,10 +168,6 @@ class ContrastIndex:
                             continue
                         return level, other, d, rd
         return None
-
-    def priority(self, row):
-        result = self.match(entry(row))
-        return result[0] if result else 3
 
     def pair(self, rows):
         """Deterministic one-to-one greedy audit; not maximum matching."""

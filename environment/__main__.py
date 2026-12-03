@@ -75,8 +75,6 @@ def parser() -> argparse.ArgumentParser:
         intervention.add_argument("--target", dest="target_main_turns", type=int,
                                   help="Target accepted next decisions")
         intervention.add_argument("--mode", choices=("template", "llm"))
-        intervention.add_argument("--contrast-reference", type=Path,
-                                  help="Opposite partition's private contrast catalog (same canonical bank)")
         intervention.add_argument("--capacity-only", action="store_true", default=None,
                                   help="Simulate candidates without model review or publication")
         intervention.add_argument("--diagnostics", action=argparse.BooleanOptionalAction, default=None,
@@ -125,7 +123,7 @@ def main(argv: list[str] | None = None) -> int:
     if cli.command in {"intervene-preserving", "intervene-disrupting"}:
         overrides = _cli_overrides(cli, tuple((key, key) for key in (
             "canonical_dir", "output_dir", "max_scenes", "branches_per_scene",
-            "workers", "mode", "target_main_turns", "diagnostics", "capacity_only", "contrast_reference",
+            "workers", "mode", "target_main_turns", "diagnostics", "capacity_only",
         )))
         cfg = load_intervention_config(cli.config)
         if cfg["impact_partition"] != cli.impact_partition:
