@@ -8,14 +8,11 @@ This is NOT an LLM Author/Critic acceptance experiment.
 from __future__ import annotations
 
 import argparse
-from copy import deepcopy
 import json
 from pathlib import Path
 
-from environment.tests.task_fixtures import current_scene
-from environment.trajectory_synthesis.subagent.realize import realize_scene
-from environment.trajectory_synthesis.subagent.reporting import code_owned_result
-from environment.trajectory_synthesis.main.trajectory_builder import build_episode
+from environment.tests.task_fixtures import canonical_fixture, canonical_reviewed_rows
+from environment.trajectory_synthesis.main.trajectory_builder import build_canonical_episode
 from environment.evidence_intervention.generate_interventions import generate_interventions
 from environment.data_export.export import export_dataset
 from environment.data_export.source_io import digest
@@ -53,28 +50,12 @@ def run_pilot(output_dir: Path, *, count: int = 4,
     scenes, reports, episodes, turns = [], [], [], []
     workload = []
     for index, difficulty in CASES[:count]:
-        scene = current_scene(index, difficulty)
-        teacher = realize_scene(scene)
-        current_reports = []
-        for item in teacher["macro_tasks"]:
-            delivered = {
-                **deepcopy(item),
-                "finish_result": {
-                    "status": "done",
-                    "result": code_owned_result(item),
-                    "summary": (
-                        "Returned the exact evidence for this delegated "
-                        "Macro, without making downstream claims."
-                    ),
-                },
-                "report_authoring": {
-                    "status": "accepted",
-                    "mode": "pilot_deterministic_not_llm_reviewed",
-                },
-            }
-            current_reports.append(delivered)
-        clean, clean_turns, _audit, status = build_episode(
-            scene, current_reports, freeze_dispatch=True, max_attempts=16,
+        scene = canonical_fixture(index, difficulty)
+        current_reports = canonical_reviewed_rows(scene)
+        for delivered in current_reports:
+            delivered["report_authoring"]["mode"] = "pilot_deterministic_not_llm_reviewed"
+        clean, clean_turns, _audit, status = build_canonical_episode(
+            scene, current_reports, max_attempts=16,
         )
         if clean is None or status.get("status") != "accepted":
             raise RuntimeError("orchestration_smoke_clean_rejected:" + repr(status))
@@ -99,7 +80,7 @@ def run_pilot(output_dir: Path, *, count: int = 4,
     _write_jsonl(output_dir / "canonical" / "main" / "main_turns.jsonl", turns)
     _write_jsonl(output_dir / "canonical" / "main" / "accepted_scenes.jsonl", scenes)
     # These frozen offline fixtures are generated directly through
-    # build_episode rather than the Trusted Main CLI. Supply the matching
+    # build_canonical_episode rather than the Canonical CLI. Supply the matching
     # source manifest required by the canonical exporter, including
     # its scene digest and exact O1 prompt settings.
     (output_dir / "canonical" / "main" / "manifest.json").write_text(
