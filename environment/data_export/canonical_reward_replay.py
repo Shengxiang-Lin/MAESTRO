@@ -113,7 +113,9 @@ def replay_canonical_decisions(scene, episode, turns, reports, *, model_alias):
                       and episode.get("public_goal_resolution") is True
                       and bool(scene.get("problem_spec", {}).get("macro_plan", {}).get("goal_spec")))
         if use_shared:
-            from environment.evidence_semantics.decision import analyze_decision, capture_context
+            from environment.evidence_semantics.decision import (
+                analyze_decision, canonical_dispatch_issue, capture_context,
+            )
             from environment.evidence_semantics.support import validate_public_goal
             context = analyze_decision(state, max_retries=0)
             if context.repairs:
@@ -141,6 +143,10 @@ def replay_canonical_decisions(scene, episode, turns, reports, *, model_alias):
         if action["action"] != "delegate_task" or can_complete or rnd > len(waves):
             raise ValueError("trusted_reward_invalid_dispatch:" + sid)
         wave = waves[rnd - 1]
+        if use_shared:
+            issue = canonical_dispatch_issue(context, wave)
+            if issue is not None:
+                raise ValueError(f"trusted_reward_illegal_teacher_wave:{sid}:round={rnd}:{issue}")
         assignments = action["params"]["tasks"]
         returned = step["result"]["subtask_results"]
         if (not wave or len(wave) > max_parallel_tasks or len(set(wave)) != len(wave)

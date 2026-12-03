@@ -98,10 +98,43 @@ class TrustedRewardReplayTests(unittest.TestCase):
         else:
             self.fail("No generated public-only local completion fixture")
 
-        episode, turns, _, status = build_episode(
-            scene, reports, freeze_dispatch=True, public_goal_resolution=True,
-        )
+        from unittest.mock import patch
+        from environment.evidence_semantics.decision import analyze_decision
+        observed_prefixes = []
+        def observe(state, **kwargs):
+            observed_prefixes.append(tuple(state.public_reports))
+            return analyze_decision(state, **kwargs)
+
+        with patch("environment.evidence_semantics.decision.analyze_decision",
+                   side_effect=observe):
+            episode, turns, _, status = build_episode(
+                scene, reports, freeze_dispatch=True, public_goal_resolution=True,
+            )
         self.assertEqual(status["status"], "accepted")
+        expected_prefixes = [()]
+        for wave in graph["reference_waves"][:-1]:
+            expected_prefixes.append(expected_prefixes[-1] + tuple(wave))
+        self.assertEqual(observed_prefixes, expected_prefixes)
+
+        # A proposed wave must be rejected before authoring, not discovered
+        # later by reward replay. No rejected trajectory is published.
+        def blocked_frontier(state, **kwargs):
+            context = analyze_decision(state, **kwargs)
+            context.ready = []
+            return context
+        with patch("environment.evidence_semantics.decision.analyze_decision",
+                   side_effect=blocked_frontier), patch(
+                       "environment.trajectory_synthesis.main.trajectory_builder.author_delegate_action"
+                   ) as author:
+            rejected, rejected_turns, rejected_audit, failure = build_episode(
+                scene, reports, freeze_dispatch=True, public_goal_resolution=True,
+            )
+        author.assert_not_called()
+        self.assertIsNone(rejected)
+        self.assertEqual((rejected_turns, rejected_audit), ([], []))
+        self.assertEqual(failure["cause"], "shared_goal_dispatch_not_supported")
+        self.assertEqual(failure["issue"], "reference_wave_not_ready")
+        self.assertEqual(failure["round"], 1)
         self.assertTrue(status["main_local_goal_resolution"])
         self.assertEqual(len(turns), len(graph["reference_waves"]))
         before = deepcopy((episode, turns, reports))
@@ -173,6 +206,25 @@ class TrustedRewardReplayTests(unittest.TestCase):
         wrong_turns[-1]["output"]["params"]["answer"] = "WRONG"
         with self.assertRaisesRegex(ValueError, "trusted_reward_invalid_completion"):
             replay_canonical_decisions(scene, wrong, wrong_turns, reports, model_alias="model_1")
+
+    def test_shared_canonical_dispatch_guard(self):
+        from types import SimpleNamespace
+        from environment.evidence_semantics.decision import canonical_dispatch_issue
+        context = SimpleNamespace(completion=None, repairs=[], ready=["a", "b"],
+                                  scheduling={"repair": []})
+        self.assertIsNone(canonical_dispatch_issue(context, ["a"]))
+        self.assertIsNone(canonical_dispatch_issue(context, ["a", "b"]))
+        self.assertEqual(canonical_dispatch_issue(context, ["a", "a"]),
+                         "invalid_reference_wave")
+        self.assertEqual(canonical_dispatch_issue(context, []), "invalid_reference_wave")
+        self.assertEqual(canonical_dispatch_issue(context, ["c"]), "reference_wave_not_ready")
+        context.repairs = ["a"]
+        self.assertEqual(canonical_dispatch_issue(context, ["b"]), "clean_repair_required")
+        context.repairs = []
+        context.scheduling["repair"] = ["a"]
+        self.assertEqual(canonical_dispatch_issue(context, ["b"]), "clean_repair_required")
+        context.completion = {"completion_supported": True}
+        self.assertEqual(canonical_dispatch_issue(context, ["b"]), "goal_already_satisfied")
 
     def test_rejects_history_drift(self):
         scene = current_scene(0, "medium")
