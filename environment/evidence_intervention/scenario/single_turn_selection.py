@@ -340,6 +340,7 @@ def select_single_turn_candidates(
     legality are the necessary conditions, not eventual Gold equality.
     """
     from .contrast import descriptors
+    from environment.tool_coverage import decision_tools
     question_digests = question_digests or {}
     from ..perturbation import describe
     from ..inspection.decision_impact import decision_impact, PARTITIONS
@@ -452,6 +453,7 @@ def select_single_turn_candidates(
             "evidence_relation": relation,
             "coordination_pattern": pattern,
             "decision_action": action.get("action"),
+            "delegated_tools": sorted(decision_tools(action)),
             "action_transition": transition,
             "completion_diagnostic": (audit.get("completion_diagnostics") or {}).get("nonblocking_completion", "not_simulated"),
             "completion_blockers": {k: (audit.get("completion_diagnostics") or {}).get(k, 0)
@@ -622,6 +624,12 @@ def select_single_turn_candidates(
 
     stats = {
         "capacity": capacity_report(rows, target=target_main_turns, per_round_cap=max_selected_per_round),
+        "execution_coverage": {
+            "eligible_decisions_by_tool": dict(sorted(Counter(
+                tool for row in available for tool in row["delegated_tools"]).items())),
+            "initial_selected_decisions_by_tool": dict(sorted(Counter(
+                tool for row in selected for tool in row["delegated_tools"]).items())),
+        },
         "available_coordination_patterns": dict(Counter(
             row["coordination_pattern"] for row in available)),
         "available_parallel_opportunities": width_stats(available),

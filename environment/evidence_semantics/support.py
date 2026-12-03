@@ -1,6 +1,7 @@
 """Goal support from received operands; private admission is a separate veto."""
 import json
-from .policy import POLICY, SEMANTICS_VERSION, required_delivery_owners
+from .policy import (POLICY, SEMANTICS_VERSION, required_delivery_owners,
+                     permits_local_completion, terminal_specialist_tools)
 
 def ancestor_tasks(tasks, terminal):
     result, pending = set(), list(tasks[terminal].get('depends_on', []))
@@ -146,8 +147,12 @@ def assess_typed_completion(state, scheduling, *, diagnostics=None, policy=POLIC
     tasks, reports = state.tasks, state.public_reports
     tid = scene['macro_graph']['terminal_task_id']
     proof = solve_public_goal(scene, reports, policy=policy)
-    local = proof.get("completion_supported") and policy.allow_local_derivation
+    specialist = terminal_specialist_tools(scene)
+    local = proof.get("completion_supported") and permits_local_completion(scene, policy=policy)
     if not local and state.public_status(tid) != "done":
+        if specialist:
+            return reject("specialist_delivery_required", blocking_task=tid,
+                          required_specialist_tools=list(specialist))
         return reject(proof["status"] if not proof.get("completion_supported")
                       else "local_derivation_disabled")
     required_process = required_process_tasks(scene)
@@ -217,6 +222,11 @@ def assess_typed_completion(state, scheduling, *, diagnostics=None, policy=POLIC
             return reject("terminal_output_not_publicly_supported")
         if any(issue.get("task_id") == tid and not issue.get("goal_impact") for issue in issues):
             return reject("uncovered_required_anomaly", blocking_task=tid)
+        # An independently replayable computation is a consistency witness,
+        # not a substitute for the specialist's received result.
+        if specialist and proof.get("completion_supported"):
+            if rows != proof["expected"]:
+                return reject("specialist_result_disagrees_with_public_operands", blocking_task=tid)
         proof = {"supporting_task_ids": [tid], "public_operands": {tid: rows},
                  "expected": rows, "relation": "delivered goal output"}
         route = "delivered_terminal"
@@ -250,7 +260,7 @@ def assess_invariant_completion(state, scheduling, *, diagnostics=None, policy=P
     combinations are evaluated together. No private value selects a hypothesis.
     """
     tid = state.scene['macro_graph']['terminal_task_id']
-    if (not policy.allow_local_derivation or tid in state.public_reports
+    if (not permits_local_completion(state.scene, policy=policy) or tid in state.public_reports
             or state.active_public_conflicts()
             or not process_deliveries_satisfied(state, required_process_tasks(state.scene))):
         return None

@@ -967,7 +967,12 @@ class ReportingUnitTests(unittest.TestCase):
            
         )
         self.assertEqual(info["status"], "accepted", info)
-        self.assertTrue(info["verified_structured_answer_rendered"])
+        from environment.trajectory_synthesis.subagent.reporting import requires_cited_result
+        if requires_cited_result(record, is_terminal=True):
+            self.assertEqual(published["finish_result"]["result"], code_owned_result(record))
+            self.assertFalse(info["verified_structured_answer_rendered"])
+        else:
+            self.assertTrue(info["verified_structured_answer_rendered"])
         self.assertEqual(published["answer"], record["answer"])
         self.assertEqual(published["answer_with_provenance"],
                          record["answer_with_provenance"])
@@ -1091,7 +1096,9 @@ class ReportingUnitTests(unittest.TestCase):
         )
         self.assertEqual(status["status"], "accepted", status)
         self.assertEqual(status["attempts"], 1)
-        self.assertEqual(published["finish_result"]["result"], expected)
+        from environment.trajectory_synthesis.subagent.reporting import requires_cited_result
+        self.assertEqual(published["finish_result"]["result"],
+                         code_owned_result(terminal) if requires_cited_result(terminal, is_terminal=True) else expected)
         self.assertEqual(published["answer"], terminal["answer"])
         self.assertEqual(published["answer_with_provenance"],
                          terminal["answer_with_provenance"])
@@ -1159,7 +1166,9 @@ class ReportingUnitTests(unittest.TestCase):
            
         )
         self.assertEqual(info["status"], "accepted", info)
-        self.assertEqual(reviewed["finish_result"]["result"], str(numeric))
+        from environment.trajectory_synthesis.subagent.reporting import requires_cited_result
+        self.assertEqual(reviewed["finish_result"]["result"],
+                         code_owned_result(record) if requires_cited_result(record, is_terminal=True) else str(numeric))
         self.assertEqual(reviewed["answer"], record["answer"])
 
     def test_task_plan_preserves_question_observation_descriptions(self):

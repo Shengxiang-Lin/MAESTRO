@@ -11,7 +11,7 @@ def evidence_effect(state, completion, diagnostics):
     reason = diagnostics.get('goal_support_status', 'unclassified_evidence_state')
     issues = state.observable_issues()
     kinds = {i.get('kind') for i in issues}
-    category = ('required_delivery_unmet' if reason in {'unmet_process_obligation', 'unsupported_process_obligation'} else
+    category = ('required_delivery_unmet' if reason in {'unmet_process_obligation', 'unsupported_process_obligation', 'specialist_delivery_required'} else
                 'missing_delivery' if 'missing_delivery' in kinds else
                 'incomplete_delivery' if kinds & {'partial_delivery', 'done_but_incomplete'} else
                 'budget_exceeded' if 'budget' in reason else

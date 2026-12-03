@@ -66,3 +66,32 @@ class O1ExecutionToolTests(unittest.TestCase):
         broken = deepcopy(scene)
         broken["macro_graph"]["tasks"][0]["required_tools"] = ["NotAnO1Tool"]
         self.assertTrue(validate_scene_evidence_tools(broken))
+
+
+    def test_compiled_specialist_terminal_is_dispatched_and_completed(self):
+        from environment.tests.task_fixtures import canonical_reviewed_rows
+        from environment.trajectory_synthesis.main.trajectory_builder import build_canonical_episode
+        from environment.evidence_semantics.policy import terminal_specialist_tools
+        from collections import Counter
+        failures = []
+        for i in range(24):
+            scene = current_scene(i, "medium")
+            if "ExecuteCodeAction" not in terminal_specialist_tools(scene):
+                continue
+            episode, turns, _, status = build_canonical_episode(
+                scene, canonical_reviewed_rows(scene), max_attempts=16)
+            if episode is None:
+                failures.append(status.get("cause"))
+                continue
+            self.assertEqual(status["status"], "accepted")
+            self.assertEqual(turns[-1]["output"]["action"], "complete")
+            self.assertTrue(any("ExecuteCodeAction" in t["tools"]
+                                for t in turns[-2]["output"]["params"]["tasks"]))
+            planned = Counter(tool for task in scene["macro_graph"]["tasks"]
+                              for tool in set(task["required_tools"]))
+            actual = Counter(tool for turn in turns if turn["output"]["action"] == "delegate_task"
+                             for task in turn["output"]["params"]["tasks"]
+                             for tool in set(task["tools"]))
+            self.assertEqual(actual, planned)
+            return
+        self.fail("No accepted compiled specialist terminal fixture: " + repr(failures))
