@@ -72,3 +72,39 @@ class GoalContrastTests(unittest.TestCase):
         self.assertEqual(descriptors([{"kind": "intra_report_conflict", "issue_type": "I2",
              "evidence": "The returned Result and Summary explicitly disagree about event year for EVT-123: Result states 2024, Summary states 2025."}],
              [], realized, perturbation)[0]["fields"], ["event_year"])
+
+
+    def test_offline_audit_checks_accepted_catalogs_and_does_not_write(self):
+        from environment.maintenance.audit_goal_contrast import audit
+        from environment.persistence import file_digest
+        from environment.evidence_intervention.scenario.contrast import CATALOG
+        with TemporaryDirectory() as folder:
+            batch = Path(folder)
+            def publish(partition, case, bank="same", stage="accepted"):
+                root = batch / partition
+                path = root / CATALOG
+                path.parent.mkdir(parents=True, exist_ok=True)
+                catalog = make_catalog([candidate(case, partition)], input_sha256=[bank],
+                                       partition=partition, stage=stage)
+                path.write_text(json.dumps(catalog))
+                (root / "manifest.json").write_text(json.dumps({"input_sha256": [bank]}))
+                (root / "summary.json").write_text(json.dumps({
+                    "main_training_turns": 1,
+                    "contrast_catalog": {"file": CATALOG, "sha256": file_digest(path), "rows": 1}}))
+                return path
+            publish("goal_preserving", "p1")
+            peer = publish("goal_disrupting", "d1")
+            before = {p: p.read_bytes() for p in batch.rglob("*") if p.is_file()}
+            report = audit(batch)
+            self.assertEqual(report["same_field_pairs"], 1)
+            self.assertEqual(report["by_level"], {"strong": 1})
+            self.assertEqual(before, {p: p.read_bytes() for p in batch.rglob("*") if p.is_file()})
+            peer.write_text("{}")
+            with self.assertRaisesRegex(ValueError, "checksum_mismatch"):
+                audit(batch)
+            publish("goal_disrupting", "d1", bank="other")
+            with self.assertRaisesRegex(ValueError, "canonical_bank_mismatch"):
+                audit(batch)
+            publish("goal_disrupting", "d1", stage="eligible")
+            with self.assertRaisesRegex(ValueError, "accepted_contrast_catalog_required"):
+                audit(batch)
