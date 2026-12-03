@@ -289,34 +289,61 @@ class NativeGoalInvarianceTests(unittest.TestCase):
         return scene, reports
 
     def test_same_goal_under_both_public_values(self):
-        from environment.evidence_intervention.inspection.public_goal import replay_goal_invariant_claim
+        from environment.evidence_semantics.alternatives import analyze_alternatives
+        from environment.evidence_semantics.support import validate_public_goal
         scene, reports = self.example()
         before = deepcopy(reports)
-        proof = replay_goal_invariant_claim(scene, reports, "a")
-        self.assertIsNotNone(proof)
+        result = analyze_alternatives(scene, reports, {"a"})
+        self.assertEqual(result["outcome"], "invariant")
+        proof = result["proof"]
+        self.assertTrue(validate_public_goal(scene, proof))
         self.assertEqual(proof["expected"], [{"answer": "second"}])
-        self.assertEqual(proof["claim_invariance"]["observed_values"], [38, 100])
-        self.assertEqual(proof["claim_invariance"]["expected_under_each"],
+        self.assertEqual(result["bindings"][0]["observed_values"], [38, 100])
+        self.assertEqual(proof["hypotheses"][0]["expected_under_each"],
                          [[{"answer": "second"}], [{"answer": "second"}]])
         self.assertEqual(reports, before)
 
-    def test_crossing_boundary_exact_count_or_hidden_value_abstain(self):
-        from environment.evidence_intervention.inspection.public_goal import replay_goal_invariant_claim
+    def test_crossing_boundary_or_missing_evidence_cannot_prove_invariance(self):
+        from environment.evidence_semantics.alternatives import analyze_alternatives
         for replacement in (266, 300):
             scene, reports = self.example(replacement)
-            self.assertIsNone(replay_goal_invariant_claim(scene, reports, "a"))
+            with self.subTest(replacement=replacement):
+                self.assertNotEqual(analyze_alternatives(scene, reports, {"a"})["outcome"], "invariant")
         scene, reports = self.example()
-        scene["question"] += " Also return both counts."
-        self.assertIsNone(replay_goal_invariant_claim(scene, reports, "a"))
-        scene, reports = self.example()
-        scene["task_feedback"][0]["workproduct"][0]["values"]["metric_a"] = 120
-        self.assertIsNone(replay_goal_invariant_claim(scene, reports, "a"))
-        scene, reports = self.example()
-        reports["a"]["finish_result"]["summary"] = "Record 1: metric a = 100. Record 1: metric a = 200."
-        self.assertIsNone(replay_goal_invariant_claim(scene, reports, "a"))
+        reports["a"]["finish_result"]["summary"] = "Record 1: metric a = 100. Record 1: metric a = 300."
+        self.assertNotEqual(analyze_alternatives(scene, reports, {"a"})["outcome"], "invariant")
         scene, reports = self.example()
         reports.pop("b")
-        self.assertIsNone(replay_goal_invariant_claim(scene, reports, "a"))
+        self.assertEqual(analyze_alternatives(scene, reports, {"a"})["outcome"], "unknown")
+
+    def test_exact_count_output_is_sensitive_even_when_comparison_is_invariant(self):
+        from environment.evidence_semantics.alternatives import analyze_alternatives
+        _, disputed = self.example()
+        scene, reports = comparison_fixture()
+        scene["macro_graph"]["tasks"][0]["source_ids"] = ["metric_a"]
+        reports["a"] = disputed["a"]
+        reports.pop("t")
+        # The exact counts are part of the typed output, not a keyword
+        # guessed from the natural-language question.
+        result = analyze_alternatives(scene, reports, {"a"})
+        self.assertEqual(result["outcome"], "output_sensitive")
+
+    def test_hidden_values_only_veto_public_invariance_at_admission(self):
+        from environment.evidence_semantics.alternatives import analyze_alternatives
+        from environment.evidence_semantics.support import validate_public_goal
+        scene, reports = self.example()
+        result = analyze_alternatives(scene, reports, {"a"})
+        self.assertTrue(validate_public_goal(scene, result["proof"]))
+        scene["task_feedback"][0]["workproduct"][0]["values"]["metric_a"] = 120
+        self.assertEqual(analyze_alternatives(scene, reports, {"a"}), result)
+        self.assertFalse(validate_public_goal(scene, result["proof"]))
+
+    def test_retired_single_claim_proof_cannot_render_completion(self):
+        from environment.evidence_intervention.inspection.goal_assessment import completion_template
+        _, reports = self.example()
+        with self.assertRaisesRegex(ValueError, "completion_requires_public_goal_proof"):
+            completion_template({"basis": "public_terminal_goal_invariance",
+                                 "completion_supported": True}, reports)
 
     def test_final_assessment_does_not_repair_the_disputed_report(self):
         from types import SimpleNamespace
@@ -333,8 +360,7 @@ class NativeGoalInvarianceTests(unittest.TestCase):
             observable_issues=lambda: [{"task_id": "a", "kind": "intra_report_conflict",
                                         "issue_type": "I2", "reported_round": 2, "changed_field": "metric_a"}],
         )
-        # Existing terminal_derivation inspects the terminal status and exits
-        # before consulting its product. The native proof is independent of it.
+        # No terminal result or private operand is available to this decision.
         scheduling = {"repair": ["a"], "ready": [], "blocked": ["t"]}
         before = deepcopy(reports)
         diagnostics = {}

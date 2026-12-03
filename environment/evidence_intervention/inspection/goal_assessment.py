@@ -94,7 +94,6 @@ def bind_nonblocking_witnesses(issues, conflicts, proofs):
 
 COMPLETION_BASES = frozenset({
     "public_terminal_rederivation", "public_terminal_nonblocking_context",
-    "public_terminal_goal_invariance",
     "public_goal_support", "public_goal_hypothesis_invariance",
 })
 
@@ -115,18 +114,6 @@ def completion_template(assessment: dict, reports: dict) -> dict:
     # The full evidence remains in history and the public proof. Keep the
     # rationale's citations within the common 1600-character action contract.
     quotes = quotes[:2]
-    if assessment["basis"] == "public_terminal_goal_invariance":
-        claim = assessment["claim_invariance"]
-        values = claim["observed_values"]
-        reason = ("The returned Result and Summary disagree on "
-                  + claim["field"].replace("_", " ") + " for " + claim["subject"]
-                  + ": " + str(values[0]) + " versus " + str(values[1]) + ". "
-                  "Under either reported value, comparison against the other returned "
-                  "count yields the same requested label, " + assessment["derived_answer"]
-                  + ". The exact count remains unresolved; it is not necessary to choose "
-                  "between these values to answer the question. No further dispatch is required.")
-        return {"action": "complete", "reasoning": reason,
-                "params": {"answer": assessment["derived_answer"]}}
     if assessment["basis"] == "public_terminal_nonblocking_context":
         disputed = sorted({field for p in assessment["nonblocking_proofs"]
                            for field in ([p["contextual_issue"]["field"]] if p.get("contextual_issue")
