@@ -18,7 +18,7 @@ from environment.trajectory_synthesis.main.trajectory_builder import (
 )
 from environment.trajectory_synthesis.subagent.public_surface import reviewed_public_view
 from environment.evidence_intervention.state_machine import ExecutionState
-from environment.evidence_semantics.policy import SEMANTICS_VERSION
+from environment.evidence_semantics.policy import has_current_canonical_semantics
 from environment.evidence_semantics.decision import (
     analyze_decision, canonical_dispatch_issue, capture_context,
 )
@@ -31,9 +31,7 @@ def replay_canonical_decisions(scene, episode, turns, reports, *, model_alias):
     """Return private pre-action reward states and claim snapshots for one Scene."""
     sid = scene["task_id"]
     case = "clean:" + sid
-    if (episode.get("evidence_semantics_version") != SEMANTICS_VERSION
-            or episode.get("public_goal_resolution") is not True
-            or not scene.get("problem_spec", {}).get("macro_plan", {}).get("goal_spec")):
+    if not has_current_canonical_semantics(scene, episode):
         raise ValueError("trusted_reward_current_typed_goal_required:" + sid)
     reviewed = {
         tid: reviewed_public_view(row)

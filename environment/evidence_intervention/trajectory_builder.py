@@ -12,20 +12,17 @@ from copy import deepcopy
 from .perturbation import describe as describe_perturbation
 
 from environment.trajectory_synthesis.main.action_author import (
-    _assignment, action_issues, author_delegate_action, author_complete_action,
+    action_issues, author_delegate_action, author_complete_action,
 )
 from environment.trajectory_synthesis.main.prompt_renderer import (
     o1_history, o1_prompt, source_catalog,
 )
 from environment.trajectory_synthesis.main.trajectory_builder import (
-    _strict_reports, clean_reference_identity, _main_local_terminal,
+    _strict_reports, clean_reference_identity,
 )
 from environment.evidence_intervention.runtime.faults import Fault
 from environment.evidence_intervention.runtime.evidence_planning import (
     schedule_evidence_requests,
-)
-from environment.evidence_intervention.rewards.decision_reward_state import (
-    capture_decision_state,
 )
 from environment.evidence_intervention.inspection.visible_claim_state import (
     audit_visible_claim_states,

@@ -18,8 +18,9 @@ from environment.evidence_intervention.scenario.single_turn_selection import (
     select_single_turn_candidates, coordination_pattern, evidence_relation,
 )
 from environment.tests.intervention_fixtures import sample
+from environment.tests.task_fixtures import canonical_sample
 from environment.trajectory_synthesis.main.trajectory_builder import (
-    build_episode, clean_reference_identity, _strict_reports,
+    build_episode, build_canonical_episode, clean_reference_identity, _strict_reports,
 )
 from environment.trajectory_synthesis.subagent.public_surface import reviewed_public_view
 
@@ -258,15 +259,16 @@ class SingleTurnBranchTests(unittest.TestCase):
 
 
     def test_full_pipeline_publishes_each_reviewed_fork_as_exactly_one_turn(self):
+        scene, current_reports, _ = canonical_sample(0)
         with TemporaryDirectory() as directory:
             root = Path(directory)
             scenes = root / "scenes.jsonl"
             reports = root / "subtasks.jsonl"
             clean = root / "clean.jsonl"
-            scenes.write_text(json.dumps(self.scene) + "\n")
-            raw_reports = deepcopy(self.reports)
+            scenes.write_text(json.dumps(scene) + "\n")
+            raw_reports = deepcopy(current_reports)
             raw_reports[0]["finish_result"]["summary"] = "This macro returned the observed result."
-            public_clean, _, _, status = build_episode(self.scene, raw_reports)
+            public_clean, _, _, status = build_canonical_episode(scene, raw_reports, max_attempts=16)
             self.assertEqual(status["status"], "accepted")
             reports.write_text("".join(json.dumps(row) + "\n" for row in raw_reports))
             clean.write_text(json.dumps(public_clean) + "\n")
@@ -332,7 +334,7 @@ class SingleTurnBranchTests(unittest.TestCase):
                     audit = entry["private_audit"]
                     settings = audit["decision_reward_settings"]
                     replayed = replay_reward_states(
-                        self.scene, entry["episode"], audit,
+                        scene, entry["episode"], audit,
                         max_parallel_tasks=settings["max_parallel_tasks"],
                         max_retries=settings["max_retries"],
                         model_alias=settings["model_alias"],
@@ -344,7 +346,7 @@ class SingleTurnBranchTests(unittest.TestCase):
                     self.assertTrue((output / entry["evidence_journal"]).is_file())
                     feedback = json.loads((output / "feedback" / "journal" / file.name).read_text())
                     self.assertEqual(feedback, entry)
-            original_waves = self.scene["macro_graph"]["reference_waves"]
+            original_waves = scene["macro_graph"]["reference_waves"]
             # No fabricated source recheck, new historical Main dispatch or
             # extra Sub-Agent report in either clean or latest batch.
             for ep in episodes:
@@ -368,6 +370,7 @@ class SingleTurnBranchTests(unittest.TestCase):
         """Regression for the actual -m environment YAML adapter, not only
         direct calls to generate_interventions in the other pipeline test.
         """
+        scene, current_reports, current_clean = canonical_sample(0)
         with TemporaryDirectory() as directory:
             root = Path(directory)
             bank = root / "canonical"
@@ -377,12 +380,12 @@ class SingleTurnBranchTests(unittest.TestCase):
             scenes = bank / "main/accepted_scenes.jsonl"
             reports = bank / "subagent/subtasks.jsonl"
             clean = bank / "main/episodes.jsonl"
-            scenes.write_text(json.dumps(self.scene) + "\n", encoding="utf-8")
+            scenes.write_text(json.dumps(scene) + "\n", encoding="utf-8")
             reports.write_text(
-                "".join(json.dumps(row) + "\n" for row in self.reports),
+                "".join(json.dumps(row) + "\n" for row in current_reports),
                 encoding="utf-8",
             )
-            clean.write_text(json.dumps(self.clean) + "\n", encoding="utf-8")
+            clean.write_text(json.dumps(current_clean) + "\n", encoding="utf-8")
 
             canonical = (Path(__file__).resolve().parents[2] / "configs"
                          / "goal_disrupting.yaml")

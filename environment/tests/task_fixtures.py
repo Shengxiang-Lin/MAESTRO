@@ -81,3 +81,14 @@ def _canonical_fixture(i, difficulty):
 
 def canonical_fixture(i, difficulty="hard"):
     return deepcopy(_canonical_fixture(i, difficulty))
+
+
+def canonical_sample(i=0, difficulty="hard"):
+    """Accepted current canonical bank for runner/export integration tests."""
+    from environment.trajectory_synthesis.main.trajectory_builder import build_canonical_episode
+    scene = canonical_fixture(i, difficulty)
+    reports = canonical_reviewed_rows(scene)
+    episode, _, _, status = build_canonical_episode(scene, reports, max_attempts=16)
+    if status["status"] != "accepted":
+        raise AssertionError(f"Canonical fixture drift: {status}")
+    return scene, reports, episode

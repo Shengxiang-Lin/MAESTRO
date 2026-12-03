@@ -21,6 +21,15 @@ class MainCapabilityPolicy:
 POLICY = MainCapabilityPolicy()
 
 
+def has_current_canonical_semantics(scene, episode):
+    """Admit only a current typed goal and explicitly current canonical provenance."""
+    goal = scene.get("problem_spec", {}).get("macro_plan", {}).get("goal_spec")
+    return (isinstance(goal, dict) and bool(goal)
+            and isinstance(episode, dict)
+            and episode.get("public_goal_resolution") is True
+            and episode.get("evidence_semantics_version") == SEMANTICS_VERSION)
+
+
 def required_delivery_owners(plan, task_ids):
     """Resolve a frozen process contract, independent of answer computation.
 

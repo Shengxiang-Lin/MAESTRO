@@ -1,4 +1,4 @@
-"""Validate reviewed Trusted Main histories against independent Question/Trusted Sub-Agent replay.
+"""Validate current reviewed canonical histories against independent public replay.
 
 The deterministic rebuild is only a verifier, never a replacement for a
 Trusted Main Clean Reference. Untrusted requires supplied Trusted Main episodes.
@@ -8,7 +8,8 @@ from __future__ import annotations
 from collections import defaultdict
 import re
 
-from environment.trajectory_synthesis.main.trajectory_builder import build_episode
+from environment.trajectory_synthesis.main.trajectory_builder import build_canonical_episode
+from environment.evidence_semantics.policy import has_current_canonical_semantics
 
 
 def canonical_scope_conflict(assignment: dict, report: dict) -> bool:
@@ -82,22 +83,22 @@ def compile_canonical_prefixes(
     accepted, reviews = {}, []
     for scene in scenes:
         task_id = scene["task_id"]
+        supplied = clean_episodes.get(task_id)
         try:
-            episode, _turns, _audit, status = build_episode(
+            if supplied is None:
+                raise ValueError("untrusted_external_clean_reference_missing")
+            if not has_current_canonical_semantics(scene, supplied):
+                raise ValueError("untrusted_current_typed_goal_required")
+            episode, _turns, _audit, status = build_canonical_episode(
                 scene, grouped[task_id],
                 author=None, critic=None, max_attempts=max_rounds,
                 sub_model=sub_model, model_alias=model_alias,
-                evidence_semantics_version=(clean_episodes.get(task_id) or {}).get("evidence_semantics_version"),
-                public_goal_resolution=(clean_episodes.get(task_id) or {}).get("public_goal_resolution") is True,
             )
         except (ValueError, KeyError, TypeError, RuntimeError) as exc:
             episode = None
             status = {"status": "rejected", "cause": str(exc)[:250]}
         if episode is not None and status.get("status") == "accepted":
-            supplied = clean_episodes.get(task_id)
             try:
-                if supplied is None:
-                    raise ValueError("untrusted_external_clean_reference_missing")
                 validate_clean_episode(episode, supplied)
             except (ValueError, TypeError, AttributeError) as exc:
                 status = {"status": "rejected", "cause": str(exc)[:250]}
