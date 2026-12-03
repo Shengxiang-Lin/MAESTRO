@@ -282,7 +282,11 @@ def _guard(candidate: dict, contract: dict) -> list[str]:
         return ["report_not_object"]
     if candidate.get("status") != "done":
         errors.append("status_not_done_for_complete_oracle")
-    if contract.get("requires_o1_answer"):
+    if contract.get("frozen_public_result"):
+        result_text = candidate.get("result")
+        result_errors = ([] if result_text == contract.get("code_owned_expected_result")
+                         else ["code_owned_typed_result_changed"])
+    elif contract.get("requires_o1_answer"):
         result_text = candidate.get("result")
         result_errors = _o1_answer_issues(result_text, contract)
     elif contract.get("result_encoding") == "typed_evidence_json_v1":
@@ -320,6 +324,10 @@ def _guard(candidate: dict, contract: dict) -> list[str]:
            contract.get("requires_natural_trace") else ())),
     ):
         if not isinstance(value, str):
+            continue
+        if field == "result" and contract.get("frozen_public_result"):
+            # The exact cited JSON was compared above. Prose-only rules
+            # must not rewrite or misclassify its schema labels and refs.
             continue
         if re.search(r"\bwork_[a-z0-9_]+\b", value, re.I):
             errors.append(field + "_internal_macro_identifier")
