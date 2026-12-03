@@ -70,7 +70,7 @@ class StructuredThinkingTests(unittest.TestCase):
                     "history": item("unrelated", "case_id", "Dossier-X", "B")}
         selected = [{"task_id": "next", "target_fields": ["date_b"],
                      "required_parent_fields": {"parent": ["date_a"]}}]
-        action = {"reasoning": "Retrieve the second date.", "params": {"tasks": []}}
+        action = {"action": "delegate_task", "reasoning": "Retrieve the second date.", "params": {"tasks": []}}
         self.assertEqual(_relevant_claim_ids(anchored, selected, action, "Find midpoint.", {}), {"need"})
         proof = {"support_certificate": {"required_cells": [["parent", 0, "date_a"]]},
                  "public_operands": {"parent": [{"date_a": "2025-03-01"}]}}
@@ -80,8 +80,8 @@ class StructuredThinkingTests(unittest.TestCase):
         selected = [{"operation": "verify_conflicting_evidence", "source_ids": [source],
                      "target_fields": ["case_id"]} for source in ("a", "a", "b")]
         self.assertEqual(_dispatch_focus(selected), {
-            ("verify_conflicting_evidence", ("a",)): ["case_id"],
-            ("verify_conflicting_evidence", ("b",)): ["case_id"]})
+            ("verify_conflicting_evidence", ("a",)): (["case_id"], [1, 2]),
+            ("verify_conflicting_evidence", ("b",)): (["case_id"], [3])})
 
     def test_direct_fallback_does_not_pad_with_unrelated_reports(self):
         reports = [{"round": 1, "slot": 1, "status": "done", "task": "Return date_a",

@@ -76,7 +76,10 @@ def _relevant_claim_ids(anchored, selected, action, question, completion):
     goal = question.split("==== INITIAL TASK INPUTS", 1)[0].split(
         "==== AVAILABLE EVIDENCE SOURCES", 1)[0]
     rationale = action["reasoning"]
-    decision_text = rationale + "\n" + "\n".join(
+    # The verified answer can identify a public supporting value, but it
+    # cannot create a claim: only the independent anchors are considered.
+    answer = action["params"].get("answer", "") if action["action"] == "complete" else ""
+    decision_text = rationale + "\n" + str(answer) + "\n" + "\n".join(
         task["task_instruction"] for task in action["params"].get("tasks", []))
     result = set()
     for cid, item in anchored.items():
@@ -101,10 +104,11 @@ def _relevant_claim_ids(anchored, selected, action, question, completion):
 def _dispatch_focus(selected):
     """Group fields by operation and source scope, not by field alone."""
     groups = {}
-    for opt in selected:
+    for i, opt in enumerate(selected, 1):
         key = (opt["operation"], tuple(sorted(opt["source_ids"])))
-        fields = groups.setdefault(key, [])
+        fields, dispatches = groups.setdefault(key, ([], []))
         fields.extend(f for f in opt["target_fields"] if f not in fields)
+        dispatches.append(i)
     return groups
 
 
@@ -280,7 +284,7 @@ def construct(row, label, snapshot, *, scene=None):
     impacts = dependency_impact_lines(selected, reports, anchored, state, public)
     goal_effects = [*nonblocking, *recovery_impacts, *impacts]
     decision = []
-    for (operation, sources), focus_fields in _dispatch_focus(selected).items():
+    for (operation, sources), (focus_fields, dispatches) in _dispatch_focus(selected).items():
         # The same field from different sources is not the same dispatch.
         # Retain source scope unless already explicit in the reviewed rationale.
         if (all(mentions_field(action["reasoning"], f) for f in focus_fields)
@@ -288,7 +292,11 @@ def construct(row, label, snapshot, *, scene=None):
             continue
         target = ", ".join(focus_fields)
         scope = " using " + ", ".join(sources) if sources else ""
-        decision.append(OPERATION[operation] + " for " + target + scope + ".")
+        # Grouping is a display summary only; keep dispatch identity if
+        # multiple same-source tasks may have different subject scopes.
+        suffix = (" (dispatches " + ", ".join(map(str, dispatches)) + ")"
+                  if len(dispatches) > 1 else "")
+        decision.append(OPERATION[operation] + " for " + target + scope + suffix + ".")
     # Reviewed reasoning may contain the only public explanation of goal
     # sufficiency or a complex constraint. Do not drop it by fuzzy matching.
     rationale = action["reasoning"].strip()
