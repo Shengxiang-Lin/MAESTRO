@@ -55,6 +55,31 @@ class EvidenceContextTests(unittest.TestCase):
                     reports_path=reports,goal_disrupting_dir=stage4,manifest=manifest)
             self.assertEqual(verify(root,manifest)["untrusted_attempts"],1)
             self.assertEqual(report["finish_result"]["summary"],"This macro returned 3.")
+            # Independent banks can publish different fault variants at the
+            # very same candidate slot. Read each journal by its local ID.
+            from environment.data_export.goal_partition import qualify_preserving_export
+            from copy import deepcopy
+            preserving = root / "goal_preserving"
+            second = deepcopy(journal)
+            second["episode"] = {"trajectory": ["other"]}
+            second["private_audit"]["runtime"]["attempt_versions"]["m"][0]["rows"][0]["values"]["answer"] = 5
+            write(preserving / "round_index.jsonl", [{"round_sample_id": "f"}])
+            (preserving / "manifest.json").write_text(json.dumps({"input_sha256": ["scene", digest(reports)]}))
+            second_path = preserving / "journal/000000.json"
+            second_path.parent.mkdir()
+            second_path.write_text(json.dumps(second))
+            other_case = {**cases[1], "kind": "benign",
+                          "untrusted": {"episode": second["episode"]},
+                          "fault": {"atoms": ["example"], "applied_events": [event]}}
+            other_decision = {**decisions[1], "source": "benign", "decision_id": "b"}
+            qualified_cases, qualified_decisions, _, _ = qualify_preserving_export(
+                [other_case], [other_decision], [], [])
+            _, products = collect({"s": scene}, cases + qualified_cases,
+                                  decisions + qualified_decisions, reports, stage4,
+                                  goal_preserving_dir=preserving)
+            self.assertEqual({p["case_id"]: p["rows"][0]["values"]["answer"] for p in products},
+                             {"f": 4, "goal_preserving:f": 5})
+            self.assertEqual({p["decision_id"] for p in products}, {"u", "b"})
             journal["episode"]={"trajectory":["changed"]}
             jp.write_text(json.dumps(journal))
             with self.assertRaisesRegex(ValueError,"publication_mismatch"):

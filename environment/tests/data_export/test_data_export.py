@@ -20,6 +20,34 @@ from environment.data_export.splits import (
 )
 
 
+class PartitionIdentityTests(unittest.TestCase):
+    def test_bank_local_slot_collision_does_not_change_stage_supervision(self):
+        from environment.data_export.goal_partition import qualify_preserving_export
+        from environment.data_export.cases import unified_intervention_case_id
+        raw = "question-fork-round-02-candidate-003"
+        case = {"case_id": raw, "untrusted": {"episode": {"round_sample_id": raw}}}
+        decision = {"case_id": raw, "decision_id": "benign:" + raw + ":round:02",
+                    "prompt": [{"role": "user", "content": "received evidence"}],
+                    "reference_action": {"action": "complete"}}
+        label = {"case_id": raw, "decision_id": decision["decision_id"],
+                 "reward_state": {"decision_round": 2, "scorable": True}}
+        claim = {"round_sample_id": raw, "main_can_act_from_round": 2}
+        originals = deepcopy((case, decision, label, claim))
+        cases, decisions, labels, claims = qualify_preserving_export(
+            [case], [decision], [label], [claim])
+        qualified = unified_intervention_case_id("benign", raw)
+        self.assertNotEqual(qualified, unified_intervention_case_id("untrusted", raw))
+        self.assertEqual([cases[0]["case_id"], decisions[0]["case_id"],
+                          labels[0]["case_id"], claims[0]["round_sample_id"]],
+                         [qualified] * 4)
+        self.assertEqual(decisions[0]["decision_id"], decision["decision_id"])
+        self.assertEqual(decisions[0]["prompt"], decision["prompt"])
+        self.assertEqual(decisions[0]["reference_action"], decision["reference_action"])
+        self.assertEqual(labels[0]["reward_state"], label["reward_state"])
+        self.assertEqual(cases[0]["untrusted"], case["untrusted"])
+        self.assertEqual((case, decision, label, claim), originals)
+
+
 class RendererProvenanceTests(unittest.TestCase):
     def test_renderer_hash_is_required_and_exact(self):
         with TemporaryDirectory() as tmp:

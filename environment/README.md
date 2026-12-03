@@ -368,3 +368,5 @@ Development regression artifacts for the frozen 43-scene comparison are under
 `environment/data/dev_support_cone_v3/`. `baseline.json` records the input hashes,
 `completed/` holds the final capacity census, and the replay/review summaries record
 which checks actually passed. Intermediate experiments are retained separately.
+
+Unified export qualifies Goal-preserving case IDs with `goal_preserving:` after independent bank replay. Candidate slots are bank-local because the two partitions may enumerate different perturbations at the same ordinal. The unified Case, decision/label foreign keys, claim snapshots and evidence-product joins use the qualified ID; stage decision IDs, source journals, prompts, reference actions and reward payloads remain unchanged. Goal-disrupting IDs retain their established form. Existing completed intervention banks can be re-exported without rerunning model generation.

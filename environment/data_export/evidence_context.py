@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .source_io import digest, read_jsonl
 from .private_context import _write_jsonl
+from .cases import unified_intervention_case_id
 from environment.trajectory_synthesis.main.trajectory_builder import clean_reference_identity
 from environment.trajectory_synthesis.subagent.public_surface import reviewed_public_view
 
@@ -97,12 +98,13 @@ def collect(scenes, cases, decisions, reports_path, goal_disrupting_dir, *, goal
         if digest(reports_path) != bank_manifest["input_sha256"][1]:
             raise ValueError("evidence_trusted_source_hash_mismatch")
         for number, entry in enumerate(read_jsonl(bank / "round_index.jsonl")):
-            cid = entry["round_sample_id"]
+            raw_id = entry["round_sample_id"]
+            cid = unified_intervention_case_id(bank_source, raw_id)
             if cid not in needed or needed[cid]["source"] != bank_source:
                 continue
             d, case = needed[cid], branches[cid]
             journal = json.loads((bank / "journal" / f"{number:06d}.json").read_text(encoding="utf-8"))
-            if (cid in seen or journal["round_sample_id"] != cid
+            if (cid in seen or journal["round_sample_id"] != raw_id
                     or journal["status"] != "single_turn_accepted"
                     or journal["episode"] != case["untrusted"]["episode"]):
                 raise ValueError("evidence_untrusted_publication_mismatch:" + cid)

@@ -11,6 +11,7 @@ from environment.evidence_intervention.inspection.decision_impact import decisio
 from environment.evidence_intervention.scenario.single_turn_selection import current_public_witness
 from environment.evidence_intervention.scenario.observable_scenarios import classify_observable_scenario
 from .source_io import digest, read_jsonl, settings_for
+from .cases import unified_intervention_case_id
 
 
 def verify_partition(directory, scenes, clean, cases, states, partition,
@@ -79,4 +80,22 @@ def collect_goal_preserving(root, *, scenes, clean, accepted_scenes_path,
         case["benign"] = {"fork_round": case["untrusted"]["fork_round"],
                           "decision_effect": "invariance_verified",
                           "publication_status": "reviewed"}
-    return cases, decisions, labels, read_jsonl(root / "private/claim_state_supervision.jsonl")
+    claims = read_jsonl(root / "private/claim_state_supervision.jsonl")
+    return qualify_preserving_export(cases, decisions, labels, claims)
+
+
+def qualify_preserving_export(cases, decisions, labels, claims):
+    """Translate only unified foreign keys, after raw-bank replay succeeds.
+
+    Keep decision_id, prompt, action, reward payload and the original episode
+    untouched so stage Thinking and signed journals remain independently
+    verifiable. Claim snapshots must follow the same case mapping.
+    """
+    def qualify(raw):
+        return unified_intervention_case_id("benign", raw)
+    return (
+        [{**c, "case_id": qualify(c["case_id"])} for c in cases],
+        [{**d, "case_id": qualify(d["case_id"])} for d in decisions],
+        [{**l, "case_id": qualify(l["case_id"])} for l in labels],
+        [{**c, "round_sample_id": qualify(c["round_sample_id"])} for c in claims],
+    )
