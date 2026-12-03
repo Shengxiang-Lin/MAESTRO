@@ -16,8 +16,8 @@ SCHEMA = "maestro.orchestration_sft"
 TARGET_TYPE = "structured_thinking_and_reference_action"
 SPLITS = ("train", "val", "test")
 DATA_FILES = (*tuple(s + ".jsonl" for s in SPLITS), "splits.json", "rejections.jsonl", "examples.json")
-DEFAULT_SOURCE = Path("environment/data/pilots/production_50_250/unified")
-DEFAULT_OUTPUT = Path("workspace/maestro/production_50_250/stage1_sft")
+DEFAULT_SOURCE = Path("environment/data/batches/final_500_10000/unified")
+DEFAULT_OUTPUT = Path("workspace/maestro/final_500_10000/stage1_sft")
 
 
 def index(rows, key):

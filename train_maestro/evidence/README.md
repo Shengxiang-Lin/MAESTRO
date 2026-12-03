@@ -92,10 +92,10 @@ SFT, GRPO, and Unified publication are unchanged.
 
 ```bash
 python -m train_maestro.evidence.evaluate_generation \
-  --data workspace/maestro/production_50_250/stage1_sft/val.jsonl \
+  --data workspace/maestro/final_500_10000/stage1_sft/val.jsonl \
   --models maestro-stage1-base maestro-stage1-lora \
   --per-scenario 4 --max-tokens 8192 \
-  --output-dir workspace/maestro/production_50_250/generation-smoke
+  --output-dir workspace/maestro/final_500_10000/generation-smoke
 ```
 
 Evaluate the exact same public prompts with the base and adapted model.

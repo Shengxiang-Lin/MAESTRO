@@ -147,17 +147,18 @@ def _publish(output: Path, planned: list[dict],
         )
         if base and recorded is not None and recorded != reference:
             raise RuntimeError("untrusted_paired_clean_reference_drift")
-        paired_trajectories.append({
-            "scene_task_id": plan["task_id"],
-            "round_sample_id": plan["sample_id"],
-            "clean_reference_id": reference,
-            "fork_round": plan["branch_round"],
-            "fault_kinds_private": [
-                atom["kind"] for atom in plan["scenario_plan"]["fault_atoms"]
-            ],
-            "robust_publication_status": status,
-            "private_only": True,
-        })
+        if diagnostics:
+            paired_trajectories.append({
+                "scene_task_id": plan["task_id"],
+                "round_sample_id": plan["sample_id"],
+                "clean_reference_id": reference,
+                "fork_round": plan["branch_round"],
+                "fault_kinds_private": [
+                    atom["kind"] for atom in plan["scenario_plan"]["fault_atoms"]
+                ],
+                "robust_publication_status": status,
+                "private_only": True,
+            })
         counters[status] += 1
         for mode in {fault.mode for fault in plan["faults"]}:
             mode_outcomes[mode][status] += 1
@@ -293,7 +294,8 @@ def _publish(output: Path, planned: list[dict],
             # release training-side state labels only after this current
             # next-decision episode passed contract and language review.
             claim_audit = audit.get("visible_claim_state") or {}
-            for snapshot in claim_audit.get("rounds", []):
+            for snapshot in (claim_audit.get("rounds", [])
+                             if diagnostics or status == "single_turn_accepted" else []):
                 state_label = {
                     "round_sample_id": plan["sample_id"],
                     "task_id": data["task_id"],
@@ -318,11 +320,11 @@ def _publish(output: Path, planned: list[dict],
                 # preview text, not finalized 4B/4C reports. Keep their
                 # exploratory audit elsewhere; never present those state
                 # snapshots as reviewed language diagnostics.
-                if status != "not_selected_for_language_review":
+                if diagnostics and status != "not_selected_for_language_review":
                     claim_state_diagnostics.append({
                         **state_label, "global_publication_status": status,
                     })
-                if (status == "single_turn_accepted" or (
+                if diagnostics and (status == "single_turn_accepted" or (
                     status != "not_selected_for_language_review"
                     and audit.get("language_review_accepted") is True
                 )):
@@ -348,18 +350,19 @@ def _publish(output: Path, planned: list[dict],
             invalidations_total += len(invalidations)
             revalidations_total += len(runtime.get("revalidations", []))
             late_conflicts_total += len(conflicts)
-            event_timeline_rows.append({
-                "round_sample_id": plan["sample_id"],
-                "scenario_blueprint": plan["scenario_plan"]["blueprint"],
-                "fault_events_applied": audit.get(
-                    "fault_events_applied", []
-                ),
-                "observable_late_conflicts": conflicts,
-                "invalidations": invalidations,
-                "revalidations": runtime.get("revalidations", []),
-                "execution_outcome": audit.get("execution_outcome"),
-            })
-            if any(f.mode == "wrong" for f in plan["faults"]):
+            if diagnostics:
+                event_timeline_rows.append({
+                    "round_sample_id": plan["sample_id"],
+                    "scenario_blueprint": plan["scenario_plan"]["blueprint"],
+                    "fault_events_applied": audit.get(
+                        "fault_events_applied", []
+                    ),
+                    "observable_late_conflicts": conflicts,
+                    "invalidations": invalidations,
+                    "revalidations": runtime.get("revalidations", []),
+                    "execution_outcome": audit.get("execution_outcome"),
+                })
+            if diagnostics and any(f.mode == "wrong" for f in plan["faults"]):
                 # Diagnostic classes refer ONLY to whether the evidence
                 # planner emitted a Main-visible conflict verification.
                 # Lack of a VERIFY request does not prove that the wrong
@@ -469,57 +472,58 @@ def _publish(output: Path, planned: list[dict],
                 main_conflict_critic_rereviews += bool(
                     contracted and result.get("critic_conflict_rereviewed")
                 )
-            reviewed_main = {
-                item["round"]: item["authoring"]
-                for item in audit.get("main_action_reviews", [])
-            }
-            for turn in audit.get("candidate_local_turns", []):
-                # Diagnostic per-decision label, not a future outcome guarantee.
-                # Only currently visible previous reports can influence the
-                # decision's local review eligibility.
-                history_reports = [
-                    item["authoring"] for item in
-                    audit.get("subagent_report_reviews", [])
-                    if item["round"] < turn["round"]
-                ]
-                report_accepted = all(
-                    item.get("status") == "accepted"
-                    and item.get("mode") != "grounded_template_fallback"
-                    for item in history_reports
-                )
-                main_review = reviewed_main.get(turn["round"], {})
-                main_accepted = (
-                    main_review.get("status") == "accepted"
-                    and "fallback" not in main_review.get("mode", "")
-                )
-                dependency_safe = (
-                    audit.get("parallel_batches_verified") is True
-                )
-                locally_qualified = (
-                    report_accepted and main_accepted and dependency_safe
-                )
-                info = {
-                    "turn": deepcopy(turn),
-                    "round_sample_id": plan.get("sample_id"),
-                    "branch_index": plan["index"],
-                    "fork_round": plan["branch_round"],
-                    "local_report_reviews_passed": report_accepted,
-                    "local_main_action_review_passed": main_accepted,
-                    "dependency_safe": dependency_safe,
-                    "locally_qualified": locally_qualified,
-                    "decision_accepted": status == "single_turn_accepted",
-                    "terminal_execution_outcome": audit.get(
-                        "execution_outcome"
-                    ),
-                    "release_policy": (
-                        "diagnostic_only_never_auto_promote_to_reviewed_turns"
-                    ),
+            if diagnostics:
+                reviewed_main = {
+                    item["round"]: item["authoring"]
+                    for item in audit.get("main_action_reviews", [])
                 }
-                local_candidates.append(info)
-                if locally_qualified:
-                    local_qualified.append(info)
-                else:
-                    local_rejections.append(info)
+                for turn in audit.get("candidate_local_turns", []):
+                    # Diagnostic per-decision label, not a future outcome guarantee.
+                    # Only currently visible previous reports can influence the
+                    # decision's local review eligibility.
+                    history_reports = [
+                        item["authoring"] for item in
+                        audit.get("subagent_report_reviews", [])
+                        if item["round"] < turn["round"]
+                    ]
+                    report_accepted = all(
+                        item.get("status") == "accepted"
+                        and item.get("mode") != "grounded_template_fallback"
+                        for item in history_reports
+                    )
+                    main_review = reviewed_main.get(turn["round"], {})
+                    main_accepted = (
+                        main_review.get("status") == "accepted"
+                        and "fallback" not in main_review.get("mode", "")
+                    )
+                    dependency_safe = (
+                        audit.get("parallel_batches_verified") is True
+                    )
+                    locally_qualified = (
+                        report_accepted and main_accepted and dependency_safe
+                    )
+                    info = {
+                        "turn": deepcopy(turn),
+                        "round_sample_id": plan.get("sample_id"),
+                        "branch_index": plan["index"],
+                        "fork_round": plan["branch_round"],
+                        "local_report_reviews_passed": report_accepted,
+                        "local_main_action_review_passed": main_accepted,
+                        "dependency_safe": dependency_safe,
+                        "locally_qualified": locally_qualified,
+                        "decision_accepted": status == "single_turn_accepted",
+                        "terminal_execution_outcome": audit.get(
+                            "execution_outcome"
+                        ),
+                        "release_policy": (
+                            "diagnostic_only_never_auto_promote_to_reviewed_turns"
+                        ),
+                    }
+                    local_candidates.append(info)
+                    if locally_qualified:
+                        local_qualified.append(info)
+                    else:
+                        local_rejections.append(info)
     _atomic_jsonl(output / "episodes.jsonl", episodes)
     _atomic_jsonl(output / "main_turns.jsonl", positive_turns)
     _atomic_jsonl(output / "failed.jsonl", failures)

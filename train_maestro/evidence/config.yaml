@@ -3,9 +3,9 @@
 default_profile: qwen3-8b
 
 paths:
-  unified_dir: environment/data/pilots/production_50_250/unified
+  unified_dir: environment/data/batches/final_500_10000/unified
   split_map: ""  # deterministic fresh Scene split for the current dataset
-  experiment_root: workspace/maestro/production_50_250
+  experiment_root: workspace/maestro/final_500_10000
   data_name: stage1_sft
   checkpoint_name: sft-epoch1
 

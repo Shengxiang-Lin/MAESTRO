@@ -21,7 +21,9 @@ def _build_decisions(
     case_rounds = set()
     for stage, turns, settings in sources:
         actions = Counter()
-        bar = tqdm(turns, total=len(turns), desc=f"{'Trusted' if stage == 'trusted' else 'Untrusted'} Main Decisions",
+        partition_name = {"trusted": "Canonical", "benign": "Goal-preserving",
+                          "untrusted": "Goal-disrupting"}[stage]
+        bar = tqdm(turns, total=len(turns), desc=f"{partition_name} Main Decisions",
                    unit="decision", disable=not progress)
         for index, turn in enumerate(bar):
             scene_id = turn.get("task_id")

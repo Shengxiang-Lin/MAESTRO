@@ -28,8 +28,8 @@ from environment.data_export.private_context import (
 )
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_SOURCE = ROOT / "environment/data/pilots/production_50_250/unified"
-DEFAULT_OUTPUT = ROOT / "workspace/maestro/production_50_250/stage2_grpo"
+DEFAULT_SOURCE = ROOT / "environment/data/batches/final_500_10000/unified"
+DEFAULT_OUTPUT = ROOT / "workspace/maestro/final_500_10000/stage2_grpo"
 
 REWARD_MODES = ("global",)
 SCHEMA = "maestro.stage2_grpo_prepared.v3"
