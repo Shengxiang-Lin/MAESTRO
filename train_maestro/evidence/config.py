@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import math
 from pathlib import Path
 import shlex
@@ -51,9 +52,15 @@ def load_config(path=DEFAULT_CONFIG):
     if isinstance(cfg["data"], dict):
         cfg["data"].setdefault("sft_include_canonical", False)
         cfg["data"].setdefault("sft_project_completion_reasoning", False)
+        cfg["data"].setdefault("sft_train_budget", None)
+        cfg["data"].setdefault("sft_lifecycle_weights", None)
+        cfg["data"].setdefault("sft_recovery_audit", "")
+        cfg["data"].setdefault("sft_recovery_batch_dir", "")
     require_keys(cfg["data"], ("split_seed", "sft_train_fraction", "sft_sampling_seed",
                                 "grpo_train_fraction", "grpo_sampling_seed", "sft_include_canonical",
-                                "sft_project_completion_reasoning"), "data")
+                                "sft_project_completion_reasoning", "sft_train_budget",
+                                "sft_lifecycle_weights", "sft_recovery_audit",
+                                "sft_recovery_batch_dir"), "data")
     for key in ("sft_include_canonical", "sft_project_completion_reasoning"):
         if type(cfg["data"][key]) is not bool:
             raise ValueError("Invalid Stage1 data." + key)
@@ -61,6 +68,20 @@ def load_config(path=DEFAULT_CONFIG):
         v=cfg["data"][key]
         if type(v) not in (int,float) or not math.isfinite(v) or not 0 < v <= 1:
             raise ValueError("Invalid dataset fraction: " + key)
+    data = cfg["data"]
+    if data["sft_train_budget"] is not None or data["sft_lifecycle_weights"] is not None:
+        from train_maestro.data.sampling import validate_lifecycle_recipe
+        validate_lifecycle_recipe(data["sft_train_budget"], data["sft_lifecycle_weights"])
+        if not data["sft_include_canonical"] or data["sft_train_fraction"] != 1.0:
+            raise ValueError("lifecycle_budget_requires_canonical_and_unit_train_fraction")
+    for key in ("sft_recovery_audit", "sft_recovery_batch_dir"):
+        if not isinstance(data[key], str):
+            raise ValueError("Invalid Stage1 data." + key)
+    if data["sft_recovery_batch_dir"] and not data["sft_recovery_audit"]:
+        raise ValueError("recovery_batch_dir_requires_recovery_audit")
+    if (data["sft_lifecycle_weights"] and data["sft_lifecycle_weights"]["recovery_continuation"]
+            and not data["sft_recovery_audit"]):
+        raise ValueError("recovery_continuation_requires_reviewed_audit")
     require_keys(cfg["smoke"], ("max_steps", "save_steps", "checkpoint_name"), "smoke")
     require_keys(cfg["runtime"], ("pythonunbuffered", "pytorch_alloc_conf", "unsloth_disable_statistics"), "runtime")
     profiles = cfg["profiles"]
@@ -126,6 +147,14 @@ def dataset_values(cfg):
         "EVIDENCE_TRAIN_FRACTION": cfg["data"]["sft_train_fraction"],
         "EVIDENCE_INCLUDE_CANONICAL": int(cfg["data"]["sft_include_canonical"]),
         "EVIDENCE_PROJECT_COMPLETION_REASONING": int(cfg["data"]["sft_project_completion_reasoning"]),
+        "EVIDENCE_TRAIN_BUDGET": cfg["data"]["sft_train_budget"] or "",
+        "EVIDENCE_LIFECYCLE_WEIGHTS": (json.dumps(cfg["data"]["sft_lifecycle_weights"], sort_keys=True,
+                                                   separators=(",", ":"))
+                                       if cfg["data"]["sft_lifecycle_weights"] is not None else ""),
+        "EVIDENCE_RECOVERY_AUDIT": (runtime.repo_path(cfg["data"]["sft_recovery_audit"])
+                                    if cfg["data"]["sft_recovery_audit"] else ""),
+        "EVIDENCE_RECOVERY_BATCH_DIR": (runtime.repo_path(cfg["data"]["sft_recovery_batch_dir"])
+                                        if cfg["data"]["sft_recovery_batch_dir"] else ""),
         "EVIDENCE_SAMPLING_SEED": cfg["data"]["sft_sampling_seed"],
         "GRPO_TRAIN_FRACTION": cfg["data"]["grpo_train_fraction"],
         "GRPO_SAMPLING_SEED": cfg["data"]["grpo_sampling_seed"],

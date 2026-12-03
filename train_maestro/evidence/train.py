@@ -120,7 +120,7 @@ class OrchestrationDataset(Dataset):
         self.skip_overlong = skip_overlong
         self.before_coverage = self.coverage(self.rows)
         self.excluded = [
-            {**{k: r[k] for k in ("decision_id", "source", "scenario", "action_type")},
+            {**{k: r[k] for k in ("decision_id", "source", "scenario", "state_type", "action_type")},
              "tokens": len(r["ids"])}
             for r in self.rows if len(r["ids"]) > max_length
         ]
@@ -136,8 +136,12 @@ class OrchestrationDataset(Dataset):
 
     @staticmethod
     def coverage(rows):
-        return {key: dict(sorted(Counter(r[key] for r in rows).items()))
-                for key in ("source", "scenario", "action_type")}
+        coverage = {key: dict(sorted(Counter(r[key] for r in rows).items()))
+                    for key in ("source", "scenario", "state_type", "action_type")}
+        coverage["lifecycle_stratum"] = dict(sorted(Counter(
+            "/".join(r[k] for k in ("source", "state_type", "action_type", "scenario"))
+            for r in rows).items()))
+        return coverage
 
     def selection(self):
         # Ordered IDs bind the effective training/evaluation sequence, not only its size.
@@ -165,6 +169,8 @@ class OrchestrationDataset(Dataset):
         lengths = sorted(len(r["ids"]) for r in self.rows)
         return {"samples": len(self), "max_tokens": lengths[-1],
                 "p95_tokens": lengths[math.ceil(.95*len(lengths))-1],
+                "p50_tokens": lengths[math.ceil(.50*len(lengths))-1],
+                "prompt_tokens": sum(r["start"] for r in self.rows),
                 "reasoning_tokens": sum(r["boundary"]-r["start"] for r in self.rows),
                 "action_tokens": sum(len(r["ids"])-r["boundary"] for r in self.rows),
                 "cache_hit": self.cache_hit}

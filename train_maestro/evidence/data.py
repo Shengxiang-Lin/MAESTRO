@@ -10,7 +10,8 @@ from environment.data_export.audit import audit_output
 from environment.data_export.splits import make_splits, load_splits
 from environment.persistence import read_jsonl, file_digest, write_json_atomic, write_jsonl_atomic
 from train_maestro.data.contracts import REVIEWED_MODES, matching_reference_label, require_separate_output
-from train_maestro.data.sampling import SOURCES, select_training_rows, select_lifecycle_rows
+from train_maestro.data.sampling import (SOURCES, select_training_rows, select_lifecycle_rows,
+                                         select_lifecycle_budget, lifecycle_group)
 
 SCHEMA = "maestro.orchestration_sft"
 TARGET_TYPE = "structured_thinking_and_reference_action"
@@ -154,7 +155,7 @@ def build_rows(decisions, thinking, supervision, labels, cases, mapping, *, incl
 
 def export_dataset(source, output, *, seed=17, split_map=None, train_fraction=1.0, sampling_seed=17,
                    recovery_audit=None, recovery_batch_dir=None, include_canonical=False,
-                   project_completion_reasoning=False):
+                   project_completion_reasoning=False, train_budget=None, lifecycle_weights=None):
     source, output = Path(source).resolve(), Path(output).resolve()
     require_separate_output(source, output)
     source_hash = file_digest(source / "manifest.json")
@@ -179,7 +180,12 @@ def export_dataset(source, output, *, seed=17, split_map=None, train_fraction=1.
         rejected.extend(extra_rejections)
     elif recovery_batch_dir is not None:
         raise ValueError("recovery_batch_dir_requires_recovery_audit")
-    if include_canonical:
+    if train_budget is not None or lifecycle_weights is not None:
+        if not include_canonical or train_fraction != 1.0:
+            raise ValueError("lifecycle_budget_requires_canonical_and_unit_train_fraction")
+        rows, sampling = select_lifecycle_budget(rows, budget=train_budget,
+                                                 weights=lifecycle_weights, seed=sampling_seed)
+    elif include_canonical:
         rows, sampling = select_lifecycle_rows(rows, fraction=train_fraction, seed=sampling_seed)
     else:
         rows, sampling = select_training_rows(rows, fraction=train_fraction, seed=sampling_seed,
@@ -211,6 +217,9 @@ def export_dataset(source, output, *, seed=17, split_map=None, train_fraction=1.
                             | {"action": dict(Counter(r["action"]["action"] for r in rows[s]))}
                             for s in SPLITS},
                "file_sha256": {name: file_digest(output / name) for name in DATA_FILES}}
+    if train_budget is not None:
+        for s in SPLITS:
+            summary["coverage"][s]["lifecycle_group"] = dict(Counter(lifecycle_group(r) for r in rows[s]))
     if project_completion_reasoning:
         summary["action_projection"] = {
             "mode": "verified_public_completion",
@@ -236,7 +245,7 @@ def verify_dataset(root):
 
 def prepare_dataset(source, output, *, seed=17, split_map=None, train_fraction=1.0, sampling_seed=17,
                     recovery_audit=None, recovery_batch_dir=None, include_canonical=False,
-                    project_completion_reasoning=False):
+                    project_completion_reasoning=False, train_budget=None, lifecycle_weights=None):
     source, output = Path(source).resolve(), Path(output).resolve()
     require_separate_output(source, output)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -246,7 +255,8 @@ def prepare_dataset(source, output, *, seed=17, split_map=None, train_fraction=1
                                  train_fraction=train_fraction, sampling_seed=sampling_seed,
                                  recovery_audit=recovery_audit, recovery_batch_dir=recovery_batch_dir,
                                  include_canonical=include_canonical,
-                                 project_completion_reasoning=project_completion_reasoning)
+                                 project_completion_reasoning=project_completion_reasoning,
+                                 train_budget=train_budget, lifecycle_weights=lifecycle_weights)
         if output.exists():
             previous = verify_dataset(output)
             if previous != summary:
@@ -272,12 +282,15 @@ def main(argv=None):
     p.add_argument("--seed", type=int, default=17)
     p.add_argument("--train-fraction", type=float, default=1.0)
     p.add_argument("--sampling-seed", type=int, default=17)
+    p.add_argument("--train-budget", type=int)
+    p.add_argument("--lifecycle-weights", type=json.loads, help="JSON mapping of integer percentages summing to 100")
     args = p.parse_args(argv)
     print(json.dumps(prepare_dataset(args.source_dir, args.output_dir, seed=args.seed,
                                     split_map=args.split_map, train_fraction=args.train_fraction,
                                     sampling_seed=args.sampling_seed, recovery_audit=args.recovery_audit,
                                     recovery_batch_dir=args.recovery_batch_dir, include_canonical=args.include_canonical,
-                                    project_completion_reasoning=args.project_completion_reasoning), ensure_ascii=False, indent=2))
+                                    project_completion_reasoning=args.project_completion_reasoning,
+                                    train_budget=args.train_budget, lifecycle_weights=args.lifecycle_weights), ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":
