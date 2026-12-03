@@ -11,7 +11,7 @@ from __future__ import annotations
 from copy import deepcopy
 
 from .decision_reward_replay import replay_decision_context
-from .inspection.goal_assessment import terminal_derivation
+from .inspection.historical_completion import terminal_derivation
 from .inspection.joint_evidence import public_rows
 from .orchestration.action_binding import bind_tasks
 from .rewards.decision_reward_state import capture_decision_state

@@ -157,7 +157,7 @@ class CorrectiveResolutionTests(unittest.TestCase):
 
     def test_current_missing_or_wrong_terminal_can_complete_only_from_valid_public_parents(self):
         from types import SimpleNamespace
-        from environment.evidence_intervention.inspection.goal_assessment import terminal_derivation
+        from environment.evidence_intervention.inspection.historical_completion import terminal_derivation
         scene,reports=comparison_fixture()
         state=SimpleNamespace(scene=scene,tasks={t["task_id"]:t for t in scene["macro_graph"]["tasks"]},
                               public_reports=reports,
@@ -312,7 +312,8 @@ class NativeGoalInvarianceTests(unittest.TestCase):
 
     def test_final_assessment_does_not_repair_the_disputed_report(self):
         from types import SimpleNamespace
-        from environment.evidence_intervention.inspection.goal_assessment import assess_completion, completion_template
+        from environment.evidence_intervention.inspection.goal_assessment import completion_template
+        from environment.evidence_semantics.support import assess_completion
         scene, reports = self.example()
         tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
         state = SimpleNamespace(

@@ -24,7 +24,7 @@ class DecisionContext:
 
 def analyze_decision(state, *, max_retries=1, diagnostics=None):
     """Compute obligations; never execute a new task or choose a teacher."""
-    from environment.evidence_intervention.inspection.goal_assessment import assess_completion
+    from .support import assess_completion
     process_tasks = required_process_tasks(state.scene)
     if process_tasks is None:
         raise ValueError("unsupported_process_obligation")
