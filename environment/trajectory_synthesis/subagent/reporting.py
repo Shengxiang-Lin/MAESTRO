@@ -130,17 +130,41 @@ def author_critic_report(
             ),
         }
         if publish_cited:
-            request["style"] = "Return only summary and trace_summary. Explain the exact delivered records without copying the complete Result or inventing further observations."
+            request["style"] = (
+                "Return BOTH summary and trace_summary as nonempty JSON strings in one object. "
+                "Use escaped newlines inside trace_summary for chronological bullets. "
+                "Explain the exact delivered records without copying the complete Result "
+                "or inventing further observations."
+            )
             request["previous_review_feedback"] = [{
                 "stage": f.get("stage"), "errors": f.get("errors", []),
                 "reason": f.get("reason"),
-                "repair_hint": "Revise only summary and trace_summary against the frozen local evidence.",
+                "repair_hint": (
+                    "Return both required keys, summary and trace_summary, as strings. "
+                    "The trace_summary must be a nonempty chronological recap of 75-2800 "
+                    "characters. Use escaped newlines for bullet points; do not omit the key "
+                    "or return a nested object. Correct any other listed issues."
+                    if "trace_summary_invalid_length_or_type" in f.get("errors", [])
+                    else "Revise only summary and trace_summary against the frozen local evidence. "
+                         "Do not assert agreement or disagreement not actually checked."
+                ),
             } for f in failures[-2:]]
         try:
             candidate = author.complete_json(
                 CITED_REPORT_AUTHOR_SYSTEM if publish_cited else SUBAGENT_REPORT_AUTHOR_SYSTEM,
                 json.dumps(request, ensure_ascii=False),
             )
+            raw_author_keys = sorted(candidate) if isinstance(candidate, dict) else []
+            raw_trace = candidate.get("trace_summary") if isinstance(candidate, dict) else None
+            raw_trace_type = type(raw_trace).__name__
+            trace_present = isinstance(candidate, dict) and "trace_summary" in candidate
+            # A list of nonempty text bullets is a lossless surface variant.
+            # Missing, nested or mixed-type traces still fail the original Guard.
+            trace_list_normalized = (isinstance(raw_trace, list) and bool(raw_trace)
+                                     and all(isinstance(item, str) and item.strip()
+                                             for item in raw_trace))
+            if trace_list_normalized:
+                candidate["trace_summary"] = "\n".join(raw_trace)
             ignored_model_result = isinstance(candidate, dict) and (
                 "result" in candidate or (publish_cited and "answer" in candidate))
             structured_answer_coerced = False
@@ -172,7 +196,8 @@ def author_critic_report(
                     "trace_summary": candidate.get("trace_summary"),
                     "status": "done",
                 }
-            surface_rewrites = []
+            surface_rewrites = ([{"field": "trace_summary", "pattern": "text_list_to_string"}]
+                                if trace_list_normalized else [])
             if isinstance(candidate, dict):
                 fields = {
                     field for step in teacher_record["trace_summary"]["steps"]
@@ -197,6 +222,10 @@ def author_critic_report(
                 failures.append({
                     "stage": "guard", "errors": problems,
                     "preview": str(candidate)[:220],
+                    "author_response_keys": raw_author_keys,
+                    "trace_summary_present": trace_present,
+                    "raw_trace_summary_type": raw_trace_type,
+                    "raw_trace_summary_preview": repr(raw_trace)[:1000],
                     "candidate_result_type": type(
                         candidate.get("result")
                     ).__name__ if isinstance(candidate, dict) else None,
@@ -321,6 +350,11 @@ def author_critic_report(
                 "stage": "backend",
                 "error_type": type(exc).__name__,
                 "error": str(exc)[:220],
+                **({"backend_diagnostic": {
+                    "finish_reason": exc.diagnostic.get("finish_reason"),
+                    "usage": exc.diagnostic.get("usage"),
+                    "content": str(exc.diagnostic.get("content"))[:1000],
+                }} if isinstance(getattr(exc, "diagnostic", None), dict) else {}),
             })
     return None, {
         "status": "failed",
