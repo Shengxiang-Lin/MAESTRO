@@ -19,3 +19,24 @@ class MainCapabilityPolicy:
     def as_dict(self):
         return asdict(self)
 POLICY = MainCapabilityPolicy()
+
+
+def required_delivery_owners(plan, task_ids):
+    """Resolve a frozen process contract, independent of answer computation.
+
+    Missing obligations mean no additional delivery requirement. Invalid
+    entries, unknown owners and duplicated obligations fail closed.
+    """
+    obligations = plan.get("process_obligations", [])
+    if not isinstance(obligations, list):
+        return None
+    allowed = set(task_ids)
+    required = set()
+    for item in obligations:
+        if (not isinstance(item, dict) or set(item) != {"kind", "task_id"}
+                or item["kind"] != "required_delivery"
+                or not isinstance(item["task_id"], str)
+                or item["task_id"] not in allowed or item["task_id"] in required):
+            return None
+        required.add(item["task_id"])
+    return required

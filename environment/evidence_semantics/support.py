@@ -1,6 +1,6 @@
 """Goal support from received operands; private admission is a separate veto."""
 import json
-from .policy import POLICY, SEMANTICS_VERSION
+from .policy import POLICY, SEMANTICS_VERSION, required_delivery_owners
 
 def ancestor_tasks(tasks, terminal):
     result, pending = set(), list(tasks[terminal].get('depends_on', []))
@@ -17,14 +17,20 @@ def ancestor_tasks(tasks, terminal):
 
 def required_process_tasks(scene):
     """Resolve mandatory delivery owners; reject unknown process semantics."""
-    tasks = {task['task_id'] for task in scene['macro_graph']['tasks']}
-    required = set()
-    for obligation in scene.get('problem_spec', {}).get('macro_plan', {}).get('process_obligations', []):
-        owner = obligation.get('task_id')
-        if obligation.get('kind') != 'required_delivery' or owner not in tasks:
-            return None
-        required.add(owner)
-    return required
+    return required_delivery_owners(
+        scene.get("problem_spec", {}).get("macro_plan", {}),
+        (task["task_id"] for task in scene["macro_graph"]["tasks"]),
+    )
+
+
+def process_deliveries_satisfied(state, required):
+    """A derivable value is not a substitute for a mandatory real delivery."""
+    return required is not None and all(
+        state.public_status(owner) == "done"
+        and not state.visible_discrepancy(owner)
+        and state.usable(owner, required=set(state.tasks[owner]["outputs"]["typed_relation"]))
+        for owner in required
+    )
 
 
 def solve_public_goal(scene, reports, *, policy=POLICY):
@@ -106,11 +112,8 @@ def assess_typed_completion(state, scheduling, *, diagnostics=None, policy=POLIC
     required_process = required_process_tasks(scene)
     if required_process is None:
         return reject('unsupported_process_obligation')
-    for owner in required_process:
-        if (state.public_status(owner) != 'done'
-                or state.visible_discrepancy(owner)
-                or not state.usable(owner, required=set(tasks[owner]['outputs']['typed_relation']))):
-            return reject('unmet_process_obligation')
+    if not process_deliveries_satisfied(state, required_process):
+        return reject('unmet_process_obligation')
     if state.active_public_conflicts():
         return reject('unresolved_public_conflict')
     from environment.evidence_intervention.inspection.goal_assessment import (
@@ -149,7 +152,7 @@ def assess_typed_completion(state, scheduling, *, diagnostics=None, policy=POLIC
               'expected': proof['expected'], 'derived_answer': answer_text(proof['expected']),
               'bypassed_repairs': bypass, 'nonblocking_proofs': harmless,
               'required_support_tasks': sorted(needed),
-              'irrelevant_task_ids': sorted(set(tasks) - needed - {tid}),
+              'irrelevant_task_ids': sorted(set(tasks) - needed - {tid} - required_process),
               **({'missing_terminal_delivery': True} if missing else {})}
     if diagnostics is not None:
         diagnostics['goal_support_status'] = 'supported'
@@ -166,7 +169,7 @@ def assess_invariant_completion(state, scheduling, *, diagnostics=None, policy=P
     tid = state.scene['macro_graph']['terminal_task_id']
     if (not policy.allow_local_derivation or tid in state.public_reports
             or state.active_public_conflicts()
-            or state.scene['problem_spec']['macro_plan'].get('process_obligations')):
+            or not process_deliveries_satisfied(state, required_process_tasks(state.scene))):
         return None
     affected = set(scheduling.get('repair', []))
     terminal = state.tasks[tid]

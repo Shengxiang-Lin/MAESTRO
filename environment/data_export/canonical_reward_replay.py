@@ -18,6 +18,7 @@ from environment.trajectory_synthesis.main.trajectory_builder import (
 )
 from environment.trajectory_synthesis.subagent.public_surface import reviewed_public_view
 from environment.evidence_intervention.state_machine import ExecutionState
+from environment.evidence_semantics.policy import SEMANTICS_VERSION
 from environment.evidence_intervention.rewards.decision_reward_state import capture_decision_state
 from environment.evidence_intervention.inspection.visible_claim_state import audit_visible_claim_states
 
@@ -55,7 +56,7 @@ def replay_canonical_decisions(scene, episode, turns, reports, *, model_alias):
                 or turn["output"] != action
                 or turn["input"] != {"subtask_history": o1_history(entries)}):
             raise ValueError("trusted_reward_history_mismatch:" + sid)
-        use_shared = (episode.get("evidence_semantics_version") == "maestro.evidence_semantics.v2"
+        use_shared = (episode.get("evidence_semantics_version") == SEMANTICS_VERSION
                       and episode.get("public_goal_resolution") is True
                       and bool(scene.get("problem_spec", {}).get("macro_plan", {}).get("goal_spec")))
         if use_shared:

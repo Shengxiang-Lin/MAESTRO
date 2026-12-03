@@ -9,6 +9,7 @@ public context.
 from __future__ import annotations
 
 from environment.evidence_semantics.completion_contract import public_completion_contract
+from environment.evidence_semantics.policy import SEMANTICS_VERSION
 
 from copy import deepcopy
 from hashlib import sha256
@@ -481,7 +482,7 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
     # Lock the actual fault simulation classification, not its construction hint.
     initial_issues, initial_conflicts = current_public_witness(audit, fork)
     selected_realization = classify_observable_scenario(initial_issues, initial_conflicts)
-    if episode.get("decision_semantics_version") == "maestro.evidence_semantics.v2":
+    if episode.get("decision_semantics_version") == SEMANTICS_VERSION:
         try:
             audit = refresh_received_decision(scene, episode, audit, model_alias=model_alias)
         except (ValueError, KeyError, TypeError, IndexError) as exc:
@@ -777,7 +778,7 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                         author=author, critic=critic,
                         max_revisions=max_revisions,
                         public_derivation=(public_completion_contract(goal)
-                            if goal.get('semantics_version') == 'maestro.evidence_semantics.v2' else None),
+                            if goal.get('semantics_version') == SEMANTICS_VERSION else None),
                     )
                 if action is not None and completion_issues(
                         action, expected_answer=goal["derived_answer"], delivered=delivered):
