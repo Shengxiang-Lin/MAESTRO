@@ -17,6 +17,27 @@ from environment.evidence_intervention.config import (
 
 
 class CanonicalStagePathsTests(TestCase):
+    def test_intervention_manifest_fingerprints_moved_execution_contracts(self):
+        from environment.evidence_intervention.storage import generation_signature
+        from environment.evidence_semantics.policy import SEMANTICS_VERSION
+        from environment.persistence import file_digest
+
+        with TemporaryDirectory() as directory:
+            inputs = tuple(Path(directory) / name for name in ("scenes", "reports", "episodes"))
+            for path in inputs:
+                path.write_text(path.name, encoding="utf-8")
+            settings = {"impact_partition": "goal_preserving"}
+            signature = generation_signature(inputs, settings)
+            self.assertEqual(signature["input_sha256"], [file_digest(path) for path in inputs])
+            self.assertEqual(signature["settings"], settings)
+            self.assertEqual(signature["decision_semantics_version"], SEMANTICS_VERSION)
+            root = Path(__file__).resolve().parents[2] / "evidence_intervention"
+            for name in ("generate_interventions.py", "storage.py", "scenario/round_sampling.py",
+                         "../streaming.py", "perturbation.py"):
+                self.assertEqual(signature["source_code_sha256"][name], file_digest(root / name))
+            inputs[0].write_text("changed", encoding="utf-8")
+            self.assertNotEqual(signature, generation_signature(inputs, settings))
+
     def test_current_packages_have_no_retired_compatibility_directories(self):
         root = Path(__file__).resolve().parents[2]
         for dirname in ("implement_subtask", "base_orchestration",
