@@ -1,5 +1,6 @@
 """Goal support, joint uncertainty and action-state regression tests."""
 from copy import deepcopy
+import json
 import unittest
 from environment.tests.evidence_intervention.test_public_goal import fixture
 from environment.evidence_semantics.policy import MainCapabilityPolicy
@@ -118,6 +119,29 @@ class DecisionContextTests(unittest.TestCase):
                                         snapshot)['reward'], 1.0)
         self.assertFalse(score_decision({'action': 'complete', 'params': {'answer': 'first'}},
                                          snapshot)['valid'])
+
+    def test_reward_snapshot_is_json_native_without_changing_runtime_conflicts(self):
+        state = received_state()
+        context = analyze_decision(state)
+        pair = (("work_M4", "work_M5"), "route:example", "entity_0", "same_record")
+        history = ("work_M4", "work_M5", "route:example", "entity_0", "same_record")
+        context.conflicts = [{"claim_pair_key": pair}, {"history_pair_key": history}]
+        before = deepcopy(context.conflicts)
+        snapshot = capture_context(state, context, round_number=2,
+                                   max_parallel_tasks=4, catalog={}, model_alias="model_1")
+        self.assertEqual(snapshot, json.loads(json.dumps(snapshot)))
+        self.assertEqual(snapshot["decision_context"]["conflicts"],
+                         [{"claim_pair_key": [["work_M4", "work_M5"], "route:example",
+                                               "entity_0", "same_record"]},
+                          {"history_pair_key": list(history)}])
+        self.assertEqual(context.conflicts, before)
+        # The exact JSON representation remains sensitive to real changes.
+        changed = deepcopy(snapshot)
+        changed["decision_context"]["conflicts"][0]["claim_pair_key"][0].reverse()
+        self.assertNotEqual(snapshot, changed)
+        changed = deepcopy(snapshot)
+        changed["decision_context"]["conflicts"][0]["claim_pair_key"][2] = "entity_1"
+        self.assertNotEqual(snapshot, changed)
 
     def test_typed_decision_never_uses_historical_completion_adapter(self):
         from unittest.mock import patch
