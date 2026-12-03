@@ -17,7 +17,7 @@ model:
   author: local-qwen3.5-9b-1
   critic: local-qwen3.5-9b-1
   api_key_env: null
-  timeout: 180
+  timeout: 300
 
 subagent:
   workers: 16

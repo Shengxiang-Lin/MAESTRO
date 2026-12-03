@@ -31,12 +31,12 @@ def review_clients(*, api_base: str, author_model: str,
     author = OpenAICompatibleBackend(
         base_url=api_base, model=author_model, api_key=key,
         temperature=temperature, top_p=author_top_p,
-        max_tokens=author_max_tokens, timeout=timeout,
+        max_tokens=author_max_tokens, timeout=timeout, transport_retries=1,
     )
     critic = OpenAICompatibleBackend(
         base_url=critic_api_base or api_base,
         model=critic_model or author_model, api_key=critic_key,
         temperature=critic_temperature, top_p=critic_top_p,
-        max_tokens=critic_max_tokens, timeout=timeout,
+        max_tokens=critic_max_tokens, timeout=timeout, transport_retries=1,
     )
     return author, critic

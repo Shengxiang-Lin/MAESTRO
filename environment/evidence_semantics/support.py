@@ -63,14 +63,32 @@ def answer_text(rows):
 
 def terminal_rows(scene, report):
     from environment.evidence_intervention.inspection.joint_evidence import (
-        joint_result_rows, structured_binding_fields, public_rows)
+        joint_result_rows, structured_binding_fields, public_rows, _subject_name)
     graph = scene['macro_graph']
     task = next(t for t in graph['tasks'] if t['task_id'] == graph['terminal_task_id'])
     fields = task['outputs']['typed_relation']
     # Closed typed Result rows also represent structured answers. The
     # narrow natural-language structured parser remains an alternative.
-    return public_rows(report, fields) or joint_result_rows(
+    rows = public_rows(report, fields) or joint_result_rows(
         report, fields, structured_binding_fields(task))
+    if rows is not None:
+        return rows
+    # A source-bound lookup can deliver a bare proper name instead of JSON.
+    # Accept only the entire literal for a singleton entity goal, never
+    # private rows, arbitrary narrative, or a name as a number.
+    goal = scene.get("problem_spec", {}).get("macro_plan", {}).get("goal_spec") or {}
+    output = goal.get("output_spec") or {}
+    finish = (report or {}).get("finish_result") or {}
+    text = finish.get("result")
+    if (fields == ["answer"] and output.get("kind") == "single_entity"
+            and output.get("fields") == {"answer": "str"}
+            and output.get("bindings") == {"answer": "entity"}
+            and any(step.get("op") == "lookup_by_key" for step in task.get("operator_chain", []))
+            and finish.get("status") == "done" and isinstance(text, str)):
+        name = text.strip().removesuffix(".")
+        if _subject_name(name):
+            return [{"answer": name}]
+    return None
 
 def terminal_witness(scene, task_id, reports):
     """A terminal mismatch witnessed by actual public operands, never Gold."""
