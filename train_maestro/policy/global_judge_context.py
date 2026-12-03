@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 
 from train_maestro.policy.judge_visible import compact_visible_prompt
+from environment.data_export.cases import raw_intervention_case_id
 from train_maestro.policy.judge_reference import historical_assessment, remaining_work
 
 SCHEMA = "maestro.global_evaluation_reference.v5"
@@ -72,7 +73,8 @@ def _scene_for(branch: str, scenes: dict[str, dict]) -> dict:
     if branch.startswith("clean:"):
         names = [branch[len("clean:"):]] if branch[len("clean:"):] in scenes else []
     else:
-        names = [task_id for task_id in scenes if branch.startswith(task_id + "-")]
+        raw = raw_intervention_case_id(branch)
+        names = [task_id for task_id in scenes if raw.startswith(task_id + "-")]
     if len(names) != 1:
         raise ValueError("Missing or ambiguous global task Scene for " + branch)
     return scenes[names[0]]

@@ -21,6 +21,7 @@ from train_maestro.data.contracts import REVIEWED_MODES, matching_reference_labe
 from train_maestro.data.sampling import SOURCES, SPLITS, select_training_rows
 from train_maestro.data.workproduct_audit import audit_workproducts
 from environment.data_export.audit import audit_output
+from environment.data_export.cases import raw_intervention_case_id
 from environment.data_export.source_io import digest, read_jsonl
 from environment.data_export.splits import load_splits, make_splits
 from environment.data_export.private_context import (
@@ -100,8 +101,11 @@ def sample_id(decision: dict) -> str:
             raise ValueError("Stage4 Scene/case mismatch: " + did)
         return f"{case}-decision-round-{rnd:02d}"
     if decision["source"] == "benign":
-        if not isinstance(case, str) or not case.startswith(scene + "-") or did != f"benign:{case}:round:{rnd:02d}":
+        raw = raw_intervention_case_id(case)
+        if not raw.startswith(scene + "-") or did != f"benign:{raw}:round:{rnd:02d}":
             raise ValueError("Benign decision identity mismatch: " + did)
+        # Keep the qualified case for every downstream private join. Only
+        # the stage-local decision_id uses the original candidate slot.
         return f"{case}-decision-round-{rnd:02d}"
     if decision["source"] == "clean":
         if did != f"trusted:{scene}-round-{rnd:02d}":

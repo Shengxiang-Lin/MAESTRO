@@ -150,6 +150,43 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
         self.assertEqual(_scene_for("scene_A-benign-abc", {"scene_A": {"task_id": "scene_A"}})["task_id"], "scene_A")
         self.assertEqual(rows["train"][1]["prompt"], row["prompt"])
 
+    def test_qualified_preserving_and_disrupting_same_slot_join_separately(self):
+        from environment.data_export.cases import unified_intervention_case_id
+        from train_maestro.policy.trl_reward_adapter import private_sample_id
+        from train_maestro.policy.global_judge_context import _branch_and_round, _scene_for
+
+        raw = self.fault["case_id"]
+        qualified = unified_intervention_case_id("benign", raw)
+        benign = {**self.fault, "source": "benign", "case_id": qualified,
+                  "decision_id": f"benign:{raw}:round:02",
+                  "prompt": [{"role": "user", "content": "Different preserved evidence"}],
+                  "reference_action": {"action": "complete", "reasoning": "Evidence sufficient",
+                                       "params": {"answer": "P1"}}}
+        label = {**teacher(benign), "reward_state": {
+            "scorable": True, "decision_round": 2, "can_complete": True,
+            "expected_completion_answer": "P1"}}
+        rows, states, _ = convert(
+            [self.fault, benign],
+            {self.fault["decision_id"]: teacher(self.fault), benign["decision_id"]: label},
+            self.splits)
+        keys = {r["extra_info"]["sample_id"] for r in rows["train"]}
+        self.assertEqual(len(keys), 2)
+        self.assertEqual(keys, {private_sample_id(s) for s in states})
+        self.assertEqual({s["round_sample_id"] for s in states}, {raw, qualified})
+        for row in rows["train"]:
+            info = row["extra_info"]
+            branch, rnd = _branch_and_round(info["sample_id"])
+            self.assertEqual((branch, rnd), (info["case_id"], 2))
+            self.assertEqual(_scene_for(branch, {"scene_A": {"task_id": "scene_A"}})["task_id"], "scene_A")
+        self.assertEqual(rows["train"][1]["prompt"], benign["prompt"])
+        self.assertEqual(states[1]["state"], label["reward_state"])
+        with self.assertRaisesRegex(ValueError, "identity mismatch"):
+            sample_id({**benign, "decision_id": f"benign:{qualified}:round:02"})
+        with self.assertRaisesRegex(ValueError, "identity mismatch"):
+            sample_id({**benign, "scene_id": "scene_B"})
+        with self.assertRaisesRegex(ValueError, "Invalid private reward-state identity"):
+            private_sample_id({**states[1], "task_id": "scene_B"})
+
     def test_legacy_reward_modes_are_retired(self):
         for mode in ("da", "hybrid", "deterministic", "judge_only"):
             with self.assertRaises(ValueError):
