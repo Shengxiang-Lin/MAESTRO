@@ -313,3 +313,142 @@ def direct_result_evidence(reports, public, decision_text, covered_slots, curren
         if _safe(line, public):
             options.append(((not direct, -key_mentions, -report["round"], report["slot"]), line, kind))
     return [(line, kind) for _, line, kind in sorted(options)[:4]]
+
+
+def _operator_summary(scene, operands, expected, public):
+    """Replay the existing terminal IR, summarize operations rather than cells.
+
+    Counts are computed on the actual intermediate relations. group_count
+    counts rows; the summary never silently equates row count with
+    distinct IDs. The enclosing public goal replay checks the count contract.
+    Unsupported or oversized summaries abstain, never truncate evidence.
+    """
+    from environment.task_construction.execution.program_ir import Relation, _apply
+    from environment.evidence_semantics.support_trace import trace_support
+    trace = trace_support(scene, operands, expected)
+    graph = scene["macro_graph"]
+    tasks = {t["task_id"]: t for t in graph["tasks"]}
+    terminal = tasks[graph["terminal_task_id"]]
+    tables = {}
+    for owner, node in zip(terminal["depends_on"], terminal["external_inputs"]):
+        fields = tasks[owner]["outputs"]["typed_relation"]
+        tables[node] = Relation(tuple(fields), tuple(
+            {"values": row, "support": (owner,)} for row in operands[owner]))
+    lines = []
+    derived_fields = set()
+    for step in terminal["operator_chain"]:
+        inputs = [tables[k] for k in step["inputs"]]
+        out = _apply(step, inputs)
+        tables[step["id"]] = out
+        op = step["op"]
+        if op == "join":
+            left, right = step["left_on"], step["right_on"]
+            if not all(mentions_field(public, field) for field in (left, right)):
+                return None
+            keys = left if left == right else left + " and " + right
+            lines.append(f"Matching the returned records on {keys} yields {len(out.rows)} compatible rows.")
+        elif op in {"filter_eq", "filter_gte"}:
+            field, value = step["field"], step["value"]
+            if not mentions_field(public, field) or not _mentions(public, str(value)):
+                return None
+            condition = "equals" if op == "filter_eq" else "is at least"
+            lines.append(f"Filtering for {field} {condition} {_literal(value)} retains "
+                         f"{len(out.rows)} of {len(inputs[0].rows)} rows.")
+        elif op == "unique":
+            lines.append(f"Removing duplicate rows on the retained fields leaves {len(out.rows)} distinct rows.")
+        elif op == "group_count":
+            field = step["field"]
+            if not mentions_field(public, field) or len(out.rows) > 8:
+                return None
+            # The goal replay establishes the count contract; report only
+            # actual group_count outputs, not an invented annual breakdown.
+            counts = "; ".join(f"{_literal(row['values'][field])}: {row['values']['count']}"
+                               for row in out.rows)
+            lines.append(f"Counting qualifying rows by {field} gives {counts}.")
+        elif op == "goal_compute":
+            kind = step["goal_operation"]["op"]
+            fields = (["latitude_a", "longitude_a", "latitude_b", "longitude_b"]
+                      if kind == "geographic_distance" else step["input_fields"])
+            if len(out.rows) > 8 or not all(
+                    f in derived_fields or mentions_field(public, f) for f in fields):
+                return None
+            values = []
+            for row in out.rows:
+                item = row["values"]
+                arguments = ", ".join(f"{f}={_literal(item[f])}" for f in fields)
+                values.append(arguments + " gives " + _literal(item[step["output_field"]]))
+            operation = kind.replace("_", " ")
+            if kind == "arithmetic":
+                operation = step["goal_operation"]["function"].replace("_", " ")
+            lines.append(f"Applying {operation}: " + "; ".join(values) + ".")
+            derived_fields.add(step["output_field"])
+        elif op not in {"project", "goal_format"}:
+            return None
+    if [row["values"] for row in tables[terminal["program_node_id"]].rows] != expected:
+        return None
+    if any(len(line) > 1000 or not _safe(line, public) for line in lines):
+        return None
+    return lines, trace
+
+
+def completion_operation_evidence(proof, action, reports, public, *, scene, anchored):
+    """Return a verified, compact completion explanation and consumed slots.
+
+    Nothing is emitted from the certificate alone: bind all operands to
+    complete public report parses and rerun the terminal operations. For
+    invariance, only statements identical across every revalidated public
+    hypothesis may be asserted. Do not use hidden expected values as inputs.
+    """
+    from .intervention_thinking import _bind_support_operands
+    from environment.evidence_semantics.support import (
+        answer_text, prove_public_invariance, solve_public_goal,
+    )
+    if not (scene and proof.get("support_certificate") and proof.get("expected")
+            and proof.get("completion_route") == "main_local"):
+        return None
+    try:
+        bound = _bind_support_operands(proof, reports, scene=scene, anchored=anchored)
+        if bound is None:
+            return None
+        received, slots = bound
+        expected = proof["expected"]
+        if answer_text(expected) != action["params"]["answer"]:
+            return None
+        invariant = proof.get("basis") == "public_goal_hypothesis_invariance"
+        if invariant:
+            rebuilt = prove_public_invariance(scene, received, set(proof.get("bypassed_repairs", [])))
+            if rebuilt != proof:
+                return None
+            hypotheses = rebuilt["public_hypothesis_operands"]
+        else:
+            rebuilt = solve_public_goal(scene, received)
+            if (not rebuilt.get("completion_supported")
+                    or rebuilt.get("expected") != expected
+                    or rebuilt.get("public_operands") != proof["public_operands"]
+                    or rebuilt.get("support_certificate") != proof["support_certificate"]):
+                return None
+            hypotheses = [rebuilt["public_operands"]]
+        if not hypotheses:
+            return None
+        summaries = [_operator_summary(scene, operands, expected, public) for operands in hypotheses]
+        if any(summary is None for summary in summaries):
+            return None
+        if summaries[0][1] != proof["support_certificate"]:
+            return None
+        lines = [line for line in summaries[0][0]
+                 if all(line in summary[0] for summary in summaries[1:])]
+        # Include the actual returned operand locations and sizes. Their
+        # roles are not inferred from private record names or task IDs.
+        locs = ", ".join(f"{_report_name(slots[owner])} ({len(rows)} rows)"
+                         for owner, rows in hypotheses[0].items())
+        prefix = "Use the received operands from " + locs + "."
+        if invariant:
+            prefix += " Evaluate the reported alternatives without treating either as established."
+        answer = _literal(expected[0]["answer"]) if len(expected) == 1 and "answer" in expected[0] else _literal(expected)
+        conclusion = "The requested computation supports " + answer + "; further retrieval is unnecessary."
+        output = [prefix, *lines, conclusion]
+        if not all(len(line) <= 1000 and _safe(line, public) for line in output):
+            return None
+        return output, {_report_key(report) for report in slots.values()}
+    except (KeyError, TypeError, ValueError, IndexError):
+        return None

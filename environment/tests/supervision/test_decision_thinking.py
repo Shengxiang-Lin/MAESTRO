@@ -93,6 +93,49 @@ class StructuredThinkingTests(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertIn("Dossier-A", result[0][0])
 
+    def test_operator_summary_filters_and_counts_without_record_listing(self):
+        from environment.supervision.thinking_witnesses import _operator_summary
+        rows = [
+            {"entity_final": "Foxmere District", "observation_id": f"OBS-{i}",
+             "observation_year": year}
+            for i, year in enumerate([2020, 2025, 2025, 2026])
+        ]
+        terminal = {
+            "task_id": "terminal", "depends_on": ["observations"],
+            "external_inputs": ["src"], "program_node_id": "count",
+            "operator_chain": [
+                {"id": "filtered", "op": "filter_gte", "inputs": ["src"],
+                 "field": "observation_year", "value": 2025},
+                {"id": "count", "op": "group_count", "inputs": ["filtered"],
+                 "field": "entity_final"},
+            ]}
+        scene = {"macro_graph": {"terminal_task_id": "terminal", "tasks": [
+            {"task_id": "observations", "outputs": {"typed_relation": list(rows[0])}},
+            terminal]}}
+        expected = [{"entity_final": "Foxmere District", "count": 3}]
+        public = "Foxmere District observation_year at least 2025 entity_final"
+        lines, trace = _operator_summary(scene, {"observations": rows}, expected, public)
+        text = " ".join(lines)
+        self.assertIn("retains 3 of 4 rows", text)
+        self.assertIn('"Foxmere District": 3', text)
+        self.assertNotIn("OBS-", text)
+        self.assertTrue(trace["required_cells"])
+        self.assertIsNone(_operator_summary(scene, {"observations": rows}, expected,
+                                            "Foxmere District entity_final"))
+        with self.assertRaises(ValueError):
+            _operator_summary(scene, {"observations": rows},
+                              [{"entity_final": "Foxmere District", "count": 4}], public)
+
+    def test_unbound_completion_proof_never_replaces_rationale(self):
+        from environment.supervision.thinking_witnesses import completion_operation_evidence
+        result = completion_operation_evidence(
+            {"completion_route": "main_local", "support_certificate": {"required_cells": []},
+             "expected": [{"answer": 12}], "supporting_task_ids": ["unknown"],
+             "public_operands": {"unknown": [{"count": 12}]}},
+            {"params": {"answer": "12"}}, [], "count", scene={"macro_graph": {"tasks": []}},
+            anchored={})
+        self.assertIsNone(result)
+
     def test_report_anchor_and_private_isolation(self):
         row, label, snap = example()
         before = deepcopy((row, label, snap))
@@ -191,7 +234,7 @@ class StructuredThinkingTests(unittest.TestCase):
         result = construct(row, label, snap)
         self.assertNotIn("No Sub-Agent reports yet", result["thinking"])
         self.assert_no_fixed_sections(result["thinking"])
-        self.assertIn("date_a", result["thinking"])
+        self.assertNotIn("Retrieve required evidence for", result["thinking"])
         self.assertNotIn("Round 1, report", result["thinking"])
         self.assertEqual(result["thinking"].count(row["reference_action"]["reasoning"]), 1)
         self.assertEqual(result["diagnostics"]["anchored_claims"], 0)
