@@ -119,8 +119,7 @@ def synthesize_trajectories(*, scenes_path: Path, output_dir: Path,
         max_revisions=main_max_revisions, max_attempts=max_attempts,
         sub_model=sub_model, model_alias=model_alias,
         author_model=author_model, critic_model=critic_model,
-        workers=main_workers, freeze_dispatch=True,
-        public_goal_resolution=True,
+        workers=main_workers,
         overwrite=False, no_progress=False, verbose_progress=False,
     )
     status = (

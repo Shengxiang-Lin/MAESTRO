@@ -72,7 +72,8 @@ class UnifiedTrustedStageTests(unittest.TestCase):
                     output.resolve() / "subagent" / "subtasks.jsonl",
                 )
                 self.assertEqual(kwargs["output_dir"], output.resolve() / "main")
-                self.assertIs(kwargs["freeze_dispatch"], True)
+                self.assertNotIn("freeze_dispatch", kwargs)
+                self.assertNotIn("public_goal_resolution", kwargs)
                 self.assertIs(kwargs["overwrite"], False)
                 self.assertEqual(kwargs["workers"], 16)
                 self.assertEqual(kwargs["max_attempts"], 16)
@@ -140,6 +141,17 @@ class UnifiedTrustedStageTests(unittest.TestCase):
                     dst.write_text(yaml.safe_dump(invalid), encoding="utf-8")
                     with self.assertRaisesRegex(ValueError, "unknown_or_invalid"):
                         load_config(dst)
+
+    def test_production_turn_api_has_no_historical_policy_flags(self):
+        from inspect import signature
+        from environment.trajectory_synthesis.main.generate_turns import generate_turns
+        from environment.trajectory_synthesis.main.trajectory_builder import build_canonical_episode
+        for function in (generate_turns, build_canonical_episode):
+            for flag in ("public_goal_resolution", "evidence_semantics_version", "freeze_dispatch"):
+                self.assertNotIn(flag, signature(function).parameters)
+        episode, turns, audit, status = build_canonical_episode({}, [])
+        self.assertEqual((episode, turns, audit), (None, [], []))
+        self.assertEqual(status["cause"], "canonical_typed_goal_required")
 
     def test_unrecognized_trusted_override_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "trusted_unknown_override"):
