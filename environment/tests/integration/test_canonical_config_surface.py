@@ -104,6 +104,16 @@ class FixedConfigurationSurfaceTests(unittest.TestCase):
                     with self.assertRaises(SystemExit):
                         cli.parse_args([command, flag])
 
+    def test_canonical_builder_has_no_alternate_semantics_version(self):
+        from inspect import signature
+        from environment.trajectory_synthesis.main import trajectory_builder
+        for builder in (trajectory_builder.build_canonical_episode,
+                        trajectory_builder.build_episode):
+            self.assertNotIn("evidence_semantics_version", signature(builder).parameters)
+        for retired in ("_main_local_terminal", "_can_derive_local_answer",
+                        "_visible_terminal_answer", "_grounded_completion_reasoning"):
+            self.assertFalse(hasattr(trajectory_builder, retired))
+
     def test_question_flags_remain_internal_constants(self):
         args = args_from_config(load_questions(QUESTIONS))
         self.assertIs(args.overwrite, False)

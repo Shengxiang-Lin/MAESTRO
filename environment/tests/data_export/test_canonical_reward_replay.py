@@ -72,8 +72,8 @@ class TrustedRewardReplayTests(unittest.TestCase):
         from environment.task_construction.authoring.question import reference_question
         from environment.task_construction.auditing.quality import compile_and_validate
         from environment.evidence_intervention.inspection.public_goal import replay_public_goal
-        from environment.trajectory_synthesis.main.trajectory_builder import (
-            _can_derive_local_answer, _visible_terminal_answer,
+        from environment.evidence_intervention.inspection.historical_completion import (
+            legacy_local_answer_supported, legacy_visible_answer_supported,
         )
 
         # A generated current Goal Plan, not a mock of the completion proof.
@@ -101,8 +101,8 @@ class TrustedRewardReplayTests(unittest.TestCase):
             proof = replay_public_goal(scene, delivered)
             if (not proof.get("completion_supported")
                     or not proof.get("main_local_recommended")
-                    or _can_derive_local_answer(scene, delivered, tasks)
-                    or _visible_terminal_answer(scene, delivered, tasks)):
+                    or legacy_local_answer_supported(scene, delivered, tasks)
+                    or legacy_visible_answer_supported(scene, delivered, tasks)):
                 continue
             break
         else:

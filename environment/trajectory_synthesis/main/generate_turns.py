@@ -154,7 +154,7 @@ def _select_reviewed_subagent_scenes(
 
     Trusted Sub-Agent publishes a whole Scene atomically, so absent/incomplete reports
     mean *not eligible*, not a Trusted Main rejection. The stricter replay, source,
-    and evidence checks still run inside build_episode for every selected
+    and evidence checks still run inside build_canonical_episode for every selected
     Scene; this lightweight filter is not a replacement for validation.
     """
     selected: list[dict] = []
