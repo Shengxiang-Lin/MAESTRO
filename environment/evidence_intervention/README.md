@@ -214,8 +214,8 @@ the frozen Scene split. No automatic Unified or GRPO ingestion occurs.
 
 The 500-batch defaults bound candidate exploration to 48 variants per
 feedback round and 8 distractors per fault, selecting up to 8 per round
-against a global **10,000 positive Main-turn budget**. These are upper
-bounds, not a guaranteed number of positive samples or exhaustive coverage.
+against **5,000 reviewed positive Main turns per partition** (10,000 total).
+These are target budgets, not guaranteed yields or exhaustive coverage.
 
 Default output contains the accepted public `main_turns.jsonl` and
 `episodes.jsonl`, rejected trial index `failed.jsonl`, `round_index.jsonl`,
