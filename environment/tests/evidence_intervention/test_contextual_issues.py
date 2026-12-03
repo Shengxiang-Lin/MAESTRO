@@ -88,7 +88,8 @@ class ContextualWitnessTests(unittest.TestCase):
         from environment.evidence_intervention.decision_reward_replay import replay_reward_states
         from environment.evidence_intervention.scenario.observable_scenarios import feasible_fault_targets
         from environment.evidence_intervention.inspection.contextual_issues import KERNEL_SCENARIOS, kernel_mutations
-        from environment.evidence_intervention.review_pipeline import author_branch_reports, author_branch_main
+        from environment.evidence_intervention.reporting.review import author_branch_reports
+        from environment.evidence_intervention.review_pipeline import author_branch_main
 
         old = current_scene(0)
         spec = deepcopy(old["problem_spec"])

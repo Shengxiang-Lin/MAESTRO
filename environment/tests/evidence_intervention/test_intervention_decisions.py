@@ -12,9 +12,8 @@ from environment.evidence_intervention.runtime.faults import Fault
 from environment.evidence_intervention.generate_interventions import generate_interventions
 from environment.evidence_intervention.config import generate_from_config
 from environment.evidence_intervention.trajectory_builder import build_faulted_decision
-from environment.evidence_intervention.review_pipeline import (
-    author_branch_reports, author_branch_main,
-)
+from environment.evidence_intervention.reporting.review import author_branch_reports
+from environment.evidence_intervention.review_pipeline import author_branch_main
 from environment.evidence_intervention.scenario.single_turn_selection import (
     select_single_turn_candidates, coordination_pattern, evidence_relation,
 )

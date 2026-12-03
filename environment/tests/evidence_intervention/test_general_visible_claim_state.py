@@ -269,9 +269,7 @@ class GeneralVisibleClaimStateTests(unittest.TestCase):
         )
 
     def test_state_is_recomputed_from_final_4b_feedback_and_visible_4c_prefix(self):
-        from environment.evidence_intervention.review_pipeline import (
-            _refresh_visible_claim_supervision,
-        )
+        from environment.evidence_intervention.decision_reward_replay import refresh_visible_claim_supervision
         world = scene()
         world["macro_graph"]["reference_waves"] = [
             ["a"], ["b"], ["join"],
@@ -290,21 +288,21 @@ class GeneralVisibleClaimStateTests(unittest.TestCase):
                 "round": 2, "decision_kind": "delegate", "task_ids": ["b"]
             }],
         }
-        _refresh_visible_claim_supervision(world, episode, audit)
+        refresh_visible_claim_supervision(world, episode, audit)
         self.assertEqual(
             match_state(audit["visible_claim_state"]["rounds"][-1])["status"],
             "disputed",
         )
         # 4B's final visible report, not 4A's stale preliminary text.
         episode["trajectory"][1]["result"]["subtask_results"][0] = report(4)
-        _refresh_visible_claim_supervision(world, episode, audit)
+        refresh_visible_claim_supervision(world, episode, audit)
         self.assertEqual(
             match_state(audit["visible_claim_state"]["rounds"][-1])["status"],
             "corroborated",
         )
         # If Main 4C failed before dispatching round 2, the simulated
         # future report must not appear in its private visible-state label.
-        _refresh_visible_claim_supervision(
+        refresh_visible_claim_supervision(
             world, episode, audit, observed_rounds={1},
         )
         self.assertEqual(len(audit["visible_claim_state"]["rounds"]), 1)

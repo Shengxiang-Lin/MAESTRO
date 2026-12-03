@@ -294,7 +294,7 @@ class DecisionContextTests(unittest.TestCase):
     def test_final_report_context_reclassifies_but_never_invents_a_witness(self):
         from unittest.mock import patch
         from environment.tests.evidence_intervention.test_goal_assessment import fixture as ratio_fixture
-        from environment.evidence_intervention.review_pipeline import refresh_received_decision
+        from environment.evidence_intervention.decision_reward_replay import refresh_received_decision
         state, _ = ratio_fixture()
         state.observable_issues = lambda: [{'task_id': 't', 'kind': 'arithmetic_inconsistency',
             'issue_type': 'II3', 'reported_round': 2, 'evidence': 'Returned ratio disagrees.'}]

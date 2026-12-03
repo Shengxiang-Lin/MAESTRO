@@ -187,3 +187,139 @@ def replay_decision_context(scene, episode, audit, *,
             })
         return state, snapshot
     raise ValueError("single_turn_missing_pending_decision")
+
+
+def refresh_visible_claim_supervision(
+    scene: dict, episode: dict, audit: dict, *,
+    observed_rounds: set[int] | None = None,
+) -> None:
+    """Recompute teacher-only evidence state from FINAL Main-visible reports.
+
+    Preliminary simulation text and finalized Sub-Agent prose are not
+    interchangeable. If Main review rejects an action, only reports
+    received before that failure may contribute to the diagnostic state.
+    """
+    from .inspection.visible_claim_state import audit_visible_claim_states
+
+    fork = audit["branch_round"]
+    plan = {d["round"]: d["task_ids"]
+            for d in audit.get("decision_audit", [])
+            if d.get("decision_kind") == "delegate"}
+    waves = scene["macro_graph"]["reference_waves"]
+    bindings, visible_steps = {}, []
+    for step in episode["trajectory"]:
+        if step.get("action") != "delegate_task":
+            continue
+        if (step.get("result") or {}).get("pending"):
+            # Single-turn mode has a next action, not a returned batch.
+            continue
+        number = step["attempt"]
+        if observed_rounds is not None and number not in observed_rounds:
+            continue
+        if number < fork:
+            ids = waves[number - 1]
+        else:
+            ids = plan[number]
+        bindings[number] = ids
+        visible_steps.append(step)
+    audit["visible_claim_state"] = audit_visible_claim_states(
+        scene, visible_steps, task_ids_by_round=bindings,
+    )
+
+
+def _replay_received_witness(scene, episode, audit, *, model_alias):
+    """Use the frozen generation settings for every reviewed-state replay."""
+    from .scenario.single_turn_selection import current_public_witness
+    from .scenario.observable_scenarios import classify_observable_scenario
+
+    settings = audit.get("decision_reward_settings") or {}
+    witness = {"fault_events_applied": audit.get("fault_events_applied", [])}
+    states = replay_reward_states(
+        scene, episode, audit,
+        max_parallel_tasks=settings.get("max_parallel_tasks", 4),
+        max_retries=settings.get("max_retries", 1),
+        model_alias=settings.get("model_alias", model_alias),
+        witness_audit=witness,
+    )
+    issues, conflicts = current_public_witness(witness, audit["branch_round"])
+    return states, witness, issues, classify_observable_scenario(issues, conflicts)
+
+
+def replay_reviewed_witness(scene, episode, audit, *, selected_realization, model_alias):
+    """One private replay implementation for pre-review and publication."""
+    from .scenario.single_turn_selection import admissible_realization, joint_accessibility
+    from environment.decision_supervision import uses_task_aware_supervision
+
+    fork = audit["branch_round"]
+    states, witness, issues, realized = _replay_received_witness(
+        scene, episode, audit, model_alias=model_alias,
+    )
+    original_states = audit.get("decision_reward_states") or []
+    if len(original_states) == len(states) == 1 and (
+            original_states[0].get("goal_impact", []) != states[0].get("goal_impact", [])):
+        raise ValueError("reviewed_goal_impact_changed")
+    accessibility = joint_accessibility(
+        issues, episode, scene["macro_graph"]["reference_waves"][fork - 2], fork,
+    )
+    if (not admissible_realization(realized)
+            or realized["scenario_id"] != selected_realization["scenario_id"]
+            or (realized["scenario_id"] == "II3" and any(
+                row["accessibility"] == "report_local" for row in accessibility))):
+        raise ValueError("reviewed_report_lost_target_public_witness")
+    if uses_task_aware_supervision(scene):
+        if len(states) != 1 or not states[0].get("scorable"):
+            raise ValueError("reviewed_decision_state_not_publicly_scorable")
+        # A retained scenario label alone is insufficient. Verify the
+        # exact planned operation, fields and claim focus still follow
+        # from final reports. Group per-field requests by original slot.
+        planned = {}
+        for plan in audit.get("evidence_plan", []):
+            if plan["round"] != fork:
+                continue
+            for request in plan["evidence_requests"]:
+                tid = request["execution_binding"]["macro_task_id"]
+                planned.setdefault(tid, []).append(request)
+        replayed = {req["execution_binding"]["macro_task_id"]: req
+                    for req in witness["replayed_requests"]}
+        if set(planned) != set(replayed):
+            raise ValueError("reviewed_dispatch_binding_changed")
+        for tid, group in planned.items():
+            actual = replayed[tid]
+            fields = {f for req in group for f in req["target_fields"]}
+            if fields != set(actual["target_fields"]):
+                raise ValueError("reviewed_evidence_need_changed")
+            for req in group:
+                if req["operation"] != actual["operation"]:
+                    raise ValueError("reviewed_evidence_operation_changed")
+                before, after = req.get("verification_focus") or {}, actual.get("verification_focus") or {}
+                if any(before.get(k) != after.get(k)
+                       for k in ("subject", "attribute", "basis")):
+                    raise ValueError("reviewed_verification_focus_changed")
+    return states, witness, accessibility
+
+
+
+def refresh_received_decision(scene, episode, audit, *, model_alias):
+    """Rebind the decision and scenario to FINAL reviewed public reports.
+
+    The preliminary simulation is a capacity estimate. Before Main review,
+    accepted report prose may expose a different observable anomaly family.
+    Reclassification is allowed only after the same action independently replays;
+    missing witnesses, changed required work and unsafe completion still fail.
+    """
+    from .scenario.single_turn_selection import current_public_witness, admissible_realization
+    from .scenario.observable_scenarios import classify_observable_scenario
+
+    states, witness, _, realized = _replay_received_witness(
+        scene, episode, audit, model_alias=model_alias,
+    )
+    if not admissible_realization(realized):
+        raise ValueError("reviewed_report_lost_public_witness")
+    result = deepcopy(audit)
+    old_issues, old_conflicts = current_public_witness(audit, audit["branch_round"])
+    result["pre_review_realization"] = classify_observable_scenario(old_issues, old_conflicts)
+    result["observable_issue_snapshots"] = witness["observable_issue_snapshots"]
+    result["runtime"]["detected_conflicts"] = witness["runtime"]["detected_conflicts"]
+    result["decision_reward_states"] = states
+    result["selected_realization"] = realized
+    return result

@@ -23,7 +23,8 @@ from .trajectory_builder import build_faulted_decision
 from environment.trajectory_synthesis.main.trajectory_builder import (
     _strict_reports, clean_reference_identity,
 )
-from .review_pipeline import author_branch_reports, author_branch_main
+from .reporting.review import author_branch_reports
+from .review_pipeline import author_branch_main
 from .canonical_prefix import compile_canonical_prefixes
 from .publication import _publish
 from .output_layout import production_summary
