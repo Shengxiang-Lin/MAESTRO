@@ -5,12 +5,18 @@ python -m environment intervene-disrupting \
   --config environment/configs/goal_disrupting.yaml
 ```
 
-Both partitions independently require a reviewed canonical bank. Goal-preserving generation uses `intervene-preserving --canonical-dir ROOT/canonical`; see [goal_preserving.md](goal_preserving.md). Goal-disrupting generation **requires** `canonical/main/accepted_scenes.jsonl`, reviewed
+Both partitions independently require a reviewed canonical bank. Goal-preserving generation uses `intervene-preserving --canonical-dir ROOT/canonical --output-dir ROOT/goal_preserving --target 250`. Both partitions **require** `canonical/main/accepted_scenes.jsonl`, reviewed
 `canonical/subagent/subtasks.jsonl` and matching reviewed `canonical/main/episodes.jsonl`.
 For a custom batch root, both commands take `--canonical-dir ROOT/canonical`
 and `--output-dir`. The shared configuration resolves all three files from that bank.
 Both YAMLs use the same schema and default to LLM review. `--capacity-only`
-uses the same public interface without model calls or publication.
+uses the same public interface without model calls or publication. Use a fresh
+output directory and add `--diagnostics` for detailed capacity diagnostics.
+Both partitions share the simulator, six observable scenarios and language
+review. Goal-preserving requires publicly proved invariance; goal-disrupting
+requires a publicly supported necessary adaptation. Unknown impact is not an
+accepted label. Targets count accepted decisions, not review attempts. Unified
+export independently replays the partition and decision contract.
 The code still independently recompiles Question and Trusted Sub-Agent execution to **validate**
 the supplied Trusted Main dispatch waves and returned evidence; this is not a
 replacement or alternate source of Main history.
@@ -52,8 +58,10 @@ fault or Gold value never establishes an observable witness.
   Main Author/Critic and guarded next action
 - `publication.py`: separate positive turns, failed trials and private
   audit/supervision labels
-- `generate_turns.py`: bounded candidate orchestration and resumable
-  untrusted 4A/4B/4C journals
+- `generate_interventions.py`: shared candidate simulation, review and publication orchestration
+- `scenario/round_sampling.py`: validated canonical feedback-window planning and selection
+- `storage.py`: atomic journal writes and source-signed generation manifests
+- `../streaming.py`: bounded independent-worker submission and ordered streaming infrastructure
 
 The only execution unit is `single_turn`, not multi-round recovery.
 Candidate diagnostics use `candidate_rank` within each distinct policy pool;

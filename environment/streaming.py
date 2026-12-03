@@ -350,3 +350,35 @@ def run_ordered(items: list, job, classify, *, journal: OrderedJournal,
                 submit()
         journal.flush()
         postfix()
+
+
+def run_bounded(pool, worker, items, *, max_pending, on_complete=None):
+    """Submit only a bounded window of independent candidate tasks."""
+    if type(max_pending) is not int or max_pending < 1:
+        raise ValueError("invalid_pending_limit")
+    remaining = iter(items)
+    futures = {}
+
+    def fill():
+        while len(futures) < max_pending:
+            try:
+                item = next(remaining)
+            except StopIteration:
+                break
+            futures[pool.submit(worker, item)] = item
+
+    try:
+        fill()
+        while futures:
+            done, _ = wait(futures, return_when=FIRST_COMPLETED)
+            for future in done:
+                item = futures.pop(future)
+                result = future.result()
+                if on_complete is not None:
+                    on_complete(item, result)
+            fill()
+    finally:
+        # Cancel queued work on error; already running tasks may still
+        # finish and atomically publish their resumable journals.
+        for future in futures:
+            future.cancel()

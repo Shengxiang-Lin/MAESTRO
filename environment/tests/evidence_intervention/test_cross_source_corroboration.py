@@ -146,8 +146,8 @@ class PublicCorroborationTests(unittest.TestCase):
             )
         return state
 
-    def test_b3_only_conflict_is_scheduled_without_internal_witness(self):
-        """A genuine B3 must not need a B1 issue to enter Main planning."""
+    def test_ii1_conflict_is_scheduled_without_internal_witness(self):
+        """An inter-report conflict must not require an intra-report issue to enter Main planning."""
         state = self._state()
         state.set_public_report(
             "link_a", _report("ENT-A", "link_a"), round_number=3,
@@ -173,23 +173,84 @@ class PublicCorroborationTests(unittest.TestCase):
             ["II1"],
         )
 
-    def test_offline_b3_pilot_without_internal_conflict_detector(self):
-        """Do not rely on a simultaneous B1 to unlock a real B3 branch."""
-        from environment.tests.cross_source_validation import run_pilot
-        with patch.object(
-            ExecutionState, "_visible_report_internal_conflict",
-            return_value=None,
-        ):
-            summary = run_pilot(
-                target_scenes=1, max_scene_scan=20, max_fault_variants=24,
-            )
-        self.assertEqual(summary["observable_b3"], 1, summary["results"])
-        success = next(
-            row for row in summary["results"]
-            if row["status"] == "b3_observable"
-        )
-        self.assertNotIn("B1", success["realized"]["matched_scenarios"])
-        self.assertEqual(success["next_main_turns"], 1)
+    def test_generated_ii1_remains_actionable_without_internal_conflict_detector(self):
+        """A generated inter-report conflict alone must support a next decision."""
+        from collections import Counter
+        from environment.tests.task_fixtures import current_scene
+        from environment.trajectory_synthesis.subagent.realize import realize_scene
+        from environment.trajectory_synthesis.subagent.reporting import code_owned_result
+        from environment.trajectory_synthesis.main.trajectory_builder import build_episode
+        from environment.evidence_intervention.runtime.faults import Fault
+        from environment.evidence_intervention.trajectory_builder import build_faulted_decision
+        from environment.evidence_intervention.scenario.single_turn_selection import current_public_witness
+
+        outcomes = Counter()
+        errors = []
+        with patch.object(ExecutionState, "_visible_report_internal_conflict",
+                          return_value=None):
+            for ordinal in range(20):
+                scene = current_scene(ordinal)
+                plan = scene["problem_spec"]["macro_plan"]
+                if not plan["information_requirements"]["requested"]["independent_corroboration"]:
+                    continue
+                siblings = [
+                    task["task_id"] for task in scene["macro_graph"]["tasks"]
+                    if task.get("macro_role") == "association"
+                    and len(task.get("source_ids", [])) == 1
+                    and task["source_ids"][0] in {"link_a", "link_b"}
+                    and set(task["outputs"]["typed_relation"]) == {"route_key", "entity_0"}
+                ]
+                if len(siblings) != 2:
+                    outcomes["no_sibling_macros"] += 1
+                    continue
+                reports = []
+                for record in realize_scene(scene)["macro_tasks"]:
+                    row = deepcopy(record)
+                    row["finish_result"] = {
+                        "status": "done",
+                        "result": code_owned_result(record),
+                        "summary": "Completed the assigned source-scoped evidence work.",
+                    }
+                    row["report_authoring"] = {"status": "accepted"}
+                    reports.append(row)
+                base, _, _, status = build_episode(scene, reports, freeze_dispatch=True)
+                if status["status"] != "accepted":
+                    outcomes["canonical_rejected"] += 1
+                    continue
+                wave_index = next((i for i, wave in enumerate(scene["macro_graph"]["reference_waves"])
+                                   if set(siblings) <= set(wave)), None)
+                if wave_index is None:
+                    outcomes["different_waves"] += 1
+                    continue
+                rnd = wave_index + 2
+                comparable = comparable_incoming_tasks(scene, base, {
+                    "incoming_task_ids": siblings, "branch_round": rnd,
+                })
+                if set(siblings) - comparable:
+                    outcomes["not_comparable"] += 1
+                    continue
+                for target in siblings:
+                    for variant in range(24):
+                        try:
+                            _, turns, audit = build_faulted_decision(
+                                scene, reports, base, branch_round=rnd,
+                                faults=[Fault(target, "report", atom_kind="fabricated_claim",
+                                              variant_index=variant)],
+                            )
+                        except (ValueError, RuntimeError) as exc:
+                            outcomes["branch_error"] += 1
+                            if len(errors) < 5:
+                                errors.append(str(exc)[:160])
+                            continue
+                        issues, conflicts = current_public_witness(audit, rnd)
+                        realized = classify_observable_scenario(issues, conflicts)
+                        outcomes[str(realized["scenario_id"])] += 1
+                        if (realized["scenario_id"] == "II1" and len(turns) == 1
+                                and any(event.get("kind") == "explicit_independent_claim_disagreement"
+                                        for event in conflicts)):
+                            self.assertIn("II1", realized["matched_scenarios"])
+                            return
+        self.fail(f"No actionable independent II1 in bounded fixture scan: {dict(outcomes)}; {errors}")
 
     def test_route_fabrication_enumerates_all_rows_and_keeps_claim_key(self):
         from environment.evidence_intervention.runtime.faults import (
@@ -231,7 +292,7 @@ class PublicCorroborationTests(unittest.TestCase):
         state._detect_explicit_cross_report_disagreements()
         self.assertEqual(state.detected_conflicts, [])
 
-    def test_one_faulted_report_yields_independent_b3(self):
+    def test_one_faulted_report_yields_independent_ii1(self):
         state = self._state()
         state.set_public_report("link_a", _report("ENT-A", "link_a"), round_number=2)
         state.set_public_report("link_b", _report("ENT-B", "link_b"), round_number=2)

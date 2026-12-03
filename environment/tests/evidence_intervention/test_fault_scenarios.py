@@ -12,9 +12,8 @@ from environment.tests.intervention_fixtures import sample
 from environment.tests.task_fixtures import current_scene
 from environment.tests.task_construction.test_question_pipeline import accepted_reports
 from environment.trajectory_synthesis.main.trajectory_builder import build_episode
-from environment.evidence_intervention.generate_interventions import (
-    generate_interventions, _plan_fault_candidates,
-)
+from environment.evidence_intervention.generate_interventions import generate_interventions
+from environment.evidence_intervention.scenario.round_sampling import plan_feedback_rounds
 from environment.evidence_intervention.config import (
     DEFAULT_CONFIG, load_config,
 )
@@ -141,7 +140,7 @@ class ScenarioFeasibilityTests(unittest.TestCase):
             "result_summary_conflict", "fabricated_claim",
             "wrong_retrieval", "wrong_entity_binding", "computation_error",
         ]
-        rounds, _, _ = _plan_fault_candidates(
+        rounds, _, _ = plan_feedback_rounds(
             [scene], {scene["task_id"]: clean},
             branches_per_scene=1, seed=17,
         )

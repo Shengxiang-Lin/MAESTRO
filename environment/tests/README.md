@@ -24,12 +24,14 @@ The runner uses package-qualified unittest discovery, checks every
 Target one package or one module using canonical names:
 
 ```bash
-python -m unittest discover -s environment/tests/goal_disrupting -t . -p 'test_*.py' -v
+python -m unittest discover -s environment/tests/evidence_intervention -t . -p 'test_*.py' -v
 python -m unittest environment.tests.trajectory_synthesis.main.test_main_task_authoring -v
 ```
 
 Shared fixtures remain in `task_fixtures.py` and
 `intervention_fixtures.py`. The executable validation/smoke modules
-`question_validation.py`, `orchestration_smoke.py` and
-`cross_source_validation.py` retain their current CLI paths.
-These are intentionally not collected by the unit-test pattern.
+`question_validation.py` and `orchestration_smoke.py` retain their CLI paths
+for CI. The independent-source II1 regression is part of the normal
+`evidence_intervention/test_cross_source_corroboration.py` suite.
+The streaming tests own bounded executor submission and cancellation;
+the integration layout suite owns package and CLI layout assertions.

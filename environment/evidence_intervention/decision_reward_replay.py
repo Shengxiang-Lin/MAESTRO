@@ -15,12 +15,7 @@ from copy import deepcopy
 from environment.task_construction.execution.program_ir import Relation
 from environment.evidence_intervention.runtime.faults import relation_rows
 from environment.evidence_intervention.state_machine import Attempt, ExecutionState
-from environment.evidence_intervention.trajectory_builder import (
-    _main_local_terminal, source_catalog,
-)
-from environment.evidence_intervention.rewards.decision_reward_state import (
-    capture_decision_state,
-)
+from environment.evidence_intervention.trajectory_builder import source_catalog
 
 
 def _rehydrate(state, task_id, report, round_number, audit, positions):
@@ -142,7 +137,7 @@ def replay_decision_context(scene, episode, audit, *,
         chosen = decisions[0]
         from environment.evidence_semantics.decision import analyze_decision, capture_context
         context = analyze_decision(state, max_retries=max_retries)
-        scheduling, assessment = context.scheduling, context.completion
+        assessment = context.completion
         if step["action"] == "complete":
             if (chosen["decision_kind"] != "complete" or chosen.get("task_ids")
                     or result or assessment is None
@@ -167,11 +162,10 @@ def replay_decision_context(scene, episode, audit, *,
             raise ValueError("single_turn_pending_batch_has_future_result")
         if assessment is not None:
             raise ValueError("single_turn_dispatch_after_public_goal_satisfied")
-        repairs, ready = context.repairs, context.ready
+        repairs = context.repairs
         snapshot = capture_context(
             state, context, round_number=rnd, max_parallel_tasks=max_parallel_tasks,
             catalog=catalog, model_alias=model_alias)
-        chosen = decisions[0]
         allowed = {x["task_id"] for x in snapshot["actionable"]}
         if not set(chosen["task_ids"]) <= allowed:
             raise ValueError(
