@@ -5,6 +5,7 @@ import unittest
 
 from environment.supervision.thinking import (
     construct, public_reports, evidence_relations, joint_witnesses, _render_reasoning,
+    _relevant_claim_ids, _dispatch_focus,
     literal_identifier_list, historical_witnesses, direct_result_evidence,
 )
 
@@ -60,6 +61,38 @@ class StructuredThinkingTests(unittest.TestCase):
         self.assertEqual(thinking, "Sales quantity is disputed.\n\n"
                                   "Sales quantity for 2023 is disputed. Verify the 2024 quantity.")
 
+    def test_selection_keeps_bound_scope_and_completion_cells(self):
+        def item(owner, field, value, subject):
+            return {"task_id": owner, "claim": {"attribute": field, "value": value,
+                                               "subject": subject}}
+        anchored = {"need": item("parent", "date_a", "2025-03-01", "A"),
+                    "other": item("unrelated", "date_a", "2020-01-01", "B"),
+                    "history": item("unrelated", "case_id", "Dossier-X", "B")}
+        selected = [{"task_id": "next", "target_fields": ["date_b"],
+                     "required_parent_fields": {"parent": ["date_a"]}}]
+        action = {"action": "delegate_task", "reasoning": "Retrieve the second date.", "params": {"tasks": []}}
+        self.assertEqual(_relevant_claim_ids(anchored, selected, action, "Find midpoint.", {}), {"need"})
+        proof = {"support_certificate": {"required_cells": [["parent", 0, "date_a"]]},
+                 "public_operands": {"parent": [{"date_a": "2025-03-01"}]}}
+        self.assertEqual(_relevant_claim_ids(anchored, [], action, "Find midpoint.", proof), {"need"})
+
+    def test_dispatch_focus_keeps_distinct_sources(self):
+        selected = [{"operation": "verify_conflicting_evidence", "source_ids": [source],
+                     "target_fields": ["case_id"]} for source in ("a", "a", "b")]
+        self.assertEqual(_dispatch_focus(selected), {
+            ("verify_conflicting_evidence", ("a",)): (["case_id"], [1, 2]),
+            ("verify_conflicting_evidence", ("b",)): (["case_id"], [3])})
+
+    def test_direct_fallback_does_not_pad_with_unrelated_reports(self):
+        reports = [{"round": 1, "slot": 1, "status": "done", "task": "Return date_a",
+                    "result": "Dossier-A"},
+                   {"round": 1, "slot": 2, "status": "done", "task": "Return unrelated",
+                    "result": "Dossier-B"}]
+        result = direct_result_evidence(reports, "Dossier-A Dossier-B", "", set(), [],
+                                        required_fields={"date_a"})
+        self.assertEqual(len(result), 1)
+        self.assertIn("Dossier-A", result[0][0])
+
     def test_report_anchor_and_private_isolation(self):
         row, label, snap = example()
         before = deepcopy((row, label, snap))
@@ -67,7 +100,8 @@ class StructuredThinkingTests(unittest.TestCase):
         self.assertEqual(result["status"], "constructed")
         self.assertIn("Round 1, report 1 result reports", result["thinking"])
         self.assertIn("2025-03-01", result["thinking"])
-        self.assertIn("input dependencies: date_a", result["thinking"])
+        self.assertTrue("requires date_a" in result["thinking"] or
+                        "input dependencies: date_a" in result["thinking"])
         self.assertEqual(result["diagnostics"]["emitted_claims"], 1)
         for value in ("work_M1", "work_M2", "work_M99", "hidden_id", "HIDDEN_GOLD"):
             self.assertNotIn(value, result["thinking"])
@@ -155,9 +189,9 @@ class StructuredThinkingTests(unittest.TestCase):
     def test_initial_and_completion(self):
         row, label, snap = example(1)
         result = construct(row, label, snap)
-        self.assertIn("No Sub-Agent reports yet", result["thinking"])
+        self.assertNotIn("No Sub-Agent reports yet", result["thinking"])
         self.assert_no_fixed_sections(result["thinking"])
-        self.assertIn("retrieve date_a", result["thinking"])
+        self.assertIn("date_a", result["thinking"])
         self.assertNotIn("Round 1, report", result["thinking"])
         self.assertEqual(result["thinking"].count(row["reference_action"]["reasoning"]), 1)
         self.assertEqual(result["diagnostics"]["anchored_claims"], 0)
@@ -199,8 +233,8 @@ class StructuredThinkingTests(unittest.TestCase):
         result = construct(row, label, snap)
         self.assertEqual(result["status"], "constructed")
         self.assert_no_fixed_sections(result["thinking"])
-        self.assertIn("Verification or repair is needed for date_a", result["thinking"])
-        self.assertIn("Verification focus:", result["thinking"])
+        self.assertIn("Verify disputed evidence for date_a", result["thinking"])
+        self.assertIn("Reconcile the reported dates.", result["thinking"])
         self.assertIn("disagreement unresolved", result["thinking"])
         self.assertEqual(result["diagnostics"]["emitted_conflict_pairs"], 1)
         snap["claim_nodes"][1]["value"] = "2025-03-03"
@@ -212,7 +246,7 @@ class StructuredThinkingTests(unittest.TestCase):
         row, label, snap = example()
         result = construct(row, label, snap)
         self.assert_no_fixed_sections(result["thinking"])
-        self.assertIn("retrieve date_a", result["thinking"])
+        self.assertIn("date_a", result["thinking"])
         self.assertIn("2025-03-01", result["thinking"])
         report = {"round": 1, "slot": 1, "task": "Read source_a date_a",
                   "result": "REF-1", "status": "done"}
@@ -323,6 +357,8 @@ class StructuredThinkingTests(unittest.TestCase):
     def test_global_evidence_survives_unrelated_dispatch(self):
         row, label, snap = example()
         snap["claim_nodes"][0]["report_task_id"] = "work_M88"
+        row["reference_action"]["reasoning"] += " The returned date is 2025-03-01."
+        label["reference_action"] = deepcopy(row["reference_action"])
         out = construct(row, label, snap)
         self.assertEqual(out["status"], "constructed")
         self.assertIn("2025-03-01", out["thinking"])

@@ -50,6 +50,68 @@ def _render_reasoning(*groups):
     return "\n\n".join(paragraphs), duplicates
 
 
+def _relevant_claim_ids(anchored, selected, action, question, completion):
+    """Select public claims by bound field/owner, or explicit decision evidence.
+
+    Completion certificates identify required operand cells, never text to
+    copy. A cell is used only to select an independently re-anchored claim.
+    Keep exact values with their subject and field, not name-only matches
+    across unrelated records. Explicit goal/rationale references are a
+    conservative fallback for historical and older completion contracts.
+    """
+    from collections import defaultdict
+    required = defaultdict(set)
+    for opt in selected:
+        required[opt["task_id"]].update(opt["target_fields"])
+        for parent, fields in opt.get("required_parent_fields", {}).items():
+            required[parent].update(fields)
+    cells = defaultdict(list)
+    operands = completion.get("public_operands") or {}
+    providers = completion.get("public_operand_bindings") or {}
+    for owner, index, field in (completion.get("support_certificate") or {}).get("required_cells", []):
+        rows = operands.get(owner, [])
+        if 0 <= index < len(rows) and field in rows[index]:
+            cells[(providers.get(owner, owner), field)].append(rows[index][field])
+    # Only use the user's question, not the unqueried source catalogue.
+    goal = question.split("==== INITIAL TASK INPUTS", 1)[0].split(
+        "==== AVAILABLE EVIDENCE SOURCES", 1)[0]
+    rationale = action["reasoning"]
+    # The verified answer can identify a public supporting value, but it
+    # cannot create a claim: only the independent anchors are considered.
+    answer = action["params"].get("answer", "") if action["action"] == "complete" else ""
+    decision_text = rationale + "\n" + str(answer) + "\n" + "\n".join(
+        task["task_instruction"] for task in action["params"].get("tasks", []))
+    result = set()
+    for cid, item in anchored.items():
+        claim = item["claim"]
+        owner, field = item["task_id"], claim["attribute"]
+        value, subject = claim["value"], claim["subject"]
+        if field in required.get(owner, set()):
+            result.add(cid)
+        elif any(type(v) is type(value) and v == value for v in cells[(owner, field)]):
+            result.add(cid)
+        elif mentions_field(goal, field) or (
+            _mentions(decision_text, subject) and (
+                mentions_field(decision_text, field) or
+                (isinstance(value, str) and _mentions(decision_text, value)) or
+                field == "identifier_present")):
+            result.add(cid)
+        elif isinstance(value, str) and len(value) >= 4 and _mentions(decision_text, value):
+            result.add(cid)
+    return result
+
+
+def _dispatch_focus(selected):
+    """Group fields by operation and source scope, not by field alone."""
+    groups = {}
+    for i, opt in enumerate(selected, 1):
+        key = (opt["operation"], tuple(sorted(opt["source_ids"])))
+        fields, dispatches = groups.setdefault(key, ([], []))
+        fields.extend(f for f in opt["target_fields"] if f not in fields)
+        dispatches.append(i)
+    return groups
+
+
 def construct(row, label, snapshot, *, scene=None):
     """Return one analysis and diagnostics; a guard failure never changes Action."""
     action = row["reference_action"]
@@ -110,15 +172,23 @@ def construct(row, label, snapshot, *, scene=None):
     relevant_ids = {opt["task_id"] for opt in selected}
     relevant_ids.update(parent for opt in selected for parent in opt.get("required_parent_fields", {}))
     repairing = {opt["task_id"] for opt in selected if opt["operation"] in REPAIR}
-    # Project relations from independently re-anchored public assertions.
+    # Preserve explicit disagreements and all bound impact proofs. Positive
+    # relations need a decision-relevant endpoint; unrelated history is not
+    # emitted merely to fill a quota.
+    focused_ids = _relevant_claim_ids(
+        anchored, selected, action, question, state.get("goal_assessment") or {})
     groups = evidence_relations(snapshot, anchored, relevant_ids, selected, public)
+    for kind in ("agreement", "shared_source", "dependency"):
+        groups[kind] = [item for item in groups[kind]
+                        if any(cid in focused_ids for cid in item[1])]
     relations = [item for group in groups.values() for item in group]
     joints = joint_witnesses(selected, tasks, scene, reports, anchored, public)
     repair_joints = joint_repair_witnesses(selected, tasks, scene, reports, anchored,
                                           action["reasoning"], public)
     _, progress = progress_lines(question, reports, anchored, selected, tasks, groups, public)
     used = {cid for _, pair in groups["conflict"] + groups["agreement"] for cid in pair}
-    candidates = [(cid, item) for cid, item in anchored.items() if cid not in used]
+    candidates = [(cid, item) for cid, item in anchored.items()
+                  if cid not in used and cid in focused_ids]
     # Avoid unrelated long candidate lists. Prefer fields that the selected
     # task needs, or claims explicitly mentioned by the reviewed assessment.
     fields = {field for opt in selected for field in opt["target_fields"]}
@@ -134,15 +204,18 @@ def construct(row, label, snapshot, *, scene=None):
         if len(line) <= 300 and _safe(line, public) and line not in claims:
             claims.append(line)
             emitted_ids.add(cid)
-        if len(claims) >= 6:
-            break
-
+    # Do not discard required operands just because six earlier claims fit.
     covered = {_report_key(anchored[cid]["report"]) for cid in used | emitted_ids}
     historical_links, historical_joints = historical_witnesses(reports, public)
+    # Literal fallback is only for reports connected to a current dispatch
+    # or an explicitly referenced result. Never pad with arbitrary excerpts.
+    relevant_slots = {_report_key(item["report"]) for cid, item in anchored.items()
+                      if cid in focused_ids or item["task_id"] in relevant_ids}
     direct = direct_result_evidence(
         reports, public, action["reasoning"] + "\n" + "\n".join(
             task["task_instruction"] for task in tasks), covered,
-        [task["context"] for task in tasks])
+        [task["context"] for task in tasks], relevant_slots=relevant_slots,
+        required_fields=fields)
     goals = output_goal_lines(question, scene, selected, not selected, public)
 
     # Bind impact proofs before rendering, regardless of source partition.
@@ -195,7 +268,7 @@ def construct(row, label, snapshot, *, scene=None):
         recovery_impacts.extend(explanation)
     # Keep semantic groups separate until rendering. Only the initial
     # state has no reports; do not add a generic assessment to every turn.
-    evidence = (["No Sub-Agent reports yet."] if rnd == 1 else
+    evidence = ([] if rnd == 1 else
                 [*claims, *(line for line, _ in direct),
                  *(line for line, _ in relations), *joints, *repair_joints,
                  *historical_joints, *historical_links])
@@ -211,13 +284,19 @@ def construct(row, label, snapshot, *, scene=None):
     impacts = dependency_impact_lines(selected, reports, anchored, state, public)
     goal_effects = [*nonblocking, *recovery_impacts, *impacts]
     decision = []
-    if selected:
-        ready = [", ".join(o["target_fields"]) for o in selected if o["operation"] not in REPAIR]
-        repair = [", ".join(o["target_fields"]) for o in selected if o["operation"] in REPAIR]
-        if ready:
-            decision.append("The next investigation can retrieve " + "; ".join(ready) + ".")
-        if repair:
-            decision.append("Verification or repair is needed for " + "; ".join(repair) + ".")
+    for (operation, sources), (focus_fields, dispatches) in _dispatch_focus(selected).items():
+        # The same field from different sources is not the same dispatch.
+        # Retain source scope unless already explicit in the reviewed rationale.
+        if (all(mentions_field(action["reasoning"], f) for f in focus_fields)
+                and all(_mentions(action["reasoning"], sid) for sid in sources)):
+            continue
+        target = ", ".join(focus_fields)
+        scope = " using " + ", ".join(sources) if sources else ""
+        # Grouping is a display summary only; keep dispatch identity if
+        # multiple same-source tasks may have different subject scopes.
+        suffix = (" (dispatches " + ", ".join(map(str, dispatches)) + ")"
+                  if len(dispatches) > 1 else "")
+        decision.append(OPERATION[operation] + " for " + target + scope + suffix + ".")
     # Reviewed reasoning may contain the only public explanation of goal
     # sufficiency or a complex constraint. Do not drop it by fuzzy matching.
     rationale = action["reasoning"].strip()
@@ -233,7 +312,8 @@ def construct(row, label, snapshot, *, scene=None):
             # No repeated tool list or full task instruction.
             required = sorted({f for fs in opt.get("required_parent_fields", {}).values() for f in fs
                                if _mentions(task["context"], f) or _mentions(task["task_instruction"], f)})
-            if required:
+            if required and not any(
+                    f"Dispatch {i} requires " in line for line in concrete_progress[:5]):
                 decision.append(f"Dispatch {i} input dependencies: " + ", ".join(required) + ".")
             if operation in REPAIR:
                 marker = " Current evidence need: "
@@ -243,7 +323,7 @@ def construct(row, label, snapshot, *, scene=None):
         if repair_needs:
             # Retain explicit verification scope, but don't repeat an
             # identical justification already in the reviewed rationale.
-            decision.extend("Verification focus: " + n for n in repair_needs
+            decision.extend(n for n in repair_needs
                          if n.casefold() not in action["reasoning"].casefold())
         if len(selected) > 1:
             decision.append("Dispatch the selected independent tasks in parallel.")
@@ -280,7 +360,10 @@ def construct(row, label, snapshot, *, scene=None):
                 "emitted_literal_results": sum(kind == "literal_result" for _, kind in direct),
                 "emitted_historical_links": len(historical_links),
                 "emitted_historical_joints": len(historical_joints),
-                "global_claim_candidates": len(candidates),
+                "global_claim_candidates": len(anchored) - len(used),
+                "decision_relevant_claims": len(focused_ids),
+                "unselected_claims": len(set(anchored) - focused_ids - used),
+                "thinking_characters": len(thinking),
                 "global_claims_emitted": sum(anchored[cid]["task_id"] not in relevant_ids for cid in emitted_ids),
                 "repair_focus_statements": len(repair_needs),
                 "dispatch_width": len(selected), "mixed_repair_progress": bool(

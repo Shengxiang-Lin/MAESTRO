@@ -88,6 +88,8 @@ def run(root, *, sample_limit=6):
     stats = defaultdict(Counter)
     changed_status, samples, sampled = [], [], set()
     old_relations, new_relations = Counter(), Counter()
+    by_state = defaultdict(Counter)
+    state_samples = {}
     for row in rows:
         did, cid, rnd = row["decision_id"], row["case_id"], row["decision_round"]
         case = by_case[cid]
@@ -105,6 +107,27 @@ def run(root, *, sample_limit=6):
         if prior["input_sha256"] != item["input_sha256"]:
             raise ValueError("frozen_pilot_action_identity_changed:" + did)
         counts = stats[group]
+        state_key = (row["source"], row["state_type"], row["reference_action"]["action"])
+        state_stats = by_state[state_key]
+        state_stats["decisions"] += 1
+        state_stats["old_" + prior["status"]] += 1
+        state_stats["new_" + item["status"]] += 1
+        if prior["status"] == item["status"] == "constructed":
+            before, after = len(prior["thinking"]), len(item["thinking"])
+            state_stats["paired_constructed"] += 1
+            state_stats["old_characters"] += before
+            state_stats["new_characters"] += after
+            for key in ("decision_relevant_claims", "unselected_claims",
+                        "emitted_claims", "emitted_conflict_pairs",
+                        "emitted_joint_repair_witnesses", "nonblocking_impact_statements",
+                        "recovery_effect_statements"):
+                state_stats[key] += item["diagnostics"].get(key, 0)
+            # Deterministic first representative for every lifecycle group,
+            # independent of the scenario sample budget.
+            state_samples.setdefault(state_key, {
+                "source": state_key[0], "state_type": state_key[1], "action": state_key[2],
+                "decision_id": did, "before_characters": before, "after_characters": after,
+                "thinking": item["thinking"]})
         counts["decisions"] += 1
         counts["old_" + prior["status"]] += 1
         counts["new_" + item["status"]] += 1
@@ -130,6 +153,8 @@ def run(root, *, sample_limit=6):
             "by_scenario": {k: dict(v) for k, v in sorted(stats.items())},
             "old_claim_relations": dict(old_relations), "new_claim_relations": dict(new_relations),
             "changed_status": changed_status, "samples": samples,
+            "by_state": {"/".join(k): dict(v) for k, v in sorted(by_state.items())},
+            "state_samples": [v for _, v in sorted(state_samples.items())],
             "limits": "Read-only replay of frozen decisions and bindings. No LLM calls, new action reviews, reward replay, or proof of production capacity."}
 
 

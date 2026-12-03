@@ -276,7 +276,8 @@ def historical_witnesses(reports, public):
             [line for _, line in sorted(sorted(overlaps, reverse=True)[:2])])
 
 
-def direct_result_evidence(reports, public, decision_text, covered_slots, current_contexts):
+def direct_result_evidence(reports, public, decision_text, covered_slots, current_contexts,
+                           *, relevant_slots=(), required_fields=()):
     """Public Result fallback even if the frozen claim parser abstained.
 
     Keep complete literal lists/singletons; a long prose result may contribute
@@ -291,6 +292,9 @@ def direct_result_evidence(reports, public, decision_text, covered_slots, curren
         ids = literal_identifier_list(result)
         direct = any(_has_complete_result(c, result) for c in current_contexts)
         key_mentions = sum(_mentions(decision_text, k) for k in (ids or []))
+        if not (direct or key_mentions or _report_key(report) in relevant_slots
+                or any(mentions_field(report["task"], f) for f in required_fields)):
+            continue
         if ids and len(ids) <= 12:
             content = _literal(ids) if len(ids) > 1 else ids[0]
             line = f"- {_report_name(report)} Result: {content}."
