@@ -20,7 +20,7 @@ from .thinking_relations import _shared_public_source, evidence_relations
 from .thinking_witnesses import (
     _has_complete_result, joint_witnesses, joint_repair_witnesses,
     literal_identifier_list, _case_list, _single_result, _lookup_uses,
-    historical_witnesses, direct_result_evidence,
+    historical_witnesses, direct_result_evidence, completion_operation_evidence,
 )
 from .thinking_progress import output_goal_lines, progress_lines, dependency_impact_lines
 from .intervention_thinking import render_impact, render_invariant_completion, render_scoped_omissions, render_alternative_support, render_sensitive_effect
@@ -198,14 +198,22 @@ def construct(row, label, snapshot, *, scene=None):
         0 if pair[1]["claim"]["attribute"] in fields else 1,
         0 if _mentions(action["reasoning"], pair[1]["claim"]["subject"]) else 1,
         _order(pair[1]), pair[0]))
-    claims, emitted_ids = [], set()
+    completion_proof = state.get("goal_assessment") or {}
+    aggregate = (completion_operation_evidence(completion_proof, action, reports, public,
+                                               scene=scene, anchored=anchored)
+                 if action["action"] == "complete" else None)
+    aggregate_lines, aggregate_slots = aggregate or ([], set())
+    claims, emitted_ids, aggregated_ids = [], set(), set()
     for cid, item in candidates:
+        if _report_key(item["report"]) in aggregate_slots:
+            aggregated_ids.add(cid)
+            continue
         line = _claim_line(item)
         if len(line) <= 300 and _safe(line, public) and line not in claims:
             claims.append(line)
             emitted_ids.add(cid)
     # Do not discard required operands just because six earlier claims fit.
-    covered = {_report_key(anchored[cid]["report"]) for cid in used | emitted_ids}
+    covered = {_report_key(anchored[cid]["report"]) for cid in used | emitted_ids} | aggregate_slots
     historical_links, historical_joints = historical_witnesses(reports, public)
     # Literal fallback is only for reports connected to a current dispatch
     # or an explicitly referenced result. Never pad with arbitrary excerpts.
@@ -230,7 +238,6 @@ def construct(row, label, snapshot, *, scene=None):
     impact_evidence = [e for e, _, _ in rendered_impacts]
     nonblocking = [line for _, lines, _ in rendered_impacts for line in lines]
     nonblocking_locations = {loc for _, _, locations in rendered_impacts for loc in locations}
-    completion_proof = state.get("goal_assessment") or {}
     if completion_proof.get("basis") == "public_goal_hypothesis_invariance":
         invariant = render_invariant_completion(completion_proof, reports, public,
                                                 scene=scene, anchored=anchored)
@@ -273,6 +280,7 @@ def construct(row, label, snapshot, *, scene=None):
                  *(line for line, _ in relations), *joints, *repair_joints,
                  *historical_joints, *historical_links])
     evidence.extend(impact_evidence)
+    evidence.extend(aggregate_lines)
     # Keep only specific input dependencies/status problems from the old
     # report status projection. Do not repeat generic ready/remaining prose.
     concrete_progress = [line for line in progress if
@@ -284,7 +292,7 @@ def construct(row, label, snapshot, *, scene=None):
     impacts = dependency_impact_lines(selected, reports, anchored, state, public)
     goal_effects = [*nonblocking, *recovery_impacts, *impacts]
     decision = []
-    for (operation, sources), (focus_fields, dispatches) in _dispatch_focus(selected).items():
+    for (operation, sources), (focus_fields, dispatches) in _dispatch_focus(selected if rnd > 1 else []).items():
         # The same field from different sources is not the same dispatch.
         # Retain source scope unless already explicit in the reviewed rationale.
         if (all(mentions_field(action["reasoning"], f) for f in focus_fields)
@@ -299,7 +307,10 @@ def construct(row, label, snapshot, *, scene=None):
         decision.append(OPERATION[operation] + " for " + target + scope + suffix + ".")
     # Reviewed reasoning may contain the only public explanation of goal
     # sufficiency or a complex constraint. Do not drop it by fuzzy matching.
-    rationale = action["reasoning"].strip()
+    # A verified operator replay replaces the original completion rationale,
+    # including unverified intermediate arithmetic and clipped evidence quotes.
+    # Otherwise preserve the existing explanation; audit the fallback explicitly.
+    rationale = "" if aggregate else action["reasoning"].strip()
     repair_needs = []
     if selected:
         for i, (opt, task) in enumerate(zip(selected, tasks), 1):
@@ -325,7 +336,7 @@ def construct(row, label, snapshot, *, scene=None):
             # identical justification already in the reviewed rationale.
             decision.extend(n for n in repair_needs
                          if n.casefold() not in action["reasoning"].casefold())
-        if len(selected) > 1:
+        if len(selected) > 1 and (rnd > 1 or "parallel" not in rationale.casefold()):
             decision.append("Dispatch the selected independent tasks in parallel.")
         if repairing:
             decision.append("Defer work that requires the unresolved findings until usable evidence returns.")
@@ -364,9 +375,14 @@ def construct(row, label, snapshot, *, scene=None):
                 "decision_relevant_claims": len(focused_ids),
                 "unselected_claims": len(set(anchored) - focused_ids - used),
                 "thinking_characters": len(thinking),
+                "operator_completion_replayed": bool(aggregate),
+                "operator_completion_fallback": action["action"] == "complete" and not aggregate,
+                "aggregated_claims": len(aggregated_ids),
+                "operator_reasoning_units": len(aggregate_lines),
                 "global_claims_emitted": sum(anchored[cid]["task_id"] not in relevant_ids for cid in emitted_ids),
                 "repair_focus_statements": len(repair_needs),
                 "dispatch_width": len(selected), "mixed_repair_progress": bool(
                     repairing and any(opt["operation"] not in REPAIR for opt in selected)),
-                "assessment_source": "existing_reviewed_action_reasoning",
+                "assessment_source": ("public_operator_replay" if aggregate
+                                      else "existing_reviewed_action_reasoning"),
             }}

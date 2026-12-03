@@ -90,6 +90,7 @@ def run(root, *, sample_limit=6):
     old_relations, new_relations = Counter(), Counter()
     by_state = defaultdict(Counter)
     state_samples = {}
+    lengths = defaultdict(list)
     for row in rows:
         did, cid, rnd = row["decision_id"], row["case_id"], row["decision_round"]
         case = by_case[cid]
@@ -117,10 +118,14 @@ def run(root, *, sample_limit=6):
             state_stats["paired_constructed"] += 1
             state_stats["old_characters"] += before
             state_stats["new_characters"] += after
+            lengths[state_key].append((before, after, did))
+            state_stats["grew"] += after > before
             for key in ("decision_relevant_claims", "unselected_claims",
                         "emitted_claims", "emitted_conflict_pairs",
                         "emitted_joint_repair_witnesses", "nonblocking_impact_statements",
-                        "recovery_effect_statements"):
+                        "recovery_effect_statements", "operator_completion_replayed",
+                        "operator_completion_fallback", "aggregated_claims",
+                        "operator_reasoning_units"):
                 state_stats[key] += item["diagnostics"].get(key, 0)
             # Deterministic first representative for every lifecycle group,
             # independent of the scenario sample budget.
@@ -144,6 +149,19 @@ def run(root, *, sample_limit=6):
                                 "thinking": item["thinking"]})
         else:
             counts["reason:" + item["reason"]] += 1
+    # Nearest-rank quantiles on paired successful samples, not a fixed
+    # character budget or a token-length claim.
+    from math import ceil
+    for key, pairs in lengths.items():
+        for index, name in ((0, "old"), (1, "new")):
+            values = sorted(pair[index] for pair in pairs)
+            for q, label in ((0.5, "p50"), (0.95, "p95"), (1, "max")):
+                by_state[key][f"{name}_{label}_characters"] = values[ceil(q * len(values)) - 1]
+    growth = sorted(({"source": key[0], "state_type": key[1], "action": key[2],
+                      "decision_id": did, "before_characters": before,
+                      "after_characters": after, "growth_characters": after - before}
+                     for key, pairs in lengths.items() for before, after, did in pairs
+                     if after > before), key=lambda x: (-x["growth_characters"], x["decision_id"]))[:12]
     # All inputs remain frozen; this output is only a comparison on stdout.
     _, after = frozen_inputs(root)
     if checked != after:
@@ -155,6 +173,7 @@ def run(root, *, sample_limit=6):
             "changed_status": changed_status, "samples": samples,
             "by_state": {"/".join(k): dict(v) for k, v in sorted(by_state.items())},
             "state_samples": [v for _, v in sorted(state_samples.items())],
+            "largest_growth": growth,
             "limits": "Read-only replay of frozen decisions and bindings. No LLM calls, new action reviews, reward replay, or proof of production capacity."}
 
 
