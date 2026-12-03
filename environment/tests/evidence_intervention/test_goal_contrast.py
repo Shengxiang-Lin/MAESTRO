@@ -1,11 +1,11 @@
-"""Cross-goal selection cannot create a label or an unseen field."""
+"""Offline cross-goal matching cannot create a label or an unseen field."""
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
 from environment.evidence_intervention.scenario.contrast import (
-    ContrastIndex, descriptors, load_catalog, make_catalog,
+    ContrastIndex, descriptors, entry, load_catalog, make_catalog,
 )
 
 
@@ -32,17 +32,17 @@ class GoalContrastTests(unittest.TestCase):
         ]
         cat = make_catalog(left, input_sha256=["hash"], partition="goal_preserving", stage="accepted")
         index = ContrastIndex(cat)
-        self.assertEqual([index.priority(r) for r in right], [0, 1, 2, 0])
+        self.assertEqual([index.match(entry(r))[0] for r in right], [0, 1, 2, 0])
         report, pairs = index.pair(right)
         self.assertEqual(report["by_level"], {"strong": 1, "attribute": 1, "semantic": 1})
         self.assertEqual(report["same_field_pairs"], 2)
         self.assertEqual(report["unmatched_rows"], 1)
         self.assertEqual(len({p["reference_case_id"] for p in pairs}), 3)
         self.assertEqual(index.pair(list(reversed(right))), (report, pairs))
-        self.assertEqual(index.priority(candidate("d", "goal_disrupting", scene="p1")), 3)
-        self.assertEqual(index.priority(candidate("d", "goal_disrupting", goal="p1")), 3)
-        self.assertEqual(index.priority(candidate("d", "goal_preserving")), 3)
-        self.assertEqual(index.priority(candidate("d", "goal_disrupting", field="unknown_field")), 3)
+        self.assertIsNone(index.match(entry(candidate("d", "goal_disrupting", scene="p1"))))
+        self.assertIsNone(index.match(entry(candidate("d", "goal_disrupting", goal="p1"))))
+        self.assertIsNone(index.match(entry(candidate("d", "goal_preserving"))))
+        self.assertIsNone(index.match(entry(candidate("d", "goal_disrupting", field="unknown_field"))))
 
     def test_catalog_rejects_wrong_bank_or_partition(self):
         with TemporaryDirectory() as folder:

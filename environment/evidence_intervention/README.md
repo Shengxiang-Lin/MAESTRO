@@ -335,34 +335,27 @@ available candidates, not guaranteed quotas. Run a new output directory for
 each changed intervention pipeline; do not resume older journals.
 
 
-### Cross-goal contrast coverage
+### Offline cross-goal contrast coverage
 
-Every partition writes a compact private `contrast_catalog.json` under
-`private/`. Capacity-only catalogs contain deduplicated eligible candidates;
-generation catalogs contain accepted candidates and descriptors re-extracted
-after review. Use `--contrast-reference PATH` on the opposite partition; both
-commands support it, and the batch runner uses the preserving bank as the
-reference for disrupting generation. The exact canonical input digests and
-reference catalog digest are checked. Eligible references may guide sampling
-in either partition, but only accepted/accepted matches count toward
-accepted_pair_count. Matches require different scenes and distinct question digests.
-The selector prefers strong same-field/same-scenario/same-operation and
-same-witness-surface matches, then exact field/scenario/operation matches,
-then explicitly mapped coarse semantic families. Semantic matches do not
-count as same-field coverage. Scenario, action and round diversity remain
-in force; unmatched legal candidates can fill the budget. The private
-`contrast_pairs.json` records deterministic one-to-one greedy pairs with no
-reused reference candidate. It is a diagnostic, not a maximum matching,
-counterfactual pair, preference label, or train input. Report zero overlap
-honestly rather than manufacturing a goal-dependent witness.
+Preserving and disrupting independently simulate, select, review and publish
+against the same immutable Canonical bank. Scenario/action/round diversity and
+seeded candidate ranks govern selection and backfill; no peer-bank reference
+is consumed. Capacity-only runs publish capacity diagnostics, not catalogs.
 
-For capacity probes, run the preserving probe first and supply its
-`private/contrast_catalog.json` to the disrupting probe. For production use
-the actual reviewed preserving bank for the final disrupting generation.
-Optionally guide preserving generation using the disrupting capacity catalog
-first, then match disrupting generation against accepted preserving cases.
-This improves two-sided coverage without treating pre-review candidates
-as accepted training examples.
+Each reviewed bank writes its own compact `private/contrast_catalog.json` with
+descriptors re-extracted from accepted public witnesses and a checksum in
+`summary.json`. Compare the accepted catalogs after both banks are complete:
+
+```bash
+python -m environment.maintenance.audit_goal_contrast --batch-dir "$ROOT"
+```
+
+The read-only audit checks canonical input identity and catalog integrity.
+Matches require different Scenes and distinct question digests; strong,
+same-field and coarse semantic matches are reported separately. Deterministic
+one-to-one greedy matching is diagnostic, not a maximum matching, same-Scene
+counterfactual pair, preference label, or training input. Zero overlap is a
+valid result; it never changes admission or sampling.
 
 ### Final-feedback sufficiency and native attributes
 

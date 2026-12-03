@@ -55,9 +55,8 @@ class BatchRunnerTests(unittest.TestCase):
             self.assertEqual(calls[3][calls[3].index("--canonical-dir") + 1], str(batch / "canonical"))
             self.assertNotIn(str(batch / "goal_preserving"), calls[3])
             self.assertEqual(calls[3][calls[3].index("--target") + 1], "250")
-            self.assertEqual(calls[2][3::2] + ["--contrast-reference"], calls[3][3::2])
-            self.assertEqual(calls[3][calls[3].index("--contrast-reference") + 1],
-                             str(batch / "goal_preserving/private/contrast_catalog.json"))
+            self.assertEqual(calls[2][3::2], calls[3][3::2])
+            self.assertNotIn("--contrast-reference", calls[3])
             self.assertEqual(calls[4][calls[4].index("--batch-dir") + 1], str(batch))
             self.assertEqual(json.loads((batch / "acceptance.json").read_text()),
                              {"status": "fail"})
@@ -102,8 +101,8 @@ class BatchRunnerTests(unittest.TestCase):
                 self.assertIn("--capacity-only", call)
                 self.assertEqual(call[call.index("--canonical-dir") + 1], str(batch / "canonical"))
                 self.assertEqual(call[call.index("--output-dir") + 1], str(batch / name))
-            self.assertEqual(calls[4][calls[4].index("--contrast-reference") + 1],
-                             str(batch / "capacity_preserving/private/contrast_catalog.json"))
+            self.assertEqual(calls[3][3::2], calls[4][3::2])
+            self.assertNotIn("--contrast-reference", calls[4])
             self.assertEqual(calls[2][calls[2].index("--episodes") + 1],
                              str(batch / "canonical/main/episodes.jsonl"))
             self.assertFalse((batch / "acceptance.json").exists())
@@ -135,18 +134,11 @@ with open(os.environ["TEST_LOG"], "a") as out:
 if args[1] == "environment" and args[2].startswith("intervene-"):
     out = Path(args[args.index("--output-dir") + 1])
     out.mkdir(parents=True)
-    if "--capacity-only" in args:
-        catalog = out / "private/contrast_catalog.json"
-        catalog.parent.mkdir()
-        if os.environ.get("TEST_MISSING_CATALOG") != "1":
-            catalog.write_text("{}")
-        sys.exit(0)
+    assert "--capacity-only" not in args
+    assert "--contrast-reference" not in args
+    assert Path(args[args.index("--canonical-dir") + 1]) == root / "canonical"
     partition = args[2].removeprefix("intervene-")
     peer = "disrupting" if partition == "preserving" else "preserving"
-    if partition == "disrupting":
-        reference = Path(args[args.index("--contrast-reference") + 1])
-        assert reference == root / "capacity_preserving/private/contrast_catalog.json"
-        assert reference.read_text() == "{}"
     (root / (partition + ".started")).touch()
     deadline = time.monotonic() + 5
     while not (root / (peer + ".started")).exists():
@@ -170,7 +162,6 @@ elif args[1] == "environment.maintenance.validate_batch":
                 ("success", {}),
                 ("preserving_failure", {"TEST_FAILED_BANK": "preserving"}),
                 ("disrupting_failure", {"TEST_FAILED_BANK": "disrupting"}),
-                ("missing_catalog", {"TEST_MISSING_CATALOG": "1"}),
             ):
                 with self.subTest(case=case):
                     batch = root / ("parallel " + case)
@@ -183,24 +174,27 @@ elif args[1] == "environment.maintenance.validate_batch":
                          "--parallel-interventions"], env=env, capture_output=True,
                         text=True, timeout=20)
                     calls = [json.loads(line) for line in log.read_text().splitlines()]
-                    self.assertEqual(calls[2][2], "intervene-preserving")
-                    self.assertIn("--capacity-only", calls[2])
+                    banks = {call[2]: call for call in calls
+                             if call[1] == "environment" and call[2].startswith("intervene-")}
+                    self.assertEqual(set(banks), {"intervene-preserving", "intervene-disrupting"})
+                    for call in banks.values():
+                        self.assertNotIn("--capacity-only", call)
+                        self.assertNotIn("--contrast-reference", call)
+                    self.assertEqual(banks["intervene-preserving"][3::2],
+                                     banks["intervene-disrupting"][3::2])
                     if case == "success":
                         self.assertEqual(result.returncode, 0, result.stderr)
                         self.assertEqual(json.loads((batch / "acceptance.json").read_text()),
                                          {"status": "pass"})
-                        self.assertEqual(len(calls), 7)
+                        self.assertEqual(len(calls), 6)
                     else:
                         self.assertNotEqual(result.returncode, 0)
                         self.assertFalse((batch / "acceptance.json").exists())
                         self.assertNotIn("environment.data_export", [c[1] for c in calls])
-                    if case != "missing_catalog":
-                        for partition in ("preserving", "disrupting"):
-                            self.assertTrue((batch / (partition + ".finished")).exists())
-                            self.assertIn(partition + " review finished",
-                                          (batch / "logs" / ("goal_" + partition + ".log")).read_text())
-                    else:
-                        self.assertEqual(len(calls), 3)
+                    for partition in ("preserving", "disrupting"):
+                        self.assertTrue((batch / (partition + ".finished")).exists())
+                        self.assertIn(partition + " review finished",
+                                      (batch / "logs" / ("goal_" + partition + ".log")).read_text())
 
     def test_parallel_and_capacity_only_cannot_be_combined(self):
         with TemporaryDirectory() as tmp:

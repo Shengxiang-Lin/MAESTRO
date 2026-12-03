@@ -375,26 +375,25 @@ Shared decision reward capture emits JSON-native snapshots before persistence an
 
 Unified export uses `data_export/cases.py` for Case construction and journal collection in both partitions, and `source_io.py` for bank-local reward snapshot indexing. The partition verifier no longer imports the top-level exporter. Raw journal identity is retained until independent replay succeeds, then preserving foreign keys are qualified at the unified merge boundary. Serialized Case, Decision, reward and claim formats are unchanged.
 
-### Parallel intervention review
+### Independent intervention execution
 
-The default runner remains serial, using an accepted preserving catalog to
-guide disrupting selection. When separate model endpoints have capacity,
-opt in to parallel review with:
+The default runner executes preserving then disrupting to limit simultaneous
+model load. Both commands read only the immutable Canonical bank. When model
+services have capacity, execute the same two commands concurrently:
 
 ```bash
 bash environment/run_batch.sh environment/data/pilots/production_parallel_50 50 250 250 --parallel-interventions
 ```
 
-This first produces a signed eligible preserving catalog in
-`capacity_preserving/`, then starts the two independent reviewed banks.
-The disrupting bank references that immutable eligible catalog, not the
-still-running preserving publication directory. Each bank retains its YAML
-worker budget (currently 16) and model endpoint. The two processes write
-separate logs under `logs/`. Both must exit successfully before Unified
-Export and exact-target acceptance. A partial/failing bank never triggers
-export. This is a different contrast sampling reference from the serial
-mode: eligible matches are not accepted cross-bank pairs, and
-`accepted_pair_count` stays null when the reference stage is eligible.
-Use a fresh root. Capacity-only and parallel review are mutually exclusive.
-Actual speedup depends on model service throughput and CPU resources;
-the extra preserving capacity simulation is not reused as a reviewed bank.
+Each bank retains its YAML worker budget (currently 16) and model endpoint.
+Parallel execution writes separate logs under `logs/` and waits for both banks
+before Unified Export and strict acceptance. No preliminary opposite-bank
+capacity screen is needed. Serial and parallel use the same selection rules;
+external model review may still be nondeterministic. Capacity-only and
+parallel review are mutually exclusive. Use a fresh root.
+
+Cross-goal catalog comparison is offline only:
+
+```bash
+python -m environment.maintenance.audit_goal_contrast --batch-dir "$ROOT"
+```

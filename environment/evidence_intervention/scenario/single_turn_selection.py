@@ -28,13 +28,13 @@ def completion_priority(rows, *, budget, per_round_cap, seed):
     if budget <= 0:
         return []
     groups=defaultdict(deque)
-    for row in sorted(rows,key=lambda r:(r["contrast_priority"],
+    for row in sorted(rows,key=lambda r:(
             not any(m != 'unused_value' for m in (r.get('evidence_effect') or {}).get('mechanisms', [])),
             _rank(r,seed))):
         if row.get("candidate_rank") is None or not row.get("action_transition","").startswith("complete->"):
             continue
         groups[(row["question_id"],row["feedback_round"])].append(row)
-    keys=sorted(groups,key=lambda k:(groups[k][0]["contrast_priority"],_rank(groups[k][0],seed)))
+    keys=sorted(groups,key=lambda k:_rank(groups[k][0],seed))
     chosen=[]
     counts=Counter()
     while len(chosen)<budget and keys:
@@ -331,7 +331,7 @@ def select_single_turn_candidates(
     planned: list[dict], journals: Iterable[dict | None], *,
     target_main_turns: int | None, max_selected_per_round: int | None,
     seed: int, canonical_episodes=None, impact_partition="all",
-    contrast_index=None, question_digests=None,
+    question_digests=None,
 ) -> tuple[set[int], list[dict], dict]:
     """Select one-step labels, balancing independent feedback rounds and faults.
 
@@ -339,8 +339,7 @@ def select_single_turn_candidates(
     *not* used as a teacher signal; local visibility and causal dispatch
     legality are the necessary conditions, not eventual Gold equality.
     """
-    from .contrast import ContrastIndex, descriptors
-    contrast_index = contrast_index or ContrastIndex()
+    from .contrast import descriptors
     question_digests = question_digests or {}
     from ..perturbation import describe
     from ..inspection.decision_impact import decision_impact, PARTITIONS
@@ -496,7 +495,6 @@ def select_single_turn_candidates(
                 "duplicate_public_issue_and_action"
             ),
         }
-        row["contrast_priority"] = contrast_index.priority(row) if novel else 3
         rows.append(row)
         if novel:
             # A distinct claim or action policy gets a fair first chance.
@@ -509,7 +507,7 @@ def select_single_turn_candidates(
             )].append(row)
 
     for pool in pools.values():
-        pool.sort(key=lambda row: (row["contrast_priority"], _rank(row, seed)))
+        pool.sort(key=lambda row: _rank(row, seed))
         for offset, row in enumerate(pool):
             row["candidate_rank"] = offset
 
@@ -553,9 +551,8 @@ def select_single_turn_candidates(
             # Interleave actually available coordination patterns within an
             # operation. This is diversity sampling, not a parallel quota.
             by_pattern = defaultdict(deque)
-            for key in sorted(items, key=lambda k: (
-                    queues[k][0]["contrast_priority"],
-                    sha256(f"{seed}:{k}".encode("utf-8")).hexdigest())):
+            for key in sorted(items, key=lambda k:
+                    sha256(f"{seed}:{k}".encode("utf-8")).hexdigest()):
                 by_pattern[(key[5], key[-1])].append(key)
             ordered = deque()
             while by_pattern:
@@ -585,8 +582,7 @@ def select_single_turn_candidates(
                         keys.append(key)
                     row["selection_purpose"] = "positive"
                     row["selected_for_language_review"] = True
-                    row["selection_reason"] = ("matched_cross_goal_priority"
-                        if row["contrast_priority"] < 3 else "balanced_public_scenario_and_action")
+                    row["selection_reason"] = "balanced_public_scenario_and_action"
                     chosen.add(row["candidate_index"])
                     per_round[feedback] += 1
                     remaining -= 1
@@ -625,8 +621,6 @@ def select_single_turn_candidates(
         }
 
     stats = {
-        "contrast_available_priorities": dict(Counter(str(r["contrast_priority"]) for r in available)),
-        "contrast_selected_priorities": dict(Counter(str(r["contrast_priority"]) for r in selected)),
         "capacity": capacity_report(rows, target=target_main_turns, per_round_cap=max_selected_per_round),
         "available_coordination_patterns": dict(Counter(
             row["coordination_pattern"] for row in available)),

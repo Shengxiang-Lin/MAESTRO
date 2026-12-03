@@ -55,23 +55,14 @@ if (( CAPACITY_ONLY )); then
     --output-dir "$BATCH/capacity_preserving" --capacity-only
   python -m environment intervene-disrupting \
     --canonical-dir "$BATCH/canonical" --target "$DISRUPTING_TARGET" \
-    --output-dir "$BATCH/capacity_disrupting" --capacity-only \
-    --contrast-reference "$BATCH/capacity_preserving/private/contrast_catalog.json"
+    --output-dir "$BATCH/capacity_disrupting" --capacity-only
   printf '[Environment] Capacity diagnostics only; no intervention publication, Unified export, or training. Inspect both capacity.json and summary.json files.\n'
   exit 0
 fi
 preserving_args=(--canonical-dir "$BATCH/canonical" --target "$PRESERVING_TARGET")
 disrupting_args=(--canonical-dir "$BATCH/canonical" --target "$DISRUPTING_TARGET")
 if (( PARALLEL_INTERVENTIONS )); then
-  # Freeze a separate eligible catalog before starting either reviewed bank.
-  # It supplies sampling priorities only, not accepted cross-partition pairs.
-  python -m environment intervene-preserving "${preserving_args[@]}" \
-    --output-dir "$BATCH/capacity_preserving" --capacity-only
-  reference="$BATCH/capacity_preserving/private/contrast_catalog.json"
-  if [[ ! -s "$reference" ]]; then
-    echo "Missing eligible contrast catalog: $reference" >&2
-    exit 1
-  fi
+  # Both banks read only the immutable Canonical inputs.
   mkdir -p "$BATCH/logs"
   preserving_pid=""
   disrupting_pid=""
@@ -91,7 +82,7 @@ if (( PARALLEL_INTERVENTIONS )); then
     --output-dir "$BATCH/goal_preserving" >"$BATCH/logs/goal_preserving.log" 2>&1 &
   preserving_pid=$!
   python -m environment intervene-disrupting "${disrupting_args[@]}" \
-    --output-dir "$BATCH/goal_disrupting" --contrast-reference "$reference" \
+    --output-dir "$BATCH/goal_disrupting" \
     >"$BATCH/logs/goal_disrupting.log" 2>&1 &
   disrupting_pid=$!
   # Wait for both independent banks; preserve successful work even if the
@@ -112,8 +103,7 @@ else
   python -m environment intervene-preserving "${preserving_args[@]}" \
     --output-dir "$BATCH/goal_preserving"
   python -m environment intervene-disrupting "${disrupting_args[@]}" \
-    --output-dir "$BATCH/goal_disrupting" \
-    --contrast-reference "$BATCH/goal_preserving/private/contrast_catalog.json"
+    --output-dir "$BATCH/goal_disrupting"
 fi
 python -m environment.data_export --batch-dir "$BATCH"
 # The generation commands can finish with partial yield. Do not treat that
