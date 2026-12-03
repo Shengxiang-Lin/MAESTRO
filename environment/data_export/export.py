@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
-from hashlib import sha256
 import json
 from pathlib import Path
 import shutil
@@ -18,7 +17,6 @@ from tqdm.auto import tqdm
 from environment.persistence import write_json_atomic, write_jsonl_atomic
 
 from environment.supervision.decisions import _build_decisions, DECISION_SCHEMA, LABEL_SCHEMA
-from environment.trajectory_synthesis.main.trajectory_builder import _answer_text
 from .source_io import digest, read_jsonl, settings_for, index_rows, read_reward_snapshots
 from .audit import audit_dataset, audit_output
 from .private_context import publish_private_context
@@ -29,13 +27,6 @@ from .cases import CASE_LAYOUT, clean_case, collect_intervention_cases
 from .goal_partition import collect_goal_preserving, verify_partition
 
 DATASET_SCHEMA = "maestro.orchestration_dataset"
-
-
-def _sha(value) -> str:
-    return sha256(json.dumps(
-        value, sort_keys=True, ensure_ascii=False,
-        separators=(",", ":"),
-    ).encode("utf-8")).hexdigest()
 
 
 def _write_jsonl(path: Path, rows, *, progress: bool = False) -> None:

@@ -6,7 +6,7 @@ input:
 
 generation:
   output_dir: environment/data/batches/final_500_10000/goal_preserving
-  max_scenes: null
+  max_scenes: 500
   branches_per_scene: null
   seed: 17
   # Balanced exploration of six public evidence-relation targets.
@@ -14,7 +14,7 @@ generation:
   max_candidates_per_round: 48
   max_distractors_per_fault: 8
   max_selected_per_round: 8
-  target_main_turns: 500  # reviewed positive next decisions, not Scenes
+  target_main_turns: 5000  # reviewed positive next decisions, not Scenes
   perturbation_operations:
     - omission
     - substitution

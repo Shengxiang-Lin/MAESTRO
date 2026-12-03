@@ -136,7 +136,7 @@ For all default settings, see [configs/README.md](configs/README.md).
 
 ## Final dataset target
 
-The intended production batch is 500 candidate questions with 5,000 reviewed goal-preserving and 5,000 reviewed goal-disrupting next decisions (not full recovery trajectories). Use explicit runner budgets: `bash environment/run_batch.sh environment/data/batches/final_500_10000 500 5000 5000`. Standalone YAML defaults remain independent; do not assume they match these balanced production budgets. Canonical synthesis consumes up to 500 accepted Scenes. Check `main_training_turns` and `global_target_main_turns` before exporting. Each accepted fault Case links its clean Case by `clean_case_id` and stores the faulty prefix plus next action in `untrusted.episode`; the decision pair view links the same Scene and round. Several fault Cases may share one clean episode. Use a fresh batch root; numbered legacy generation paths are not resumed under the new layout.
+The intended production batch is 500 candidate questions with 5,000 reviewed goal-preserving and 5,000 reviewed goal-disrupting next decisions (not full recovery trajectories). Use explicit runner budgets: `bash environment/run_batch.sh environment/data/batches/final_500_10000 500 5000 5000`. Standalone YAML defaults use the same 500 / 5,000 / 5,000 production budgets; explicit CLI overrides remain supported. Canonical synthesis consumes up to 500 accepted Scenes. Check `main_training_turns` and `global_target_main_turns` before exporting. Each accepted fault Case links its clean Case by `clean_case_id` and stores the faulty prefix plus next action in `untrusted.episode`; the decision pair view links the same Scene and round. Several fault Cases may share one clean episode. Use a fresh batch root; numbered legacy generation paths are not resumed under the new layout.
 
 ## Production outputs and diagnostics
 
@@ -190,7 +190,7 @@ Use the current, read-only quality tools:
 ```bash
 ROOT=environment/data/batches/final_500_10000
 python -m environment.maintenance.audit_supervision --input-dir "$ROOT/unified"
-python -m environment.maintenance.validate_batch --batch-dir "$ROOT" --questions 500 --target 10000
+python -m environment.maintenance.validate_batch --batch-dir "$ROOT" --questions 500 --target 5000 --benign-target 5000
 ```
 
 The Environment has three functional generation phases; evidence intervention has two independently sampled goal-impact partitions. Default Benign candidates are separately audited in goal_preserving/manifest.json and the intervention journal and admitted to Unified only after deterministic replay of the modified prefix, legal decision state, review contract and Thinking. Every decision carries sample_type (canonical, benign, untrusted), while the original clean/fault pair view remains unchanged. The acceptance gate reports the benign accepted-decision target gap and rejects an empty or inconsistent admitted bank. Unified Export and

@@ -1,4 +1,4 @@
-"""Canonical Stage1–4 paths and single-fault public CLI contracts."""
+"""Canonical production paths, balanced budgets and intervention CLI contracts."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -11,7 +11,7 @@ from environment.__main__ import main
 from environment.task_construction.config import DEFAULT_CONFIG as QUESTIONS, load_config as load_questions
 from environment.trajectory_synthesis.config import DEFAULT_CONFIG as TRUSTED, load_config as load_trusted
 from environment.evidence_intervention.config import (
-    DEFAULT_CONFIG as UNTRUSTED, load_config as load_untrusted,
+    DEFAULT_CONFIG as UNTRUSTED, PRESERVING_CONFIG, load_config as load_untrusted,
     generate_from_config as generate_disrupting_from_config,
 )
 
@@ -77,7 +77,19 @@ class CanonicalStagePathsTests(TestCase):
         self.assertEqual(untrusted["output_dir"], batch / "goal_disrupting")
         self.assertGreaterEqual(cfg["max_scenes"], untrusted["max_scenes"])
         self.assertEqual(untrusted["max_scenes"], 500)
-        self.assertEqual(untrusted["target_main_turns"], 10000)
+        self.assertEqual(untrusted["target_main_turns"], 5000)
+        preserving = load_untrusted(PRESERVING_CONFIG)
+        self.assertEqual(preserving["output_dir"], batch / "goal_preserving")
+        self.assertEqual(preserving["impact_partition"], "goal_preserving")
+        self.assertEqual(untrusted["impact_partition"], "goal_disrupting")
+        for key in ("canonical_dir", "scenes_path", "reports_path", "canonical_episodes_path",
+                    "max_scenes", "target_main_turns", "workers", "max_rounds",
+                    "max_selected_per_round", "max_candidates_per_round",
+                    "max_distractors_per_fault", "branches_per_scene",
+                    "round_sampling_strategy", "seed", "max_parallel_tasks",
+                    "max_retries", "perturbation_operations"):
+            self.assertEqual(preserving[key], untrusted[key], key)
+        self.assertEqual(preserving["target_main_turns"] + untrusted["target_main_turns"], 10000)
         self.assertEqual(untrusted["max_selected_per_round"], 8)
         self.assertEqual(untrusted["max_candidates_per_round"], 48)
         self.assertIsNone(untrusted["branches_per_scene"])
