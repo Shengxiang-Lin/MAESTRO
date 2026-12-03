@@ -75,6 +75,7 @@ def _historical_reward_snapshot(scene, episode, state, delivered, rnd, waves,
     )
     return ready, blocked, can_complete, max_parallel_tasks, snapshot
 
+
 def replay_canonical_decisions(scene, episode, turns, reports, *, model_alias):
     """Return private pre-action reward states and claim snapshots for one Scene."""
     sid = scene["task_id"]

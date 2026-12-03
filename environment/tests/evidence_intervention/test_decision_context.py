@@ -81,6 +81,8 @@ class DecisionContextTests(unittest.TestCase):
         policy = MainCapabilityPolicy(allow_local_derivation=False)
         self.assertIsNone(assess_typed_completion(state, state.scheduling_state(), policy=policy))
         rows = [{"answer": "second"}]
+        state.scene["task_feedback"].append({"task_id": "t",
+                                             "workproduct": [{"values": rows[0]}]})
         product = Relation(("answer",), ({"values": rows[0], "support": ()},))
         attempt = Attempt("t", 1, "done", product, ("answer",), {"a": 1, "b": 1},
                           {"status": "done", "available_fields": ["answer"]})

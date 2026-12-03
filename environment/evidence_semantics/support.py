@@ -63,11 +63,14 @@ def answer_text(rows):
 
 def terminal_rows(scene, report):
     from environment.evidence_intervention.inspection.joint_evidence import (
-        joint_result_rows, structured_binding_fields)
+        joint_result_rows, structured_binding_fields, public_rows)
     graph = scene['macro_graph']
     task = next(t for t in graph['tasks'] if t['task_id'] == graph['terminal_task_id'])
-    return joint_result_rows(report, task['outputs']['typed_relation'],
-                             structured_binding_fields(task))
+    fields = task['outputs']['typed_relation']
+    # Closed typed Result rows also represent structured answers. The
+    # narrow natural-language structured parser remains an alternative.
+    return public_rows(report, fields) or joint_result_rows(
+        report, fields, structured_binding_fields(task))
 
 def terminal_witness(scene, task_id, reports):
     """A terminal mismatch witnessed by actual public operands, never Gold."""
@@ -146,7 +149,8 @@ def assess_typed_completion(state, scheduling, *, diagnostics=None, policy=POLIC
         # Source-bound or unsupported computations can complete after an
         # actual, usable delivery. Never synthesize an execution or infer
         # the returned answer from the private WorkProduct.
-        if (bypass or state.visible_discrepancy(tid) and not nonblocking_report_impact(state, tid)
+        gap = state.visible_discrepancy(tid)
+        if (bypass or (gap and not nonblocking_report_impact(state, tid))
                 or not state.usable(tid, required=set(tasks[tid]["outputs"]["typed_relation"]))):
             return reject("unusable_delivered_terminal")
         rows = terminal_rows(scene, reports[tid])

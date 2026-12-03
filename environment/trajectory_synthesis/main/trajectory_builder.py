@@ -351,7 +351,7 @@ def build_episode(
     on_round=None, on_episode_start=None,
     freeze_dispatch: bool = False,
     public_goal_resolution: bool = False,
-    evidence_semantics_version: str | None = "maestro.evidence_semantics.v2",
+    evidence_semantics_version: str | None = SEMANTICS_VERSION,
 ) -> tuple[dict | None, list[dict], list[dict], dict]:
     """Return (public Episode, reviewed-turn turns, PRIVATE alignments, status)."""
     if max_attempts < 2:
