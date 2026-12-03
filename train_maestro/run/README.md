@@ -10,7 +10,7 @@ Existing local experiment directories are not renamed. Set `RUN_ROOT` to their a
 
 The canonical config is `train_maestro/evidence/config.yaml`. It sets the
 source Unified export, experiment root, Scene split and model profiles.
-The production defaults use `environment/data/batches/final_500_10000/unified`. A capacity-only run has no Unified training dataset. For a reviewed Pilot use an explicit config or set `DA_UNIFIED_DIR`, `EVIDENCE_DATA`, and `DA_DATA` to distinct experiment paths before `prepare-data` (do not reuse another experiment's caches).
+The production defaults use `environment/data/batches/final_500_10000/unified`. A capacity-only run has no Unified training dataset. For a reviewed Pilot copy `evidence/config.yaml`, set `paths.unified_dir` and `paths.experiment_root`, and run `EVIDENCE_CONFIG=PATH bash train_maestro/run/pipeline.sh prepare-data`. Dataset-only commands intentionally use YAML values rather than stale shell path overrides; named model profiles also use the selected YAML. Use the same YAML for subsequent SFT and verl commands (do not reuse another experiment's caches).
 To switch to a new production dataset, select a fresh experiment root and
 change unified_dir in a copy of the YAML. Do not reuse an old experiment's
 split map unless it covers the exact same Scene bank.
