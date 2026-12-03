@@ -276,6 +276,10 @@ def _enumerate_scenario_first(
     )
     eligible = defaultdict(list)
     hints = {}
+    effect_probes = {}
+    terminal_anchor = bool(base_episode and any(
+        step.get('attempt') == round_plan['branch_round'] and step.get('action') == 'complete'
+        for step in base_episode['trajectory']))
     from ..inspection.contextual_issues import KERNEL_SCENARIOS, kernel_mutations, apply_contextual_mutation, contextual_issues
     from environment.task_construction.execution.field_contract import contextual_issue_role, prior_constraint_support
     from ..inspection.contextual_issues import public_prior_constraint_support
@@ -355,6 +359,18 @@ def _enumerate_scenario_first(
                 if _candidate_is_real(scene, tasks[tid], kind, variant, products):
                     eligible[target].append((tid, kind, variant))
             continue
+        if kind == 'result_summary_conflict' and terminal_anchor:
+            from .counterfactual_candidates import report_effect_candidates
+            choices = report_effect_candidates(scene, tasks[tid], products, public_reports,
+                                                limit=max_distractors, partition=impact_partition)
+            if choices is not None:
+                for variant, descriptor in choices:
+                    key = target, tid, kind, variant
+                    eligible[target].append((tid, kind, variant))
+                    hints[key] = {'invariant': 'noncritical_candidate',
+                                  'output_sensitive': 'critical_candidate', 'constraint_sensitive': 'critical_candidate'}.get(descriptor['outcome'], 'unknown')
+                    effect_probes[key] = descriptor
+                continue
         for variant in range(_variant_count(
             scene, tasks[tid], kind, products, max_distractors,
         )):
@@ -428,6 +444,8 @@ def _enumerate_scenario_first(
                 seed=seed_local + slot, variant_index=variant,
             ).as_legacy_fault()],
         })
+        if (target, tid, kind, variant) in effect_probes:
+            item['counterfactual_probe'] = effect_probes[(target, tid, kind, variant)]
         item["scenario_plan"] = make_scenario(scene, item)
         item["scenario_plan"]["target_scenario"] = target
         trials.append(item)

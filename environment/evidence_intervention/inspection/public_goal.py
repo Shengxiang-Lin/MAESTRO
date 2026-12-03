@@ -218,9 +218,11 @@ def _paired_entity_ids(report, text, fields):
     return [dict(zip(fields, [m[1].strip(), m[2], m[3]]))]
 
 
-def parse_goal_rows(report, fields):
+def parse_goal_rows(report, fields, *, allow_ambiguous=False):
     finish = (report or {}).get("finish_result") or {}
-    if finish.get("status") != "done" or not fields:
+    from environment.evidence_intervention.reporting.surface import COMPLETE_ROW_PARTIAL_FIELDS
+    complete_partial = allow_ambiguous and COMPLETE_ROW_PARTIAL_FIELDS in (finish.get('summary') or '')
+    if (finish.get("status") not in ({'done', 'partial'} if complete_partial else {'done'}) or not fields):
         return None
     raw = finish.get("result")
     if not isinstance(raw, str) or not raw.strip():
@@ -252,15 +254,17 @@ def parse_goal_rows(report, fields):
             return None
         for row in rows:
             for field, value in row.items():
+                if value is None and complete_partial:
+                    continue
                 if type(value) not in {str, int, float} or isinstance(value, float) and not math.isfinite(value):
                     return None
                 if field.startswith(("metric_", "latitude_", "longitude_")) and type(value) not in {int,float}:
                     return None
                 if field.startswith("date_") and (not isinstance(value,str) or date.fromisoformat(value).isoformat()!=value):
                     return None
-        if "observation_id" in fields and len({r["observation_id"] for r in rows}) != len(rows):
+        if not allow_ambiguous and "observation_id" in fields and len({r["observation_id"] for r in rows}) != len(rows):
             return None
-        if "entity_final" in fields and "observation_id" not in fields and len({r["entity_final"] for r in rows}) != len(rows):
+        if not allow_ambiguous and "entity_final" in fields and "observation_id" not in fields and len({r["entity_final"] for r in rows}) != len(rows):
             return None
         return rows
     except (ValueError, TypeError, KeyError, IndexError, OverflowError):
@@ -272,7 +276,7 @@ def replay_public_goal(scene, reports):
     return _replay_public_goal(scene, reports, validate_frozen=True)
 
 
-def _replay_public_goal(scene, reports, *, validate_frozen, policy=None):
+def _replay_public_goal(scene, reports, *, validate_frozen, policy=None, allow_ambiguous=False):
     """Public calculation; the witness path never reads frozen rows or Gold."""
     def reject(reason, **details):
         return {"status": reason, "completion_supported": False, **details}
@@ -328,7 +332,7 @@ def _replay_public_goal(scene, reports, *, validate_frozen, policy=None):
             fields = tasks[pid]["outputs"]["typed_relation"]
             if tasks[pid]["program_node_id"] != node or terminal["input_schema"].get("input_"+str(i)) != fields:
                 return reject("parent_binding_mismatch",parent=pid)
-            rows = parse_goal_rows(reports.get(pid),fields)
+            rows = parse_goal_rows(reports.get(pid),fields, allow_ambiguous=allow_ambiguous)
             if rows is None:
                 return reject("public_parent_parse_failed",parent=pid,fields=fields)
             if len(rows) > policy.max_input_rows:

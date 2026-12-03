@@ -134,10 +134,11 @@ def _signature(inputs: tuple[Path, Path], settings: dict) -> dict:
     code_files = (
         "../evidence_semantics/__init__.py", "../evidence_semantics/policy.py",
         "../evidence_semantics/support.py", "../evidence_semantics/decision.py",
-        "../evidence_semantics/completion_contract.py",
+        "../evidence_semantics/completion_contract.py", "../evidence_semantics/support_trace.py",
+        "../evidence_semantics/alternatives.py", "../evidence_semantics/diagnostics.py", "../evidence_semantics/materialized_support.py", "../evidence_semantics/rationale_claims.py",
         "runtime/faults.py", "runtime/atomic_faults.py", "reporting/faults.py",
         "scenario/scenario_generator.py", "scenario/round_sampling.py",
-        "scenario/candidate_exploration.py",
+        "scenario/candidate_exploration.py", "scenario/counterfactual_candidates.py",
         "scenario/observable_scenarios.py",
         "scenario/single_turn_selection.py", "scenario/contrast.py",
         "inspection/evidence_affordances.py", "inspection/goal_assessment.py",

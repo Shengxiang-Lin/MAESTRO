@@ -28,7 +28,9 @@ def completion_priority(rows, *, budget, per_round_cap, seed):
     if budget <= 0:
         return []
     groups=defaultdict(deque)
-    for row in sorted(rows,key=lambda r:(r["contrast_priority"],_rank(r,seed))):
+    for row in sorted(rows,key=lambda r:(r["contrast_priority"],
+            not any(m != 'unused_value' for m in (r.get('evidence_effect') or {}).get('mechanisms', [])),
+            _rank(r,seed))):
         if row.get("candidate_rank") is None or not row.get("action_transition","").startswith("complete->"):
             continue
         groups[(row["question_id"],row["feedback_round"])].append(row)
@@ -285,6 +287,16 @@ def capacity_report(rows, *, target, per_round_cap, attempted=(), accepted=()):
                  for r in rows if r.get("action_transition", "").startswith("complete->")).items())),
             "by_goal_sufficiency": dict(sorted(Counter(r.get("completion_diagnostic") or "not_simulated"
                  for r in rows if r.get("action_transition", "").startswith("complete->")).items())),
+            "by_evidence_effect": dict(sorted(Counter(
+                (r.get("evidence_effect") or {}).get("reason", "not_assessed")
+                for r in rows if r.get("action_transition", "").startswith("complete->")).items())),
+            "eligible_by_mechanism": dict(sorted(Counter(
+                mechanism for r in eligible.values()
+                if r.get("action_transition", "").startswith("complete->")
+                for mechanism in (r.get("evidence_effect") or {}).get("mechanisms", [])).items())),
+            "preflight_paired_anchors": len({
+                r["counterfactual_probe"]["pair_key"] for r in eligible.values()
+                if r.get("counterfactual_probe", {}).get("paired_effects_available")}),
             "candidate_scenes": len({r["question_id"] for r in rows
                                      if r.get("action_transition", "").startswith("complete->")}),
             "eligible_preserving_scenes": len({r["question_id"] for r in eligible.values()
@@ -446,6 +458,8 @@ def select_single_turn_candidates(
             "completion_blockers": {k: (audit.get("completion_diagnostics") or {}).get(k, 0)
                                     for k in ("repair_count", "blocked_count", "active_conflict_count")
                                     if (audit.get("completion_diagnostics") or {}).get(k, 0)},
+            "evidence_effect": (audit.get("completion_diagnostics") or {}).get("evidence_effect", {}),
+            "counterfactual_probe": plan.get("counterfactual_probe", {}),
             "visible_issue_present": bool(issues or conflicts),
             "candidate_error": (data or {}).get("error"),
             "impact_proof_bases": proof_bases,

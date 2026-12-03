@@ -759,7 +759,8 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                         model_alias=model_alias,
                     )
                     goal = pre_states[0]["goal_assessment"]
-                    delivered = {tid: latest[tid] for tid in goal["supporting_task_ids"]}
+                    from environment.evidence_semantics.materialized_support import completion_reports
+                    delivered = completion_reports(goal, latest)
                     expected = completion_template(goal, delivered)
                 except (ValueError, KeyError, TypeError, IndexError) as exc:
                     failure = "untrusted_main_evidence_not_main_visible:completion_replay"

@@ -18,6 +18,11 @@ VIEW = "views/thinking.jsonl"
 CONSTRUCTOR_FILES = (
     "thinking.py", "thinking_context.py", "thinking_relations.py",
     "thinking_witnesses.py", "thinking_progress.py",
+    "../evidence_semantics/support.py", "../evidence_semantics/alternatives.py",
+    "../evidence_semantics/support_trace.py", "../evidence_semantics/policy.py",
+    "../evidence_semantics/materialized_support.py",
+    "../evidence_intervention/inspection/public_goal.py",
+
 )
 
 

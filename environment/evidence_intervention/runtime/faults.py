@@ -427,7 +427,22 @@ def _report_fault_payload(clean: Relation, sources: dict, *,
         return variants[variant_index] if variant_index < len(variants) else None
     # Spread the finite variants across delivered records. A real value
     # from another row can be misassociated with this particular record.
-    row_index = variant_index % len(clean.rows)
+    # Preserve every legacy index. Reserved indices independently bind the
+    # delivered record and the existing same-field source distractor.
+    if variant_index < REPORT_BINDING_OFFSET:
+        row_index, payload_index = variant_index % len(clean.rows), variant_index
+    else:
+        span = max(1, sum(len(s.get('observations', [])) for s in sources.values()) * len(clean.columns))
+        row_index, payload_index = divmod(variant_index - REPORT_BINDING_OFFSET, span)
+        if row_index >= len(clean.rows): return None
+    payloads = _report_field_payloads(clean, sources, row_index)
+    return payloads[payload_index] if payload_index < len(payloads) else None
+
+
+REPORT_BINDING_OFFSET = 1000000
+
+
+def _report_field_payloads(clean, sources, row_index):
     clean_values = {
         field: {str(clean.rows[row_index]["values"].get(field))}
         for field in clean.columns
@@ -451,7 +466,17 @@ def _report_fault_payload(clean: Relation, sources: dict, *,
                     "row_index": row_index, "source_id": sid,
                     "source_fact_refs": list(obs.get("fact_refs", [])),
                 })
-    return payloads[variant_index] if variant_index < len(payloads) else None
+    return payloads
+
+
+def report_binding_variants(clean, sources):
+    """Enumerate the same primitive over explicit record/value bindings."""
+    span = max(1, sum(len(s.get('observations', [])) for s in sources.values()) * len(clean.columns))
+    if {'route_key', 'entity_0'} <= set(clean.columns): return
+    for index in range(len(clean.rows)):
+        for offset, payload in enumerate(_report_field_payloads(clean, sources, index)):
+            yield REPORT_BINDING_OFFSET + index * span + offset, payload
+
 
 
 def _observed_step(step: dict, product: Relation, *,

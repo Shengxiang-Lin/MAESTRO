@@ -305,3 +305,66 @@ Production summaries retain `published_action_types` even without diagnostics. U
 Default publication does not materialize optional paired, local-review, visibility or event-timeline diagnostic projections in memory. The required `round_index.jsonl` remains: Unified Export uses its ordering to bind the candidate to the final signed journal. Required accepted claim-state and reward-state outputs and publication guards are unchanged. Enable diagnostics explicitly for engineering projections.
 
 Shared Author/Critic clients retry a transient transport failure once with bounded backoff, preserving the same request (including Critic candidates). Canonical calls allow a 300-second request timeout. Invalid model JSON and semantic rejections still use content revision budgets. Completion authoring receives replayed public operand groups and all supported alternative operand sets; private frozen rows are not passed as evidence. A source-bound singleton entity terminal lookup may return an exact proper-name literal, without requiring JSON; private admission remains a separate veto.
+
+### Decision-local public support certificates
+
+The shared decision-context schema remains `maestro.evidence_semantics.v2`.
+`maestro.public_support.v3` identifies the finer public support certificate.
+Existing Task Plans, operator meanings, canonical reference waves, process
+obligations and received reports are not rewritten by this analysis.
+
+`evidence_semantics/support_trace.py` reuses the existing IR executor and records
+cell dependencies for output values, filters, join compatibility, distinctness
+and counts. Control dependencies include excluded records. A selected-row
+lineage alone is insufficient to establish a complete count. The independent
+private admission check preserves complete relation cardinality and matches all
+required cells bijectively to frozen evidence. Unused values need not be true,
+but required facts and completeness conditions still must be supported. Gold
+only vetoes an already public derivation; it never fills a missing value.
+
+`alternatives.py` rebinds exact typed Result/Summary alternatives, preserving
+identifier spelling and record citations, and evaluates all joint combinations
+within the existing hypothesis budget. Identity fields are evaluated by their
+actual query effects. Results distinguish invariance, changed outputs, broken
+explicit uniqueness requirements, and unsupported/unknown cases. Unsupported
+terminal counterfactuals are not published as necessary recovery merely because
+the current proof engine did not establish completion.
+
+Explicit complete-row deliveries may retain null fields outside every output
+and control dependency. Nulls remain null. A separate materialized-support route
+may reuse an actual complete delivery of the same source-query contract and
+unchanged parent dependencies. It does not arbitrate contradictory reports,
+invent a delivery, or bypass a mandatory delivery obligation. The current scope
+is bounded public IR, closed typed alternatives and equivalent queries; this is
+not unrestricted source arbitration or general alternative-plan search.
+
+`scenario/counterfactual_candidates.py` explores existing source-backed report
+faults over separate record/value bindings, with at most 256 effect probes per
+eligible terminal report. Ordinary legacy fault indices retain their behavior;
+reserved indices extend the binding enumeration. Same-cell preserving and
+sensitive variants are ranked together. Preflight effects are search hints;
+actual public-witness, action, impact and reward replay still own admission.
+Preflight pair counts are not counts of independently accepted opposite cases.
+
+Generation, reward replay and Thinking consume the same support proof. Thinking
+independently rebinds public reports and reruns both completion invariance and
+recovery sensitivity. Completion language receives the actual supporting facts,
+public predicates and unresolved alternatives. Its explicit output claims are
+extracted clause by clause without showing the extractor the verified outputs,
+then checked in code. Disputed input values must remain unresolved. Exact
+attributed source quotations are not treated as newly authored conclusions.
+Natural-language extraction and causal prose review remain model judgments;
+failed or malformed reviews never become positive training examples.
+
+For reproducible comparisons, keep the canonical bank immutable and use fresh
+intervention output directories. Source fingerprints cover the new support and
+language-validation modules; Thinking fingerprints include its support-engine
+dependencies. Old cached Thinking and intervention journals must not be resumed
+under a changed source signature. Production batches should regenerate derived
+supervision with the current constructors. Capacity-only results are pre-review
+potential, not published training positives.
+
+Development regression artifacts for the frozen 43-scene comparison are under
+`environment/data/dev_support_cone_v3/`. `baseline.json` records the input hashes,
+`completed/` holds the final capacity census, and the replay/review summaries record
+which checks actually passed. Intermediate experiments are retained separately.

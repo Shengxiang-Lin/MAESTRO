@@ -112,6 +112,9 @@ def completion_template(assessment: dict, reports: dict) -> dict:
             quotes.append(quote)
     if not quotes:
         raise ValueError("completion_requires_visible_operands")
+    # The full evidence remains in history and the public proof. Keep the
+    # rationale's citations within the common 1600-character action contract.
+    quotes = quotes[:2]
     if assessment["basis"] == "public_terminal_goal_invariance":
         claim = assessment["claim_invariance"]
         values = claim["observed_values"]
@@ -166,6 +169,19 @@ def completion_template(assessment: dict, reports: dict) -> dict:
                 + "is unnecessary for this answer. No further dispatch is required. "
                 + "The returned findings state: " + "; ".join(quotes) + ".",
                 "params": {"answer": assessment["derived_answer"]}}
+    if assessment.get('alternative_support'):
+        return {'action': 'complete', 'params': {'answer': assessment['derived_answer']},
+                'reasoning': 'An already received complete delivery of the same source query supplies the required input. '
+                'The missing or partial delivery remains unavailable; no new execution is assumed. '
+                'The requested computation can use the existing public result. The returned findings state: '
+                + '; '.join(quotes) + '.'}
+    if assessment.get('scoped_omissions'):
+        fields = sorted({field for gap in assessment['scoped_omissions'] for field in gap['fields']})
+        return {'action': 'complete', 'params': {'answer': assessment['derived_answer']},
+                'reasoning': 'The reports leave ' + ', '.join(fields)
+                + ' unavailable while explicitly delivering all matching records. The requested computation uses the retained values; '
+                + 'the missing fields remain unresolved and are outside its dependencies. The returned findings state: '
+                + '; '.join(quotes) + '.'}
     if assessment["basis"] == "public_goal_support":
         support = ("The returned final result supplies the requested answer"
                    if assessment.get("completion_route") == "delivered_terminal"

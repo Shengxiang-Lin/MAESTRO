@@ -102,6 +102,33 @@ def author_complete_action(*, template: dict, prompt: str,
             if issues:
                 failures.append({'stage': 'completion_public_derivation_guard', 'errors': issues})
                 continue
+        if public_derivation is not None and public_derivation.get('requires_output_claim_validation'):
+            from environment.evidence_semantics.rationale_claims import EXTRACT_SYSTEM, extraction_request, claim_issues, reasoning_units, MAX_CLAIM_UNITS
+            extracted_units = []
+            claim_errors = []
+            source_quotes = [r['finish_result']['result'].strip().replace('\n', ' ')[:360].rstrip()
+                             for r in delivered.values() if r.get('finish_result')]
+            units = reasoning_units(authored, evidence_quotes=[q for q in source_quotes if q])
+            if len(units) > MAX_CLAIM_UNITS:
+                failures.append({'stage': 'completion_output_claim_guard', 'errors': ['too_many_rationale_units'],
+                                 'repair_hint': 'Use at most twelve concise sentences or clauses.'})
+                continue
+            try:
+                for unit in units:
+                    extracted = critic.complete_json(EXTRACT_SYSTEM,
+                        json.dumps(extraction_request(unit, public_derivation), ensure_ascii=False))
+                    extracted_units.append(extracted)
+                    claim_errors = claim_issues(extracted, unit, public_derivation)
+                    if claim_errors: break
+            except Exception as exc:
+                failures.append({'stage': 'completion_claim_extraction', 'reason': str(exc)[:200]})
+                continue
+            if claim_errors:
+                failures.append({'stage': 'completion_output_claim_guard', 'errors': claim_errors,
+                                 'extracted_claims': extracted_units,
+                                 'public_derived_outputs': public_derivation['derived_outputs'],
+                                 'repair_hint': 'Correct every clause to match the public derived outputs and all requested predicates. Preserve every reported alternative as unresolved; do not select a disputed value as true or false.'})
+                continue
         if _GENERATION_META.search(authored) or _FORBIDDEN.search(authored):
             failures.append({"stage": "completion_guard",
                              "errors": ["generation_process_leak"]})

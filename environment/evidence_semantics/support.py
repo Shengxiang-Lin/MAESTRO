@@ -36,7 +36,19 @@ def process_deliveries_satisfied(state, required):
 def solve_public_goal(scene, reports, *, policy=POLICY):
     """Public proof, without consulting task_feedback or gold_answer."""
     from environment.evidence_intervention.inspection.public_goal import _replay_public_goal
-    proof = _replay_public_goal(scene, reports, validate_frozen=False, policy=policy)
+    from .materialized_support import resolve_public_operands
+    resolved, bindings, alternatives = resolve_public_operands(scene, reports)
+    proof = _replay_public_goal(scene, resolved, validate_frozen=False, policy=policy, allow_ambiguous=True)
+    if proof.get('completion_supported') and bindings:
+        proof['public_operand_bindings'] = bindings
+        proof['alternative_support'] = alternatives
+    if proof.get('completion_supported'):
+        from .support_trace import trace_support
+        try:
+            proof['support_certificate'] = trace_support(scene, proof['public_operands'], proof['expected'], max_rows=policy.max_intermediate_rows)
+        except (KeyError, TypeError, ValueError, IndexError):
+            return {'status': 'unsupported_public_support_trace', 'completion_supported': False,
+                    'semantics_version': SEMANTICS_VERSION, 'capability_policy': policy.as_dict()}
     return {**proof, 'semantics_version': SEMANTICS_VERSION,
             'capability_policy': policy.as_dict()}
 
@@ -51,8 +63,16 @@ def validate_public_goal(scene, proof):
         return Counter(json.dumps(r, sort_keys=True, allow_nan=False) for r in rows)
     try:
         hypotheses = proof.get('public_hypothesis_operands', [proof['public_operands']])
-        return (any(all(pid in frozen and bag(rows) == bag(frozen[pid])
-                        for pid, rows in operands.items()) for operands in hypotheses)
+        from .support_trace import trace_support, validates_frozen_support
+        if proof.get('support_certificate') and trace_support(
+                scene, proof['public_operands'], proof['expected']) != proof['support_certificate']:
+            return False
+        def supports(operands):
+            if not proof.get('support_certificate'):
+                return all(pid in frozen and bag(rows) == bag(frozen[pid]) for pid, rows in operands.items())
+            certificate = trace_support(scene, operands, proof['expected'])
+            return validates_frozen_support(operands, frozen, certificate)
+        return (any(supports(operands) for operands in hypotheses)
                 and bag(proof['expected']) == bag(scene['gold_answer']))
     except (KeyError, TypeError, ValueError):
         return False
@@ -139,12 +159,31 @@ def assess_typed_completion(state, scheduling, *, diagnostics=None, policy=POLIC
         return reject('unresolved_public_conflict')
     from environment.evidence_intervention.inspection.goal_assessment import (
         nonblocking_report_impact, _observed_nonblocking_proofs)
+    from .support_trace import scoped_omissions
+    omissions = scoped_omissions(proof, reports) if local else []
+    omission_owners = {item['task_id'] for item in omissions}
+    alternatives = proof.get('alternative_support', []) if local else []
+    alternative_owners = {item['task_id'] for item in alternatives}
+    for item in alternatives:
+        provider = item['provider_task_id']
+        if not state.usable(provider, required=set(tasks[provider]['outputs']['typed_relation'])):
+            return reject('unusable_alternative_support', blocking_task=provider)
+    current_issues = state.observable_issues()
+    # The certificate must cover every issue for this owner, not merely one gap.
+    omission_owners = {owner for owner in omission_owners if all(
+        i.get('kind') in {'partial_delivery', 'done_but_incomplete'}
+        for i in current_issues if i.get('task_id') == owner)}
+    omissions = [item for item in omissions if item['task_id'] in omission_owners]
     needed = ancestor_tasks(tasks, tid)
     for parent in sorted(needed):
         if parent not in reports:
             return reject('missing_required_delivery', blocking_task=parent)
         gap = state.visible_discrepancy(parent)
         exception = nonblocking_report_impact(state, parent) if gap else None
+        if parent in alternative_owners:
+            continue
+        if parent in omission_owners and state.public_status(parent) in {'done', 'partial'}:
+            continue
         if gap and exception is None:
             return reject('unresolved_required_evidence', blocking_task=parent)
         required = set(tasks[parent]['outputs']['typed_relation'])
@@ -155,12 +194,12 @@ def assess_typed_completion(state, scheduling, *, diagnostics=None, policy=POLIC
             return reject('unusable_required_evidence', blocking_task=parent)
     status = state.public_status(tid)
     missing = tid in reports and status == 'missing'
-    bypass = [tid] if tid in scheduling.get('repair', []) else []
+    bypass = sorted(({tid} if tid in scheduling.get('repair', []) else set()) | omission_owners | alternative_owners)
     issues = state.observable_issues()
     harmless = _observed_nonblocking_proofs(issues, state.nonblocking_public_conflicts())
     for issue in issues:
         owner = issue.get('task_id')
-        if owner != tid and owner in needed and not issue.get('goal_impact'):
+        if owner != tid and owner in needed and owner not in (omission_owners | alternative_owners) and not issue.get('goal_impact'):
             return reject('uncovered_required_anomaly', blocking_task=owner)
     route = "main_local"
     if not local:
@@ -181,7 +220,7 @@ def assess_typed_completion(state, scheduling, *, diagnostics=None, policy=POLIC
         proof = {"supporting_task_ids": [tid], "public_operands": {tid: rows},
                  "expected": rows, "relation": "delivered goal output"}
         route = "delivered_terminal"
-    basis = ('public_terminal_rederivation' if bypass else
+    basis = ('public_terminal_rederivation' if tid in bypass else
              'public_terminal_nonblocking_context' if harmless else 'public_goal_support')
     result = {'status': 'satisfied', 'basis': basis,
               'semantics_version': SEMANTICS_VERSION, 'capability_policy': policy.as_dict(),
@@ -193,6 +232,10 @@ def assess_typed_completion(state, scheduling, *, diagnostics=None, policy=POLIC
               'bypassed_repairs': bypass, 'nonblocking_proofs': harmless or [],
               'required_support_tasks': sorted(needed),
               'irrelevant_task_ids': sorted(set(tasks) - needed - {tid} - required_process),
+              **({'support_certificate': proof['support_certificate']} if proof.get('support_certificate') else {}),
+              **({'public_operand_bindings': proof['public_operand_bindings'], 'alternative_support': alternatives,
+                  'impact_mechanisms': ['equivalent_public_delivery']} if alternatives else {}),
+              **({'scoped_omissions': omissions, 'impact_mechanisms': ['unused_field']} if omissions else {}),
               **({'missing_terminal_delivery': True} if missing else {})}
     if diagnostics is not None:
         diagnostics['goal_support_status'] = 'supported'
@@ -217,14 +260,18 @@ def assess_invariant_completion(state, scheduling, *, diagnostics=None, policy=P
             or set(scheduling.get('ready', []) + scheduling.get('blocked', [])) - {tid}):
         return None
     issues = state.observable_issues()
-    if len(issues) != len(affected) or any(i.get('kind') != 'intra_report_conflict'
+    if {i.get('task_id') for i in issues} != affected or any(i.get('kind') != 'intra_report_conflict'
             or i.get('issue_type') != 'I2' or i.get('task_id') not in affected for i in issues):
         return None
     for parent in ancestor_tasks(state.tasks, tid) - affected:
         if (state.public_status(parent) != 'done' or state.visible_discrepancy(parent)
                 or not state.usable(parent, required=set(state.tasks[parent]['outputs']['typed_relation']))):
             return None
-    proof = prove_public_invariance(state.scene, state.public_reports, affected, policy=policy)
+    from .alternatives import analyze_alternatives
+    result = analyze_alternatives(state.scene, state.public_reports, affected, policy=policy)
+    if diagnostics is not None:
+        diagnostics['counterfactual_assessment'] = {k: v for k, v in result.items() if k != 'proof'}
+    proof = result.get('proof')
     if proof and diagnostics is not None:
         diagnostics.pop('blocking_task', None)
         diagnostics['goal_support_status'] = 'supported_by_joint_hypotheses'
@@ -233,89 +280,9 @@ def assess_invariant_completion(state, scheduling, *, diagnostics=None, policy=P
 
 
 def prove_public_invariance(scene, reports, affected, *, policy=POLICY):
-    """Recompute joint alternatives from public reports; no execution or Gold inputs."""
-    from itertools import product
-    from copy import deepcopy
-    from environment.evidence_intervention.inspection.claim_comparison import public_report_conflicts
-    from environment.evidence_intervention.reporting.surface import delivered_records, render_records
-    tasks = {task['task_id']: task for task in scene['macro_graph']['tasks']}
-    tid = scene['macro_graph']['terminal_task_id']
-    if (not affected or not policy.allow_local_derivation
-            or not set(affected) <= set(tasks[tid]['depends_on'])
-            or not set(affected) <= reports.keys()):
-        return None
-    bindings = []
-    for owner in sorted(affected):
-        findings = public_report_conflicts(reports[owner])
-        if len(findings) != 1 or findings[0]['kind'] != 'result_summary_disagreement':
-            return None
-        finding = findings[0]
-        field = finding['field']
-        # Bind the exact cited record before interpreting a typed scalar.
-        # Identity/association changes are outside this proof. Numeric values
-        # and ISO dates use the same bounded IR, including filters/aggregates.
-        import re
-        import math
-        from datetime import date
-        if (field not in tasks[owner]['outputs']['typed_relation']
-                or re.search(r'(?:^|_)(?:id|key|identifier|entity|label|code|ref|name)(?:_|$)', field)):
-            return None
-        rows = delivered_records(reports[owner]['finish_result']['result'])
-        matches = [i for i,r in enumerate(rows or [])
-                   if r['values'].get('entity_final') == finding['subject']
-                   and field in r['values']
-                   and set(r.get('source_fact_refs', [])) == set(finding['source_fact_refs'])]
-        if len(matches) != 1:
-            return None
-        index = matches[0]
-        actual = rows[index]['values'][field]
-        def literal(text):
-            if type(actual) is int and re.fullmatch(r'-?\d+', text):
-                return int(text)
-            if type(actual) is float and re.fullmatch(r'-?\d+(?:\.\d+)?', text):
-                value = float(text)
-                if math.isfinite(value):
-                    return value
-            if isinstance(actual, str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}', text):
-                return date.fromisoformat(text).isoformat()
-            raise ValueError('unsupported_scalar_alternative')
-        try:
-            values = [literal(finding[k]) for k in ('result_value', 'summary_value')]
-        except (ValueError, TypeError, OverflowError):
-            return None
-        if values[0] != actual or values[0] == values[1]:
-            return None
-        refs = rows[index].get('source_fact_refs', [])
-        if not any(ref.split(':',1)[0] in tasks[owner]['source_ids'] for ref in refs):
-            return None
-        bindings.append({'task_id': owner, 'field': field, 'subject': finding['subject'],
-                         'row_index': index, 'observed_values': values, 'rows': rows})
-    if 2 ** len(bindings) > policy.max_hypotheses:
-        return None
-    proofs = []
-    for choices in product((0,1), repeat=len(bindings)):
-        hypothesis_reports = deepcopy(reports)
-        for binding, choice in zip(bindings, choices):
-            rows = deepcopy(binding['rows'])
-            rows[binding['row_index']]['values'][binding['field']] = binding['observed_values'][choice]
-            hypothesis_reports[binding['task_id']]['finish_result']['result'] = render_records(rows)
-        proof = solve_public_goal(scene, hypothesis_reports, policy=policy)
-        if not proof.get('completion_supported'):
-            return None
-        proofs.append(proof)
-    if any(p['expected'] != proofs[0]['expected'] for p in proofs[1:]):
-        return None
-    primary = proofs[0]
-    return {'status': 'satisfied', 'basis': 'public_goal_hypothesis_invariance',
-            'semantics_version': SEMANTICS_VERSION, 'capability_policy': policy.as_dict(),
-            'completion_route': 'main_local', 'completion_supported': True,
-            'terminal_task_id': tid, 'supporting_task_ids': primary['supporting_task_ids'],
-            'relation': primary['relation'], 'public_operands': primary['public_operands'],
-            'expected': primary['expected'], 'derived_answer': answer_text(primary['expected']),
-            'bypassed_repairs': sorted(affected), 'nonblocking_proofs': [],
-            'hypotheses': [{'bindings': [{k:v for k,v in b.items() if k != 'rows'} for b in bindings],
-                            'count': len(proofs), 'expected_under_each': [p['expected'] for p in proofs]}],
-            'public_hypothesis_operands': [p['public_operands'] for p in proofs]}
+    from .alternatives import analyze_alternatives
+    return analyze_alternatives(scene, reports, affected, policy=policy).get('proof')
+
 
 def completion_covers_witnesses(proof, issues, conflicts):
     """Bind an impact label to this proof's actual anomaly owners and fields."""
@@ -331,6 +298,12 @@ def completion_covers_witnesses(proof, issues, conflicts):
                          for h in proof.get('hypotheses', []) for b in h['bindings']}
     for issue in issues:
         owner = issue.get('task_id')
+        if (issue.get('kind') in {'missing_delivery', 'partial_delivery', 'done_but_incomplete'}
+                and any(p['task_id'] == owner for p in proof.get('alternative_support', []))):
+            continue
+        if (issue.get('kind') in {'partial_delivery', 'done_but_incomplete'}
+                and any(p['task_id'] == owner for p in proof.get('scoped_omissions', []))):
+            continue
         if owner in proof.get('irrelevant_task_ids', []):
             continue
         if owner == terminal and owner in proof.get('bypassed_repairs', []):

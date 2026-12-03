@@ -197,7 +197,8 @@ def review_recovery_continuation(scene, episode, audit, *, parent_case_id,
     else:
         proof = reward.get("goal_assessment")
         if proof:
-            delivered = {tid: received.public_reports[tid] for tid in proof["supporting_task_ids"]}
+            from environment.evidence_semantics.materialized_support import completion_reports
+            delivered = completion_reports(proof, received.public_reports)
             template = completion_template(proof, delivered)
         else:
             tid = scene["macro_graph"]["terminal_task_id"]

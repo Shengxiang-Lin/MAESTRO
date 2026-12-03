@@ -31,6 +31,8 @@ def analyze_decision(state, *, max_retries=1, diagnostics=None):
     scheduling = state.scheduling_state()
     details = diagnostics if diagnostics is not None else {}
     completion = assess_completion(state, scheduling, diagnostics=details)
+    from .diagnostics import evidence_effect
+    details["evidence_effect"] = evidence_effect(state, completion, details)
     if completion is not None:
         return DecisionContext(scheduling, completion, [], [], [], state.observable_issues(),
                                state.active_public_conflicts(), details, [])

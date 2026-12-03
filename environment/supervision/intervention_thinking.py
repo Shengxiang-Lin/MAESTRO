@@ -358,9 +358,7 @@ def render_impact(proof, reports, selected, assignments, action, public, *, scen
 
 
 
-def render_invariant_completion(proof, reports, public, *, scene, anchored):
-    """Rebind and recompute a completion proof from the actual visible history."""
-    from environment.evidence_semantics.support import prove_public_invariance
+def _bind_support_operands(proof, reports, *, scene, anchored):
     from environment.evidence_intervention.inspection.public_goal import parse_goal_rows
     if scene is None:
         return None
@@ -374,15 +372,26 @@ def render_invariant_completion(proof, reports, public, *, scene, anchored):
         if tid not in task_map:
             return None
         fields = task_map[tid]['outputs']['typed_relation']
-        candidates = [mapped[tid]] if tid in mapped else reports
+        provider = proof.get('public_operand_bindings', {}).get(tid, tid)
+        candidates = [mapped[provider]] if provider in mapped else reports
         matches = [r for r in candidates
-                   if parse_goal_rows(_finish(r), fields) == expected]
+                   if parse_goal_rows(_finish(r), fields, allow_ambiguous=True) == expected]
         if len(matches) != 1:
             return None
         slots[tid] = matches[0]
         received[tid] = _finish(matches[0])
     if len({(r['round'], r['slot']) for r in slots.values()}) != len(slots):
         return None
+    return received, slots
+
+
+def render_invariant_completion(proof, reports, public, *, scene, anchored):
+    """Rebind and recompute a completion proof from the actual visible history."""
+    from environment.evidence_semantics.support import prove_public_invariance
+    bound = _bind_support_operands(proof, reports, scene=scene, anchored=anchored)
+    if bound is None:
+        return None
+    received, slots = bound
     rebuilt = prove_public_invariance(scene, received, set(proof.get('bypassed_repairs', [])))
     if rebuilt != proof:
         return None
@@ -398,3 +407,86 @@ def render_invariant_completion(proof, reports, public, *, scene, anchored):
     if not all(_safe(line, public) for line in [*evidence, impact]):
         return None
     return evidence, [impact], locations
+
+
+def render_scoped_omissions(proof, reports, public, *, scene, anchored):
+    from environment.evidence_semantics.support import solve_public_goal
+    from environment.evidence_semantics.support_trace import scoped_omissions
+    bound = _bind_support_operands(proof, reports, scene=scene, anchored=anchored)
+    if bound is None: return None
+    received, slots = bound
+    rebuilt = solve_public_goal(scene, received)
+    gaps = scoped_omissions(rebuilt, received)
+    if (not rebuilt.get('completion_supported') or rebuilt['expected'] != proof.get('expected')
+            or rebuilt.get('support_certificate') != proof.get('support_certificate')
+            or gaps != proof.get('scoped_omissions')):
+        return None
+    evidence, locations = [], set()
+    for gap in gaps:
+        loc = _report_name(slots[gap['task_id']]); locations.add(loc)
+        evidence.append(f"- {loc}: all matching records were delivered, but " + ', '.join(gap['fields'])
+                        + ' remain unavailable. These missing values are outside the requested computation dependencies.')
+    explanation = '- The retained values and complete record coverage support the requested output without filling in the missing fields.'
+    if not all(_safe(line, public) for line in [*evidence, explanation]): return None
+    return evidence, [explanation], locations
+
+
+def render_alternative_support(proof, reports, public, *, scene, anchored):
+    from environment.evidence_semantics.materialized_support import query_signature
+    from environment.evidence_semantics.support import solve_public_goal
+    bound = _bind_support_operands(proof, reports, scene=scene, anchored=anchored)
+    if bound is None: return None
+    received, slots = bound
+    tasks = {t['task_id']: t for t in scene['macro_graph']['tasks']}
+    evidence, locations = [], set()
+    for item in proof['alternative_support']:
+        owner, provider = item['task_id'], item['provider_task_id']
+        if (owner not in tasks or provider not in tasks
+                or query_signature(tasks[owner]) != item['query_signature']
+                or query_signature(tasks[provider]) != item['query_signature']
+                or proof.get('public_operand_bindings', {}).get(owner) != provider): return None
+        loc = _report_name(slots[owner]); locations.add(loc)
+        evidence.append(f'- {loc}: an actual complete delivery of the same source query supplies the required operand values; the newer delivery remains unavailable.')
+    rebuilt = solve_public_goal(scene, received)
+    if (not rebuilt.get('completion_supported') or rebuilt['expected'] != proof['expected']
+            or rebuilt['support_certificate'] != proof['support_certificate']): return None
+    impact = '- The requested output follows from the already received equivalent query result without another lookup.'
+    if not all(_safe(line, public) for line in [*evidence, impact]): return None
+    return evidence, [impact], locations
+
+
+def render_sensitive_effect(effect, reports, public, *, scene, anchored):
+    """Explain recovery by independently replaying the public counterfactual."""
+    from environment.evidence_semantics.alternatives import analyze_alternatives
+    if scene is None: return None
+    tasks = {t['task_id']: t for t in scene['macro_graph']['tasks']}
+    terminal = tasks[scene['macro_graph']['terminal_task_id']]
+    mapped = _by_task(anchored)
+    if any(pid not in mapped for pid in terminal['depends_on']): return None
+    received = {pid: _finish(mapped[pid]) for pid in terminal['depends_on']}
+    affected = {binding['task_id'] for binding in effect.get('bindings', [])}
+    rebuilt = analyze_alternatives(scene, received, affected)
+    if rebuilt != effect: return None
+    evidence = []
+    for binding in rebuilt['bindings']:
+        loc = _report_name(mapped[binding['task_id']])
+        values = ' versus '.join(_literal(v) for v in binding['observed_values'])
+        evidence.append(f"- {loc}: {binding['subject']} / {binding['field']} has alternatives {values}; the discrepancy remains unresolved.")
+    if rebuilt['outcome'] == 'output_sensitive':
+        first = rebuilt['expected_under_each'][0]
+        other = next(x for x in rebuilt['expected_under_each'] if x != first)
+        left, right = first[0]['answer'], other[0]['answer']
+        if isinstance(left, dict) and isinstance(right, dict) and set(left) == set(right):
+            fields = [f for f in left if left[f] != right[f]]
+            change = '; '.join(f + ': ' + _literal(left[f]) + ' versus ' + _literal(right[f]) for f in fields)
+        else:
+            change = 'requested answer: ' + _literal(left) + ' versus ' + _literal(right)
+        impact = '- The jointly reported alternatives change the ' + change + '; the requested result is not yet determined.'
+    elif rebuilt['outcome'] == 'constraint_sensitive':
+        requirement = {'ambiguous_goal_binding': 'a unique input binding',
+                       'ambiguous_goal_output': 'a unique final result',
+                       'unproven_distinct_observation_count': 'distinct observation identifiers'}[rebuilt['replay_status']]
+        impact = '- One reported alternative violates the requirement for ' + requirement + '; the current evidence cannot justify the requested completion.'
+    else: return None
+    if not all(_safe(line, public) for line in [*evidence, impact]): return None
+    return evidence, [impact]

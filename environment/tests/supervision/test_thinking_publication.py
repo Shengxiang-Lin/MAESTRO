@@ -22,10 +22,14 @@ class StageThinkingPublicationTests(unittest.TestCase):
             "thinking.py", "thinking_context.py", "thinking_relations.py",
             "thinking_witnesses.py", "thinking_progress.py",
         }
+        expected |= {'../evidence_semantics/support.py', '../evidence_semantics/alternatives.py',
+                     '../evidence_semantics/support_trace.py', '../evidence_semantics/policy.py',
+                     '../evidence_semantics/materialized_support.py',
+                     '../evidence_intervention/inspection/public_goal.py'}
         self.assertEqual(set(CONSTRUCTOR_FILES), expected)
         hashes = constructor_source_hashes()
         self.assertEqual(hashes, {
-            name: digest(Path(thinking.__file__).with_name(name)) for name in expected
+            name: digest(Path(thinking.__file__).parent / name) for name in expected
         })
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

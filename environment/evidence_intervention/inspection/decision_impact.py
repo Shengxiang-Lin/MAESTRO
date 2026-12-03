@@ -49,6 +49,12 @@ def decision_impact(canonical, episode, audit):
     context = state.get("decision_context") or {}
     if context.get("schema") == SEMANTICS_VERSION:
         proof = context.get("completion")
+        effect = (context.get('diagnostics') or {}).get('evidence_effect') or {}
+        if (old.get('action') == 'complete' and new.get('action') == 'delegate_task'
+                and effect.get('outcome') in {'unknown', 'not_certified'}
+                and effect.get('reason') != 'required_delivery_unmet'):
+            # An unbound/unsupported counterfactual is not proof of necessity.
+            return unknown
         if (new.get("action") == "complete" and proof is not None
                 and proof.get("semantics_version") == SEMANTICS_VERSION):
             from environment.evidence_semantics.support import completion_covers_witnesses

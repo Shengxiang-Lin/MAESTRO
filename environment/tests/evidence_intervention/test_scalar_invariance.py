@@ -47,9 +47,9 @@ class ScalarInvarianceTests(unittest.TestCase):
         self.assertIsNotNone(proof)
         self.assertEqual(proof['hypotheses'][0]['bindings'][0]['row_index'], 2)
 
-    def test_identity_changes_and_unbound_sources_do_not_prove_invariance(self):
+    def test_ambiguous_identity_changes_and_unbound_sources_do_not_prove_invariance(self):
         scene, reports = threshold_fixture()
-        reports['source']['finish_result']['summary'] = 'Record 3: observation_id = "OBS-4".'
+        reports['source']['finish_result']['summary'] = 'Record 3: observation_id = "OBS-2".'
         self.assertIsNone(prove_public_invariance(scene, reports, {'source'}))
         scene, reports = threshold_fixture()
         scene['macro_graph']['tasks'][0]['source_ids'] = ['unrelated']
@@ -105,6 +105,8 @@ class CompletionContractTests(unittest.TestCase):
                 return {'reasoning': template['reasoning']}
         class Critic:
             def complete_json(self, system, request):
+                if 'Extract explicit claims' in system:
+                    return {'claims': [], 'adjudications': []}
                 requests.append(json.loads(request))
                 return {'verdict': 'pass', 'grounded': True, 'assignment_fidelity': True, 'o1_style': True}
         action, status = author_complete_action(template=template, prompt='Count observations in or after 2025.',

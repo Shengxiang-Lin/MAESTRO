@@ -23,7 +23,7 @@ from .thinking_witnesses import (
     historical_witnesses, direct_result_evidence,
 )
 from .thinking_progress import output_goal_lines, progress_lines, dependency_impact_lines
-from .intervention_thinking import render_impact, render_invariant_completion
+from .intervention_thinking import render_impact, render_invariant_completion, render_scoped_omissions, render_alternative_support, render_sensitive_effect
 
 
 def construct(row, label, snapshot, *, scene=None):
@@ -143,6 +143,32 @@ def construct(row, label, snapshot, *, scene=None):
         impact_evidence.extend(evidence)
         nonblocking.extend(explanation)
         nonblocking_locations.update(locations)
+    if completion_proof.get('scoped_omissions'):
+        omission = render_scoped_omissions(completion_proof, reports, public,
+                                           scene=scene, anchored=anchored)
+        if omission is None:
+            return rejected('completion_omission_support_not_publicly_bound')
+        evidence, explanation, locations = omission
+        impact_evidence.extend(evidence)
+        nonblocking.extend(explanation)
+        nonblocking_locations.update(locations)
+    if completion_proof.get('alternative_support'):
+        alternate = render_alternative_support(completion_proof, reports, public, scene=scene, anchored=anchored)
+        if alternate is None:
+            return rejected('completion_alternative_not_publicly_bound')
+        evidence, explanation, locations = alternate
+        impact_evidence.extend(evidence)
+        nonblocking.extend(explanation)
+        nonblocking_locations.update(locations)
+    recovery_impacts = []
+    effect = ((context or {}).get('diagnostics') or {}).get('counterfactual_assessment') or {}
+    if selected and effect.get('outcome') in {'output_sensitive', 'constraint_sensitive'}:
+        sensitivity = render_sensitive_effect(effect, reports, public, scene=scene, anchored=anchored)
+        if sensitivity is None:
+            return rejected('recovery_counterfactual_not_publicly_bound')
+        evidence, explanation = sensitivity
+        impact_evidence.extend(evidence)
+        recovery_impacts.extend(explanation)
     # The same three sections cover planning, normal progress, recovery
     # and termination. No future dispatch or hidden fault label is needed.
     lines = ["Goal Impact Assessment:", *goals,
@@ -174,6 +200,7 @@ def construct(row, label, snapshot, *, scene=None):
     impacts = dependency_impact_lines(selected, reports, anchored, state, public)
     lines.extend(impacts)
     lines.extend(nonblocking)
+    lines.extend(recovery_impacts)
     if selected:
         ready = [", ".join(o["target_fields"]) for o in selected if o["operation"] not in REPAIR]
         repair = [", ".join(o["target_fields"]) for o in selected if o["operation"] in REPAIR]
@@ -240,6 +267,7 @@ def construct(row, label, snapshot, *, scene=None):
                 "task_requirements": bool(goals), "progress_statements": len(concrete_progress) + len(impacts) + 1,
                 "dependency_impact_statements": len(impacts),
                 "nonblocking_impact_statements": len(nonblocking),
+                "recovery_effect_statements": len(recovery_impacts),
                 **{"impact_proof_" + basis: sum(p["basis"] == basis for p in impact_proofs)
                    for basis in sorted({p["basis"] for p in impact_proofs})},
                 "duplicate_lines_removed": len(lines) - len(rendered),
