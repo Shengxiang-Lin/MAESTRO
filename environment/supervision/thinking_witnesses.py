@@ -346,13 +346,14 @@ def _operator_summary(scene, operands, expected, public):
             if not all(mentions_field(public, field) for field in (left, right)):
                 return None
             keys = left if left == right else left + " and " + right
-            lines.append(f"Matching the returned records on {keys} yields {len(out.rows)} compatible rows.")
+            noun = "row" if len(out.rows) == 1 else "rows"
+            lines.append(f"Matching the returned records on {keys} yields {len(out.rows)} compatible {noun}.")
         elif op in {"filter_eq", "filter_gte"}:
             field, value = step["field"], step["value"]
             if not mentions_field(public, field) or not _mentions(public, str(value)):
                 return None
             condition = "equals" if op == "filter_eq" else "is at least"
-            lines.append(f"Filtering for {field} {condition} {_literal(value)} retains "
+            lines.append(f"Filtering where {field} {condition} {_literal(value)} retains "
                          f"{len(out.rows)} of {len(inputs[0].rows)} rows.")
         elif op == "unique":
             lines.append(f"Removing duplicate rows on the retained fields leaves {len(out.rows)} distinct rows.")
@@ -391,7 +392,7 @@ def _operator_summary(scene, operands, expected, public):
     return lines, trace
 
 
-def completion_operation_evidence(proof, action, reports, public, *, scene, anchored):
+def completion_operation_evidence(proof, action, reports, public, *, scene, anchored, diagnostics=None):
     """Return a verified, compact completion explanation and consumed slots.
 
     Nothing is emitted from the certificate alone: bind all operands to
@@ -403,22 +404,27 @@ def completion_operation_evidence(proof, action, reports, public, *, scene, anch
     from environment.evidence_semantics.support import (
         answer_text, prove_public_invariance, solve_public_goal,
     )
+    def fail(reason):
+        if diagnostics is not None:
+            diagnostics["status"] = reason
+        return None
+
     if not (scene and proof.get("support_certificate") and proof.get("expected")
             and proof.get("completion_route") == "main_local"):
-        return None
+        return fail("no_local_support_certificate")
     try:
         bound = _bind_support_operands(proof, reports, scene=scene, anchored=anchored)
         if bound is None:
-            return None
+            return fail("operand_binding_failed")
         received, slots = bound
         expected = proof["expected"]
         if answer_text(expected) != action["params"]["answer"]:
-            return None
+            return fail("answer_mismatch")
         invariant = proof.get("basis") == "public_goal_hypothesis_invariance"
         if invariant:
             rebuilt = prove_public_invariance(scene, received, set(proof.get("bypassed_repairs", [])))
             if rebuilt != proof:
-                return None
+                return fail("invariance_replay_mismatch")
             hypotheses = rebuilt["public_hypothesis_operands"]
         else:
             rebuilt = solve_public_goal(scene, received)
@@ -426,20 +432,20 @@ def completion_operation_evidence(proof, action, reports, public, *, scene, anch
                     or rebuilt.get("expected") != expected
                     or rebuilt.get("public_operands") != proof["public_operands"]
                     or rebuilt.get("support_certificate") != proof["support_certificate"]):
-                return None
+                return fail("support_replay_mismatch")
             hypotheses = [rebuilt["public_operands"]]
         if not hypotheses:
-            return None
+            return fail("no_public_hypotheses")
         summaries = [_operator_summary(scene, operands, expected, public) for operands in hypotheses]
         if any(summary is None for summary in summaries):
-            return None
+            return fail("unsupported_or_unbound_operator_summary")
         if summaries[0][1] != proof["support_certificate"]:
-            return None
+            return fail("certificate_mismatch")
         lines = [line for line in summaries[0][0]
                  if all(line in summary[0] for summary in summaries[1:])]
         # Include the actual returned operand locations and sizes. Their
         # roles are not inferred from private record names or task IDs.
-        locs = ", ".join(f"{_report_name(slots[owner])} ({len(rows)} rows)"
+        locs = ", ".join(f"{_report_name(slots[owner])} ({len(rows)} {'row' if len(rows) == 1 else 'rows'})"
                          for owner, rows in hypotheses[0].items())
         prefix = "Use the received operands from " + locs + "."
         if invariant:
@@ -448,7 +454,9 @@ def completion_operation_evidence(proof, action, reports, public, *, scene, anch
         conclusion = "The requested computation supports " + answer + "; further retrieval is unnecessary."
         output = [prefix, *lines, conclusion]
         if not all(len(line) <= 1000 and _safe(line, public) for line in output):
-            return None
+            return fail("unsafe_or_oversized_summary")
+        if diagnostics is not None:
+            diagnostics["status"] = "replayed"
         return output, {_report_key(report) for report in slots.values()}
     except (KeyError, TypeError, ValueError, IndexError):
-        return None
+        return fail("operator_replay_error")

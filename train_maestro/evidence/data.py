@@ -68,7 +68,32 @@ def safe_target(text):
         tag in text for tag in ("<think>", "</think>", "<|"))
 
 
-def build_rows(decisions, thinking, supervision, labels, cases, mapping, *, include_canonical=False):
+def project_action(reference, thinking, *, enabled=False):
+    """Only change the rationale of an independently replayed completion.
+
+    Preserve executable parameters and retain the reference for audit.
+    Unprojectable rows keep their original supervised action.
+    """
+    from copy import deepcopy
+    if not enabled or "action_reasoning_target" not in thinking:
+        return {"action": reference}
+    rationale = thinking["action_reasoning_target"]
+    if (thinking.get("status") != "constructed" or reference["action"] != "complete"
+            or rationale not in {
+                "The received operands support all requested outputs; further retrieval is unnecessary.",
+                "The received evidence supports completion without resolving the remaining nonblocking discrepancies."
+            }):
+        raise ValueError("invalid_verified_action_projection")
+    target = deepcopy(reference)
+    target["reasoning"] = rationale
+    if not action_valid(target) or not safe_target(action_text(target)):
+        raise ValueError("unsafe_projected_action")
+    return {"action": target, "reference_action": deepcopy(reference),
+            "action_projection": "verified_public_completion"}
+
+
+def build_rows(decisions, thinking, supervision, labels, cases, mapping, *, include_canonical=False,
+               project_completion_reasoning=False):
     """Join only at the decision boundary; never include teacher state in input."""
     indexes = [index(rows, "decision_id") for rows in (decisions, thinking, supervision, labels)]
     ds, ts, ss, ls = indexes
@@ -121,13 +146,15 @@ def build_rows(decisions, thinking, supervision, labels, cases, mapping, *, incl
             "schema": SCHEMA, "decision_id": did, "scene_id": sid,
             "source": d["source"], "sample_type": d.get("sample_type", "canonical" if d["source"] == "clean" else d["source"]),
             "state_type": t["state_type"], "scenario": scenario,
-            "prompt": prompt, "thinking": t["thinking"], "action": d["reference_action"],
+            "prompt": prompt, "thinking": t["thinking"],
+            **project_action(d["reference_action"], t, enabled=project_completion_reasoning),
         })
     return rows, rejected
 
 
 def export_dataset(source, output, *, seed=17, split_map=None, train_fraction=1.0, sampling_seed=17,
-                   recovery_audit=None, recovery_batch_dir=None, include_canonical=False):
+                   recovery_audit=None, recovery_batch_dir=None, include_canonical=False,
+                   project_completion_reasoning=False):
     source, output = Path(source).resolve(), Path(output).resolve()
     require_separate_output(source, output)
     source_hash = file_digest(source / "manifest.json")
@@ -139,14 +166,16 @@ def export_dataset(source, output, *, seed=17, split_map=None, train_fraction=1.
     rows, rejected = build_rows(read_jsonl(source / "decisions.jsonl"),
         read_jsonl(source / "views/thinking.jsonl"),
         read_jsonl(source / "views/orchestration_supervision.jsonl"),
-        labels, cases, split["scene_to_split"], include_canonical=include_canonical)
+        labels, cases, split["scene_to_split"], include_canonical=include_canonical,
+        project_completion_reasoning=project_completion_reasoning)
     recovery = None
     if recovery_audit is not None:
         from .recovery import augment
         if recovery_batch_dir is None:
             recovery_batch_dir = source.parent
         recovery, extra_rejections = augment(source, recovery_audit, recovery_batch_dir,
-                                             rows, split["scene_to_split"], cases, labels)
+                                             rows, split["scene_to_split"], cases, labels,
+                                             project_completion_reasoning=project_completion_reasoning)
         rejected.extend(extra_rejections)
     elif recovery_batch_dir is not None:
         raise ValueError("recovery_batch_dir_requires_recovery_audit")
@@ -182,6 +211,11 @@ def export_dataset(source, output, *, seed=17, split_map=None, train_fraction=1.
                             | {"action": dict(Counter(r["action"]["action"] for r in rows[s]))}
                             for s in SPLITS},
                "file_sha256": {name: file_digest(output / name) for name in DATA_FILES}}
+    if project_completion_reasoning:
+        summary["action_projection"] = {
+            "mode": "verified_public_completion",
+            "counts": {split: sum(r.get("action_projection") == "verified_public_completion"
+                                  for r in rows[split]) for split in SPLITS}}
     if recovery is not None:
         summary["recovery_augmentation"] = recovery
     write_json_atomic(output / "summary.json", summary, trailing_newline=True)
@@ -201,7 +235,8 @@ def verify_dataset(root):
 
 
 def prepare_dataset(source, output, *, seed=17, split_map=None, train_fraction=1.0, sampling_seed=17,
-                    recovery_audit=None, recovery_batch_dir=None, include_canonical=False):
+                    recovery_audit=None, recovery_batch_dir=None, include_canonical=False,
+                    project_completion_reasoning=False):
     source, output = Path(source).resolve(), Path(output).resolve()
     require_separate_output(source, output)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -210,7 +245,8 @@ def prepare_dataset(source, output, *, seed=17, split_map=None, train_fraction=1
         summary = export_dataset(source, candidate, seed=seed, split_map=split_map,
                                  train_fraction=train_fraction, sampling_seed=sampling_seed,
                                  recovery_audit=recovery_audit, recovery_batch_dir=recovery_batch_dir,
-                                 include_canonical=include_canonical)
+                                 include_canonical=include_canonical,
+                                 project_completion_reasoning=project_completion_reasoning)
         if output.exists():
             previous = verify_dataset(output)
             if previous != summary:
@@ -231,6 +267,8 @@ def main(argv=None):
                    help="Matching original generation batch (default: parent of Unified)")
     p.add_argument("--include-canonical", action="store_true",
                    help="Use lifecycle coverage: keep initial and completion; sample other states")
+    p.add_argument("--project-completion-reasoning", action="store_true",
+                   help="Use verified concise completion rationale; retain original reference action")
     p.add_argument("--seed", type=int, default=17)
     p.add_argument("--train-fraction", type=float, default=1.0)
     p.add_argument("--sampling-seed", type=int, default=17)
@@ -238,7 +276,8 @@ def main(argv=None):
     print(json.dumps(prepare_dataset(args.source_dir, args.output_dir, seed=args.seed,
                                     split_map=args.split_map, train_fraction=args.train_fraction,
                                     sampling_seed=args.sampling_seed, recovery_audit=args.recovery_audit,
-                                    recovery_batch_dir=args.recovery_batch_dir, include_canonical=args.include_canonical), ensure_ascii=False, indent=2))
+                                    recovery_batch_dir=args.recovery_batch_dir, include_canonical=args.include_canonical,
+                                    project_completion_reasoning=args.project_completion_reasoning), ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

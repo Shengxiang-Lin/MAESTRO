@@ -103,6 +103,13 @@ def verify_rows(rows, decisions):
                 or row.get("scene_id") != decision["scene_id"]
                 or row.get("input_sha256") != _hash_json([decision["prompt"], decision["reference_action"]])):
             raise ValueError("thinking_decision_identity_mismatch:" + did)
+        if "action_reasoning_target" in row:
+            if (row.get("status") != "constructed" or decision["reference_action"]["action"] != "complete"
+                    or row["action_reasoning_target"] not in {
+                        "The received operands support all requested outputs; further retrieval is unnecessary.",
+                        "The received evidence supports completion without resolving the remaining nonblocking discrepancies."
+                    }):
+                raise ValueError("thinking_invalid_action_projection:" + did)
         if row.get("status") == "constructed":
             if not isinstance(row.get("thinking"), str) or not row["thinking"].strip() or "reason" in row:
                 raise ValueError("thinking_invalid_target:" + did)

@@ -50,10 +50,13 @@ def load_config(path=DEFAULT_CONFIG):
     require_keys(cfg["training"], TRAINING_OPTIONS, "training")
     if isinstance(cfg["data"], dict):
         cfg["data"].setdefault("sft_include_canonical", False)
+        cfg["data"].setdefault("sft_project_completion_reasoning", False)
     require_keys(cfg["data"], ("split_seed", "sft_train_fraction", "sft_sampling_seed",
-                                "grpo_train_fraction", "grpo_sampling_seed", "sft_include_canonical"), "data")
-    if type(cfg["data"]["sft_include_canonical"]) is not bool:
-        raise ValueError("Invalid Stage1 data.sft_include_canonical")
+                                "grpo_train_fraction", "grpo_sampling_seed", "sft_include_canonical",
+                                "sft_project_completion_reasoning"), "data")
+    for key in ("sft_include_canonical", "sft_project_completion_reasoning"):
+        if type(cfg["data"][key]) is not bool:
+            raise ValueError("Invalid Stage1 data." + key)
     for key in ("sft_train_fraction", "grpo_train_fraction"):
         v=cfg["data"][key]
         if type(v) not in (int,float) or not math.isfinite(v) or not 0 < v <= 1:
@@ -122,6 +125,7 @@ def dataset_values(cfg):
         "DA_SPLIT_SEED": cfg["data"]["split_seed"],
         "EVIDENCE_TRAIN_FRACTION": cfg["data"]["sft_train_fraction"],
         "EVIDENCE_INCLUDE_CANONICAL": int(cfg["data"]["sft_include_canonical"]),
+        "EVIDENCE_PROJECT_COMPLETION_REASONING": int(cfg["data"]["sft_project_completion_reasoning"]),
         "EVIDENCE_SAMPLING_SEED": cfg["data"]["sft_sampling_seed"],
         "GRPO_TRAIN_FRACTION": cfg["data"]["grpo_train_fraction"],
         "GRPO_SAMPLING_SEED": cfg["data"]["grpo_sampling_seed"],

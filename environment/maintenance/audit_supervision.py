@@ -91,6 +91,7 @@ def run(root, *, sample_limit=6):
     by_state = defaultdict(Counter)
     state_samples = {}
     lengths = defaultdict(list)
+    completion_fallbacks = []
     for row in rows:
         did, cid, rnd = row["decision_id"], row["case_id"], row["decision_round"]
         case = by_case[cid]
@@ -125,8 +126,15 @@ def run(root, *, sample_limit=6):
                         "emitted_joint_repair_witnesses", "nonblocking_impact_statements",
                         "recovery_effect_statements", "operator_completion_replayed",
                         "operator_completion_fallback", "aggregated_claims",
-                        "operator_reasoning_units"):
+                        "operator_reasoning_units", "recovery_compacted_claims",
+                        "recovery_compact_units"):
                 state_stats[key] += item["diagnostics"].get(key, 0)
+            if item["diagnostics"].get("operator_completion_fallback"):
+                completion_fallbacks.append({
+                    "decision_id": did, "reason": item["diagnostics"]["completion_replay_status"],
+                    "thinking": item["thinking"]})
+            if "action_reasoning_target" in item:
+                state_stats["projectable_actions"] += 1
             # Deterministic first representative for every lifecycle group,
             # independent of the scenario sample budget.
             state_samples.setdefault(state_key, {
@@ -174,6 +182,7 @@ def run(root, *, sample_limit=6):
             "by_state": {"/".join(k): dict(v) for k, v in sorted(by_state.items())},
             "state_samples": [v for _, v in sorted(state_samples.items())],
             "largest_growth": growth,
+            "completion_fallbacks": completion_fallbacks,
             "limits": "Read-only replay of frozen decisions and bindings. No LLM calls, new action reviews, reward replay, or proof of production capacity."}
 
 

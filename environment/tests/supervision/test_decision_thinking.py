@@ -136,6 +136,25 @@ class StructuredThinkingTests(unittest.TestCase):
             anchored={})
         self.assertIsNone(result)
 
+    def test_recovery_compaction_preserves_record_value_and_report_scope(self):
+        from environment.supervision.thinking import _compact_record_claims
+        def item(slot, index, value, surface="result"):
+            return {"task_id": "parent", "report": {"round": 1, "slot": slot},
+                    "claim": {"subject": "District", "attribute": "observation_year",
+                              "value": value, "surface": surface, "record_index": index}}
+        candidates = [(str(i), item(1, i, value)) for i, value in
+                      enumerate((2025, 2026, 2025, 2025), 1)]
+        candidates += [("other", item(2, 1, 2025)), ("summary", item(1, 1, 2024, "summary"))]
+        lines, ids = _compact_record_claims(candidates, "District 2025 2026 2024")
+        self.assertEqual(ids, {"1", "2", "3", "4"})
+        self.assertEqual(len(lines), 1)
+        self.assertIn("2025 in records 1, 3, 4", lines[0])
+        self.assertIn("2026 in records 2", lines[0])
+        self.assertNotIn("2024", lines[0])
+        self.assertNotIn("complete", lines[0])
+        self.assertEqual(_compact_record_claims(candidates + [("duplicate", item(1, 1, 2026))],
+                                               "District 2025 2026 2024"), ([], set()))
+
     def test_report_anchor_and_private_isolation(self):
         row, label, snap = example()
         before = deepcopy((row, label, snap))

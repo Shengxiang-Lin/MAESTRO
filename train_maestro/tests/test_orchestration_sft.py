@@ -86,6 +86,27 @@ class OrchestrationSFTTests(unittest.TestCase):
         self.assertEqual({r["source"] for r in rows["train"]}, {"clean", "benign", "untrusted"})
         self.assertNotIn("SECRET", json.dumps(rows))
 
+    def test_verified_completion_projection_changes_only_reasoning(self):
+        from copy import deepcopy
+        args = fixture()
+        reference = deepcopy(args[0][0]["reference_action"])
+        args[1][0]["action_reasoning_target"] = (
+            "The received operands support all requested outputs; further retrieval is unnecessary.")
+        rows, _ = build_rows(*args, include_canonical=True, project_completion_reasoning=True)
+        row = rows["train"][0]
+        self.assertEqual(row["reference_action"], reference)
+        self.assertEqual(row["action"]["params"], reference["params"])
+        self.assertEqual(row["action"]["action"], reference["action"])
+        self.assertNotEqual(row["action"]["reasoning"], reference["reasoning"])
+        self.assertEqual(args[0][0]["reference_action"], reference)
+        self.assertNotIn("reference_action", rows["train"][1])
+        baseline, _ = build_rows(*args, include_canonical=True)
+        self.assertEqual(baseline["train"][0]["action"], reference)
+        self.assertNotIn("reference_action", baseline["train"][0])
+        args[1][2]["action_reasoning_target"] = args[1][0]["action_reasoning_target"]
+        with self.assertRaisesRegex(ValueError, "invalid_verified_action_projection"):
+            build_rows(*args, include_canonical=True, project_completion_reasoning=True)
+
     def test_native_boundaries_and_no_truncation(self):
         rows, _ = build_rows(*fixture())
         tok = TinyTokenizer()

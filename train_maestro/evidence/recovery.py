@@ -37,9 +37,10 @@ def _action(step):
     return {key: deepcopy(step[key]) for key in ("action", "reasoning", "params")}
 
 
-def validate_candidate(candidate, scene, parent, journal, parent_label, rendering, limits):
+def validate_candidate(candidate, scene, parent, journal, parent_label, rendering, limits, *,
+                       project_completion_reasoning=False):
     """Re-execute the exact reviewed branch, and recompute reward and Thinking."""
-    from train_maestro.evidence.data import action_valid, safe_target, action_text, SCHEMA
+    from train_maestro.evidence.data import action_valid, safe_target, action_text, SCHEMA, project_action
     cid, sid = parent["case_id"], scene["task_id"]
     ep, audit = journal["episode"], journal["private_audit"]
     _require(journal["status"] == "single_turn_accepted"
@@ -169,10 +170,11 @@ def validate_candidate(candidate, scene, parent, journal, parent_label, renderin
     return {"schema": SCHEMA, "decision_id": did, "scene_id": sid,
             "source": "untrusted", "state_type": "recovery_continuation",
             "scenario": None, "prompt": row["prompt"], "thinking": thinking["thinking"],
-            "action": ref}
+            **project_action(ref, thinking, enabled=project_completion_reasoning)}
 
 
-def augment(source, audit_path, batch, rows, mapping, cases, labels):
+def augment(source, audit_path, batch, rows, mapping, cases, labels, *,
+            project_completion_reasoning=False):
     """Admit only matching reviewed rows; retain old splits and deduplicate prompts."""
     from train_maestro.evidence.data import index
     source, audit_path, batch = map(Path, (source, audit_path, batch))
@@ -212,7 +214,8 @@ def augment(source, audit_path, batch, rows, mapping, cases, labels):
         parent = case_index[cid]
         journal = json.loads((untrusted / "journal" / f"{positions[cid]:06d}.json").read_text())
         label = parent_labels[(cid, parent["untrusted"]["fork_round"])]
-        row = validate_candidate(candidate, scenes[sid], parent, journal, label, rendering, limits)
+        row = validate_candidate(candidate, scenes[sid], parent, journal, label, rendering, limits,
+                                 project_completion_reasoning=project_completion_reasoning)
         did = candidate["decision_id"]
         _require(did not in seen, "duplicate_candidate_identity")
         seen.add(did)
