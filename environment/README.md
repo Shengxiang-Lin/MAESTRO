@@ -374,3 +374,27 @@ Unified export qualifies Goal-preserving case IDs with `goal_preserving:` after 
 Shared decision reward capture emits JSON-native snapshots before persistence and replay comparison. Runtime conflict-pair keys may remain tuples internally; nested arrays in persisted snapshots retain their original order and values. Strict equality against the final journal and published reward sidecar is unchanged. Already reviewed banks with serialization-only tuple/list drift can be re-exported without regenerating their reports or actions; fresh production must use the current source fingerprint.
 
 Unified export uses `data_export/cases.py` for Case construction and journal collection in both partitions, and `source_io.py` for bank-local reward snapshot indexing. The partition verifier no longer imports the top-level exporter. Raw journal identity is retained until independent replay succeeds, then preserving foreign keys are qualified at the unified merge boundary. Serialized Case, Decision, reward and claim formats are unchanged.
+
+### Parallel intervention review
+
+The default runner remains serial, using an accepted preserving catalog to
+guide disrupting selection. When separate model endpoints have capacity,
+opt in to parallel review with:
+
+```bash
+bash environment/run_batch.sh environment/data/pilots/production_parallel_50 50 250 250 --parallel-interventions
+```
+
+This first produces a signed eligible preserving catalog in
+`capacity_preserving/`, then starts the two independent reviewed banks.
+The disrupting bank references that immutable eligible catalog, not the
+still-running preserving publication directory. Each bank retains its YAML
+worker budget (currently 16) and model endpoint. The two processes write
+separate logs under `logs/`. Both must exit successfully before Unified
+Export and exact-target acceptance. A partial/failing bank never triggers
+export. This is a different contrast sampling reference from the serial
+mode: eligible matches are not accepted cross-bank pairs, and
+`accepted_pair_count` stays null when the reference stage is eligible.
+Use a fresh root. Capacity-only and parallel review are mutually exclusive.
+Actual speedup depends on model service throughput and CPU resources;
+the extra preserving capacity simulation is not reused as a reviewed bank.

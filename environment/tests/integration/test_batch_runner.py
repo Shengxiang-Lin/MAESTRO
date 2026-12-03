@@ -116,6 +116,102 @@ class BatchRunnerTests(unittest.TestCase):
             self.assertFalse((root / "bad").exists())
             self.assertEqual(log.read_text(), previous)
 
+    def test_parallel_interventions_wait_for_both_banks_and_fail_closed(self):
+        # Mock only the CLI processes, not the shell runner. Each worker
+        # waits for the other to start, so a serial implementation fails.
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            binary = root / "bin"
+            binary.mkdir()
+            fake = binary / "python"
+            fake.write_text(
+                f"#!{sys.executable}\n"
+                + """import json, os, sys, time
+from pathlib import Path
+args = sys.argv[1:]
+root = Path(os.environ["TEST_BATCH"])
+with open(os.environ["TEST_LOG"], "a") as out:
+    out.write(json.dumps(args) + "\\n")
+if args[1] == "environment" and args[2].startswith("intervene-"):
+    out = Path(args[args.index("--output-dir") + 1])
+    out.mkdir(parents=True)
+    if "--capacity-only" in args:
+        catalog = out / "private/contrast_catalog.json"
+        catalog.parent.mkdir()
+        if os.environ.get("TEST_MISSING_CATALOG") != "1":
+            catalog.write_text("{}")
+        sys.exit(0)
+    partition = args[2].removeprefix("intervene-")
+    peer = "disrupting" if partition == "preserving" else "preserving"
+    if partition == "disrupting":
+        reference = Path(args[args.index("--contrast-reference") + 1])
+        assert reference == root / "capacity_preserving/private/contrast_catalog.json"
+        assert reference.read_text() == "{}"
+    (root / (partition + ".started")).touch()
+    deadline = time.monotonic() + 5
+    while not (root / (peer + ".started")).exists():
+        if time.monotonic() > deadline:
+            sys.exit(9)
+        time.sleep(0.01)
+    (root / (partition + ".finished")).touch()
+    print(partition + " review finished")
+    if partition == os.environ.get("TEST_FAILED_BANK"):
+        sys.exit(7)
+elif args[1] == "environment.data_export":
+    assert (root / "preserving.finished").exists()
+    assert (root / "disrupting.finished").exists()
+elif args[1] == "environment.maintenance.validate_batch":
+    print(json.dumps({"status": "pass"}))
+""",
+                encoding="utf-8",
+            )
+            fake.chmod(0o755)
+            for case, options in (
+                ("success", {}),
+                ("preserving_failure", {"TEST_FAILED_BANK": "preserving"}),
+                ("disrupting_failure", {"TEST_FAILED_BANK": "disrupting"}),
+                ("missing_catalog", {"TEST_MISSING_CATALOG": "1"}),
+            ):
+                with self.subTest(case=case):
+                    batch = root / ("parallel " + case)
+                    log = root / (case + ".jsonl")
+                    env = {**os.environ, **options,
+                           "PATH": str(binary) + os.pathsep + os.environ["PATH"],
+                           "TEST_LOG": str(log), "TEST_BATCH": str(batch)}
+                    result = subprocess.run(
+                        ["bash", str(RUNNER), str(batch), "50", "250", "250",
+                         "--parallel-interventions"], env=env, capture_output=True,
+                        text=True, timeout=20)
+                    calls = [json.loads(line) for line in log.read_text().splitlines()]
+                    self.assertEqual(calls[2][2], "intervene-preserving")
+                    self.assertIn("--capacity-only", calls[2])
+                    if case == "success":
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(json.loads((batch / "acceptance.json").read_text()),
+                                         {"status": "pass"})
+                        self.assertEqual(len(calls), 7)
+                    else:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertFalse((batch / "acceptance.json").exists())
+                        self.assertNotIn("environment.data_export", [c[1] for c in calls])
+                    if case != "missing_catalog":
+                        for partition in ("preserving", "disrupting"):
+                            self.assertTrue((batch / (partition + ".finished")).exists())
+                            self.assertIn(partition + " review finished",
+                                          (batch / "logs" / ("goal_" + partition + ".log")).read_text())
+                    else:
+                        self.assertEqual(len(calls), 3)
+
+    def test_parallel_and_capacity_only_cannot_be_combined(self):
+        with TemporaryDirectory() as tmp:
+            batch = Path(tmp) / "invalid"
+            result = subprocess.run(
+                ["bash", str(RUNNER), str(batch), "50", "250", "250",
+                 "--parallel-interventions", "--capacity-only"],
+                capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertFalse(batch.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

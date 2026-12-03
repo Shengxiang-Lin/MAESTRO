@@ -2,7 +2,7 @@
 # Run a fresh real-model batch, or stop after both pre-review capacity screens.
 set -Eeuo pipefail
 if [[ $# -lt 4 ]]; then
-  echo "Usage: bash environment/run_batch.sh BATCH_ROOT TASK_CANDIDATES PRESERVING_TARGET DISRUPTING_TARGET [--capacity-only]" >&2
+  echo "Usage: bash environment/run_batch.sh BATCH_ROOT TASK_CANDIDATES PRESERVING_TARGET DISRUPTING_TARGET [--capacity-only | --parallel-interventions]" >&2
   exit 2
 fi
 BATCH="$1"
@@ -11,13 +11,19 @@ PRESERVING_TARGET="$3"
 DISRUPTING_TARGET="$4"
 shift 4
 CAPACITY_ONLY=0
+PARALLEL_INTERVENTIONS=0
 while (( $# )); do
   case "$1" in
     --capacity-only) CAPACITY_ONLY=1 ;;
+    --parallel-interventions) PARALLEL_INTERVENTIONS=1 ;;
     *) echo "Unknown batch option: $1" >&2; exit 2 ;;
   esac
   shift
 done
+if (( CAPACITY_ONLY && PARALLEL_INTERVENTIONS )); then
+  echo "Capacity-only and parallel-interventions are mutually exclusive." >&2
+  exit 2
+fi
 if [[ -z "$BATCH" || ! "$TASK_CANDIDATES" =~ ^[1-9][0-9]*$ || ! "$PRESERVING_TARGET" =~ ^[1-9][0-9]*$ || ! "$DISRUPTING_TARGET" =~ ^[1-9][0-9]*$ ]]; then
   echo "A nonempty batch path and positive integer budgets are required." >&2
   exit 2
@@ -54,11 +60,61 @@ if (( CAPACITY_ONLY )); then
   printf '[Environment] Capacity diagnostics only; no intervention publication, Unified export, or training. Inspect both capacity.json and summary.json files.\n'
   exit 0
 fi
-python -m environment intervene-preserving \
-  --canonical-dir "$BATCH/canonical" --target "$PRESERVING_TARGET" --output-dir "$BATCH/goal_preserving"
-python -m environment intervene-disrupting \
-  --canonical-dir "$BATCH/canonical" --target "$DISRUPTING_TARGET" --output-dir "$BATCH/goal_disrupting" \
-  --contrast-reference "$BATCH/goal_preserving/private/contrast_catalog.json"
+preserving_args=(--canonical-dir "$BATCH/canonical" --target "$PRESERVING_TARGET")
+disrupting_args=(--canonical-dir "$BATCH/canonical" --target "$DISRUPTING_TARGET")
+if (( PARALLEL_INTERVENTIONS )); then
+  # Freeze a separate eligible catalog before starting either reviewed bank.
+  # It supplies sampling priorities only, not accepted cross-partition pairs.
+  python -m environment intervene-preserving "${preserving_args[@]}" \
+    --output-dir "$BATCH/capacity_preserving" --capacity-only
+  reference="$BATCH/capacity_preserving/private/contrast_catalog.json"
+  if [[ ! -s "$reference" ]]; then
+    echo "Missing eligible contrast catalog: $reference" >&2
+    exit 1
+  fi
+  mkdir -p "$BATCH/logs"
+  preserving_pid=""
+  disrupting_pid=""
+  stop_workers() {
+    for pid in "$preserving_pid" "$disrupting_pid"; do
+      if [[ -n "$pid" ]]; then
+        kill "$pid" 2>/dev/null || true
+        wait "$pid" 2>/dev/null || true
+      fi
+    done
+  }
+  trap stop_workers EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  printf '[Environment] Parallel intervention review; logs: %s/logs/{goal_preserving,goal_disrupting}.log\n' "$BATCH"
+  python -m environment intervene-preserving "${preserving_args[@]}" \
+    --output-dir "$BATCH/goal_preserving" >"$BATCH/logs/goal_preserving.log" 2>&1 &
+  preserving_pid=$!
+  python -m environment intervene-disrupting "${disrupting_args[@]}" \
+    --output-dir "$BATCH/goal_disrupting" --contrast-reference "$reference" \
+    >"$BATCH/logs/goal_disrupting.log" 2>&1 &
+  disrupting_pid=$!
+  # Wait for both independent banks; preserve successful work even if the
+  # other fails. Never export while either generation process is unfinished.
+  preserving_status=0
+  disrupting_status=0
+  wait "$preserving_pid" || preserving_status=$?
+  preserving_pid=""
+  wait "$disrupting_pid" || disrupting_status=$?
+  disrupting_pid=""
+  trap - EXIT INT TERM
+  if (( preserving_status || disrupting_status )); then
+    printf '[Environment] Intervention failure: preserving=%s disrupting=%s; inspect logs.\n' \
+      "$preserving_status" "$disrupting_status" >&2
+    exit 1
+  fi
+else
+  python -m environment intervene-preserving "${preserving_args[@]}" \
+    --output-dir "$BATCH/goal_preserving"
+  python -m environment intervene-disrupting "${disrupting_args[@]}" \
+    --output-dir "$BATCH/goal_disrupting" \
+    --contrast-reference "$BATCH/goal_preserving/private/contrast_catalog.json"
+fi
 python -m environment.data_export --batch-dir "$BATCH"
 # The generation commands can finish with partial yield. Do not treat that
 # as success: the gate checks the exact target, coverage and frozen integrity.
