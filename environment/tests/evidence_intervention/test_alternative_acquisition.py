@@ -135,21 +135,15 @@ class AlternativeAcquisitionTests(unittest.TestCase):
 
 
     def test_trusted_reference_and_untrusted_fork_replay(self):
-        import json
-        from environment.trajectory_synthesis.subagent.realize import realize_scene
-        from environment.trajectory_synthesis.main.trajectory_builder import build_episode
+        from environment.tests.task_fixtures import canonical_reviewed_rows
+        from environment.trajectory_synthesis.main.trajectory_builder import build_canonical_episode
         from environment.data_export.canonical_reward_replay import replay_canonical_decisions
         from environment.evidence_intervention.trajectory_builder import build_faulted_decision
         from environment.evidence_intervention.decision_reward_replay import replay_reward_states
         from environment.evidence_intervention.recovery_continuation import simulate_recovery_continuation
 
-        reports = [{**deepcopy(row),
-            "finish_result": {"status": "done",
-                              "result": "Observed: " + json.dumps(row["answer"]),
-                              "summary": "Grounded observations " + json.dumps(row["answer"])},
-            "report_authoring": {"status": "accepted"}}
-            for row in realize_scene(self.scene)["macro_tasks"]]
-        episode, turns, _, status = build_episode(self.scene, reports)
+        reports = canonical_reviewed_rows(self.scene)
+        episode, turns, _, status = build_canonical_episode(self.scene, reports, max_attempts=16)
         self.assertEqual(status["status"], "accepted", status)
         clean_states, _ = replay_canonical_decisions(
             self.scene, episode, turns, reports, model_alias="model_1")
@@ -287,21 +281,16 @@ class IndependentSubjectAcquisitionTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from environment.task_construction.execution.alternative_access import INDEPENDENT
-        from environment.trajectory_synthesis.subagent.realize import realize_scene
-        from environment.trajectory_synthesis.main.trajectory_builder import build_episode
+        from environment.tests.task_fixtures import canonical_reviewed_rows
+        from environment.trajectory_synthesis.main.trajectory_builder import build_canonical_episode
         from environment.data_export.canonical_reward_replay import replay_canonical_decisions
         from environment.evidence_intervention.trajectory_builder import build_faulted_decision
         from environment.evidence_intervention.decision_reward_replay import replay_reward_states
         from environment.evidence_intervention.recovery_continuation import simulate_recovery_continuation
         from environment.maintenance.audit_evidence_opportunities import audit_opportunities
 
-        reports = [{**deepcopy(row),
-            "finish_result": {"status": "done",
-                              "result": "Observed: " + json.dumps(row["answer"]),
-                              "summary": "Grounded observations " + json.dumps(row["answer"])},
-            "report_authoring": {"status": "accepted"}}
-            for row in realize_scene(self.scene)["macro_tasks"]]
-        episode, turns, _, status = build_episode(self.scene, reports)
+        reports = canonical_reviewed_rows(self.scene)
+        episode, turns, _, status = build_canonical_episode(self.scene, reports, max_attempts=16)
         self.assertEqual(status["status"], "accepted", status)
         clean_states, _ = replay_canonical_decisions(
             self.scene, episode, turns, reports, model_alias="model_1")

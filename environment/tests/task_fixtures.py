@@ -40,3 +40,55 @@ def current_scene(i: int = 0, difficulty: str = "hard", *, relation_profile: str
     if difficulty not in {"medium", "hard"}:
         difficulty = "medium"
     return deepcopy(_scene(i, difficulty, relation_profile))
+
+
+def canonical_reviewed_rows(scene):
+    """Current cited, code-owned public handoffs (no historical prose adapter)."""
+    from environment.trajectory_synthesis.subagent.realize import realize_scene
+    from environment.trajectory_synthesis.subagent.reporting import code_owned_result
+    rows = deepcopy(realize_scene(scene)["macro_tasks"])
+    for row in rows:
+        row["report_authoring"] = {"status": "accepted"}
+        row["finish_result"] = {
+            "status": "done",
+            "result": code_owned_result(row),
+            "summary": "Completed the assigned source-scoped evidence work.",
+        }
+    return rows
+
+
+@lru_cache(maxsize=32)
+def _canonical_fixture(i, difficulty):
+    # Some generated reference waves are rightly rejected by the public
+    # policy. Infrastructure tests require a positive fixture; choose one
+    # deterministically without bypassing that policy or editing its evidence.
+    from collections import Counter
+    from environment.trajectory_synthesis.main.trajectory_builder import build_canonical_episode
+    causes = Counter()
+    for offset in range(32):
+        scene = current_scene(i + 1000 * offset, difficulty)
+        try:
+            episode, turns, _, status = build_canonical_episode(
+                scene, canonical_reviewed_rows(scene), max_attempts=16)
+        except ValueError as exc:
+            causes[str(exc).split(":")[0]] += 1
+            continue
+        if status["status"] == "accepted" and episode is not None and len(turns) >= 3:
+            return scene
+        causes[status.get("cause", "short_episode")] += 1
+    raise AssertionError(f"No accepted canonical fixture for {i}: {dict(causes)}")
+
+
+def canonical_fixture(i, difficulty="hard"):
+    return deepcopy(_canonical_fixture(i, difficulty))
+
+
+def canonical_sample(i=0, difficulty="hard"):
+    """Accepted current canonical bank for runner/export integration tests."""
+    from environment.trajectory_synthesis.main.trajectory_builder import build_canonical_episode
+    scene = canonical_fixture(i, difficulty)
+    reports = canonical_reviewed_rows(scene)
+    episode, _, _, status = build_canonical_episode(scene, reports, max_attempts=16)
+    if status["status"] != "accepted":
+        raise AssertionError(f"Canonical fixture drift: {status}")
+    return scene, reports, episode

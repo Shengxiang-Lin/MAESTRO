@@ -9,9 +9,7 @@ import unittest
 import yaml
 
 from environment.tests.intervention_fixtures import sample
-from environment.tests.task_fixtures import current_scene
-from environment.tests.task_construction.test_question_pipeline import accepted_reports
-from environment.trajectory_synthesis.main.trajectory_builder import build_episode
+from environment.tests.task_fixtures import canonical_sample
 from environment.evidence_intervention.generate_interventions import generate_interventions
 from environment.evidence_intervention.scenario.round_sampling import plan_feedback_rounds
 from environment.evidence_intervention.config import (
@@ -257,7 +255,7 @@ class ScenarioSelectionTests(unittest.TestCase):
         self.assertEqual(stats["selected_scenarios"], {"I2": 1})
 
     def test_publication_reports_scenarios_and_preserves_prefix(self):
-        scene, reports, clean = sample(0)
+        scene, reports, clean = canonical_sample(0)
         with TemporaryDirectory() as directory:
             root = Path(directory)
             paths = [root / n for n in ("scene.jsonl", "report.jsonl", "clean.jsonl")]
@@ -362,18 +360,12 @@ class Stage3MandatoryTests(unittest.TestCase):
                 )
 
     def test_recompiler_cannot_publish_template_when_trusted_missing(self):
-        scene = current_scene(0, "medium")
-        reports = accepted_reports(scene)
+        scene, reports, clean = canonical_sample(0, "medium")
         with self.assertRaises(TypeError):
             compile_canonical_prefixes(
                 [scene], reports, max_rounds=16,
                 sub_model="qwen3-8b", model_alias="model_1",
             )
-        clean, _, _, status = build_episode(
-            scene, reports, max_attempts=16, sub_model="qwen3-8b",
-            model_alias="model_1",
-        )
-        self.assertEqual(status["status"], "accepted")
         accepted, checks = compile_canonical_prefixes(
             [scene], reports, max_rounds=16,
             sub_model="qwen3-8b", model_alias="model_1",
@@ -389,6 +381,16 @@ class Stage3MandatoryTests(unittest.TestCase):
         )
         self.assertEqual(checks[0]["status"], "accepted")
         self.assertEqual(accepted[scene["task_id"]], clean)
+        for field in ("public_goal_resolution", "evidence_semantics_version"):
+            stale = deepcopy(clean)
+            stale.pop(field)
+            rejected, reasons = compile_canonical_prefixes(
+                [scene], reports, max_rounds=16,
+                sub_model="qwen3-8b", model_alias="model_1",
+                clean_episodes={scene["task_id"]: stale},
+            )
+            self.assertFalse(rejected)
+            self.assertEqual(reasons[0]["cause"], "untrusted_current_typed_goal_required")
 
 
 if __name__ == "__main__":

@@ -3,9 +3,9 @@ from copy import deepcopy
 import unittest
 
 from environment.data_export.canonical_reward_replay import replay_canonical_decisions
-from environment.tests.task_fixtures import current_scene
+from environment.tests.task_fixtures import canonical_fixture, canonical_reviewed_rows
 from environment.tests.task_construction.test_question_pipeline import accepted_reports
-from environment.trajectory_synthesis.main.trajectory_builder import build_episode, build_canonical_episode
+from environment.trajectory_synthesis.main.trajectory_builder import build_canonical_episode
 from environment.evidence_intervention.rewards.orchestration_reward import score_decision, _legal_optima
 
 
@@ -13,10 +13,10 @@ class TrustedRewardReplayTests(unittest.TestCase):
     def test_all_ready_goals_and_completion_are_scored_before_action(self):
         for ordinal in range(4):
             with self.subTest(ordinal=ordinal):
-                scene = current_scene(ordinal, "medium" if ordinal % 2 == 0 else "hard")
-                reports = accepted_reports(scene)
-                episode, turns, _, status = build_episode(
-                    scene, reports, freeze_dispatch=True, max_attempts=16,
+                scene = canonical_fixture(ordinal, "medium" if ordinal % 2 == 0 else "hard")
+                reports = canonical_reviewed_rows(scene)
+                episode, turns, _, status = build_canonical_episode(
+                    scene, reports, max_attempts=16,
                 )
                 self.assertEqual(status["status"], "accepted")
                 states, claims = replay_canonical_decisions(
@@ -24,6 +24,15 @@ class TrustedRewardReplayTests(unittest.TestCase):
                 )
                 case = "clean:" + scene["task_id"]
                 tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
+                # Current reward readiness is limited to the goal/required-delivery closure.
+                from environment.evidence_semantics.support import required_process_tasks
+                relevant = {scene["macro_graph"]["terminal_task_id"]} | required_process_tasks(scene)
+                pending = list(relevant)
+                while pending:
+                    for parent in tasks[pending.pop()]["depends_on"]:
+                        if parent not in relevant:
+                            relevant.add(parent)
+                            pending.append(parent)
                 done = set()
                 for turn in turns:
                     rnd = turn["round"]
@@ -35,7 +44,8 @@ class TrustedRewardReplayTests(unittest.TestCase):
                         self.assertFalse(state["can_complete"])
                         self.assertIsNone(state["expected_completion_answer"])
                         expected = {tid for tid, task in tasks.items()
-                                    if tid not in done and set(task["depends_on"]) <= done}
+                                    if tid in relevant and tid not in done
+                                    and set(task["depends_on"]) <= done}
                         self.assertEqual({a["task_id"] for a in state["actionable"]}, expected)
                         self.assertEqual(state["max_parallel_tasks"], len(expected))
                         self.assertEqual(set(state["completed_task_ids"]), done)
@@ -55,7 +65,7 @@ class TrustedRewardReplayTests(unittest.TestCase):
                     self.assertTrue(all(c["observed_in_round"] < row["main_can_act_from_round"]
                                         for c in row["claim_nodes"]))
 
-    def test_opt_in_public_goal_completion_replays_without_terminal_report(self):
+    def test_public_goal_completion_replays_without_terminal_report(self):
         import json
         from environment.tests.task_construction.test_question_generation import fixture
         from environment.task_construction.planning.task_plan import make_spec
@@ -186,16 +196,16 @@ class TrustedRewardReplayTests(unittest.TestCase):
         self.assertTrue(required_final['can_complete'])
         self.assertIn(terminal, required_final['completed_task_ids'])
 
+        for field in ("public_goal_resolution", "evidence_semantics_version"):
+            legacy = deepcopy(episode)
+            legacy.pop(field)
+            with self.subTest(missing=field), self.assertRaisesRegex(
+                    ValueError, "trusted_reward_current_typed_goal_required"):
+                replay_canonical_decisions(scene, legacy, turns, reports, model_alias="model_1")
         legacy = deepcopy(episode)
-        legacy.pop("public_goal_resolution")
-        with self.assertRaisesRegex(ValueError, "trusted_reward_invalid_completion"):
+        legacy["public_goal_resolution"] = False
+        with self.assertRaisesRegex(ValueError, "trusted_reward_current_typed_goal_required"):
             replay_canonical_decisions(scene, legacy, turns, reports, model_alias="model_1")
-        full, full_turns, _, status = build_episode(
-            scene, reports, freeze_dispatch=True, public_goal_resolution=False,
-        )
-        self.assertEqual(status["status"], "accepted")
-        self.assertEqual(len(full_turns), len(turns) + 1)
-        replay_canonical_decisions(scene, full, full_turns, reports, model_alias="model_1")
 
         wrong, wrong_turns = deepcopy((episode, turns))
         wrong["trajectory"][-1]["params"]["answer"] = "WRONG"
@@ -223,9 +233,10 @@ class TrustedRewardReplayTests(unittest.TestCase):
         self.assertEqual(canonical_dispatch_issue(context, ["b"]), "goal_already_satisfied")
 
     def test_rejects_history_drift(self):
-        scene = current_scene(0, "medium")
-        reports = accepted_reports(scene)
-        episode, turns, _, _ = build_episode(scene, reports, freeze_dispatch=True)
+        scene = canonical_fixture(0, "medium")
+        reports = canonical_reviewed_rows(scene)
+        episode, turns, _, status = build_canonical_episode(scene, reports)
+        self.assertEqual(status["status"], "accepted")
         broken = deepcopy(turns)
         broken[1]["input"]["subtask_history"] = "future report"
         with self.assertRaisesRegex(ValueError, "trusted_reward_history_mismatch"):

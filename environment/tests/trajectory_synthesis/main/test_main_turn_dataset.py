@@ -9,13 +9,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from environment.tests.task_fixtures import current_scene
+from environment.tests.task_fixtures import current_scene, canonical_fixture, canonical_reviewed_rows
 from environment.trajectory_synthesis.subagent.realize import realize_scene
 from environment.trajectory_synthesis.main.trajectory_builder import build_episode
 from environment.trajectory_synthesis.main.generate_turns import generate_turns
 from environment.trajectory_synthesis.main.trajectory_builder import build_canonical_episode
-from environment.trajectory_synthesis.subagent.reporting import code_owned_result
-from functools import lru_cache, wraps
+from functools import wraps
 from unittest.mock import patch
 from environment.trajectory_synthesis.main.prompt_renderer import o1_prompt, o1_history, o1_prompt_from_turn
 from environment.trajectory_synthesis.main.action_author import action_issues
@@ -45,42 +44,6 @@ def reviewed_rows(scene):
         }
         for row in realize_scene(scene)["macro_tasks"]
     ]
-
-
-def canonical_reviewed_rows(scene):
-    """Current cited, code-owned public handoffs (no historical prose adapter)."""
-    rows = reviewed_rows(scene)
-    for row in rows:
-        row["finish_result"] = {
-            "status": "done",
-            "result": code_owned_result(row),
-            "summary": "Completed the assigned source-scoped evidence work.",
-        }
-    return rows
-
-
-@lru_cache(maxsize=32)
-def _canonical_fixture(i):
-    # Some generated reference waves are rightly rejected by the public
-    # policy. Infrastructure tests require a positive fixture; choose one
-    # deterministically without bypassing that policy or editing its evidence.
-    causes = Counter()
-    for offset in range(32):
-        scene = current_scene(i + 1000 * offset)
-        try:
-            episode, turns, _, status = build_canonical_episode(
-                scene, canonical_reviewed_rows(scene), max_attempts=16)
-        except ValueError as exc:
-            causes[str(exc).split(":")[0]] += 1
-            continue
-        if status["status"] == "accepted" and episode is not None and len(turns) >= 3:
-            return scene
-        causes[status.get("cause", "short_episode")] += 1
-    raise AssertionError(f"No accepted canonical fixture for {i}: {dict(causes)}")
-
-
-def canonical_fixture(i):
-    return deepcopy(_canonical_fixture(i))
 
 
 def scripted_review(test):

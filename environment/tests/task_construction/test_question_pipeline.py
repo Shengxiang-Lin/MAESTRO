@@ -8,11 +8,11 @@ from copy import deepcopy
 import json
 import unittest
 
-from environment.tests.task_fixtures import current_scene
+from environment.tests.task_fixtures import current_scene, canonical_fixture, canonical_reviewed_rows
 from environment.task_construction.planning.spec import spec_issues
 from environment.task_construction.auditing.quality import validate_replay
 from environment.trajectory_synthesis.subagent.realize import realize_scene
-from environment.trajectory_synthesis.main.trajectory_builder import build_episode
+from environment.trajectory_synthesis.main.trajectory_builder import build_episode, build_canonical_episode
 from environment.evidence_intervention.trajectory_builder import build_faulted_decision
 from environment.evidence_intervention.runtime.faults import Fault
 
@@ -115,9 +115,9 @@ class CurrentStagePipelineTests(unittest.TestCase):
         from environment.evidence_intervention.canonical_prefix import (
             compile_canonical_prefixes,
         )
-        scene = current_scene(0, "medium")
-        rows = accepted_reports(scene)
-        stage3, _, _, stage3_status = build_episode(
+        scene = canonical_fixture(0, "medium")
+        rows = canonical_reviewed_rows(scene)
+        stage3, _, _, stage3_status = build_canonical_episode(
             scene, rows, max_attempts=16,
             sub_model="qwen3.8-flash", model_alias="model_1",
         )
@@ -240,7 +240,7 @@ class CurrentStagePipelineTests(unittest.TestCase):
         from environment.evidence_intervention.canonical_prefix import (
             compile_canonical_prefixes,
         )
-        scene = current_scene(8, "medium")
+        scene = canonical_fixture(8, "medium")
         reports = []
         for item in realize_scene(scene)["macro_tasks"]:
             reports.append({
@@ -252,8 +252,8 @@ class CurrentStagePipelineTests(unittest.TestCase):
                 },
                 "report_authoring": {"status": "accepted"},
             })
-        expected, turns, _, status = build_episode(
-            scene, reports, freeze_dispatch=True,
+        expected, turns, _, status = build_canonical_episode(
+            scene, reports, max_attempts=16,
         )
         self.assertEqual(status["status"], "accepted", status)
         self.assertTrue(turns)
