@@ -378,10 +378,11 @@ def build_episode(
     waves = graph["reference_waves"]
     if not waves:
         raise ValueError("trusted_main_empty_reference_schedule")
-    main_compute = (
-        _main_local_terminal(graph)
-        and _can_derive_local_answer(scene, reports, tasks)
-    )
+    shared_goal = (public_goal_resolution and evidence_semantics_version == SEMANTICS_VERSION
+                   and bool(scene.get("problem_spec", {}).get("macro_plan", {}).get("goal_spec")))
+    # Old narrow shortcuts are retained only for historical/fixture replay.
+    main_compute = (not shared_goal and _main_local_terminal(graph)
+                    and _can_derive_local_answer(scene, reports, tasks))
     if main_compute and waves[-1] != [graph["terminal_task_id"]]:
         raise ValueError("trusted_main_terminal_not_separate_last_wave")
     # A teacher shortcut is legal only if its exact public upstream report
@@ -411,7 +412,7 @@ def build_episode(
             public_goal_proof = candidate
             main_compute = True
     visible_answer_shortcut = (
-        local_process_ready and waves[-1] == [graph["terminal_task_id"]]
+        not shared_goal and local_process_ready and waves[-1] == [graph["terminal_task_id"]]
         and _visible_terminal_answer(scene, preview_prior, tasks)
     )
     scheduled = (waves[:-1] if (main_compute or visible_answer_shortcut)
@@ -638,6 +639,25 @@ def build_episode(
     if visible_answer_shortcut and not _visible_terminal_answer(
             scene, delivered, tasks):
         raise ValueError("trusted_main_visible_answer_shortcut_not_justified")
+    if shared_goal:
+        # Validate the same actual received prefix used by reward replay.
+        # A preview proof may plan the last wave, but cannot certify a label.
+        from environment.evidence_intervention.state_machine import ExecutionState
+        from environment.evidence_semantics.decision import analyze_decision
+        from environment.evidence_semantics.support import validate_public_goal
+        state = ExecutionState(scene, reports)
+        for step, wave in zip(trajectory, scheduled):
+            for tid, report in zip(wave, step["result"]["subtask_results"]):
+                attempt = state.register(tid)
+                if attempt.status != "done" or attempt.product is None:
+                    raise ValueError("trusted_main_clean_execution_mismatch")
+                state.set_public_report(tid, report, round_number=step["attempt"])
+        context = analyze_decision(state, max_retries=0)
+        if (context.completion is None or not validate_public_goal(scene, context.completion)):
+            return None, [], [], {"status": "rejected",
+                                  "cause": "shared_goal_completion_not_supported",
+                                  "diagnostics": context.diagnostics}
+        public_goal_proof = context.completion
     completion_round = len(scheduled) + 1
     completion_prompt = o1_prompt(
         scene, task_entries, attempt=completion_round,
@@ -671,7 +691,7 @@ def build_episode(
             completion_template as render_supported_completion,
         )
         completion_template = render_supported_completion({
-            **public_goal_proof, "basis": "public_goal_support",
+            **public_goal_proof, "basis": public_goal_proof.get("basis", "public_goal_support"),
             "derived_answer": _answer_text({"gold_answer": public_goal_proof["expected"]}),
         }, delivered)
     prior_final = (saved_rounds[completion_round - 1]

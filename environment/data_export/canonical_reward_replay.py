@@ -23,6 +23,58 @@ from environment.evidence_intervention.rewards.decision_reward_state import capt
 from environment.evidence_intervention.inspection.visible_claim_state import audit_visible_claim_states
 
 
+
+def _historical_reward_snapshot(scene, episode, state, delivered, rnd, waves,
+                                terminal, catalog, model_alias, sid):
+    """Read-only compatibility for frozen pre-unification references.
+
+    Production v2 episodes use analyze_decision/capture_context exclusively.
+    This adapter must not be used to choose or publish new policy decisions.
+    """
+    # Trusted delivery has already passed oracle/report review. Reuse the
+    # same dependency/availability semantics without injecting repairs.
+    ready = [tid for tid in state.tasks if tid not in state.current
+             and state.ready(tid)]
+    # A source-free local terminal can be completed only when its actual
+    # returned parents justify the calculation/answer-preserving transform.
+    # Do not expose its private answer before the prerequisites arrive.
+    public_proof = None
+    if (episode.get("public_goal_resolution") is True
+            and rnd == len(waves) and waves[-1] == [terminal]
+            and ready == [terminal]
+            and set(delivered) == set(state.tasks) - {terminal}):
+        from environment.evidence_intervention.inspection.public_goal import replay_public_goal
+        candidate = replay_public_goal(scene, delivered)
+        if (candidate.get("completion_supported")
+                and candidate.get("main_local_recommended")
+                and candidate.get("terminal_task_id") == terminal):
+            public_proof = candidate
+    if terminal in ready and (
+        _can_derive_local_answer(scene, delivered, state.tasks)
+        or _visible_terminal_answer(scene, delivered, state.tasks)
+        or public_proof is not None
+    ):
+        # As for legacy local terminals, register only the private
+        # deterministic result. Do not synthesize a returned report.
+        state.register(terminal)
+        if (public_proof is not None
+                and state.effective_answer() != public_proof["expected"]):
+            raise ValueError("trusted_reward_public_goal_replay_mismatch:" + sid)
+        ready.remove(terminal)
+    blocked = [tid for tid in state.tasks
+               if tid not in state.current and tid not in ready]
+    can_complete = not ready and not blocked and state.effective_answer() is not None
+    # The Trusted runner has no fixed batch cap. Every ready clean
+    # task is independent of every other ready task; the DAG determines
+    # the feasible width. Do not impose the Untrusted simulator's cap.
+    max_parallel_tasks = max(1, len(ready))
+    snapshot = capture_decision_state(
+        state, round_number=rnd, repairs=[], ready=ready, blocked=blocked,
+        max_parallel_tasks=max_parallel_tasks, catalog=catalog,
+        model_alias=model_alias, event_pending=False, can_complete=can_complete,
+    )
+    return ready, blocked, can_complete, max_parallel_tasks, snapshot
+
 def replay_canonical_decisions(scene, episode, turns, reports, *, model_alias):
     """Return private pre-action reward states and claim snapshots for one Scene."""
     sid = scene["task_id"]
@@ -75,48 +127,8 @@ def replay_canonical_decisions(scene, episode, turns, reports, *, model_alias):
                 state, context, round_number=rnd, max_parallel_tasks=max_parallel_tasks,
                 catalog=catalog, model_alias=model_alias)
         else:
-            # Trusted delivery has already passed oracle/report review. Reuse the
-            # same dependency/availability semantics without injecting repairs.
-            ready = [tid for tid in state.tasks if tid not in state.current
-                     and state.ready(tid)]
-            # A source-free local terminal can be completed only when its actual
-            # returned parents justify the calculation/answer-preserving transform.
-            # Do not expose its private answer before the prerequisites arrive.
-            public_proof = None
-            if (episode.get("public_goal_resolution") is True
-                    and rnd == len(waves) and waves[-1] == [terminal]
-                    and ready == [terminal]
-                    and set(delivered) == set(state.tasks) - {terminal}):
-                from environment.evidence_intervention.inspection.public_goal import replay_public_goal
-                candidate = replay_public_goal(scene, delivered)
-                if (candidate.get("completion_supported")
-                        and candidate.get("main_local_recommended")
-                        and candidate.get("terminal_task_id") == terminal):
-                    public_proof = candidate
-            if terminal in ready and (
-                _can_derive_local_answer(scene, delivered, state.tasks)
-                or _visible_terminal_answer(scene, delivered, state.tasks)
-                or public_proof is not None
-            ):
-                # As for legacy local terminals, register only the private
-                # deterministic result. Do not synthesize a returned report.
-                state.register(terminal)
-                if (public_proof is not None
-                        and state.effective_answer() != public_proof["expected"]):
-                    raise ValueError("trusted_reward_public_goal_replay_mismatch:" + sid)
-                ready.remove(terminal)
-            blocked = [tid for tid in state.tasks
-                       if tid not in state.current and tid not in ready]
-            can_complete = not ready and not blocked and state.effective_answer() is not None
-            # The Trusted runner has no fixed batch cap. Every ready clean
-            # task is independent of every other ready task; the DAG determines
-            # the feasible width. Do not impose the Untrusted simulator's cap.
-            max_parallel_tasks = max(1, len(ready))
-            snapshot = capture_decision_state(
-                state, round_number=rnd, repairs=[], ready=ready, blocked=blocked,
-                max_parallel_tasks=max_parallel_tasks, catalog=catalog,
-                model_alias=model_alias, event_pending=False, can_complete=can_complete,
-            )
+            ready, blocked, can_complete, max_parallel_tasks, snapshot = _historical_reward_snapshot(
+                scene, episode, state, delivered, rnd, waves, terminal, catalog, model_alias, sid)
         if not snapshot["scorable"]:
             raise ValueError("trusted_reward_unscorable:" + sid)
         states[(case, rnd)] = snapshot

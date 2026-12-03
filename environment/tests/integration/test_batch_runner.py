@@ -90,14 +90,14 @@ class BatchRunnerTests(unittest.TestCase):
             env = {**os.environ, "PATH": str(binary) + os.pathsep + os.environ["PATH"],
                    "TEST_LOG": str(log)}
             cmd = ["bash", str(RUNNER), str(batch), "50", "250", "250",
-                   "--capacity-only", "--public-goal-resolution"]
+                   "--capacity-only"]
             result = subprocess.run(cmd, env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             calls = [json.loads(line) for line in log.read_text().splitlines()]
             self.assertEqual([call[2] for call in calls], [
                 "construct-tasks", "synthesize-trajectories", "audit-evidence-opportunities",
                 "intervene-preserving", "intervene-disrupting"])
-            self.assertIn("--public-goal-resolution", calls[1])
+            self.assertNotIn("--public-goal-resolution", calls[1])
             for call, name in zip(calls[3:], ("capacity_preserving", "capacity_disrupting")):
                 self.assertIn("--capacity-only", call)
                 self.assertEqual(call[call.index("--canonical-dir") + 1], str(batch / "canonical"))

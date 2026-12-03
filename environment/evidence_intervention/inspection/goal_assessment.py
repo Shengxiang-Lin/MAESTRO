@@ -541,9 +541,11 @@ def completion_template(assessment: dict, reports: dict) -> dict:
                 + "The returned findings state: " + "; ".join(quotes) + ".",
                 "params": {"answer": assessment["derived_answer"]}}
     if assessment["basis"] == "public_goal_support":
-        return {"action": "complete", "reasoning":
-                "The already returned findings support the requested "
-                + assessment["relation"].replace("_", " ").replace("+", " and ")
+        support = ("The returned final result supplies the requested answer"
+                   if assessment.get("completion_route") == "delivered_terminal"
+                   else "The already returned findings support the requested "
+                        + assessment["relation"].replace("_", " ").replace("+", " and "))
+        return {"action": "complete", "reasoning": support
                 + ". No further retrieval is needed. The returned findings state: "
                 + "; ".join(quotes) + ".",
                 "params": {"answer": assessment["derived_answer"]}}

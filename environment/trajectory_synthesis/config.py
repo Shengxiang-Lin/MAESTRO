@@ -12,7 +12,7 @@ _SECTIONS = {
     "input": {"scenes"},
     "generation": {
         "output_dir", "max_scenes", "evidence_limit", "max_attempts",
-        "sub_model", "model_alias", "diagnostics", "public_goal_resolution",
+        "sub_model", "model_alias", "diagnostics",
     },
     "model": {"api_base", "author", "critic", "api_key_env", "timeout"},
     "subagent": {
@@ -58,7 +58,6 @@ def load_config(path: str | Path = DEFAULT_CONFIG) -> dict:
         "output_dir": _path(generate.get("output_dir")),
         "max_scenes": generate.get("max_scenes"),
         "diagnostics": generate.get("diagnostics", False),
-        "public_goal_resolution": generate.get("public_goal_resolution", False),
         "evidence_limit": generate.get("evidence_limit", 12),
         "max_attempts": generate.get("max_attempts", 16),
         "sub_model": generate.get("sub_model"),
@@ -80,8 +79,6 @@ def load_config(path: str | Path = DEFAULT_CONFIG) -> dict:
         "main_author_max_tokens": main.get("author_max_tokens", 2800),
         "main_critic_max_tokens": main.get("critic_max_tokens", 1200),
     }
-    if type(result["public_goal_resolution"]) is not bool:
-        raise ValueError("trusted_invalid_public_goal_resolution")
     if type(result["diagnostics"]) is not bool:
         raise ValueError("trusted_invalid_diagnostics")
     for name in (
