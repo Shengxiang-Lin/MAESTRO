@@ -22,7 +22,7 @@ from environment.trajectory_synthesis.main.trajectory_builder import (
 )
 from environment.evidence_intervention.runtime.faults import Fault
 from environment.evidence_intervention.runtime.evidence_planning import (
-    schedule_evidence_requests,
+    schedule_evidence_requests, plan_evidence_batch,
 )
 from environment.evidence_intervention.inspection.visible_claim_state import (
     audit_visible_claim_states,
@@ -353,6 +353,7 @@ def build_faulted_decision(
     )
 
     evidence_plan, decisions, turns, main_reviews, reward_states = [], [], [], [], []
+    anchor_diagnostic = "no_current_visible_issue" if not recent_issue else "not_delegation"
     stopped = None
     assessment = context.completion if recent_issue else None
     completion_diagnostics.setdefault("nonblocking_completion", "no_current_visible_issue")
@@ -407,11 +408,53 @@ def build_faulted_decision(
         elif state.total_cost > max_cost:
             stopped = "budget_exhausted"
         else:
-            batch, requests, assignments = schedule_evidence_requests(
-                state, repairs=repairs, ready=ready,
-                round_number=round_number, max_parallel_tasks=max_parallel_tasks,
-                catalog=catalog, model_alias=model_alias,
-            )
+            # Preserve a proved-legal clean wave before invoking a ranking
+            # heuristic. Rebuild current requests/context; do NOT copy old prose
+            # or assume that the prior clean result is still available.
+            from .inspection.decision_impact import preserving_anchor_binding, dispatch_contracts
+            from .orchestration.action_binding import bind_tasks
+            from .scenario.single_turn_selection import current_public_witness
+            old = next((step for step in base_episode["trajectory"]
+                        if step["attempt"] == round_number), {})
+            issues, conflicts = current_public_witness({
+                "observable_issue_snapshots": observable_issue_snapshots,
+                "runtime": state.audit(),
+                "fault_events_applied": [{
+                    "task_id": faults[0].task_id,
+                    "actual_execution_round": round_number - 1,
+                }],
+            }, round_number)
+            snapshot = reward_states[-1]
+            original, anchor_diagnostic = preserving_anchor_binding(
+                old, snapshot, issues, conflicts)
+            batch = []
+            if original is not None:
+                anchor_batch = original["task_ids"]
+                if (not set(anchor_batch) <= set(ready)
+                        or not batch_has_independent_dependencies(state, anchor_batch)):
+                    anchor_diagnostic = "anchor_not_ready_or_dependency_conflict"
+                else:
+                    reqs, proposed = plan_evidence_batch(
+                        state, anchor_batch, round_number=round_number,
+                        repairs=[], catalog=catalog, model_alias=model_alias)
+                    # The regenerated public assignments must bind to the
+                    # identical scope/route, not just to the same tool name.
+                    preview = [{"task_instruction": a["target_instruction"],
+                                "context": a["context"], "tools": a["tools"],
+                                "model": a["model"]} for a in proposed]
+                    bound = bind_tasks(preview, snapshot)
+                    if (bound.get("valid")
+                            and dispatch_contracts(bound) == dispatch_contracts(original)):
+                        batch, requests, assignments = anchor_batch, reqs, proposed
+                        anchor_diagnostic = "anchor_preserved"
+                    else:
+                        anchor_diagnostic = "regenerated_anchor_contract_mismatch"
+            if not batch:
+                batch, requests, assignments = schedule_evidence_requests(
+                    state, repairs=repairs, ready=ready,
+                    round_number=round_number, max_parallel_tasks=max_parallel_tasks,
+                    catalog=catalog, model_alias=model_alias,
+                )
             if not batch:
                 stopped = "unresolved_dependencies"
             else:
@@ -553,6 +596,7 @@ def build_faulted_decision(
                                               if d.get("decision_kind") == "complete"), None),
         "execution_outcome": stopped,
         "completion_diagnostics": completion_diagnostics,
+        "anchor_dispatch_diagnostic": anchor_diagnostic,
         "language_review_accepted": accepted,
         "parallel_batches_verified": all(
             batch_has_independent_dependencies(
