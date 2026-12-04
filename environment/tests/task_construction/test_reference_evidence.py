@@ -72,8 +72,15 @@ class ReferenceEvidenceTests(unittest.TestCase):
         records = selected_public_context(scene, execution)[tid]
         self.assertEqual(len(records), 1)
         record = records[0]
-        self.assertEqual(record["subject_field"], "resource_id")
-        self.assertEqual(record["subject"], ref["source_id"])
+        self.assertEqual(record["subject_field"], "tag_group_id")
+        self.assertEqual(record["subject"], world[ref["source_id"]]["observations"][0]["values"]["tag_group_id"])
+        matching_group = [obs for obs in world[ref["clue_source_id"]]["observations"]
+                          if obs["values"]["tag_group_id"] == record["subject"]]
+        self.assertGreater(len(matching_group), 1)
+        self.assertTrue(all(obs["values"][field] == cue for obs in matching_group))
+        # The other tag cannot distinguish candidate groups.
+        self.assertEqual(len({obs["values"][other] for obs in
+                              world[ref["clue_source_id"]]["observations"]}), 1)
         observation = world[ref["source_id"]]["observations"][0]
         self.assertIn(record["source_fact_ref"], observation["fact_refs"])
         self.assertGreaterEqual(len(record["values"]), 3)
@@ -89,7 +96,7 @@ class ReferenceEvidenceTests(unittest.TestCase):
         from environment.task_construction.execution.field_contract import contextual_field_role
         self.assertEqual(contextual_field_role(scene, tasks, tid, record, [field]), "required")
         self.assertEqual(contextual_field_role(scene, tasks, tid, record, [other]), "optional")
-        self.assertNotIn("resource_id", contract["handoff_required_fields"])
+        self.assertNotIn("tag_group_id", contract["handoff_required_fields"])
         parsed = parse_catalog(render_catalog(records))
         self.assertEqual(parsed["records"], records)
         variants = _typed_mutations(parsed)
@@ -109,6 +116,42 @@ class ReferenceEvidenceTests(unittest.TestCase):
                 mutated["records"], mutated["notes"])
             findings = contextual_issues(report, tasks, tid)
             self.assertTrue(any(f["issue_type"] == variant["scenario"] for f in findings))
+        # Actual parent/child acquisitions publish the same group subject,
+        # distinct source refs and the three ordinary cross-report relations.
+        child_tid = consumer["task_id"]
+        child_records = selected_public_context(scene, execution)[child_tid]
+        linked = [c for c in child_records if c["subject_field"] == "tag_group_id"
+                  and c["subject"] == record["subject"]
+                  and any(rel["parent_fact_ref"] == record["source_fact_ref"]
+                          for rel in c["reference_relations"])]
+        self.assertTrue(linked)
+        self.assertTrue(all(c["source_fact_ref"] != record["source_fact_ref"] for c in linked))
+        child_parsed = parse_catalog(render_catalog(child_records))
+        child_variants = [v for v in _typed_mutations(child_parsed)
+                          if v["scenario"].startswith("II")]
+        self.assertEqual({v["scenario"] for v in child_variants}, {"II1", "II2", "II3"})
+        reports[child_tid] = {"finish_result": {"status": "done", "result": "",
+                                               "summary": render_catalog(child_records)}}
+        self.assertEqual(contextual_issues(reports, tasks, child_tid), [])
+        from environment.task_construction.execution.field_contract import contextual_issue_role
+        roles = {}
+        for variant in child_variants:
+            mutated = copy.deepcopy(child_parsed)
+            parent = mutated
+            for key in variant["path"][:-1]:
+                parent = parent[key]
+            parent[variant["path"][-1]] = variant["replacement"]
+            changed_reports = copy.deepcopy(reports)
+            changed_reports[child_tid]["finish_result"]["summary"] = render_catalog(
+                mutated["records"], mutated["notes"])
+            findings = contextual_issues(changed_reports, tasks, child_tid)
+            if len(findings) == 1 and findings[0].get("parent_fact_ref") == record["source_fact_ref"]:
+                finding = findings[0]
+                self.assertEqual(finding["issue_type"], variant["scenario"])
+                roles.setdefault(finding["field"], set()).add(
+                    contextual_issue_role(scene, tasks, changed_reports, finding))
+        self.assertEqual(roles.get(field), {"required"})
+        self.assertEqual(roles.get(other), {"optional"})
         # Source-scoped context does not create an extra executable source,
         # nor does it alter the goal if the context is omitted.
         from environment.task_construction.execution.contextual_evidence import strip_context
@@ -131,7 +174,7 @@ class ReferenceEvidenceTests(unittest.TestCase):
             field = reference["match_field"]
             roles.add(field)
             vals = tag_values(reference, plan["clues"]["catalog"])
-            self.assertEqual(set(vals) | {"resource_id"}, set(source_schema()))
+            self.assertEqual(set(vals) | {"tag_group_id"}, set(source_schema()))
             self.assertEqual(vals[field], "helix")
             tasks = add_reference_dependency(plan, reference)
             self.assertEqual(tasks[0]["output_schema"], {field: "str"})

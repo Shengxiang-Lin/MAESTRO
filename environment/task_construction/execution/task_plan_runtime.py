@@ -113,11 +113,17 @@ def generate_world(spec: dict) -> dict:
         tables[sid] = rows
     reference = plan.get("reference_acquisition")
     if reference is not None:
-        from environment.task_construction.planning.reference_evidence import tag_values
-        tables[reference["source_id"]] = [
-            {"resource_id": reference["source_id"],
-             **tag_values(reference, plan["clues"][reference["clue_source_id"]])}
-        ]
+        from environment.task_construction.planning.reference_evidence import group_observation
+        sid = reference["clue_source_id"]
+        clue = plan["clues"][sid]
+        def group(value):
+            return group_observation(reference, clue, value,
+                                     seed=spec["seed"], ordinal=spec["ordinal"])
+        # Materialize group facts for EVERY candidate, not just the target.
+        # The supplied resource is an independent observation of one group.
+        for row in tables[sid]:
+            row.update(group(row["cue"]))
+        tables[reference["source_id"]] = [group(clue["value"])]
     projects = {
         case: (
             composed_project_id(

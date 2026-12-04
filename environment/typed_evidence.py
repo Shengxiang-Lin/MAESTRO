@@ -15,7 +15,7 @@ POLICY = "typed_relational_context"
 # Entity positions are schema roles, not independent sources; identical
 # values in different roles must not be merged into one context record.
 _SUBJECT_KEYS = frozenset({"case_id", "project_id", "event_id",
-                           "observation_id", "entity_final", "resource_id"})
+                           "observation_id", "entity_final", "resource_id", "tag_group_id"})
 _ENTITY_POSITION = re.compile(r"entity_[0-9]+")
 
 
@@ -43,6 +43,14 @@ NATIVE_TYPES = {"project_name": "str", "event_name": "str",
 # without an enumerated domain, use an actually observed alternative in
 # the same record rather than inventing a label.
 COOBSERVED_VALUE_DOMAINS = (frozenset({"item_tag", "collection_tag"}),)
+# Native group attributes describe the group rather than each dossier
+# in that group. Avoid publishing duplicate claims under a second subject.
+NATIVE_SUBJECT_FIELDS = {"item_tag": "tag_group_id", "collection_tag": "tag_group_id"}
+
+
+def subject_values(source_values, subject_field):
+    return {k: v for k, v in source_values.items()
+            if k not in NATIVE_SUBJECT_FIELDS or NATIVE_SUBJECT_FIELDS[k] == subject_field}
 DOMAINS = {
     "participant_type": ("Public", "Staff", "Invited"),
     "reporting_region": ("North", "Central", "South"),

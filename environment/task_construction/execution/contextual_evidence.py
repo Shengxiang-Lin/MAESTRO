@@ -51,7 +51,8 @@ def materialize_context(spec, bank):
                 entry["profile"] = profile
                 entry["values"] = typed.materialize_values(profile,
                     _number(seed,ordinal,field,subject,"shared",size=1000000),
-                    _number(seed,ordinal,sid,ref,field,"local",size=1000000), obs["values"])
+                    _number(seed,ordinal,sid,ref,field,"local",size=1000000),
+                    typed.subject_values(obs["values"], field))
                 entries.append(entry)
                 index[(sid, field, subject)].append(entry)
             obs["contextual_records"] = entries

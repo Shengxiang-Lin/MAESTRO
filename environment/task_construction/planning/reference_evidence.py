@@ -9,10 +9,16 @@ REFERENCE_SOURCE = "reference_media"
 REFERENCE_MACRO = "M0"
 POLICY = "deferred_reference_observation"
 TAG_FIELDS = ("item_tag", "collection_tag")
+TAG_SUBJECT = "tag_group_id"
 
 
 def source_schema():
-    return {"resource_id": "str", **{field: "str" for field in TAG_FIELDS}}
+    return {TAG_SUBJECT: "str", **{field: "str" for field in TAG_FIELDS}}
+
+
+def candidate_schema():
+    """Independent candidate index rows carry the same group-level attributes."""
+    return {"case_id": "str", "cue": "str", **source_schema()}
 
 
 def tag_values(reference, clue):
@@ -24,6 +30,23 @@ def tag_values(reference, clue):
     selected = reference["match_field"]
     return {field: clue["value"] if field == selected else clue["alternative"]
             for field in TAG_FIELDS}
+
+
+def group_observation(reference, clue, observed_value, *, seed, ordinal):
+    """Materialize the common label-group identity and its native attributes.
+
+    Group identity is derived from the observed classification, never the
+    target case or a candidate's private entity ID. Multiple dossiers may
+    share the group. The companion tag is constant across the candidate
+    groups in a scene, so it cannot replace the requested discriminator.
+    Separate source rows are still distinct observations.
+    """
+    selected = reference["match_field"]
+    values = tag_values(reference, clue)
+    values[selected] = observed_value
+    return {TAG_SUBJECT: "TAG-" + digest(
+        seed, ordinal, reference["clue_source_id"], observed_value,
+        "label-group-identity")[:16].upper(), **values}
 
 
 def public_identification_criterion(reference):
