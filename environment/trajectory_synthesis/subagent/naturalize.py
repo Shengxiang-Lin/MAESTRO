@@ -10,7 +10,7 @@ from tqdm.auto import tqdm
 
 from environment.authoring.clients import review_clients
 from environment.persistence import read_jsonl, write_json_atomic as _write_json
-from .reporting import author_critic_report
+from .report.author import author_critic_report
 from environment.streaming import (
     OrderedJournal, StreamingError, file_digest, output_lock,
     run_ordered, stable_signature,
@@ -318,14 +318,14 @@ def naturalize_subtasks(
         "critic_model": critic_model or model,
         "critic_endpoint": critic_api_base or api_base,
         "max_revisions": max_revisions, "timeout": timeout,
-        "prompt_code_hash": file_digest(code_root / "reporting.py"),
+        "prompt_code_hash": file_digest(code_root / "report/author.py"),
         "report_source_sha256": {
             name: file_digest(code_root / name) for name in (
-                "report_prompts.py",
-                "report_contract.py",
-                "report_rendering.py",
-                "report_validation.py",
-                "oracle_review.py",
+                "report/prompts.py",
+                "report/contract.py",
+                "report/rendering.py",
+                "report/validation.py",
+                "report/grounding.py",
                 "auxiliary_evidence.py",
                 "catalog_context.py",
                 "../../typed_evidence.py",
@@ -335,7 +335,7 @@ def naturalize_subtasks(
             code_root / "visible_evidence.py"
         ),
         "macro_claim_scope_sha256": file_digest(
-            code_root / "macro_claim_scope.py"
+            code_root / "report/scope.py"
         ),
         "pipeline_code_hash": file_digest(Path(__file__)),
         "persistence_code_hash": file_digest(code_root.parents[1] / "persistence.py"),

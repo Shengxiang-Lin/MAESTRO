@@ -9,18 +9,18 @@ from copy import deepcopy
 import json
 
 from environment.task_construction.authoring.surface_quality import SCHEMA_LABELS
-from .macro_claim_scope import compile_claim_contract, macro_claim_issues, normalize_report_language
-from .oracle_review import entry_fact_index, positive_entry_provenance, mismatched_entry_refs
-from .report_prompts import (
+from .scope import compile_claim_contract, macro_claim_issues, normalize_report_language
+from .grounding import entry_fact_index, positive_entry_provenance, mismatched_entry_refs
+from .prompts import (
     CRITIC_SYSTEM, SUBAGENT_REPORT_AUTHOR_SYSTEM, SUBAGENT_REPORT_CRITIC_SYSTEM,
     CITED_REPORT_AUTHOR_SYSTEM, CITED_REPORT_CRITIC_SYSTEM,
 )
-from .report_contract import _canonical, _source_scoped_filter_steps, _teacher_contract
-from .report_rendering import (
+from .contract import _canonical, _source_scoped_filter_steps, _teacher_contract
+from .rendering import (
     _readable_value, _public_field_text, _readable_verified_answer,
     _PAST_ACTION, trace_narrative, _normalize_author_result, code_owned_result,
 )
-from .report_validation import (
+from .validation import (
     _TOOL_HALLUCINATION, _FACT_ID, _ASSERTED_FILTER_ACTION,
     _FILTER_NEGATION_OR_DEFERMENT, _scan_claims_completed_filter,
     _ALL_ACTIVE_ASSERTION, _macro_scope_issues, _o1_answer_requirements,
@@ -287,7 +287,7 @@ def author_critic_report(
                 # the LLM's natural-language prose has been independently
                 # reviewed. They are taken from THIS Macro's delivered answer
                 # rows, never from an unseen Source or downstream Gold.
-                from .visible_evidence import (
+                from ..visible_evidence import (
                     witnessed_source_summary, compact_event_clause,
                 )
                 witnessed = (
@@ -297,7 +297,7 @@ def author_critic_report(
                 compact = teacher_record.get("compact_event_claim")
                 if compact:
                     witnessed = (witnessed + " " + compact_event_clause(compact)).strip()
-                from .auxiliary_evidence import render_context_claim
+                from ..auxiliary_evidence import render_context_claim
                 context_claims = teacher_record.get("record_context_claims", [])
                 if context_claims:
                     witnessed = " ".join(filter(None, [witnessed, *(
@@ -311,7 +311,7 @@ def author_critic_report(
                         if witnessed else summary_text
                     ),
                 }
-                from .catalog_context import render_catalog
+                from ..catalog_context import render_catalog
                 if catalog_records:
                     row["finish_result"]["summary"] += "\n" + render_catalog(catalog_records)
                 row["report_authoring"] = {

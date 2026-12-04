@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import json
 
-from .macro_claim_scope import compile_claim_contract
-from .oracle_review import entry_fact_index, positive_entry_provenance
+from .scope import compile_claim_contract
+from .grounding import entry_fact_index, positive_entry_provenance
 
 
 def _canonical(value) -> str:

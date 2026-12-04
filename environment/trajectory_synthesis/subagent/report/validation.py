@@ -4,10 +4,10 @@ from __future__ import annotations
 import re
 
 from environment.task_construction.authoring.surface_quality import SCHEMA_LABELS
-from .macro_claim_scope import macro_claim_issues
-from .oracle_review import entry_fact_index, positive_entry_provenance, mismatched_entry_refs
-from .report_contract import _canonical
-from .report_rendering import _readable_value, trace_narrative, _normalize_author_result
+from .scope import macro_claim_issues
+from .grounding import entry_fact_index, positive_entry_provenance, mismatched_entry_refs
+from .contract import _canonical
+from .rendering import _readable_value, trace_narrative, _normalize_author_result
 
 
 _TOOL_HALLUCINATION = re.compile(

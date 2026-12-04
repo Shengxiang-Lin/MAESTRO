@@ -20,7 +20,7 @@ from typing import Any
 
 from environment.task_construction.auditing.quality import validate_replay
 from environment.trajectory_synthesis.subagent.realize import realize_scene
-from environment.trajectory_synthesis.subagent.public_surface import (
+from environment.trajectory_synthesis.subagent.report.surface import (
     public_finish_result, reviewed_public_view,
 )
 
@@ -131,10 +131,11 @@ def _strict_reports(scene: dict, rows: list[dict]) -> dict[str, dict]:
         # the separate frozen answer. Historical fixtures remain replayable
         # under their existing public parser; no missing citation is filled
         # from private trace metadata.
-        from environment.trajectory_synthesis.subagent.reporting import PRESENTATION, code_owned_result
+        from environment.trajectory_synthesis.subagent.report.author import PRESENTATION
+        from environment.trajectory_synthesis.subagent.report.rendering import code_owned_result
         authoring = row["report_authoring"]
         if authoring.get("presentation") == PRESENTATION:
-            from environment.trajectory_synthesis.subagent.reporting import requires_cited_result
+            from environment.trajectory_synthesis.subagent.report.author import requires_cited_result
             cited = requires_cited_result(
                 oracle, is_terminal=tid == scene["macro_graph"]["terminal_task_id"])
             if (authoring.get("public_result_format") !=
