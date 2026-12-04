@@ -437,7 +437,7 @@ def _typed_mutations(parsed):
                 emit("I1","omission",("records",index,"values",field),None)
         note_index=next(i for i,n in enumerate(parsed["notes"]) if record_key(n)==record_key(c))
         for field in typed.note_fields(c):
-            for alt in typed.alternate(field,v[field],types[field]):
+            for alt in typed.alternate(field,v[field],types[field],record_values=v):
                 emit("I2","substitution",("notes",note_index,"values",field),alt)
         alt=typed.violate_local(v[left],op,v[right],types[right])
         if alt is not None:

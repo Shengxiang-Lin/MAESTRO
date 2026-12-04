@@ -37,7 +37,12 @@ def valid_subject(value):
             and not any(ord(c) < 32 for c in value))
 
 NATIVE_TYPES = {"project_name": "str", "event_name": "str",
-                "event_year": "int", "event_status": "str"}
+                "event_year": "int", "event_status": "str",
+                "item_tag": "str", "collection_tag": "str"}
+# Native attributes that share a bounded value vocabulary. For strings
+# without an enumerated domain, use an actually observed alternative in
+# the same record rather than inventing a label.
+COOBSERVED_VALUE_DOMAINS = (frozenset({"item_tag", "collection_tag"}),)
 DOMAINS = {
     "participant_type": ("Public", "Staff", "Invited"),
     "reporting_region": ("North", "Central", "South"),
@@ -127,7 +132,7 @@ def derive(a, op, b):
     raise ValueError("unsupported_context_joint")
 
 
-def alternate(field, value, kind):
+def alternate(field, value, kind, *, record_values=None):
     """Bounded typed counterfactual values, never new source observations."""
     if value is None:
         return []
@@ -144,6 +149,13 @@ def alternate(field, value, kind):
         return [value[:-1]] if value else [[TOPICS[0]]]
     if field in DOMAINS:
         return [x for x in DOMAINS[field] if x != value]
+    if kind == "str" and record_values:
+        for group in COOBSERVED_VALUE_DOMAINS:
+            if field in group:
+                return sorted({record_values[k] for k in group - {field}
+                               if k in record_values and record_values[k] != value
+                               and record_values[k] is not None
+                               and value_type(record_values[k], kind)})
     # Names must not be replaced by invented entities/labels. The original
     # evidence is kept; actual alternate names need a source-backed candidate.
     return []

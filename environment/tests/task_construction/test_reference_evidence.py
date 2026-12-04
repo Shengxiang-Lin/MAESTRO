@@ -33,6 +33,8 @@ class ReferenceEvidenceTests(unittest.TestCase):
         self.assertIsNotNone(spec)
         ref = spec["macro_plan"]["reference_acquisition"]
         cue = spec["macro_plan"]["clues"][ref["clue_source_id"]]["value"]
+        field = ref["match_field"]
+        other = ({"item_tag", "collection_tag"} - {field}).pop()
         scene = compile_and_validate(spec, reference_question(spec))
         program, world = scene["gold_program"], scene["world"]["sources"]
         nodes = program["nodes"]
@@ -53,7 +55,7 @@ class ReferenceEvidenceTests(unittest.TestCase):
         instruction = _assignment(producer, source_catalog(scene), {}, compile_contract=True)["target_instruction"]
         self.assertNotIn("'" + cue + "'", instruction)
         changed = copy.deepcopy(world)
-        changed[ref["source_id"]]["observations"][0]["values"]["cue"] = "__unmatched_reference__"
+        changed[ref["source_id"]]["observations"][0]["values"][field] = "__unmatched_reference__"
         self.assertNotEqual(answer_values(evaluate_program(program, sources=changed)), scene["gold_answer"])
         self.assertEqual(answer_values(evaluate_program(program, sources=world)), scene["gold_answer"])
         # The SAME acquired source record also supplies ordinary relational
@@ -76,12 +78,23 @@ class ReferenceEvidenceTests(unittest.TestCase):
         self.assertIn(record["source_fact_ref"], observation["fact_refs"])
         self.assertGreaterEqual(len(record["values"]), 3)
         contract = macro_field_contract(scene, tid)
-        self.assertIn("cue", contract["sources"][ref["source_id"]]["decision_required_fields"])
+        self.assertIn(field, contract["sources"][ref["source_id"]]["decision_required_fields"])
+        self.assertIn(other, contract["sources"][ref["source_id"]]["optional_fields"])
+        self.assertEqual(set(record["values"]) & {"item_tag", "collection_tag"}, {"item_tag", "collection_tag"})
+        self.assertEqual(record["values"][field], cue)
+        self.assertIn(field.replace("_", " "), scene["question"])
+        changed_optional = copy.deepcopy(world)
+        changed_optional[ref["source_id"]]["observations"][0]["values"][other] = "__other_observation__"
+        self.assertEqual(answer_values(evaluate_program(program, sources=changed_optional)), scene["gold_answer"])
+        from environment.task_construction.execution.field_contract import contextual_field_role
+        self.assertEqual(contextual_field_role(scene, tasks, tid, record, [field]), "required")
+        self.assertEqual(contextual_field_role(scene, tasks, tid, record, [other]), "optional")
         self.assertNotIn("resource_id", contract["handoff_required_fields"])
         parsed = parse_catalog(render_catalog(records))
         self.assertEqual(parsed["records"], records)
         variants = _typed_mutations(parsed)
         self.assertTrue({"I1", "I2", "I3"} <= {v["scenario"] for v in variants})
+        self.assertTrue({field, other} <= {v["path"][-1] for v in variants if v["scenario"] == "I2"})
         reports = {tid: {"finish_result": {"status": "done", "result": "",
                                                "summary": render_catalog(records)}}}
         self.assertEqual(contextual_issues(reports, tasks, tid), [])
@@ -101,6 +114,29 @@ class ReferenceEvidenceTests(unittest.TestCase):
         from environment.task_construction.execution.contextual_evidence import strip_context
         self.assertEqual(answer_values(evaluate_program(program, sources=strip_context(world))),
                          scene["gold_answer"])
+
+    def test_identification_criterion_varies_without_changing_evidence_schema(self):
+        from environment.task_construction.planning.reference_evidence import (
+            choose_reference, source_schema, tag_values, add_reference_dependency,
+        )
+        plan = {"macro_task_range": (5, 12),
+                "clues": {"catalog": {"value": "helix", "alternative": "prism"}},
+                "macro_tasks": [{"macro_id": "M1", "operation": "match_clues",
+                                 "source_scope": ["catalog"], "depends_on": [],
+                                 "input_contract": {}, "output_schema": {"case_id": "str"}}]}
+        sources = [{"source_id": "catalog", "modality": "image"}]
+        roles = set()
+        for ordinal in range(32):
+            reference = choose_reference(plan, sources, seed=17, ordinal=ordinal)
+            field = reference["match_field"]
+            roles.add(field)
+            vals = tag_values(reference, plan["clues"]["catalog"])
+            self.assertEqual(set(vals) | {"resource_id"}, set(source_schema()))
+            self.assertEqual(vals[field], "helix")
+            tasks = add_reference_dependency(plan, reference)
+            self.assertEqual(tasks[0]["output_schema"], {field: "str"})
+            self.assertEqual(tasks[1]["input_contract"]["M0"], {field: "str"})
+        self.assertEqual(roles, {"item_tag", "collection_tag"})
 
 
 if __name__ == "__main__":

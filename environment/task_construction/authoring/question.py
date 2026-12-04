@@ -78,6 +78,9 @@ def _intent_reference_question(spec: dict) -> str:
                     (candidate for candidate in safe_leads
                      if _safe_lead(candidate)), lead
                 )
+            if plan.get("reference_acquisition"):
+                from environment.task_construction.planning.reference_evidence import public_identification_criterion
+                lead += " " + public_identification_criterion(plan["reference_acquisition"])
             if plan["goal_spec"]["output_spec"]["bindings"] != {
                 "answer": "entity"
             }:
@@ -438,6 +441,11 @@ def guard_question(question: str, spec: dict,
         if compact:
             if not _supplied_reference_pointer(q):
                 errors.append("task_plan_reference_material_not_identified")
+            reference = plan.get("reference_acquisition")
+            if reference:
+                field = reference["match_field"].replace("_", " ")
+                if not re.search(r"\b" + re.escape(field) + r"\b", q, re.I):
+                    errors.append("task_plan_reference_identification_criterion_missing")
             # Guard against *specific* evidence values being copied into
             # the question, not ordinary vocabulary shared by a semantic
             # goal or topic (e.g., the word "survey" in a regional survey).
@@ -602,6 +610,9 @@ def naturalize_one(spec: dict, *, author, critic, max_revisions: int = 2,
                             "observations"]
                     }),
                     "resources": spec["task_input"].get("resources", []),
+                    **({"identification_criterion": spec["macro_plan"]["reference_acquisition"]["match_field"].replace("_", " "),
+                        "criterion_rule": "Keep the named identification criterion in the question without giving its value."}
+                       if spec["macro_plan"].get("reference_acquisition") else {}),
                     "description": (
                         "The user supplied textual reference notes and a raw media resource "
                         "that has not been analyzed. Mention the supplied materials, not "

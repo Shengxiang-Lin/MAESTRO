@@ -113,9 +113,10 @@ def generate_world(spec: dict) -> dict:
         tables[sid] = rows
     reference = plan.get("reference_acquisition")
     if reference is not None:
+        from environment.task_construction.planning.reference_evidence import tag_values
         tables[reference["source_id"]] = [
             {"resource_id": reference["source_id"],
-             "cue": plan["clues"][reference["clue_source_id"]]["value"]}
+             **tag_values(reference, plan["clues"][reference["clue_source_id"]])}
         ]
     projects = {
         case: (
@@ -514,9 +515,9 @@ def compile_macro_solvers(spec: dict) -> dict:
                 raise ValueError("invalid_reference_observation_macro")
             acquired = add("scan", source_id=reference["source_id"])
             # The same directly acquired observation supplies the cue and
-            # source-scoped contextual facts. Only cue is the executable
-            # handoff; contextual records remain attached to the cited row.
-            terminal = add("project", acquired, fields=["cue"])
+            # source-scoped contextual facts. Only the goal-selected tag
+            # is the executable handoff; context stays on the cited row.
+            terminal = add("project", acquired, fields=[reference["match_field"]])
         elif op == "match_clues":
             matches = []
             candidate_parents = [node for pid, node in zip(task["depends_on"], parents)
@@ -536,7 +537,7 @@ def compile_macro_solvers(spec: dict) -> dict:
                     if len(reference_parents) != 1:
                         raise ValueError("unobserved_reference_clue")
                     filtered = add("join", scanned, reference_parents[0],
-                                   left_on="cue", right_on="cue")
+                                   left_on="cue", right_on=reference["match_field"])
                 else:
                     filtered = add("filter_eq", scanned, field="cue",
                                    value=plan["clues"][sid]["value"])
@@ -881,8 +882,10 @@ def mutate_witness(sources: dict, sid: str,
     if selected is None:
         raise ValueError("missing_cited_task_plan_source:" + sid)
     data = selected["values"]
-    if (sid in spec["macro_plan"]["clues"]
-            or sid == (spec["macro_plan"].get("reference_acquisition") or {}).get("source_id")):
+    reference = spec["macro_plan"].get("reference_acquisition") or {}
+    if sid == reference.get("source_id"):
+        data[reference["match_field"]] = "__counterfactual_clue__"
+    elif sid in spec["macro_plan"]["clues"]:
         data["cue"] = "__counterfactual_clue__"
     elif sid == "entity_index":
         data["project_id"] = "urn:maestro:fictional:missing-project"
@@ -968,7 +971,8 @@ def audit_information(scene: dict) -> dict:
     reference = plan.get("reference_acquisition")
     for node in program["nodes"]:
         if (reference and node["op"] == "join"
-                and node.get("left_on") == node.get("right_on") == "cue"
+                and node.get("left_on") == "cue"
+                and node.get("right_on") == reference["match_field"]
                 and nodes[node["inputs"][1]]["op"] == "project"
                 and nodes[nodes[node["inputs"][1]]["inputs"][0]].get("source_id") == reference["source_id"]
                 and nodes[node["inputs"][0]].get("source_id") == reference["clue_source_id"]):

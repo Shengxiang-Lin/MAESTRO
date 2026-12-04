@@ -619,7 +619,7 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
     if type(reference_media_probability) not in (int, float) or not 0 <= reference_media_probability <= 1:
         raise ValueError("invalid_reference_media_probability")
     plan["clues"] = clues
-    from .reference_evidence import choose_reference, add_reference_dependency, source_role, REFERENCE_SOURCE
+    from .reference_evidence import choose_reference, add_reference_dependency, source_role, source_schema, REFERENCE_SOURCE
     reference_draw = random.Random(int(digest(seed, ordinal, "reference-media-mode")[:15], 16)).random()
     reference = (choose_reference(plan, sources, seed=seed, ordinal=ordinal)
                  if reference_draw < reference_media_probability else None)
@@ -629,7 +629,7 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
         sources.append(source_role(reference))
         # The supplied resource is a source-local subject, not a candidate case.
         # Its observation can carry the same typed context as other sources.
-        schemas[REFERENCE_SOURCE] = {"resource_id": "str", "cue": "str"}
+        schemas[REFERENCE_SOURCE] = source_schema()
     from environment.task_construction.execution.evidence_tools import (
         bind_source_tools, EXECUTION_TOOL_CONTRACT_VERSION,
     )
@@ -680,7 +680,7 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
             seed, ordinal, plan["mode"], hops,
             *([relation_profile] if relation_profile != "mixed_access" else []),
             *(["macro_budget_v1", list(macro_task_range), COMPACT_CLAIMS, RELATIONAL_DELIVERY, DIVERSE_ACQUISITION, ALTERNATIVE_POLICY, "source_scoped_relational_context"] if difficulty is None else []),
-            *(["deferred_reference_observation", reference["clue_source_id"]] if reference else [])
+            *(["deferred_reference_observation", reference["clue_source_id"], reference["match_field"]] if reference else [])
         )[:8],
         "scene_id": f"task-plan-{ordinal:06d}",
         "source_anchor": {
@@ -1006,7 +1006,7 @@ def validate_spec(spec: dict) -> list[str]:
         reference = plan.get("reference_acquisition")
         if reference is not None:
             from .reference_evidence import (
-                choose_reference, add_reference_dependency, source_role, REFERENCE_SOURCE,
+                choose_reference, add_reference_dependency, source_role, source_schema, REFERENCE_SOURCE,
             )
             base = {**expected, "clues": plan["clues"]}
             source_rows = [s for s in spec["sources"] if s["source_id"] != REFERENCE_SOURCE]
@@ -1015,7 +1015,7 @@ def validate_spec(spec: dict) -> list[str]:
             reference_rows = [s for s in spec["sources"] if s["source_id"] == REFERENCE_SOURCE]
             if (len(reference_rows) != 1
                     or any(reference_rows[0].get(k) != v for k, v in source_role(reference).items())
-                    or plan["source_schemas"].get(REFERENCE_SOURCE) != {"resource_id": "str", "cue": "str"}):
+                    or plan["source_schemas"].get(REFERENCE_SOURCE) != source_schema()):
                 return ["task_plan_reference_source_contract_mismatch"]
             expected["macro_tasks"] = add_reference_dependency(expected, reference)
         if (plan["goal_recipe_keys"] != [
