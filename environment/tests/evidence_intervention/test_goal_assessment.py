@@ -60,6 +60,7 @@ class GoalAssessmentTests(unittest.TestCase):
         for change in ("missing_operand", "ambiguous_operand", "mandatory_delivery", "conflict"):
             with self.subTest(change=change):
                 state = missing_terminal_state()
+                scheduling = state.scheduling_state()
                 if change == "missing_operand":
                     state.public_reports.pop("b")
                 elif change == "ambiguous_operand":
@@ -69,7 +70,7 @@ class GoalAssessmentTests(unittest.TestCase):
                         {"kind": "required_delivery", "task_id": "t"}]
                 else:
                     state.active_public_conflicts = lambda: [{"compared_parent_tasks": ["a", "b"]}]
-                self.assertIsNone(assess_completion(state, state.scheduling_state()))
+                self.assertIsNone(assess_completion(state, scheduling))
 
     def test_private_answer_is_only_an_admission_veto(self):
         state = missing_terminal_state()
@@ -120,7 +121,7 @@ class GoalAssessmentTests(unittest.TestCase):
         audit = {"branch_round": 3, "decision_unit": "single_turn",
                  "decision_audit": [{"round": 3, "decision_kind": "complete", "task_ids": []}]}
         module = "environment.evidence_intervention.decision_reward_replay"
-        with patch(module + ".ExecutionState", return_value=state), \\
+        with patch(module + ".ExecutionState", return_value=state), \
                 patch(module + "._rehydrate"), patch(module + ".source_catalog", return_value={}):
             witness = {}
             states = replay_reward_states(state.scene, episode, audit, witness_audit=witness)
