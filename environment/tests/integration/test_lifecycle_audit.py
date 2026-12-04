@@ -20,6 +20,10 @@ class LifecycleAuditTests(unittest.TestCase):
         self.assertEqual(result["published"]["goal_conditioned_scenarios"]["II1"]["goal_disrupting"]["transitions"], {"complete->delegate_task":1})
         self.assertEqual(result["eligible_for_sft"]["count"],2)
         self.assertEqual(result["rejected"],{"deterministic_checks":1})
+        selected = {"train":[{**decisions[1], "action": decisions[1]["reference_action"],
+                               "state_type": "completion", "scenario":"II1"}]}
+        joined = distribution(decisions,cases,supervision,thinking,{"max_attempts":10},selected_splits=selected)
+        self.assertEqual(joined["selected_sft_splits"]["train"]["goal_conditioned_scenarios"]["II1"]["goal_preserving"]["transitions"], {"complete->complete":1})
         self.assertIn("missing_canonical_completion_anchor:goal_disrupting",result["eligible_for_sft"]["warnings"])
         with self.assertRaisesRegex(ValueError,"budget_mismatch"):
             check_prompt(decisions[0],{"max_attempts":16})

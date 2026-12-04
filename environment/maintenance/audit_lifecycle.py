@@ -22,7 +22,7 @@ def _index(rows, key):
     return result
 
 
-def distribution(decisions, cases, supervision, thinking, contract):
+def distribution(decisions, cases, supervision, thinking, contract, *, selected_splits=None):
     ds = _index(decisions, "decision_id")
     cs = _index(cases, "case_id")
     ss = _index(supervision, "decision_id")
@@ -33,6 +33,7 @@ def distribution(decisions, cases, supervision, thinking, contract):
     if len(clean) != sum(d["source"] == "clean" for d in decisions):
         raise ValueError("duplicate_canonical_round")
     groups = {"published": [], "eligible_for_sft": []}
+    by_id = {}
     rejected = Counter()
     for did, d in ds.items():
         rnd = check_prompt(d, contract)
@@ -53,11 +54,35 @@ def distribution(decisions, cases, supervision, thinking, contract):
                "action": action, "transition": base+"->"+action, "round": rnd, "scene": d["scene_id"],
                "prompt_chars": len(d["prompt"][0]["content"])}
         groups["published"].append(row)
+        by_id[did] = row
         if s["eligible_by_deterministic_checks"] is True and t["status"] == "constructed":
             groups["eligible_for_sft"].append(row)
         else:
             rejected["deterministic_checks" if not s["eligible_by_deterministic_checks"] else "thinking_requires_review"] += 1
-    return {**{k: summarize(v) for k,v in groups.items()}, "rejected": dict(rejected)}
+    report = {**{k: summarize(v) for k,v in groups.items()}, "rejected": dict(rejected),
+              "eligibility_note": "Deterministic checks and constructed Thinking only; the SFT exporter also checks generation mode, action and response validity."}
+    if selected_splits is not None:
+        seen_ids, scene_split = set(), {}
+        selected = {}
+        for split, items in selected_splits.items():
+            records = []
+            for item in items:
+                did = item["decision_id"]
+                if did not in by_id or did in seen_ids:
+                    raise ValueError("invalid_selected_decision:" + did)
+                original = ds[did]
+                row = by_id[did]
+                if (item["prompt"] != original["prompt"] or item["scene_id"] != original["scene_id"]
+                        or item["source"] != original["source"] or item["action"]["action"] != row["action"]
+                        or item["state_type"] != row["state"] or (item.get("scenario") or "none") != row["scenario"]):
+                    raise ValueError("selected_decision_identity_mismatch:" + did)
+                if scene_split.setdefault(row["scene"], split) != split:
+                    raise ValueError("scene_split_leak:" + row["scene"])
+                seen_ids.add(did)
+                records.append(row)
+            selected[split] = summarize(records)
+        report["selected_sft_splits"] = selected
+    return report
 
 
 def summarize(rows):
@@ -95,21 +120,32 @@ def summarize(rows):
             "tables": dict(tables), "goal_conditioned_scenarios": by_scenario, "warnings": warnings}
 
 
-def run(root):
+def run(root, *, sft_dir=None):
     from environment.data_export.audit import audit_output
     from environment.persistence import read_jsonl
     root = Path(root)
     audit_output(root, verify_manifest=True, require_production=True, progress=False)
+    selected = None
+    if sft_dir is not None:
+        from train_maestro.evidence.data import verify_dataset
+        from environment.persistence import file_digest
+        sft_dir = Path(sft_dir)
+        verify_dataset(sft_dir)
+        summary = json.loads((sft_dir / "summary.json").read_text(encoding="utf-8"))
+        if summary["manifest_sha256"] != file_digest(root / "manifest.json"):
+            raise ValueError("sft_source_manifest_mismatch")
+        selected = {s: read_jsonl(sft_dir / (s+".jsonl")) for s in ("train","val","test")}
     return distribution(*(read_jsonl(root / name) for name in ("decisions.jsonl","cases.jsonl",
                         "views/orchestration_supervision.jsonl","views/thinking.jsonl")),
-                        configuration_contract())
+                        configuration_contract(), selected_splits=selected)
 
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--input-dir", type=Path, required=True)
+    p.add_argument("--sft-dir", type=Path)
     args = p.parse_args(argv)
-    print(json.dumps(run(args.input_dir), ensure_ascii=False, indent=2))
+    print(json.dumps(run(args.input_dir, sft_dir=args.sft_dir), ensure_ascii=False, indent=2))
     return 0
 
 

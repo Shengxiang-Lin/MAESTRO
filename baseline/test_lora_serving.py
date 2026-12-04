@@ -64,7 +64,9 @@ class TestOnlineLoRA(unittest.TestCase):
         self.assertEqual(service["gpus"], [1])
         self.assertEqual(service["port"], 8812)
         self.assertEqual(service["gpu_memory_utilization"], 0.90)
-        self.assertEqual(service["max_model_len"], 32768)
+        self.assertEqual(service["max_model_len"], registry["qwen3-8b-local"]["max_model_len"])
+        for key in ("max_completion_tokens", "temperature", "top_p", "reasoning_parser"):
+            self.assertEqual(service[key], registry["qwen3-8b-local"][key])
         self.assertTrue(
             service["extra_body"]["chat_template_kwargs"]["enable_thinking"]
         )
@@ -103,7 +105,9 @@ class TestOnlineLoRA(unittest.TestCase):
             cfg.get("port") for key, cfg in registry.items() if key != name
         ])
         self.assertEqual(service["dtype"], "bfloat16")
-        self.assertEqual(service["max_model_len"], 32768)
+        self.assertEqual(service["max_model_len"], registry["qwen3-8b-local"]["max_model_len"])
+        for key in ("max_completion_tokens", "temperature", "top_p", "reasoning_parser"):
+            self.assertEqual(service[key], registry["qwen3-8b-local"][key])
         self.assertEqual(service["max_completion_tokens"], 8192)
         self.assertEqual(service["reasoning_parser"], "qwen3")
         self.assertTrue(service["extra_body"]["chat_template_kwargs"]["enable_thinking"])

@@ -217,6 +217,14 @@ def generate_from_config(
     canonical = json.loads((root / "summary.json").read_text(encoding="utf-8"))
     if canonical.get("status") not in {"done", "partial"}:
         raise ValueError("intervention_requires_accepted_canonical")
+    # A frozen prefix and its counterfactual must share one visible budget
+    # and specialist identity. Older banks can still be reproduced using
+    # their original explicit configuration, but cannot silently mix.
+    manifest = json.loads((root / "main/manifest.json").read_text(encoding="utf-8"))
+    for old, new in (("max_attempts", "max_rounds"), ("sub_model", "sub_model"),
+                     ("model_alias", "model_alias")):
+        if manifest.get(old) != cfg[new]:
+            raise ValueError("canonical_intervention_policy_contract_mismatch:" + new)
     cfg.update(_canonical_paths(root))
     cfg["output_dir"] = output
     _validate_config(cfg)

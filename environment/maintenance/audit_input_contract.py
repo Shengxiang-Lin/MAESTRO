@@ -101,11 +101,62 @@ def token_audit(rows, tokenizer, contract):
             "token_lengths": {k: stats(v) for k,v in lengths.items()}}
 
 
+def live_token_parity(rows, tokenizer, contract, *, base_url, model, limit=6):
+    """Compare the server's chat-template token IDs to native SFT prefix IDs."""
+    from urllib.request import Request, urlopen
+    import os
+    from train_maestro.evidence.continuation import tokenize_response
+    if limit < 1:
+        raise ValueError("invalid_live_sample_limit")
+    base = base_url.rstrip("/")
+    if base.endswith("/v1"):
+        base = base[:-3]
+    headers = {"Content-Type": "application/json"}
+    if os.environ.get("VLLM_API_KEY"):
+        headers["Authorization"] = "Bearer " + os.environ["VLLM_API_KEY"]
+    def request(path, payload=None):
+        data = None if payload is None else json.dumps(payload).encode("utf-8")
+        with urlopen(Request(base + path, data=data, headers=headers), timeout=30) as response:
+            return json.load(response)
+    cards = [c for c in request("/v1/models")["data"] if c["id"] == model]
+    if len(cards) != 1:
+        raise ValueError("live_served_model_not_found:" + model)
+    limit_reported = cards[0].get("max_model_len")
+    if limit_reported is not None and limit_reported != contract["context_tokens"]:
+        raise ValueError("live_context_budget_mismatch")
+    seen, checked = set(), []
+    for row in rows:
+        key = (row["source"], row["state_type"], row["action"]["action"], row.get("scenario"))
+        if key in seen:
+            continue
+        seen.add(key)
+        check_prompt(row, contract)
+        t = tokenize_response(tokenizer, row)
+        actual = request("/tokenize", {"model": model, "messages": row["prompt"],
+                         "add_generation_prompt": True, "chat_template_kwargs": {"enable_thinking": True}})
+        expected = t["ids"][:t["start"]]
+        if actual.get("tokens") != expected:
+            raise ValueError("live_chat_template_token_mismatch:" + row["decision_id"])
+        checked.append({"decision_id": row["decision_id"], "stratum": list(key), "tokens": len(expected)})
+        if len(checked) >= limit:
+            break
+    if not checked:
+        raise ValueError("live_token_parity_no_samples")
+    return {"model": model, "context_tokens_reported": limit_reported,
+            "exact_token_parity": True, "samples": checked,
+            "limits": "Sampled chat input IDs only; does not measure generated action accuracy or validate the live reasoning parser."}
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--sft-dir", type=Path)
     p.add_argument("--tokenizer", help="Local base-model tokenizer path (no network download)")
+    p.add_argument("--vllm-url", help="Optional running vLLM server URL, e.g. http://127.0.0.1:8803")
+    p.add_argument("--served-model")
+    p.add_argument("--live-samples", type=int, default=6)
     args = p.parse_args(argv)
+    if bool(args.vllm_url) != bool(args.served_model) or (args.vllm_url and not args.sft_dir):
+        p.error("live parity requires --vllm-url, --served-model, --sft-dir and --tokenizer")
     result = configuration_contract()
     if bool(args.sft_dir) != bool(args.tokenizer):
         p.error("--sft-dir and --tokenizer must be supplied together")
@@ -117,7 +168,11 @@ def main(argv=None):
         tokenizer = AutoTokenizer.from_pretrained(args.tokenizer, local_files_only=True)
         result["sft"] = {s: token_audit(read_jsonl(args.sft_dir / (s+".jsonl")), tokenizer, result)
                          for s in ("train","val","test")}
-    result["limits"] = "Static config and optional local tokenizer audit; live vLLM token parity and real observation distribution require a server-side test."
+        if args.vllm_url:
+            result["live"] = live_token_parity(read_jsonl(args.sft_dir / "train.jsonl"), tokenizer, result,
+                                                base_url=args.vllm_url, model=args.served_model,
+                                                limit=args.live_samples)
+    result["limits"] = "Configured policy contract, optional local tokenizer and sampled live input parity. Actual generation quality and real observation distribution remain empirical."
     print(json.dumps(result, indent=2, ensure_ascii=False))
     return 0
 
