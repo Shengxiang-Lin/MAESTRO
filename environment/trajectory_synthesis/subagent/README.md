@@ -28,3 +28,20 @@ After the natural-language answer, Summary and Trace have passed Guard and Criti
 Cited handoffs use a code-owned exact Result (the same relation reviewed and published). The Author writes only Summary and Trace Summary; the independent Critic checks those narratives against the delivered relation and task-local evidence. Concise terminal natural answers retain their existing three-field review path. Extra model-authored answer fields are ignored for cited handoffs; missing or inaccurate narrative is still rejected. No reviewed fallback is published.
 
 The narrative prompt shares the original detailed task-local instructions across cited and natural-answer reports. Both Summary and Trace Summary remain mandatory. A list of nonempty textual trace bullets is joined losslessly before the same Guard and Critic; missing or malformed traces are rejected. Private guard diagnostics record raw response keys, trace presence/type and a bounded preview. No missing narrative is fabricated or counted as reviewed.
+
+## Report package
+
+The canonical report implementation is organized by responsibility:
+
+- `report/author.py`: report generation and independent review orchestration.
+- `report/prompts.py`: Author/Critic instructions.
+- `report/contract.py`: frozen teacher contract and source-scoped operations.
+- `report/rendering.py`: exact result and trace presentation.
+- `report/validation.py`: deterministic report checks.
+- `report/scope.py`: Macro-local claim boundary.
+- `report/grounding.py`: evidence and citation verification.
+- `report/surface.py`: reviewed public report projection.
+
+Import from the owning module. The previous flat report modules are retired;
+serialized schemas and public report content remain unchanged. New generation
+uses the updated source-signature paths.

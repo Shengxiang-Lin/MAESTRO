@@ -45,7 +45,7 @@ def current_scene(i: int = 0, difficulty: str = "hard", *, relation_profile: str
 def canonical_reviewed_rows(scene):
     """Current cited, code-owned public handoffs (no historical prose adapter)."""
     from environment.trajectory_synthesis.subagent.realize import realize_scene
-    from environment.trajectory_synthesis.subagent.reporting import code_owned_result
+    from environment.trajectory_synthesis.subagent.report.rendering import code_owned_result
     rows = deepcopy(realize_scene(scene)["macro_tasks"])
     for row in rows:
         row["report_authoring"] = {"status": "accepted"}

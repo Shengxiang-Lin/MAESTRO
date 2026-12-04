@@ -16,7 +16,7 @@ from environment.trajectory_synthesis.main.trajectory_builder import (
     _strict_reports, _history_item, _main_report, _answer_text,
     clean_reference_identity,
 )
-from environment.trajectory_synthesis.subagent.public_surface import reviewed_public_view
+from environment.trajectory_synthesis.subagent.report.surface import reviewed_public_view
 from environment.evidence_intervention.state_machine import ExecutionState
 from environment.evidence_semantics.policy import has_current_canonical_semantics
 from environment.evidence_semantics.decision import (

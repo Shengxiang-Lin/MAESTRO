@@ -11,8 +11,8 @@ from copy import deepcopy
 import json
 import re
 
-from environment.trajectory_synthesis.subagent.report_rendering import _public_field_text
-from environment.trajectory_synthesis.subagent.macro_claim_scope import (
+from environment.trajectory_synthesis.subagent.report.rendering import _public_field_text
+from environment.trajectory_synthesis.subagent.report.scope import (
     normalize_report_language,
 )
 from .contract import (

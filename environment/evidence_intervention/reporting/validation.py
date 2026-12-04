@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import json
 import re
-from environment.trajectory_synthesis.subagent.report_rendering import _normalize_author_result
-from environment.trajectory_synthesis.subagent.report_validation import _macro_scope_issues
+from environment.trajectory_synthesis.subagent.report.rendering import _normalize_author_result
+from environment.trajectory_synthesis.subagent.report.validation import _macro_scope_issues
 from ..state_machine import Attempt, relation_rows
 from .contract import render_delivered_result
 

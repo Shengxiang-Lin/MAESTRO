@@ -33,6 +33,11 @@ jobs:
           if git grep -nE 'environment\.(generate_question|trusted|benign|untrusted)\.|environment\.trajectory_synthesis\.(main|subagent)\.config|environment\.evidence_intervention\.offline_pipeline|trajectory_builder import build_branch|dataset\.prepare_da_grpo|attach_to_unified|discover_context_sources|questions_joint_pilot\.yaml' -- '*.py' '*.md' '*.sh'; then
             exit 1
           fi
+      - name: Check report package migration
+        run: |
+          if git grep -nE 'subagent[./](reporting|report_(contract|rendering|validation|prompts)|macro_claim_scope|oracle_review|public_surface)([./[:space:]"]|$)' -- '*.py' '*.sh' '*.yaml' '*.yml' ':!.github/workflows/environment-tests.yml'; then
+            exit 1
+          fi
       - name: Check canonical identity names
         run: |
           if git grep -nE 'stage[234]:|stage[234]_(decision|case)_id|maestro_stage[34]|o1_compat|stage_local_claims|stage_local_claim_issues|_stage_scope_issues|environment\.tests\.(stage[1-4]|current_stage1|test_stage[1-4]|test_current_stage_pipeline)' -- '*.py'; then

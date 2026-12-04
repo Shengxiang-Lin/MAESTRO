@@ -8,7 +8,7 @@ in history for causal audit.
 from __future__ import annotations
 
 from copy import deepcopy
-from environment.trajectory_synthesis.subagent.public_surface import reviewed_public_view
+from environment.trajectory_synthesis.subagent.report.surface import reviewed_public_view
 from dataclasses import dataclass
 
 from environment.task_construction.execution.program_ir import Relation
