@@ -5,6 +5,7 @@ from copy import deepcopy
 from tqdm.auto import tqdm
 from environment.trajectory_synthesis.main.prompt_renderer import o1_prompt_from_turn
 from environment.trajectory_synthesis.main.trajectory_builder import _answer_text
+from .action_contract import reference_action_issue
 
 DECISION_SCHEMA = "maestro.orchestration_decision"
 LABEL_SCHEMA = "maestro.decision_teacher"
@@ -52,18 +53,13 @@ def _build_decisions(
             identities.add(decision_id)
             case_rounds.add((case_id, number))
             ref = deepcopy(turn.get("output"))
-            if (not isinstance(ref, dict) or
-                    set(ref) != {"action", "reasoning", "params"} or
-                    ref["action"] not in {"delegate_task", "complete"} or
-                    not isinstance(ref["reasoning"], str) or
-                    not ref["reasoning"].strip() or
-                    not isinstance(ref["params"], dict)):
-                raise ValueError("invalid_reference_action:" + decision_id)
-            if ref["action"] == "delegate_task":
-                if not isinstance(ref["params"].get("tasks"), list) or not ref["params"]["tasks"]:
-                    raise ValueError("invalid_reference_delegation:" + decision_id)
-            elif not isinstance(ref["params"].get("answer"), str):
-                raise ValueError("invalid_reference_completion:" + decision_id)
+            issue = reference_action_issue(ref)
+            if issue is not None:
+                reason = {
+                    "delegate_tasks": "invalid_reference_delegation",
+                    "complete_answer": "invalid_reference_completion",
+                }.get(issue, "invalid_reference_action")
+                raise ValueError(reason + ":" + decision_id)
             state = turn.get("input")
             if not isinstance(state, dict) or set(state) != {"subtask_history"}:
                 raise ValueError("invalid_main_visible_history:" + decision_id)

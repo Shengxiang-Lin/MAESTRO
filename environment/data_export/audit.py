@@ -14,6 +14,7 @@ from statistics import median
 
 from tqdm.auto import tqdm
 
+from environment.supervision.action_contract import reference_action_issue
 from .source_io import digest, read_jsonl
 from .pairing import PAIR_SCHEMA, PAIR_VIEW, verify_paired_views
 from .cases import CASE_LAYOUT, validate_case_references
@@ -35,22 +36,9 @@ def _action_hash(value: dict) -> str:
 
 
 def _validate_action(action: dict, identity: str) -> None:
-    _check(isinstance(action, dict) and
-           set(action) == {"action", "reasoning", "params"},
-           "action_fields:" + identity)
-    _check(action["action"] in {"delegate_task", "complete"},
-           "action_type:" + identity)
-    _check(isinstance(action["reasoning"], str) and
-           bool(action["reasoning"].strip()), "reasoning:" + identity)
-    params = action["params"]
-    _check(isinstance(params, dict), "action_params:" + identity)
-    if action["action"] == "delegate_task":
-        tasks = params.get("tasks")
-        _check(isinstance(tasks, list) and bool(tasks),
-               "delegate_tasks:" + identity)
-    else:
-        _check(isinstance(params.get("answer"), str),
-               "complete_answer:" + identity)
+    issue = reference_action_issue(action)
+    if issue is not None:
+        _check(False, issue + ":" + identity)
 
 
 def audit_dataset(cases: list[dict], decisions: list[dict],

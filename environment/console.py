@@ -96,7 +96,13 @@ def report_summary(kind: str, result: dict, location=None) -> None:
             _line("Scenarios", {"partition": name, **{s: counts.get(s, 0) for s in SCENARIOS}})
         for name, counts in (result.get("action_counts_by_partition") or {}).items():
             _line("Actions", {"partition": name, **counts})
-        _line("Coverage", {"dispatch_mismatches": (result.get("execution_coverage") or {}).get("canonical_dispatch_mismatch_count")})
+        coverage = result.get("execution_coverage") or {}
+        published = coverage.get("published") or {}
+        _line("Coverage", {"dispatch_mismatches": coverage.get("canonical_dispatch_mismatch_count"),
+                           "missing_tools": len(published["missing_registered_tools"])
+                           if "missing_registered_tools" in published else None,
+                           "unknown_tools": len(published["unknown_tools"])
+                           if "unknown_tools" in published else None})
         _line("Checks", {"errors": len(result.get("errors", [])),
                          "warnings": len(result.get("quality_warnings", [])),
                          "requires_review": result.get("requires_manual_review")})
@@ -134,8 +140,10 @@ def report_summary(kind: str, result: dict, location=None) -> None:
         unified = result.get("unified") or {}
         published = unified.get("published") or {}
         _line("Coverage", {"dispatch_mismatches": unified.get("canonical_dispatch_mismatch_count"),
-                           "missing_tools": len(published.get("missing_registered_tools", [])),
-                           "unknown_tools": len(published.get("unknown_tools", []))})
+                           "missing_tools": len(published["missing_registered_tools"])
+                           if "missing_registered_tools" in published else None,
+                           "unknown_tools": len(published["unknown_tools"])
+                           if "unknown_tools" in published else None})
         _line("Assignments", published.get("assignments_by_tool") or {})
         for section in ("sft", "effective_sft"):
             for split, info in (result.get(section) or {}).items():

@@ -123,3 +123,18 @@ class ConsoleTests(unittest.TestCase):
         self.assertIn("action_conflicts=2", buf.getvalue())
         self.assertIn("conflicting_actions", buf.getvalue())
         self.assertNotIn("large diagnostic payload", buf.getvalue())
+
+    def test_tool_summary_does_not_invent_missing_zero_counts(self):
+        from environment.console import report_summary
+        for kind, result in (
+            ("Tool Coverage", {"unified": {"canonical_dispatch_mismatch_count": 0}}),
+            ("Batch Acceptance", {"status": "pass", "execution_coverage": {
+                "canonical_dispatch_mismatch_count": 0}}),
+        ):
+            with self.subTest(kind=kind):
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    report_summary(kind, result)
+                self.assertIn("dispatch_mismatches=0", buf.getvalue())
+                self.assertNotIn("missing_tools=", buf.getvalue())
+                self.assertNotIn("unknown_tools=", buf.getvalue())

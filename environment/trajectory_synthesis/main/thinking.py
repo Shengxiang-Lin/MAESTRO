@@ -1,11 +1,12 @@
 """Construct Trusted Thinking from strictly replayed accepted Main episodes."""
 from pathlib import Path
 
-from environment.data_export.source_io import read_jsonl, settings_for
+from environment.persistence import read_jsonl
+from environment.data_export.source_io import settings_for
 from environment.data_export.canonical_reward_replay import collect_canonical_rewards
 from environment.supervision.decisions import _build_decisions
 from environment.supervision.publication import publish_stage
-from environment.supervision.thinking import _index
+from environment.supervision.thinking_context import _index
 
 
 def publish_thinking(scenes_path, reports_path, main_dir, *, progress=True):
