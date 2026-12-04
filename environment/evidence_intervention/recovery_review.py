@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 
-from environment.supervision.thinking import construct
+from environment.supervision.thinking.constructor import construct
 from environment.trajectory_synthesis.main.action.author import author_delegate_action, author_complete_action
 from environment.trajectory_synthesis.main.action.validation import action_issues
 from environment.trajectory_synthesis.main.action.assignment import proposed_template_action

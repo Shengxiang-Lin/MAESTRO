@@ -86,7 +86,7 @@ class PublicSupportTraceTests(unittest.TestCase):
         from environment.evidence_intervention.state_machine import Attempt
         from environment.task_construction.execution.program_ir import Relation
         from environment.evidence_semantics.decision import analyze_decision
-        from environment.supervision.intervention_thinking import render_scoped_omissions
+        from environment.supervision.thinking.intervention import render_scoped_omissions
         from environment.evidence_intervention.reporting.surface import COMPLETE_ROW_PARTIAL_FIELDS
         state = received_state()
         fields = state.tasks['a']['outputs']['typed_relation']
@@ -121,7 +121,7 @@ class PublicSupportTraceTests(unittest.TestCase):
         from environment.evidence_intervention.state_machine import Attempt
         from environment.task_construction.execution.program_ir import Relation
         from environment.evidence_semantics.decision import analyze_decision, capture_context
-        from environment.supervision.intervention_thinking import render_alternative_support
+        from environment.supervision.thinking.intervention import render_alternative_support
         state = received_state()
         task = state.tasks['a']; task['source_ids'] = ['src']
         task['operator_chain'] = [{'id': 'a', 'op': 'scan', 'inputs': [], 'source': 'src'}]
@@ -176,7 +176,7 @@ class PublicSupportTraceTests(unittest.TestCase):
         self.assertEqual({p['row_index'] for _, p in variants}, {0, 1})
 
     def test_sensitive_thinking_replays_outputs_and_rejects_copied_effect(self):
-        from environment.supervision.intervention_thinking import render_sensitive_effect
+        from environment.supervision.thinking.intervention import render_sensitive_effect
         scene, reports = threshold_fixture(disputed_record=1)
         effect = analyze_alternatives(scene, reports, {'source'})
         report = dict(reports['source']['finish_result'], task='Read the observation catalog.', round=5, slot=1)
