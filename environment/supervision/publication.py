@@ -173,8 +173,8 @@ def verify_unified(root, manifest, decisions, *, require_constructor=False):
     if meta.get("schema") != SCHEMA or meta.get("file") != VIEW or meta.get("sha256") != digest(path):
         raise ValueError("thinking_unified_manifest_mismatch")
     if require_constructor or "constructor_source_sha256" in meta:
-        # An immutable dataset can be audited with newer code. Validate its
-        # recorded constructor identity, not equality with the current checkout.
+        # Validate provenance under the current manifest layout. Read-only
+        # integrity checks do not require equality with current source bytes.
         _validate_constructor_sources(meta.get("constructor_source_sha256"))
         sources = meta.get("source_manifests")
         if (not isinstance(sources, dict) or set(sources) != ({"clean", "untrusted", "benign"} if "benign_augmentation" in manifest.get("source_sha256", {}) else {"clean", "untrusted"})

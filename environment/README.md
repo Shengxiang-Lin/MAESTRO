@@ -210,10 +210,10 @@ not semantic correctness of every reasoning target or trained policy accuracy.
 Inspect lifecycle balance, Thinking quality and effective token lengths before
 training. See [Maintenance](maintenance/README.md).
 
-New publication requires matching source fingerprints; frozen Unified
-artifacts can be integrity-audited without regeneration under the supported
-data contract. Use the original Git revision for reproducing historical
-generation. The complete constructor digest map remains part of the manifest.
+Publication requires matching source fingerprints and the current data contract.
+After refactoring, generate a fresh complete batch with the final revision;
+do not migrate obsolete source manifests or resume older journals. The complete
+constructor digest map remains part of the manifest.
 
 ## Tests
 
