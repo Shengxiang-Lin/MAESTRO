@@ -13,7 +13,7 @@ from copy import deepcopy
 import json
 from typing import Any
 
-from environment.trajectory_synthesis.subagent.reporting import (
+from environment.trajectory_synthesis.subagent.report_rendering import (
     _readable_value, _readable_verified_answer,
 )
 from ..state_machine import Attempt, relation_rows

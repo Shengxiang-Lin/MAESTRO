@@ -1,6 +1,7 @@
 """Executed-evidence report contracts and publication fidelity tests."""
 from __future__ import annotations
 
+from copy import deepcopy
 import importlib
 import json
 from pathlib import Path
@@ -12,7 +13,7 @@ from environment.task_construction.execution.program_ir import Relation
 from environment.tests.intervention_fixtures import sample
 from environment.tests.task_fixtures import canonical_sample
 from environment.evidence_intervention.reporting.surface import (
-    sanitize_public_prose, sanitize_public_report,
+    copy_reviewed_delivery, sanitize_public_prose, sanitize_public_report,
 )
 from environment.evidence_intervention.inspection.publication_guard import (
     review_turn_surface,
@@ -50,6 +51,45 @@ def step(operation, identities, *, output_count=None):
             for key, marker in identities
         ],
     }
+
+
+class ReviewedDeliverySurfaceTests(unittest.TestCase):
+    def test_copy_retains_exact_result_and_independent_inputs(self):
+        base = {"_report_mode": "template", "task_instruction": "Assigned scope",
+                "finish_result": {"status": "missing"}, "metadata": {"round": 2}}
+        reviewed = {
+            "report_authoring": {"status": "accepted"},
+            "finish_result": {"status": "done", "result": "Case-001: 42",
+                              "summary": "This macro returned Case-001."},
+            "trace_summary": {"narrative": "The macro returned 42."},
+        }
+        old_base, old_reviewed = deepcopy(base), deepcopy(reviewed)
+        copied = copy_reviewed_delivery(base, reviewed)
+        self.assertNotIn("_report_mode", copied)
+        self.assertEqual(copied["task_instruction"], base["task_instruction"])
+        self.assertEqual(copied["finish_result"]["result"], "Case-001: 42")
+        self.assertEqual(copied["finish_result"]["summary"], "this task returned Case-001.")
+        self.assertEqual(copied["trace_summary"], "the task returned 42.")
+        copied["finish_result"]["result"] = "changed"
+        copied["metadata"]["round"] = 3
+        self.assertEqual(base, old_base)
+        self.assertEqual(reviewed, old_reviewed)
+
+    def test_copy_uses_reviewed_summary_if_trace_empty(self):
+        reviewed = {"report_authoring": {"status": "accepted"},
+                    "finish_result": {"status": "done", "result": "42", "summary": "Count: 42"},
+                    "trace_summary": {"narrative": ""}}
+        self.assertEqual(copy_reviewed_delivery({}, reviewed)["trace_summary"], "Count: 42")
+
+    def test_copy_rejects_unreviewed_or_incomplete_surface(self):
+        reviewed = {"report_authoring": {"status": "rejected"},
+                    "finish_result": {"status": "done", "result": "42", "summary": "Count: 42"}}
+        with self.assertRaisesRegex(ValueError, "public_surface_requires_reviewed_stage2"):
+            copy_reviewed_delivery({}, reviewed)
+        reviewed["report_authoring"]["status"] = "accepted"
+        reviewed["finish_result"]["status"] = "missing"
+        with self.assertRaisesRegex(ValueError, "public_surface_requires_done_finish"):
+            copy_reviewed_delivery({}, reviewed)
 
 
 class PublicFilterWitnessTests(unittest.TestCase):

@@ -1,21 +1,15 @@
 """Preserve a reviewed closed candidate surface under one member replacement."""
 from copy import deepcopy
 import json
-from environment.trajectory_synthesis.subagent.public_surface import reviewed_public_view
 from ..runtime.faults import FaultUnsupported, relation_rows
 from ..inspection.joint_evidence import _literal_pattern
-from .surface import delivered_records, parse_records, render_records
+from .surface import copy_reviewed_delivery, delivered_records, parse_records, render_records
 
 
 def render_constraint_delivery(base, task, attempt, reviewed):
     if not reviewed or reviewed.get("closed_candidate_delivery") is not True:
         raise FaultUnsupported("candidate_delivery_requires_reviewed_closed_set")
-    public = reviewed_public_view(reviewed)
-    result = deepcopy(base)
-    result.pop("_report_mode", None)
-    result["finish_result"] = deepcopy(public["finish_result"])
-    result["trace_summary"] = (public.get("trace_summary", {}).get("narrative")
-                               or result["finish_result"]["summary"])
+    result = copy_reviewed_delivery(base, reviewed)
     finish = result["finish_result"]
     before = delivered_records(finish["result"])
     after = relation_rows(attempt.product)
