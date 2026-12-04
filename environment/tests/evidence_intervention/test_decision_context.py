@@ -143,16 +143,11 @@ class DecisionContextTests(unittest.TestCase):
         changed["decision_context"]["conflicts"][0]["claim_pair_key"][2] = "entity_1"
         self.assertNotEqual(snapshot, changed)
 
-    def test_typed_decision_never_uses_historical_completion_adapter(self):
-        from unittest.mock import patch
-
+    def test_typed_decision_requires_received_evidence(self):
         state = received_state()
-        with patch("environment.evidence_intervention.inspection.historical_completion.assess_historical_completion",
-                   side_effect=AssertionError("typed goal entered historical policy")):
-            self.assertEqual(analyze_decision(state).completion["derived_answer"], "second")
-            # Incomplete typed evidence must not fall through to old proofs.
-            state.public_reports.pop("b")
-            self.assertIsNone(analyze_decision(state).completion)
+        self.assertEqual(analyze_decision(state).completion["derived_answer"], "second")
+        state.public_reports.pop("b")
+        self.assertIsNone(analyze_decision(state).completion)
 
     def test_actual_terminal_delivery_can_satisfy_goal_without_local_capability(self):
         state = received_state()
@@ -293,18 +288,31 @@ class DecisionContextTests(unittest.TestCase):
 
     def test_final_report_context_reclassifies_but_never_invents_a_witness(self):
         from unittest.mock import patch
-        from environment.tests.evidence_intervention.test_goal_assessment import fixture as ratio_fixture
         from environment.evidence_intervention.decision_reward_replay import refresh_received_decision
-        state, _ = ratio_fixture()
+
+        # Use the current typed comparison goal and an incorrect delivered
+        # terminal calculation. The test isolates witness reclassification,
+        # not the report inspector (whose recognition is tested separately).
+        state = received_state()
+        state.scene["macro_graph"]["reference_waves"] = [["a", "b"], ["t"]]
+        wrong = Relation(("answer",), ({"values": {"answer": "first"}, "support": ()},))
+        attempt = Attempt("t", 1, "disputed", wrong, ("answer",), {"a": 1, "b": 1},
+                          {"status": "done", "available_fields": ["answer"]})
+        state.current["t"] = attempt
+        state.attempts["t"].append(attempt)
+        state.set_public_report("t", {"finish_result": {"status": "done",
+                                "result": "first", "summary": "The first source has the higher count."}},
+                                round_number=2)
+        self.assertEqual(analyze_decision(state).completion["derived_answer"], "second")
         state.observable_issues = lambda: [{'task_id': 't', 'kind': 'arithmetic_inconsistency',
-            'issue_type': 'II3', 'reported_round': 2, 'evidence': 'Returned ratio disagrees.'}]
+            'issue_type': 'II3', 'reported_round': 2, 'evidence': 'Returned comparison disagrees.'}]
         episode = {'task_id': 'Q', 'format': 'maestro_untrusted_single_turn.v1',
                    'branch_round': 3, 'trajectory': [
                        {'attempt': 1, 'action': 'delegate_task', 'result': {'subtask_results':
-                           [state.public_reports['p'], state.public_reports['q']]}},
+                           [state.public_reports['a'], state.public_reports['b']]}},
                        {'attempt': 2, 'action': 'delegate_task', 'result': {'subtask_results':
                            [state.public_reports['t']]}},
-                       {'attempt': 3, 'action': 'complete', 'params': {'answer': '2.75'}, 'result': {}}]}
+                       {'attempt': 3, 'action': 'complete', 'params': {'answer': 'second'}, 'result': {}}]}
         audit = {'branch_round': 3, 'decision_unit': 'single_turn', 'runtime': {},
                  'decision_audit': [{'round': 3, 'decision_kind': 'complete', 'task_ids': []}],
                  'observable_issue_snapshots': [{'decision_round': 3, 'issues': [
@@ -317,7 +325,7 @@ class DecisionContextTests(unittest.TestCase):
             final = refresh_received_decision(state.scene, episode, audit, model_alias='model_1')
             self.assertEqual(final['pre_review_realization']['scenario_id'], 'I2')
             self.assertEqual(final['selected_realization']['scenario_id'], 'II3')
-            self.assertEqual(final['decision_reward_states'][0]['expected_completion_answer'], '2.75')
+            self.assertEqual(final['decision_reward_states'][0]['expected_completion_answer'], 'second')
             self.assertEqual(audit, before)
             state.observable_issues = lambda: []
             with self.assertRaisesRegex(ValueError, 'lost_public_witness'):

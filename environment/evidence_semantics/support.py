@@ -142,8 +142,9 @@ def assess_typed_completion(state, scheduling, *, diagnostics=None, policy=POLIC
             diagnostics.update(details)
         return None
     scene = state.scene
-    if not scene.get('problem_spec', {}).get('macro_plan', {}).get('goal_spec'):
-        return reject('legacy_goal_contract')
+    goal = scene.get('problem_spec', {}).get('macro_plan', {}).get('goal_spec')
+    if not isinstance(goal, dict) or not goal:
+        return reject('typed_goal_required')
     tasks, reports = state.tasks, state.public_reports
     tid = scene['macro_graph']['terminal_task_id']
     proof = solve_public_goal(scene, reports, policy=policy)
@@ -327,23 +328,20 @@ def completion_covers_witnesses(proof, issues, conflicts):
 
 
 def assess_completion(state, scheduling, *, diagnostics=None):
-    """Evaluate a typed goal; isolate old contracts in their historical adapter."""
-    if state.scene.get("problem_spec", {}).get("macro_plan", {}).get("goal_spec"):
-        details = diagnostics if diagnostics is not None else {}
-        proof = assess_typed_completion(state, scheduling, diagnostics=details)
-        if proof is not None:
-            return proof
-        reason = details.get("goal_support_status")
-        proof = (assess_invariant_completion(state, scheduling, diagnostics=details)
-                 if reason in {"unresolved_required_evidence", "unusable_required_evidence",
-                               "uncovered_required_anomaly"} else None)
-        if proof is not None:
-            if diagnostics is not None:
-                diagnostics["nonblocking_completion"] = "public_goal_joint_hypothesis_invariance"
-            return proof
+    """Evaluate the current typed goal; unsupported contracts cannot complete."""
+    details = diagnostics if diagnostics is not None else {}
+    proof = assess_typed_completion(state, scheduling, diagnostics=details)
+    if proof is not None:
+        return proof
+    reason = details.get("goal_support_status")
+    proof = (assess_invariant_completion(state, scheduling, diagnostics=details)
+             if reason in {"unresolved_required_evidence", "unusable_required_evidence",
+                           "uncovered_required_anomaly"} else None)
+    if proof is not None:
         if diagnostics is not None:
-            diagnostics["nonblocking_completion"] = "blocking_work_or_conflict"
-            diagnostics["repair_count"] = len(scheduling.get("repair", []))
-        return None
-    from environment.evidence_intervention.inspection.historical_completion import assess_historical_completion
-    return assess_historical_completion(state, scheduling, diagnostics=diagnostics)
+            diagnostics["nonblocking_completion"] = "public_goal_joint_hypothesis_invariance"
+        return proof
+    if diagnostics is not None:
+        diagnostics["nonblocking_completion"] = "blocking_work_or_conflict"
+        diagnostics["repair_count"] = len(scheduling.get("repair", []))
+    return None
