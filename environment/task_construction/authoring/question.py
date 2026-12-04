@@ -307,6 +307,58 @@ def _supplied_reference_pointer(question: str) -> bool:
     ))
 
 
+def _reference_identification_contract(plan: dict) -> dict:
+    """Public field names, never observed values or internal source IDs."""
+    criteria = [
+        {"modality": ref["modality"], "field": ref["match_field"].replace("_", " ")}
+        for ref in plan.get("reference_acquisitions", [])
+    ]
+    return {
+        "required_criteria": criteria,
+        "material_kind": "text_notes_and_deferred_media" if criteria else "provided_observations",
+        "rule": (
+            "Explicitly name each required modality and its tag field. "
+            "These field labels are public, not private keys or clue values. "
+            "Shared plural labels are valid only for modalities requiring the same field; "
+            "do not expose actual tag values, internal identifiers or source titles. "
+            "Identify the record as a condition, not an additional returned answer."
+        ),
+    }
+
+
+def _missing_reference_criteria(question: str, contract: dict) -> list[dict]:
+    """Recognize explicitly bound modality/field pairs, including coordination.
+
+    Never infer a pair merely from the independent presence of a modality and
+    a tag somewhere in the question. Mixed item/collection roles stay distinct.
+    """
+    modality = r"(?:audio|image|video)"
+    resource = r"(?:\s+(?:resources?|materials?|files?|recordings?|clips?))?"
+    atom = modality + r"(?:'s)?" + resource
+    separator = r"(?:\s*,\s*(?:and\s+)?|\s+and\s+|\s*&\s*)"
+    group = atom + r"(?:" + separator + atom + r")*"
+    field = r"(?:collection|item)\s+tags?"
+    found = set()
+    for pattern in (
+        r"\b(?P<media>" + group + r")\s+(?P<field>" + field + r")\b",
+        r"\b(?P<field>" + field + r")\s+(?:in|on|of|from)\s+"
+        r"(?:(?:the|supplied|provided|attached|given)\s+){0,3}(?P<media>"
+        + group + r")\b",
+    ):
+        for match in re.finditer(pattern, question, re.I):
+            # A reverse coordination followed by a different explicit field
+            # is ambiguous; do not consume that second modality as shared.
+            if match.start("field") < match.start("media") and re.match(
+                r"\s+(?:collection|item)\s+tags?\b", question[match.end():], re.I
+            ):
+                continue
+            name = re.sub(r"\s+", " ", match["field"].casefold()).removesuffix("s")
+            for medium in re.findall(r"\b" + modality + r"\b", match["media"], re.I):
+                found.add((medium.casefold(), name))
+    return [criterion for criterion in contract["required_criteria"]
+            if (criterion["modality"], criterion["field"]) not in found]
+
+
 def _unlicensed_task_plan_condition(question: str, plan: dict) -> list[str]:
     """Reject explicit extra filters, preserving frozen v2 Replay behavior.
 
@@ -441,13 +493,8 @@ def guard_question(question: str, spec: dict,
         if compact:
             if not _supplied_reference_pointer(q):
                 errors.append("task_plan_reference_material_not_identified")
-            for reference in plan.get("reference_acquisitions", []):
-                field = re.escape(reference["match_field"].replace("_", " "))
-                modality = re.escape(reference["modality"])
-                pattern = (r"\b" + modality + r"(?:'s)?\s+" + field + r"\b"
-                           + r"|\b" + field + r"\s+(?:in|on|of|from)\s+(?:the\s+)?" + modality + r"\b")
-                if not re.search(pattern, q, re.I):
-                    errors.append("task_plan_reference_identification_criterion_missing")
+            for _ in _missing_reference_criteria(q, _reference_identification_contract(plan)):
+                errors.append("task_plan_reference_identification_criterion_missing")
             # Guard against *specific* evidence values being copied into
             # the question, not ordinary vocabulary shared by a semantic
             # goal or topic (e.g., the word "survey" in a regional survey).
@@ -557,6 +604,8 @@ def naturalize_one(spec: dict, *, author, critic, max_revisions: int = 2,
         and spec["macro_plan"].get("question_surface_policy")
         == "macro_goal_reference_card"
     )
+    reference_contract = (_reference_identification_contract(spec["macro_plan"])
+                          if compact_task_plan else None)
     instruction = {
         "intent": intent_contract(spec),
         "style": style_contract(spec),
@@ -612,11 +661,7 @@ def naturalize_one(spec: dict, *, author, critic, max_revisions: int = 2,
                             "observations"]
                     }),
                     "resources": spec["task_input"].get("resources", []),
-                    **({"identification_criteria": [
-                            r["modality"] + " " + r["match_field"].replace("_", " ")
-                            for r in spec["macro_plan"]["reference_acquisitions"]],
-                        "criterion_rule": "Keep each exact named modality and identification criterion together, without giving its value."}
-                       if spec["macro_plan"].get("reference_acquisitions") else {}),
+                    "reference_identification": reference_contract,
                     "description": (
                         "The user supplied textual reference notes and raw media resources "
                         "that have not been analyzed. Mention the supplied materials, not "
@@ -661,6 +706,7 @@ def naturalize_one(spec: dict, *, author, critic, max_revisions: int = 2,
                 "do not add an intermediate entity as a separate answer."
             )
             author_contract["required_event_condition"] = plan["condition"]
+            author_contract["reference_identification"] = reference_contract
             author_contract["verification_mode"] = (
                 plan["mode"] == "verify"
             )
@@ -734,6 +780,19 @@ def naturalize_one(spec: dict, *, author, critic, max_revisions: int = 2,
                         "or provided observation descriptions without "
                         "listing any clue values."
                     )
+            if compact_task_plan:
+                author_contract["repair_priority"].insert(
+                    0, "Retain every required public modality/field pair, the exact topic, "
+                    "all required literal output fields and the frozen event condition. "
+                    "Do not remove public field names in response to criticism about private values."
+                )
+                if "task_plan_reference_identification_criterion_missing" in prior_errors:
+                    author_contract["missing_reference_criteria"] = prior.get(
+                        "missing_reference_criteria", reference_contract["required_criteria"])
+                author_contract["missing_literal_fields"] = [
+                    error.split(":", 1)[1] for error in prior_errors
+                    if error.startswith("goal_output_field_missing:")
+                ]
             if spec.get("question_semantic_lock_version"):
                 if spec["macro_plan"]["goal_resolution"]["kind"] == "calculation":
                     author_contract["repair_priority"].append(
@@ -806,6 +865,8 @@ def naturalize_one(spec: dict, *, author, critic, max_revisions: int = 2,
             if surface:
                 failures.append({
                     "stage": "guard", "errors": surface,
+                    **({"missing_reference_criteria": _missing_reference_criteria(q, reference_contract)}
+                       if reference_contract and isinstance(q, str) else {}),
                     "candidate_length": len(q) if isinstance(q, str) else None,
                     "candidate_has_question_mark": (
                         "?" in q if isinstance(q, str) else False
@@ -851,6 +912,7 @@ def naturalize_one(spec: dict, *, author, critic, max_revisions: int = 2,
                     "required_event_condition": plan["condition"],
                     "verification_mode": plan["mode"] == "verify",
                     "user_intent": instruction["intent"]["nonnegotiable_conditions"],
+                    "reference_identification": reference_contract,
                     "reference_materials": (
                         "supplied textual observations and unanalyzed "
                         + " and ".join(r["modality"] for r in plan["reference_acquisitions"]) + " resources"

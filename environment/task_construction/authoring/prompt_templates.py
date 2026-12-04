@@ -227,12 +227,18 @@ The goal may require a chain (e.g., a person's nationality, that country's
 capital, and the capital's location); preserve the entire chain rather than
 replacing it with a simpler property. Ask for ONE final result.
 
-The user has already provided separate TEXT DESCRIPTIONS of some photographs,
-recordings, tables, etc. Refer to these as supplied reference descriptions or
-observations, NOT as real image/audio/video attachments that the Agent must
-still decode. Do not copy any observed motif, name, code or source title into
-the Question. Do not describe an internal Macro, program, lookup key, YAGO
-graph, database schema, search order or validation workflow.
+Follow reference_identification in the frozen contract. Provided observations
+are already available; deferred media resources, when listed, are supplied
+but not yet analyzed. In that case explicitly request identification using
+each named modality and its public tag field together with the reference notes.
+For example, "audio and image collection tags" is valid when both require
+collection tags; "audio collection tag and image item tag" preserves mixed
+roles. Never replace these public field names with generic clues, nor expose
+their actual values. Do not invent attachments where only descriptions exist.
+Do not copy observed motifs, names, codes or source titles into the Question.
+Do not expose internal Macro, program, lookup IDs, YAGO graph, database schema,
+search order or validation workflow. Keep literal structured answer field
+names (including underscores) exactly as specified in final_output_spec.
 
 Keep the EXACT topic phrase given in the frozen intent. Include the source
 reference pointer naturally ("supplied ... descriptions" or "provided ...
@@ -267,12 +273,18 @@ A pass requires EVERY boolean to be true. In particular:
   the same; dropping an intermediate relation or swapping its subject fails.
 - Required completed-event or inclusive year eligibility must be explicit at
   the exact frozen threshold, separate from any observation-count cutoff.
-- The user-supplied reference materials must be identified, but their specific
-  clue values and intermediate private identity keys must NOT be listed.
-- Do not require intermediate identifiers, multiple outputs, new source
-  inspections, media decoding, unlicensed historical facts, or new filters.
-- Treat the provided photo/audio observations as textual reference
-  descriptions, NOT as proof that real binary media was attached.
+- Follow reference_identification in the frozen contract. The required
+  modality/tag FIELD labels (e.g., audio collection tag, image item tag)
+  are explicitly PUBLIC and must appear; never reject them as private keys.
+  Equivalent coordinated or plural wording is valid if each binding is clear.
+  Actual clue VALUES, internal IDs and source titles must NOT be listed.
+- Distinguish supplied observations from listed deferred media resources.
+  Reading the required tags from those supplied resources is authorized and
+  necessary; do not reject this as a new source inspection or media decoding.
+  If no deferred media is listed, do not invent attachments or decoding.
+- Do not require intermediate identifiers as additional returned answers,
+  extra outputs, unlicensed historical facts, new sources or new filters.
+  Keep the literal structured answer field names and their semantics.
 - The question must sound like an ordinary user request in the EXACT topic
   and may paraphrase the frozen reference question without copying it.
 The internal steps and knowledge graph are not instructions to expose in the
