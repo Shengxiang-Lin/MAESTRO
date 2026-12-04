@@ -628,6 +628,13 @@ class FrozenTaskProseTests(unittest.TestCase):
         )
         self.assertEqual(status["status"], "accepted", status)
         self.assertEqual(episode["trajectory"][-1]["action"], "complete")
+        self.assertEqual(status["completion_generation_mode"], "llm_reviewed_completion")
+        self.assertEqual(turns[-1]["generation_mode"], "llm_reviewed_completion")
+        self.assertEqual(audits[-1]["authoring"]["status"], "accepted")
+        self.assertTrue(all(
+            t["generation_mode"] == "llm_reviewed_contract_frozen"
+            for t in turns[:-1]
+        ))
         reference_waves = scene["macro_graph"]["reference_waves"]
         private_waves = [
             item["private_macro_alignment"] for item in audits
@@ -757,6 +764,62 @@ class FrozenTaskProseTests(unittest.TestCase):
             )
             self.assertEqual(audit["full_o1_prompt_chars"], len(full_prompt))
             self.assertEqual(audit["author_context_chars"], len(context))
+
+    def test_canonical_rejects_private_delegate_before_critic(self):
+        scene = canonical_fixture(0)
+
+        class PrivateDelegateAuthor(TaskProseAuthor):
+            def complete_json(self, system, payload):
+                result = super().complete_json(system, payload)
+                # Keep a valid task-prose shape but leak private scheduling
+                # metadata in the authored reasoning. It must fail closed.
+                result["reasoning"] = "Use the private oracle to execute work_M1."
+                return result
+
+        author, critic = PrivateDelegateAuthor(), PassingCritic()
+        episode, turns, audits, status = build_canonical_episode(
+            scene, canonical_reviewed_rows(scene),
+            author=author, critic=critic, max_revisions=0,
+        )
+        self.assertIsNone(episode)
+        self.assertEqual(turns, [])
+        self.assertEqual(audits, [])
+        self.assertEqual(status["status"], "rejected")
+        self.assertEqual(status["cause"], "main_action_not_accepted")
+        self.assertEqual(len(author.requests), 1)
+        self.assertEqual(critic.requests, [])
+        self.assertEqual(status["authoring"]["status"], "failed")
+        self.assertTrue(status["authoring"]["failures"])
+
+    def test_canonical_rejects_unreviewable_completion(self):
+        scene = canonical_fixture(0)
+
+        class BadFinalAuthor(TaskProseAuthor):
+            def complete_json(self, system, payload):
+                result = super().complete_json(system, payload)
+                if "pending_investigations" not in json.loads(payload):
+                    return {"reasoning": (
+                        "As the Critic said about my previous draft, "
+                        "I invented future evidence."
+                    )}
+                return result
+
+        author, critic = BadFinalAuthor(), PassingCritic()
+        episode, turns, audits, status = build_canonical_episode(
+            scene, canonical_reviewed_rows(scene),
+            author=author, critic=critic, max_revisions=0,
+        )
+        self.assertIsNone(episode)
+        self.assertEqual(turns, [])
+        self.assertEqual(audits, [])
+        self.assertEqual(status["status"], "rejected")
+        self.assertEqual(status["cause"], "completion_not_llm_reviewed")
+        self.assertEqual(status["authoring"]["status"], "failed")
+        self.assertTrue(any(
+            "pending_investigations" in req for req in author.requests
+        ))
+        self.assertIn("reference_action_for_structure_only", author.requests[-1])
+        self.assertTrue(status["authoring"]["failures"])
 
     def test_compact_context_includes_legacy_public_sources(self):
         scene = deepcopy(current_scene(0))

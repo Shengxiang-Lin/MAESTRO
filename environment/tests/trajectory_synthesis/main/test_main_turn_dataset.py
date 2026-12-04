@@ -13,7 +13,6 @@ from environment.tests.task_fixtures import (
     current_scene, canonical_case, canonical_fixture, canonical_reviewed_rows,
 )
 from environment.trajectory_synthesis.subagent.realize import realize_scene
-from environment.trajectory_synthesis.main.trajectory_builder import build_episode
 from environment.trajectory_synthesis.main.generate_turns import generate_turns
 from environment.trajectory_synthesis.main.trajectory_builder import build_canonical_episode
 from functools import wraps
@@ -324,64 +323,6 @@ class MainTurnDatasetTests(unittest.TestCase):
             self.assertIn(turn["input"]["subtask_history"], rendered)
             self.assertNotIn("prompt", turn["input"])
 
-    def test_critic_reviews_prose_without_second_guessing_frozen_tools(self):
-        scene = fixture(4)
-        rows = reviewed_rows(scene)
-        seen = []
-
-        class Author:
-            def complete_json(self, system, request):
-                payload = json.loads(request)
-                result = deepcopy(payload["reference_action_for_structure_only"])
-                if result["action"] == "complete":
-                    return {"reasoning": (
-                        "The returned findings support the requested answer, "
-                        "so no additional investigation is necessary."
-                    )}
-                for task in result["params"]["tasks"]:
-                    # Deliberately omit required source IDs and previous
-                    # handoff marker; the deterministic compiler restores
-                    # the already-visible public evidence context.
-                    task["task_instruction"] = (
-                        "Review the assigned evidence carefully, identify "
-                        "the applicable records, and report the verified "
-                        "intermediate result with concrete supporting details."
-                    )
-                    task["context"] = "Use already available prior findings."
-                return result
-
-        class Critic:
-            def complete_json(self, system, request):
-                payload = json.loads(request)
-                self_is_prose = payload["candidate_prose_only"]
-                self_assignment = payload["assignment_prose_goals_in_required_order"]
-                if "fixed_tool_and_model_fields_checked_by_code" in payload:
-                    seen.append((self_is_prose, self_assignment, payload))
-                return {"verdict": "pass", "grounded": True,
-                        "assignment_fidelity": True, "o1_style": True}
-
-        critic = Critic()
-        episode, turns, _, status = build_episode(
-            scene, rows, author=Author(), critic=critic,
-            max_revisions=0,
-        )
-        self.assertEqual(status["status"], "accepted", status)
-        self.assertTrue(seen)
-        self.assertTrue(all(
-            "tools" not in task and "model" not in task
-            for prose, _, _ in seen for task in prose["tasks"]
-        ))
-        self.assertTrue(all(
-            item["fixed_tool_and_model_fields_checked_by_code"]
-            for _, _, item in seen
-        ))
-        self.assertTrue(any(
-            "Previously returned result:" in task["context"]
-            for turn in turns
-            if turn["output"]["action"] == "delegate_task"
-            for task in turn["output"]["params"]["tasks"]
-        ))
-
     def test_metadata_leak_rejected_and_tool_only_critic_gets_second_review(self):
         from environment.trajectory_synthesis.main.action.assignment import _assignment, proposed_template_action
         from environment.trajectory_synthesis.main.action.author import author_delegate_action
@@ -505,101 +446,6 @@ class MainTurnDatasetTests(unittest.TestCase):
         self.assertTrue(any(
             "upstream_" in issue for issue in issues
         ), issues)
-
-    def test_llm_author_and_critic_are_checked_not_replaced(self):
-        scene = fixture(3)
-        rows = reviewed_rows(scene)
-        class Author:
-            def __init__(self, bad=False):
-                self.bad, self.calls = bad, 0
-            def complete_json(self, system, request):
-                self.calls += 1
-                body = json.loads(request)
-                action = body["reference_action_for_structure_only"]
-                if self.bad:
-                    action = deepcopy(action)
-                    action["params"]["tasks"][0]["task_instruction"] = (
-                        "Use the private oracle to execute work_M1."
-                    )
-                return action
-        class Critic:
-            def __init__(self):
-                self.calls = 0
-            def complete_json(self, system, request):
-                self.calls += 1
-                return {
-                    "verdict": "pass", "grounded": True,
-                    "assignment_fidelity": True, "o1_style": True,
-                }
-        author, critic = Author(), Critic()
-        episode, turns, audit, status = build_episode(
-            scene, rows, author=author, critic=critic, max_revisions=0,
-        )
-        self.assertEqual(status["status"], "accepted")
-        self.assertEqual(author.calls, critic.calls)
-        self.assertGreater(author.calls, 0)
-        self.assertTrue(all(
-            t["generation_mode"] in {
-                "llm_reviewed", "llm_reviewed_completion",
-                "teacher_verified_completion",
-            } for t in turns
-        ))
-        bad, critic = Author(bad=True), Critic()
-        rejected, turns, audit, status = build_episode(
-            scene, rows, author=bad, critic=critic, max_revisions=0,
-        )
-        self.assertIsNone(rejected)
-        self.assertEqual(status["status"], "rejected")
-        self.assertEqual(critic.calls, 0)
-
-    def test_completion_author_review_and_explicit_fallback(self):
-        scene = fixture(4)
-        rows = reviewed_rows(scene)
-
-        class TemplateAuthor:
-            def complete_json(self, system, request):
-                return json.loads(request)["reference_action_for_structure_only"]
-
-        class GoodCritic:
-            def complete_json(self, system, request):
-                return {
-                    "verdict": "pass", "grounded": True,
-                    "assignment_fidelity": True, "o1_style": True,
-                }
-
-        _, turns, audit, status = build_episode(
-            scene, rows, author=TemplateAuthor(), critic=GoodCritic(),
-            max_revisions=0,
-        )
-        self.assertEqual(status["status"], "accepted")
-        self.assertEqual(status["completion_generation_mode"],
-                         "llm_reviewed_completion")
-        self.assertEqual(turns[-1]["generation_mode"],
-                         "llm_reviewed_completion")
-        self.assertEqual(audit[-1]["authoring"]["status"], "accepted")
-        self.assertIn("The returned finding states:",
-                      turns[-1]["output"]["reasoning"])
-
-        class BadFinalAuthor:
-            def complete_json(self, system, request):
-                data = json.loads(request)
-                template = data["reference_action_for_structure_only"]
-                if template["action"] == "complete":
-                    return {"reasoning":
-                            "As the Critic said about my previous draft, "
-                            "I invented future evidence."}
-                return template
-
-        episode, turns, audit, status = build_episode(
-            scene, rows, author=BadFinalAuthor(), critic=GoodCritic(),
-            max_revisions=1,
-        )
-        self.assertIsNone(episode)
-        self.assertEqual(turns, [])
-        self.assertEqual(audit, [])
-        self.assertEqual(status["status"], "rejected")
-        self.assertEqual(status["cause"], "completion_not_llm_reviewed")
-        self.assertEqual(status["authoring"]["status"], "failed")
 
     def test_completion_critic_reviews_only_new_prose_not_frozen_answer(self):
         from environment.trajectory_synthesis.main.action.author import author_complete_action
