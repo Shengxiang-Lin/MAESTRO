@@ -392,7 +392,12 @@ def contextual_issue_role(scene, tasks, reports, issue, *, contracts=None):
     for pid in issue.get("parent_task_ids", []):
         old = parse_catalog((reports.get(pid, {}).get("finish_result") or {}).get("summary"))
         refs = {r["parent_fact_ref"] for r in row["reference_relations"]}
-        parents = [r for r in (old or {}).get("records", []) if r["source_fact_ref"] in refs
+        # The observable relation identifies a concrete cited endpoint.
+        # A same-subject record elsewhere in this Macro is not a substitute.
+        parent_ref = issue.get("parent_fact_ref")
+        if parent_ref not in refs:
+            return "unknown"
+        parents = [r for r in (old or {}).get("records", []) if r["source_fact_ref"] == parent_ref
                    and r["subject_field"] == row["subject_field"] and r["subject"] == row["subject"]]
         if len(parents) != 1:
             return "unknown"

@@ -116,7 +116,49 @@ class ContextualWitnessTests(unittest.TestCase):
             if mutation["scenario"].startswith("II"):
                 self.assertEqual(contextual_issues({"c": changed}, tasks, "c"), [])
                 self.assertEqual(issues[0]["parent_task_ids"], ["p"])
+                self.assertEqual(issues[0]["parent_fact_ref"], "entity_index:F1")
         self.assertEqual(reports, before)
+
+    def test_multi_record_parent_binds_exact_violated_relation(self):
+        from environment import typed_evidence as typed
+        from environment.task_construction.execution.field_contract import contextual_issue_role
+        from unittest.mock import patch
+        reports, tasks = self.fixture()
+        first = reports["p"]["catalog_records"][0]
+        second = deepcopy(first)
+        second["source_fact_ref"] = "other_source:F2"
+        second["values"] = typed.materialize_values("attendance", 7, 91, {})
+        child = reports["c"]["catalog_records"][0]
+        child["reference_relations"].append(typed.reference_record(second, child))
+        reports["p"]["catalog_records"] = [first, second]
+        for tid in reports:
+            reports[tid]["finish_result"]["summary"] = render_catalog(reports[tid]["catalog_records"])
+        self.assertEqual(contextual_issues(reports, tasks, "c"), [])
+        for scenario in ("II2", "II3"):
+            mutation = next(m for m in contextual_mutations(reports["c"])
+                            if m["scenario"] == scenario and m["path"][-2] == 1)
+            altered = {**reports, "c": apply_contextual_mutation(reports["c"], mutation)}
+            issues = contextual_issues(altered, tasks, "c")
+            self.assertEqual(len(issues), 1)
+            issue = issues[0]
+            self.assertEqual(issue["parent_fact_ref"], "other_source:F2")
+            # Isolate endpoint binding from the independently tested field
+            # lineage calculation; the exact cited record must reach it.
+            with patch("environment.task_construction.execution.field_contract.contextual_field_role",
+                       return_value="optional") as role:
+                self.assertEqual(contextual_issue_role({}, tasks, altered, issue), "optional")
+                self.assertEqual(role.call_args_list[-1].args[3]["source_fact_ref"], "other_source:F2")
+                self.assertEqual(contextual_issue_role({}, tasks, altered,
+                    {**issue, "parent_fact_ref": "not_cited:F3"}), "unknown")
+                self.assertEqual(contextual_issue_role({}, tasks, altered,
+                    {k: v for k, v in issue.items() if k != "parent_fact_ref"}), "unknown")
+        # A mutation of one shared value can violate BOTH real edges.
+        # Do not coalesce them into a fake singleton witness.
+        mutation = next(m for m in contextual_mutations(reports["c"]) if m["scenario"] == "II1")
+        altered = {**reports, "c": apply_contextual_mutation(reports["c"], mutation)}
+        issues = contextual_issues(altered, tasks, "c")
+        self.assertEqual({i["parent_fact_ref"] for i in issues}, {"entity_index:F1", "other_source:F2"})
+        self.assertEqual(len(issues), 2)
 
     def test_retired_catalog_surface_is_not_admitted(self):
         from environment.trajectory_synthesis.subagent.catalog_context import HEADER, PREFIX
@@ -187,25 +229,43 @@ class ContextualWitnessTests(unittest.TestCase):
         waves = scene["macro_graph"]["reference_waves"]
         paired = [r for r in reports if any(c["reference_relations"] for c in r.get("catalog_records", []))]
         self.assertTrue(paired)
-        # Check the actual earlier-parent pair, not a synthetic isolated report.
-        report = paired[0]
-        tid = report["macro_task_id"]
-        wave = next(i for i, w in enumerate(waves) if tid in w)
-        branch_round = wave + 2
-        feasible = feasible_fault_targets(scene, {"branch_round": branch_round,
-             "incoming_task_ids": waves[wave]}, kinds=list(KERNEL_SCENARIOS), base_episode=clean)
-        self.assertEqual({scenario for scenario, t, _ in feasible if t == tid}, set(KERNEL_SCENARIOS.values()))
+        # Choose a single observable violation on a real acquired pair.
+        # A shared-field mutation can now violate several independently
+        # cited relations at once; the single-witness test must not silently
+        # assume the first mutation is a singleton. Selection is based on
+        # the public witness only, never the resulting goal-impact label.
+        tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
+        report_map = {r["macro_task_id"]: r for r in reports}
         for kind, scenario in KERNEL_SCENARIOS.items():
             with self.subTest(scenario=scenario):
-                variants = kernel_mutations(report, kind)
-                # For inter-report variants choose a record with an actual parent reference.
-                index = next(i for i, m in enumerate(variants)
-                             if (not scenario.startswith("II") or report["catalog_records"][m["record_index"]]["reference_relations"])
-                             and m["path"][-1] not in {"event_year","event_status","project_name","event_name"})
+                selected = None
+                for report in paired:
+                    tid = report["macro_task_id"]
+                    wave = next(i for i, w in enumerate(waves) if tid in w)
+                    branch_round = wave + 2
+                    prefix = {k: report_map[k] for w in waves[:wave + 1] for k in w}
+                    for index, mutation in enumerate(kernel_mutations(report, kind)):
+                        if mutation["path"][-1] in {"event_year","event_status","project_name","event_name"}:
+                            continue
+                        changed = apply_contextual_mutation(report, mutation)
+                        witnesses = contextual_issues({**prefix, tid: changed}, tasks, tid)
+                        if len(witnesses) == 1 and witnesses[0]["issue_type"] == scenario:
+                            selected = (tid, wave, branch_round, index)
+                            break
+                    if selected is not None:
+                        break
+                self.assertIsNotNone(selected, "no singleton public witness for " + scenario)
+                tid, wave, branch_round, index = selected
+                feasible = feasible_fault_targets(scene, {"branch_round": branch_round,
+                     "incoming_task_ids": waves[wave]}, kinds=list(KERNEL_SCENARIOS), base_episode=clean)
+                self.assertTrue(any(s == scenario and t == tid for s, t, _ in feasible))
                 episode, _, audit = build_faulted_decision(scene, reports, clean,
                     branch_round=branch_round, faults=[Fault(tid, "report", atom_kind=kind, variant_index=index)])
                 self.assertEqual(audit["outcome"], "single_turn_planned", audit.get("stopped_reason"))
-                self.assertEqual(decision_impact(clean, episode, audit), "goal_preserving")
+                self.assertEqual(decision_impact(clean, episode, audit), "goal_preserving",
+                    {"anchor": audit.get("anchor_dispatch_diagnostic"),
+                     "issues": audit["observable_issue_snapshots"],
+                     "reward_states": audit["decision_reward_states"]})
                 witness = audit["observable_issue_snapshots"][0]["issues"]
                 self.assertTrue(any(x["issue_type"] == scenario and x.get("goal_impact", {}).get("basis")
                                     == "public_disjoint_catalog_context" for x in witness))
