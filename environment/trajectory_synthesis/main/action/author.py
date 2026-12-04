@@ -10,14 +10,13 @@ import re
 from copy import deepcopy
 from environment.evidence_semantics.completion_contract import completion_reasoning_issues
 
-from .contract import (
-    contract_prose_issues, critic_repair_guidance, complete_prose_review, complete_main_request,
-)
+from .contract import contract_prose_issues
 from .prompts import (
     _AUTHOR_SYSTEM, _CRITIC_SYSTEM, _COMPLETE_AUTHOR_SYSTEM, _COMPLETE_CRITIC_SYSTEM, TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM, TRUSTED_MAIN_TASK_PROSE_CRITIC_SYSTEM,
 )
 from .assignment import proposed_template_action
 from .review import (
+    critic_repair_guidance, complete_prose_review, complete_main_request,
     _critic_dispatch_rewrite_request, _critic_future_plan_objection, _critic_completion_answer_objection, _critic_review_passes, _review_only_frozen_tool_objection, _tool_neutral_review_payload, context_limit_error, compact_public_round_contract, compact_completion_evidence, compact_task_semantics, compact_trusted_review_payload,
 )
 from .validation import (

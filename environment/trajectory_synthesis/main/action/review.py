@@ -1,6 +1,7 @@
 """Critic verdict checks and scoped re-review payloads."""
 from __future__ import annotations
 
+import json
 import re
 
 
@@ -248,3 +249,100 @@ def compact_trusted_review_payload(payload, assignments):
         "slot, not against the final question. A correct intermediate handoff "
         "is not a missing final metric.")
     return out
+
+
+def critic_repair_guidance(review: dict, candidate: dict, assignments: list[dict]) -> list[str]:
+    """Validate issue locations and resolve repairs from authoritative local facts.
+
+    A reviewer cannot tell the author to remove a required field or alter a
+    condition. Legacy prose-only judgments get a bounded, contract-led repair.
+    """
+    guidance = []
+    tasks = candidate.get('params', {}).get('tasks', [])
+    for issue in review.get('issues', []) if isinstance(review.get('issues', []), list) else []:
+        if not isinstance(issue, dict):
+            continue
+        index, field = issue.get('task_index'), issue.get('field')
+        if field == 'reasoning':
+            text = candidate.get('reasoning', '')
+            expected = 'Rewrite the rejected reasoning claim, not just the task instruction. Use only already returned evidence. Distinguish the current handoff from a conditional later purpose; a valid future plan need not be deleted. Refer to returned groups by their evidence roles rather than inventing source-pair labels.'
+        elif type(index) is int and 0 <= index < len(tasks) and field in {'task_instruction', 'context'}:
+            text = tasks[index].get(field, '')
+            contract = assignments[index].get('semantic_contract', {})
+            step = next((s for s in contract.get('steps', [])
+                         if s['step'] == issue.get('contract_step')), None)
+            expected = (step['instruction'] if step else assignments[index]['target_instruction'])
+        else:
+            continue
+        quote = issue.get('quote', '')
+        if not isinstance(quote, str):
+            continue
+        if quote and quote not in text:
+            prefix = re.split(r'\.\.\.|…', quote, maxsplit=1)[0].strip()
+            if len(prefix) < 10 or prefix not in text:
+                continue
+            quote = prefix
+        if not quote and issue.get('kind') not in {'missing_condition', 'missing_requirement'}:
+            continue
+        guidance.append(f'Revise {field}' + (f' of task {index + 1}' if index is not None else '')
+                        + (f' near {json.dumps(quote)}' if quote else '')
+                        + '. Preserve this authoritative requirement: ' + expected)
+    if not guidance:
+        # Recover exact candidate locations from legacy reviews, never their advice.
+        for quote in re.findall(r"['\"]([^'\"]{10,180})['\"]", str(review.get('reason', ''))):
+            if quote in candidate.get('reasoning', ''):
+                guidance.append('Recheck the reasoning claim ' + json.dumps(quote)
+                                + ' against already returned facts; do not add counts of overlapping sets.')
+    for item in assignments:
+        witness = item.get('semantic_contract', {}).get('observed_identifier_join')
+        if witness:
+            guidance.append('The already returned identifier lists have exactly these shared identifiers: '
+                            + json.dumps(witness['shared_identifiers'])
+                            + '. Use their overlap for this join; do not add the input list counts.')
+    if not guidance:
+        # No private reviewer dialogue or unvalidated rewriting advice is copied.
+        guidance.append('The previous prose was rejected. Revise its factual claims against the complete current-round references; do not infer this task from the final question alone.')
+        guidance.extend(f'Task {i + 1}: preserve exactly {item["target_instruction"]}'
+                        for i, item in enumerate(assignments))
+    return guidance
+
+
+def complete_prose_review(critic, system: str, payload: str, *, structured: bool):
+    """Enforce located review issues on capable backends; retain mock/legacy APIs."""
+    from inspect import signature
+    if not structured or 'response_schema' not in signature(critic.complete_json).parameters:
+        return critic.complete_json(system, payload)
+    nullable_index = {'anyOf': [{'type': 'integer'}, {'type': 'null'}]}
+    issue = {'type': 'object', 'additionalProperties': False,
+             'properties': {'task_index': nullable_index, 'contract_step': nullable_index,
+                 'field': {'type': 'string', 'enum': ['reasoning','task_instruction','context']},
+                 'kind': {'type': 'string', 'enum': ['missing_condition','wrong_condition','wrong_lookup','extra_output','unsupported_claim','false_dependency','style']},
+                 'quote': {'type': 'string', 'maxLength': 180}},
+             'required': ['task_index','contract_step','field','kind','quote']}
+    props = {'verdict': {'type': 'string', 'enum': ['pass','fail']},
+             **{k: {'type': 'boolean'} for k in ['grounded','assignment_fidelity','o1_style']},
+             'reason': {'type': 'string', 'maxLength': 320}, 'repair_hint': {'type': 'string', 'maxLength': 240},
+             'issues': {'type': 'array', 'items': issue, 'maxItems': 3}}
+    schema = {'type': 'object', 'additionalProperties': False,
+              'properties': props, 'required': list(props)}
+    return critic.complete_json(system, payload, response_schema=schema)
+
+
+def complete_main_request(call):
+    """Retry one transient transport failure without spending a prose revision."""
+    import urllib.error
+    for attempt in range(2):
+        try:
+            return call()
+        except Exception as exc:
+            cause = exc
+            while cause is not None:
+                transient = (isinstance(cause, (TimeoutError, urllib.error.URLError))
+                             and not isinstance(cause, urllib.error.HTTPError))
+                transient |= isinstance(cause, urllib.error.HTTPError) and (
+                    cause.code == 429 or 500 <= cause.code < 600)
+                if transient:
+                    break
+                cause = cause.__cause__
+            if attempt or cause is None:
+                raise
