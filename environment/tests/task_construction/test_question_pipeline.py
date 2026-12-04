@@ -162,7 +162,7 @@ class CurrentStagePipelineTests(unittest.TestCase):
 
 
     def test_many_row_code_owned_delivery_never_truncates(self):
-        from environment.trajectory_synthesis.subagent.reporting import code_owned_result
+        from environment.trajectory_synthesis.subagent.report.rendering import code_owned_result
         from environment.evidence_intervention.reporting.contract import (
             render_delivered_result,
         )
@@ -187,7 +187,7 @@ class CurrentStagePipelineTests(unittest.TestCase):
         # Untrusted must not regress the Trusted Sub-Agent typed evidence contract.
         self.assertEqual(second, first)
         self.assertEqual(json.loads(second), rows)
-        from environment.trajectory_synthesis.subagent.reporting import _guard
+        from environment.trajectory_synthesis.subagent.report.validation import _guard
         contract = {
             "result_encoding": "typed_evidence_json_v1",
             "code_owned_expected_result": first,
@@ -213,7 +213,7 @@ class CurrentStagePipelineTests(unittest.TestCase):
         )
 
     def test_subagent_current_result_contains_all_rows_and_fact_refs(self):
-        from environment.trajectory_synthesis.subagent.reporting import code_owned_result
+        from environment.trajectory_synthesis.subagent.report.rendering import code_owned_result
         scene = current_scene(4, "medium")
         rows = realize_scene(scene)["macro_tasks"]
         self.assertTrue(all(
@@ -236,7 +236,7 @@ class CurrentStagePipelineTests(unittest.TestCase):
         )
 
     def test_structured_subagent_reports_feed_validated_clean_trusted(self):
-        from environment.trajectory_synthesis.subagent.reporting import code_owned_result
+        from environment.trajectory_synthesis.subagent.report.rendering import code_owned_result
         from environment.evidence_intervention.canonical_prefix import (
             compile_canonical_prefixes,
         )

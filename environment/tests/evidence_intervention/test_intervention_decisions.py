@@ -22,7 +22,7 @@ from environment.tests.task_fixtures import canonical_sample
 from environment.trajectory_synthesis.main.trajectory_builder import (
     build_episode, build_canonical_episode, clean_reference_identity, _strict_reports,
 )
-from environment.trajectory_synthesis.subagent.public_surface import reviewed_public_view
+from environment.trajectory_synthesis.subagent.report.surface import reviewed_public_view
 
 
 class SingleTurnBranchTests(unittest.TestCase):

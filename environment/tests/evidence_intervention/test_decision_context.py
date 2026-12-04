@@ -349,7 +349,7 @@ class SpecialistExecutionTests(unittest.TestCase):
     def test_all_registered_tools_require_actual_terminal_delivery(self):
         from environment.evidence_semantics.policy import permits_local_completion
         from environment.task_construction.execution.evidence_tools import registered_o1_tool_names
-        from environment.trajectory_synthesis.subagent.reporting import requires_cited_result
+        from environment.trajectory_synthesis.subagent.report.author import requires_cited_result
         for tool in registered_o1_tool_names():
             with self.subTest(tool=tool):
                 state = received_state()

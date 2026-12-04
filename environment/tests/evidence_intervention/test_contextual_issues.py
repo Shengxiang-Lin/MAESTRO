@@ -251,7 +251,7 @@ class ContextualWitnessTests(unittest.TestCase):
         from environment.task_construction.planning.contextual_evidence import typed_contextual_evidence_plan
         from environment.task_construction.auditing.quality import compile_and_validate
         from environment.trajectory_synthesis.subagent.realize import realize_scene
-        from environment.trajectory_synthesis.subagent.report_rendering import code_owned_result
+        from environment.trajectory_synthesis.subagent.report.rendering import code_owned_result
         from environment.trajectory_synthesis.main.trajectory_builder import build_episode
         from environment.evidence_intervention.trajectory_builder import build_faulted_decision
         from environment.evidence_intervention.runtime.faults import Fault
@@ -421,7 +421,7 @@ class ContextualWitnessTests(unittest.TestCase):
         from environment.task_construction.planning.contextual_evidence import typed_contextual_evidence_plan
         from environment.task_construction.auditing.quality import compile_and_validate
         from environment.trajectory_synthesis.subagent.realize import realize_scene
-        from environment.trajectory_synthesis.subagent.report_rendering import code_owned_result
+        from environment.trajectory_synthesis.subagent.report.rendering import code_owned_result
         from environment.trajectory_synthesis.main.trajectory_builder import build_episode
         from environment.evidence_intervention.trajectory_builder import build_faulted_decision
         from environment.evidence_intervention.runtime.faults import Fault
@@ -487,7 +487,7 @@ class ContextualWitnessTests(unittest.TestCase):
         from environment.task_construction.auditing.quality import compile_and_validate
         from environment.task_construction.execution.field_contract import prior_constraint_support
         from environment.trajectory_synthesis.subagent.realize import realize_scene
-        from environment.trajectory_synthesis.subagent.report_rendering import code_owned_result
+        from environment.trajectory_synthesis.subagent.report.rendering import code_owned_result
         from environment.trajectory_synthesis.main.trajectory_builder import build_episode
         from environment.evidence_intervention.trajectory_builder import build_faulted_decision
         from environment.evidence_intervention.runtime.faults import Fault
@@ -737,7 +737,7 @@ class NativePriorConstraintSupportTests(unittest.TestCase):
         from environment.task_construction.auditing.quality import compile_and_validate
         from environment.task_construction.execution.field_contract import prior_constraint_support
         from environment.trajectory_synthesis.subagent.realize import realize_scene
-        from environment.trajectory_synthesis.subagent.report_rendering import code_owned_result
+        from environment.trajectory_synthesis.subagent.report.rendering import code_owned_result
         from environment.trajectory_synthesis.subagent.visible_evidence import compact_event_clause
         from environment.evidence_intervention.state_machine import ExecutionState
         from environment.evidence_intervention.inspection.goal_support import native_constraint_conflict_impact
@@ -764,7 +764,7 @@ class NativePriorConstraintSupportTests(unittest.TestCase):
             # manufacturing its Result directly in a fixture. Short IDs
             # and multi-field natural drafts both retain cited handoffs.
             from environment.tests.trajectory_synthesis.subagent.test_subtask_reporting import ReportAuthor, ReportCritic
-            from environment.trajectory_synthesis.subagent.reporting import author_critic_report
+            from environment.trajectory_synthesis.subagent.report.author import author_critic_report
             from environment.trajectory_synthesis.main.trajectory_builder import _main_report, _strict_reports
             from environment.maintenance.audit_evidence_opportunities import _native_selected_pair, _native_pair_visible
             from environment.evidence_intervention.inspection.goal_support import native_event_assertions

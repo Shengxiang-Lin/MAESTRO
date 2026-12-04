@@ -38,6 +38,10 @@ jobs:
           if git grep -nE 'subagent[./](reporting|report_(contract|rendering|validation|prompts)|macro_claim_scope|oracle_review|public_surface)([./[:space:]"]|$)' -- '*.py' '*.sh' '*.yaml' '*.yml' ':!.github/workflows/environment-tests.yml'; then
             exit 1
           fi
+          # Relative imports in the canonical subagent package may be lazy.
+          if git grep -nE 'from \\.(reporting|report_(contract|rendering|validation|prompts)|macro_claim_scope|oracle_review|public_surface) import' -- 'environment/trajectory_synthesis/subagent/*.py'; then
+            exit 1
+          fi
       - name: Check canonical identity names
         run: |
           if git grep -nE 'stage[234]:|stage[234]_(decision|case)_id|maestro_stage[34]|o1_compat|stage_local_claims|stage_local_claim_issues|_stage_scope_issues|environment\.tests\.(stage[1-4]|current_stage1|test_stage[1-4]|test_current_stage_pipeline)' -- '*.py'; then
