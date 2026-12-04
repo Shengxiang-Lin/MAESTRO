@@ -165,6 +165,27 @@ class BaseAuditTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not_published_positive"):
             audit_dataset(*args)
 
+    def test_production_manifest_requires_all_three_nonempty_sources(self):
+        from environment.data_export.audit import _require_production_manifest
+        from environment.data_export.cases import CASE_LAYOUT
+        from environment.data_export.pairing import PAIR_SCHEMA, PAIR_VIEW
+        manifest = {
+            "schema": "maestro.orchestration_dataset",
+            "case_layout": CASE_LAYOUT, "pair_schema": PAIR_SCHEMA,
+            "base_file_sha256": {"cases.jsonl": "fixture"},
+            "derived_file_sha256": {PAIR_VIEW: "fixture"},
+            **{name: {"schema": "fixture"} for name in (
+                "private_context", "evidence_context", "decision_supervision", "thinking_supervision")},
+            "decision_sources": {"clean": 2, "untrusted": 1, "benign": 1},
+        }
+        _require_production_manifest(manifest, {"cases.jsonl"})
+        for sources in ({"clean": 2, "untrusted": 1},
+                        {"clean": 2, "untrusted": 1, "benign": 0}):
+            with self.subTest(sources=sources), self.assertRaisesRegex(
+                ValueError, "production_requires_three_nonempty_sources",
+            ):
+                _require_production_manifest({**manifest, "decision_sources": sources}, {"cases.jsonl"})
+
     def test_persisted_source_manifest_hash(self):
         cases, decisions, labels = example()
         with TemporaryDirectory() as tmp:

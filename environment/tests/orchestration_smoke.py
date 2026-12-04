@@ -1,7 +1,7 @@
-"""Small reproducible Trusted/Untrusted pairing pilot (no LLM endpoint).
+"""Small reproducible three-source orchestration pilot (no LLM endpoint).
 
 Uses synthetic Task Plan fixtures, the real Macro Oracle and public Finish
-Results. Stage 3 and Stage 4 use deterministic template-language mode so
+Results. Canonical and both intervention banks use template-language mode so
 CI can check evidence/decision contracts without API credentials.
 This is NOT an LLM Author/Critic acceptance experiment.
 """
