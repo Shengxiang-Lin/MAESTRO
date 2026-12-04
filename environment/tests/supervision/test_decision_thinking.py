@@ -3,10 +3,13 @@ from copy import deepcopy
 import json
 import unittest
 
-from environment.supervision.thinking import (
-    construct, public_reports, evidence_relations, joint_witnesses, _render_reasoning,
-    _relevant_claim_ids, _dispatch_focus,
-    literal_identifier_list, historical_witnesses, direct_result_evidence,
+from environment.supervision.thinking.constructor import (
+    construct, _render_reasoning, _relevant_claim_ids, _dispatch_focus,
+)
+from environment.supervision.thinking.context import public_reports
+from environment.supervision.thinking.relations import evidence_relations
+from environment.supervision.thinking.witnesses import (
+    joint_witnesses, literal_identifier_list, historical_witnesses, direct_result_evidence,
 )
 
 
@@ -94,7 +97,7 @@ class StructuredThinkingTests(unittest.TestCase):
         self.assertIn("Dossier-A", result[0][0])
 
     def test_operator_summary_filters_and_counts_without_record_listing(self):
-        from environment.supervision.thinking_witnesses import _operator_summary
+        from environment.supervision.thinking.witnesses import _operator_summary
         rows = [
             {"entity_final": "Foxmere District", "observation_id": f"OBS-{i}",
              "observation_year": year}
@@ -127,7 +130,7 @@ class StructuredThinkingTests(unittest.TestCase):
                               [{"entity_final": "Foxmere District", "count": 4}], public)
 
     def test_unbound_completion_proof_never_replaces_rationale(self):
-        from environment.supervision.thinking_witnesses import completion_operation_evidence
+        from environment.supervision.thinking.witnesses import completion_operation_evidence
         result = completion_operation_evidence(
             {"completion_route": "main_local", "support_certificate": {"required_cells": []},
              "expected": [{"answer": 12}], "supporting_task_ids": ["unknown"],
@@ -137,7 +140,7 @@ class StructuredThinkingTests(unittest.TestCase):
         self.assertIsNone(result)
 
     def test_recovery_compaction_preserves_record_value_and_report_scope(self):
-        from environment.supervision.thinking import _compact_record_claims
+        from environment.supervision.thinking.constructor import _compact_record_claims
         def item(slot, index, value, surface="result"):
             return {"task_id": "parent", "report": {"round": 1, "slot": slot},
                     "claim": {"subject": "District", "attribute": "observation_year",
@@ -158,8 +161,8 @@ class StructuredThinkingTests(unittest.TestCase):
 
     def test_recovery_compaction_real_parser_and_public_anchors(self):
         from environment.evidence_intervention.inspection.visible_claim_extraction import extract_visible_claims
-        from environment.supervision.thinking_context import anchor_claims
-        from environment.supervision.thinking import _compact_record_claims
+        from environment.supervision.thinking.context import anchor_claims
+        from environment.supervision.thinking.constructor import _compact_record_claims
         rows = [{"values": {"entity_final": "Foxmere District",
                             "observation_id": f"OBS-{i:03}",
                             "observation_year": year}, "source_fact_refs": []}
@@ -232,7 +235,7 @@ class StructuredThinkingTests(unittest.TestCase):
         self.assertNotIn("missing date", result["thinking"])
 
     def test_nonblocking_omission_is_grounded_in_public_records_and_dispatch(self):
-        from environment.supervision.intervention_thinking import render_impact
+        from environment.supervision.thinking.intervention import render_impact
         from environment.evidence_intervention.reporting.surface import (
             COMPLETE_ROW_PARTIAL_FIELDS, render_records,
         )
@@ -271,7 +274,7 @@ class StructuredThinkingTests(unittest.TestCase):
                 self.assertIsNone(render(st, [rep], sel, ts))
 
     def test_catalog_impact_requires_exact_public_witness_and_handoff(self):
-        from environment.supervision.intervention_thinking import render_impact
+        from environment.supervision.thinking.intervention import render_impact
         from environment.trajectory_synthesis.subagent.catalog_context import render_catalog
         from environment.evidence_intervention.inspection.contextual_issues import contextual_issues, contextual_mutations, apply_contextual_mutation
         from environment.evidence_intervention.reporting.surface import render_records
@@ -410,7 +413,7 @@ class StructuredThinkingTests(unittest.TestCase):
 
 
     def test_joint_repair_recomputes_nonunique_intersection_without_guessing_truth(self):
-        from environment.supervision.thinking import joint_repair_witnesses
+        from environment.supervision.thinking.witnesses import joint_repair_witnesses
         parents = [{"task_id": tid, "source_ids": [sid],
                     "outputs": {"typed_relation": ["case_id"]}}
                    for tid, sid in [("a", "src_a"), ("b", "src_b"), ("c", "src_c")]]
@@ -446,7 +449,7 @@ class StructuredThinkingTests(unittest.TestCase):
                                                "Joint uniqueness", public))
 
     def test_dependency_impact_only_names_public_returned_tasks_and_selected_advance(self):
-        from environment.supervision.thinking import dependency_impact_lines
+        from environment.supervision.thinking.progress import dependency_impact_lines
         reports = [{"round": 1, "slot": 1, "task": "Return event_id.",
                     "result": "EVT-ABC"},
                    {"round": 2, "slot": 1, "task": "Use EVT-ABC to obtain entity_final.",

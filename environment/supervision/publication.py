@@ -11,15 +11,15 @@ from tqdm.auto import tqdm
 from environment.persistence import (
     file_digest as digest, read_jsonl, write_json_atomic, write_jsonl_atomic,
 )
-from .thinking_context import SCHEMA, _hash_json, _index
-from .thinking import construct
+from .thinking.context import SCHEMA, _hash_json, _index
+from .thinking.constructor import construct
 
 FILE = "thinking.jsonl"
 MANIFEST = "thinking_manifest.json"
 VIEW = "views/thinking.jsonl"
 CONSTRUCTOR_FILES = (
-    "thinking.py", "thinking_context.py", "thinking_relations.py",
-    "thinking_witnesses.py", "thinking_progress.py",
+    "thinking/constructor.py", "thinking/context.py", "thinking/relations.py",
+    "thinking/witnesses.py", "thinking/progress.py",
     "../evidence_semantics/support.py", "../evidence_semantics/alternatives.py",
     "../evidence_semantics/support_trace.py", "../evidence_semantics/policy.py",
     "../evidence_semantics/materialized_support.py",
@@ -46,7 +46,7 @@ def _validate_constructor_sources(hashes):
 
 
 def intervention_constructor_hash():
-    return digest(Path(__file__).with_name("intervention_thinking.py"))
+    return digest(Path(__file__).parent / "thinking/intervention.py")
 
 
 def publish_stage(root, decisions, labels, snapshots, scenes, *, source, progress=True):
@@ -86,7 +86,7 @@ def publish_stage(root, decisions, labels, snapshots, scenes, *, source, progres
               "review_reasons": dict(sorted(reasons.items())),
               "coverage": dict(sorted(coverage.items())),
               "file_sha256": digest(root / FILE),
-              "constructor_sha256": source_hashes["thinking.py"],
+              "constructor_sha256": source_hashes["thinking/constructor.py"],
               "constructor_source_sha256": source_hashes}
     if source != "clean":
         report["intervention_constructor_sha256"] = intervention_constructor_hash()
@@ -139,7 +139,7 @@ def publish_unified(root, stage_dirs, decisions, manifest):
                 or meta.get("decisions") != len(stage_rows)):
             raise ValueError("thinking_stage_manifest_mismatch:" + source)
         hashes = _validate_constructor_sources(meta.get("constructor_source_sha256"))
-        if (meta.get("constructor_sha256") != hashes["thinking.py"]
+        if (meta.get("constructor_sha256") != hashes["thinking/constructor.py"]
                 or hashes != current_sources):
             raise ValueError("thinking_constructor_source_drift:" + source)
         extension = meta.get("intervention_constructor_sha256")
@@ -173,8 +173,8 @@ def verify_unified(root, manifest, decisions, *, require_constructor=False):
     if meta.get("schema") != SCHEMA or meta.get("file") != VIEW or meta.get("sha256") != digest(path):
         raise ValueError("thinking_unified_manifest_mismatch")
     if require_constructor or "constructor_source_sha256" in meta:
-        # An immutable dataset can be audited with newer code. Validate its
-        # recorded constructor identity, not equality with the current checkout.
+        # Validate provenance under the current manifest layout. Read-only
+        # integrity checks do not require equality with current source bytes.
         _validate_constructor_sources(meta.get("constructor_source_sha256"))
         sources = meta.get("source_manifests")
         if (not isinstance(sources, dict) or set(sources) != ({"clean", "untrusted", "benign"} if "benign_augmentation" in manifest.get("source_sha256", {}) else {"clean", "untrusted"})

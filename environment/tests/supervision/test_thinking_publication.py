@@ -8,7 +8,7 @@ from environment.supervision.publication import (
     verify_rows, publish_stage, publish_unified, verify_unified, FILE, MANIFEST, VIEW,
     CONSTRUCTOR_FILES, constructor_source_hashes,
 )
-from environment.supervision.thinking import construct
+from environment.supervision.thinking.constructor import construct
 from environment.tests.supervision.test_decision_thinking import example
 from environment.evidence_intervention.storage import _atomic_json, _atomic_jsonl
 from environment.data_export.source_io import digest
@@ -16,11 +16,11 @@ from environment.data_export.source_io import digest
 
 class StageThinkingPublicationTests(unittest.TestCase):
     def test_constructor_manifest_records_every_split_source(self):
-        from environment.supervision import thinking
+        from environment.supervision import publication
 
         expected = {
-            "thinking.py", "thinking_context.py", "thinking_relations.py",
-            "thinking_witnesses.py", "thinking_progress.py",
+            "thinking/constructor.py", "thinking/context.py", "thinking/relations.py",
+            "thinking/witnesses.py", "thinking/progress.py",
         }
         expected |= {'../evidence_semantics/support.py', '../evidence_semantics/alternatives.py',
                      '../evidence_semantics/support_trace.py', '../evidence_semantics/policy.py',
@@ -29,13 +29,13 @@ class StageThinkingPublicationTests(unittest.TestCase):
         self.assertEqual(set(CONSTRUCTOR_FILES), expected)
         hashes = constructor_source_hashes()
         self.assertEqual(hashes, {
-            name: digest(Path(thinking.__file__).parent / name) for name in expected
+            name: digest(Path(publication.__file__).parent / name) for name in expected
         })
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             result = publish_stage(root, [], [], [], [], source="clean", progress=False)
             self.assertEqual(result["constructor_source_sha256"], hashes)
-            self.assertEqual(result["constructor_sha256"], hashes["thinking.py"])
+            self.assertEqual(result["constructor_sha256"], hashes["thinking/constructor.py"])
             self.assertEqual(json.loads((root / MANIFEST).read_text()), result)
 
     def test_identity_and_review_status(self):
@@ -60,7 +60,7 @@ class StageThinkingPublicationTests(unittest.TestCase):
                 _atomic_json(directory / MANIFEST, {
                     "schema": item["schema"], "source": source, "decisions": len(rows),
                     "file_sha256": digest(directory / FILE),
-                    "constructor_sha256": constructor_source_hashes()["thinking.py"],
+                    "constructor_sha256": constructor_source_hashes()["thinking/constructor.py"],
                     "constructor_source_sha256": constructor_source_hashes(),
                     "constructed": len(rows), "requires_review": 0,
                 })
@@ -77,6 +77,15 @@ class StageThinkingPublicationTests(unittest.TestCase):
                 name: "a" * 64 for name in CONSTRUCTOR_FILES
             }
             verify_unified(unified, manifest, [row], require_constructor=True)
+            current_hashes = meta["constructor_source_sha256"]
+            # Obsolete flat paths must not be silently accepted.
+            meta["constructor_source_sha256"] = dict(current_hashes)
+            meta["constructor_source_sha256"]["thinking.py"] = (
+                meta["constructor_source_sha256"].pop("thinking/constructor.py")
+            )
+            with self.assertRaisesRegex(ValueError, "constructor_source_manifest_invalid"):
+                verify_unified(unified, manifest, [row], require_constructor=True)
+            meta["constructor_source_sha256"] = current_hashes
             meta.pop("constructor_source_sha256")
             with self.assertRaisesRegex(ValueError, "constructor_source_manifest_invalid"):
                 verify_unified(unified, manifest, [row], require_constructor=True)
@@ -85,7 +94,7 @@ class StageThinkingPublicationTests(unittest.TestCase):
             for key, value, error in (
                 ("constructor_source_sha256", {}, "constructor_source_manifest_invalid"),
                 ("constructor_source_sha256",
-                 {**constructor_source_hashes(), "thinking_context.py": "0" * 64},
+                 {**constructor_source_hashes(), "thinking/context.py": "0" * 64},
                  "constructor_source_drift"),
                 ("constructor_sha256", "0" * 64, "constructor_source_drift"),
                 ("constructed", 1, "stage_status_count_mismatch"),

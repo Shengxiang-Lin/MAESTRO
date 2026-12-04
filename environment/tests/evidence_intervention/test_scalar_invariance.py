@@ -3,7 +3,7 @@ from copy import deepcopy
 import unittest
 from environment.evidence_semantics.support import prove_public_invariance
 from environment.evidence_intervention.reporting.surface import render_records
-from environment.supervision.intervention_thinking import render_invariant_completion
+from environment.supervision.thinking.intervention import render_invariant_completion
 
 
 def threshold_fixture(*, disputed_record=3, alternate=2025):
@@ -73,7 +73,7 @@ class ScalarInvarianceTests(unittest.TestCase):
 
 
     def test_operator_completion_replays_invariant_count_and_rejects_changed_history(self):
-        from environment.supervision.thinking_witnesses import completion_operation_evidence
+        from environment.supervision.thinking.witnesses import completion_operation_evidence
         from environment.evidence_semantics.support import answer_text
         scene, reports = threshold_fixture()
         proof = prove_public_invariance(scene, reports, {'source'})
@@ -102,7 +102,7 @@ class ScalarInvarianceTests(unittest.TestCase):
             proof, wrong, [visible], public, scene=scene, anchored={}))
 
     def test_operator_completion_replays_ordinary_public_operands(self):
-        from environment.supervision.thinking_witnesses import completion_operation_evidence
+        from environment.supervision.thinking.witnesses import completion_operation_evidence
         from environment.evidence_semantics.support import solve_public_goal, answer_text
         scene, reports = threshold_fixture()
         reports['source']['finish_result']['summary'] = ''

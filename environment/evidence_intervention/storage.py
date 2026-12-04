@@ -77,7 +77,7 @@ def generation_signature(inputs: tuple[Path, ...], settings: dict) -> dict:
         "../trajectory_synthesis/subagent/auxiliary_evidence.py",
         "../trajectory_synthesis/subagent/catalog_context.py",
         "../typed_evidence.py",
-        "inspection/contextual_issues.py", "../supervision/intervention_thinking.py",
+        "inspection/contextual_issues.py", "../supervision/thinking/intervention.py",
         "../task_construction/execution/contextual_evidence.py",
         "../trajectory_synthesis/subagent/realize.py",
         "config.py",

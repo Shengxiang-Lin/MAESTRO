@@ -7,7 +7,7 @@ import re
 from environment.identifiers import PUBLIC_IDENTIFIER
 from environment.evidence_intervention.orchestration.action_binding import _mentions, mentions_field
 
-from .thinking_context import REPAIR, _by_task, _report_key, _report_name, _safe
+from .context import REPAIR, _by_task, _report_key, _report_name, _safe
 
 def output_goal_lines(question, scene, selected, completing, public):
     """Expose only output requirements literally supported by the question."""

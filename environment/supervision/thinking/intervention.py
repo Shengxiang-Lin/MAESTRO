@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from .thinking_context import (_report_name, _safe,
+from .context import (_report_name, _safe,
                                _literal, _by_task, REPAIR)
 from environment.evidence_intervention.reporting.surface import delivered_records, COMPLETE_ROW_PARTIAL_FIELDS
 from environment.evidence_intervention.inspection.claim_comparison import public_report_conflicts
