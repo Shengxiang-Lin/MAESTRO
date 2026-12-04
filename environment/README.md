@@ -434,3 +434,27 @@ decision counts, simulated and eligible rounds/trials, preserving yield,
 screening outcomes and anchor admission reasons in normal and capacity-only
 summaries. No per-tool quota is imposed. Existing Canonical data are reusable;
 new intervention output directories are required for the changed code signature.
+
+### Source-scoped relational evidence
+
+The typed context inventory is derived from the actual source schema's
+identity roles (case, project, event, entity position, final entity and
+observation), rather than a fixed source-name allowlist. Complete profiles
+are materialized on actual source records, including distractors, independent
+of target eligibility. Same-subject relations bind only distinct-origin
+records connected by real producer/consumer dependencies. These supplemental
+operational annotations are synthetic, not additional YAGO facts.
+Only selected, directly acquired records enter the bounded public report
+(maximum four per Macro); the executable relation and provenance are
+unchanged. Existing public witness, field-lineage, action-binding and final
+review checks still decide the impact of an intervention. No tool or
+goal-partition quota is added.
+
+Fresh variable-size task plans also rotate complete discovery source
+profiles independently of their already-frozen browse/keyed dependency
+structure. This allows a real keyed image acquisition in a later wave
+without adding fake prerequisites or execution rounds.
+
+The context inventory and source binding have changed: generate new
+Task Construction and Canonical data in a fresh root. Existing frozen
+scenes and reports must not be silently reinterpreted under the new policy.

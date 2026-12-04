@@ -324,8 +324,12 @@ def _bind_sources(plan, grounding, *, seed: int, ordinal: int):
         else "institutional"
     )
     context = contextual_titles[semantic_domain]
-    from environment.task_construction.grounding.scene_semantics import clue_profiles
-    profiles = clue_profiles(semantic_domain)
+    from environment.task_construction.grounding.scene_semantics import (
+        clue_profiles, discovery_source_profiles,
+    )
+    profiles = (discovery_source_profiles(
+        semantic_domain, seed=seed, ordinal=ordinal, discoveries=len(disc))
+        if plan.get("macro_task_range") is not None else clue_profiles(semantic_domain))
     for i, task in enumerate(disc):
         for j, (modality, title, attr, choices) in enumerate(profiles[i]):
             if context is not None:
@@ -656,7 +660,7 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
         "task_id": f"question-tp-{ordinal:06d}-"+digest(
             seed, ordinal, plan["mode"], hops,
             *([relation_profile] if relation_profile != "mixed_access" else []),
-            *(["macro_budget_v1", list(macro_task_range), COMPACT_CLAIMS, RELATIONAL_DELIVERY, DIVERSE_ACQUISITION, ALTERNATIVE_POLICY, "relational_record_context"] if difficulty is None else [])
+            *(["macro_budget_v1", list(macro_task_range), COMPACT_CLAIMS, RELATIONAL_DELIVERY, DIVERSE_ACQUISITION, ALTERNATIVE_POLICY, "source_scoped_relational_context"] if difficulty is None else [])
         )[:8],
         "scene_id": f"task-plan-{ordinal:06d}",
         "source_anchor": {

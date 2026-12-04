@@ -11,6 +11,31 @@ from datetime import date, timedelta
 import re
 
 POLICY = "typed_relational_context"
+# Subject identity is distinct from an arbitrary string-valued column.
+# Entity positions are schema roles, not independent sources; identical
+# values in different roles must not be merged into one context record.
+_SUBJECT_KEYS = frozenset({"case_id", "project_id", "event_id",
+                           "observation_id", "entity_final"})
+_ENTITY_POSITION = re.compile(r"entity_[0-9]+")
+
+
+def is_subject_field(field):
+    return isinstance(field, str) and (
+        field in _SUBJECT_KEYS or bool(_ENTITY_POSITION.fullmatch(field)))
+
+
+def subject_fields(schema):
+    """Typed source identity roles; never infer an identity from a measure."""
+    return sorted(field for field, kind in schema.items()
+                  if kind == "str" and is_subject_field(field))
+
+
+def valid_subject(value):
+    # Entity identifiers may be full IRIs. Keep exact identifiers, not
+    # truncated aliases that could accidentally conflate two subjects.
+    return (isinstance(value, str) and 0 < len(value.strip()) <= 1024
+            and not any(ord(c) < 32 for c in value))
+
 NATIVE_TYPES = {"project_name": "str", "event_name": "str",
                 "event_year": "int", "event_status": "str"}
 DOMAINS = {
@@ -182,8 +207,8 @@ def public_contract(profiles):
 def valid_record(record, ref_check):
     if not isinstance(record, dict) or set(record) != {"subject_field","subject","source_fact_ref","profile","values","reference_relations"}:
         return False
-    if (record["profile"] not in PROFILES or record["subject_field"] not in {"project_id","event_id"}
-            or not value_type(record["subject"],"str") or record["subject"] is None
+    if (record["profile"] not in PROFILES or not is_subject_field(record["subject_field"])
+            or not valid_subject(record["subject"])
             or not ref_check(record["source_fact_ref"]) or not isinstance(record["values"],dict)
             or not isinstance(record["reference_relations"],list)):
         return False

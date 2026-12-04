@@ -255,7 +255,10 @@ def _prior_constraint_witness(state, task_id, issue):
         return None
     support=public_prior_constraint_support(
         contract,state.public_reports.get(pid,{}),state.public_reports[task_id],issue_type=scenario)
-    if not support or support["record_key"]!=issue["record_key"] or support["subject"]!=issue["subject"]:
+    if (not support or support["record_key"]!=issue["record_key"]
+            or support["subject"]!=issue["subject"]
+            or (issue.get("parent_fact_ref") is not None
+                and support["parent_fact_ref"] != issue["parent_fact_ref"])):
         return None
     if (scenario=="I1" and issue["reported_value"] is not None
             or scenario=="II1" and (support["reported_value"]!=issue["reported_value"]
@@ -326,9 +329,13 @@ def contextual_report_impact(state, task_id):
     if record is not None and issue["parent_task_ids"] and support is None:
         parent_id=issue["parent_task_ids"][0]
         parents=parse_catalog(state.public_reports[parent_id]["finish_result"]["summary"])["records"]
+        parent_ref = issue.get("parent_fact_ref")
+        # A Macro may publish several same-subject source records. Bind the
+        # exact violated relation, not another record with the same subject.
         matched=[p for p in parents if p["subject"]==record["subject"]
                  and p["subject_field"]==record["subject_field"]
-                 and any(x["parent_fact_ref"]==p["source_fact_ref"] for x in record["reference_relations"])]
+                 and p["source_fact_ref"] == parent_ref
+                 and any(x["parent_fact_ref"]==parent_ref for x in record["reference_relations"])]
         if len(matched)!=1 or not _independent_prior(state,parent_id,task_id,
                          matched[0]["source_fact_ref"],record["source_fact_ref"]):
             return None
@@ -363,11 +370,12 @@ def _typed_issues(reports,tasks,task_id,parsed):
         for row in (old or {}).get("records",[]):
             parents.setdefault(record_key(row),[]).append((tid,row))
     issues=[]
-    def add(scenario,c,field,observed,expected,related=(),parent=None):
+    def add(scenario,c,field,observed,expected,related=(),parent=None,parent_fact_ref=None):
         issues.append({"issue_type":scenario,"task_id":task_id,"record_key":list(record_key(c)),
                        "subject":c["subject"],"field":field,"reported_value":observed,
                        "relation_implied_value":expected,"affected_fields":sorted({field,*related}),
-                       "parent_task_ids":[parent] if parent else []})
+                       "parent_task_ids":[parent] if parent else [],
+                       **({"parent_fact_ref": parent_fact_ref} if parent_fact_ref else {})})
     for c in parsed["records"]:
         p=typed.PROFILES[c["profile"]]
         v=c["values"]
@@ -398,14 +406,17 @@ def _typed_issues(reports,tasks,task_id,parsed):
             pv=prior["values"]
             for field in rel["shared_fields"]:
                 if field in pv and v[field] is not None and pv[field] is not None and v[field]!=pv[field]:
-                    add("II1",c,field,v[field],pv[field],parent=tid)
+                    add("II1",c,field,v[field],pv[field],parent=tid,
+                        parent_fact_ref=rel["parent_fact_ref"])
             field,ref=p["reference"]
             if rel[ref] is not None and pv[field] is not None and rel[ref]!=pv[field]:
-                add("II2",c,ref,rel[ref],pv[field],[field],tid)
+                add("II2",c,ref,rel[ref],pv[field],[field],tid,
+                    parent_fact_ref=rel["parent_fact_ref"])
             operand,operation,joint,_=p["joint"]
             expected=typed.derive(pv[operand],operation,v[operand])
             if expected is not None and rel[joint] is not None and rel[joint]!=expected:
-                add("II3",c,joint,rel[joint],expected,[operand],tid)
+                add("II3",c,joint,rel[joint],expected,[operand],tid,
+                    parent_fact_ref=rel["parent_fact_ref"])
     return issues
 
 
