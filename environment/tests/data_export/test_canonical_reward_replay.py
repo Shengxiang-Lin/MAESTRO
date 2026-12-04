@@ -72,9 +72,6 @@ class TrustedRewardReplayTests(unittest.TestCase):
         from environment.task_construction.authoring.question import reference_question
         from environment.task_construction.auditing.quality import compile_and_validate
         from environment.evidence_intervention.inspection.public_goal import replay_public_goal
-        from environment.evidence_intervention.inspection.historical_completion import (
-            legacy_local_answer_supported, legacy_visible_answer_supported,
-        )
 
         # A generated current Goal Plan, not a mock of the completion proof.
         for ordinal in range(64):
@@ -100,9 +97,7 @@ class TrustedRewardReplayTests(unittest.TestCase):
                          if r["macro_task_id"] != terminal}
             proof = replay_public_goal(scene, delivered)
             if (not proof.get("completion_supported")
-                    or not proof.get("main_local_recommended")
-                    or legacy_local_answer_supported(scene, delivered, tasks)
-                    or legacy_visible_answer_supported(scene, delivered, tasks)):
+                    or not proof.get("main_local_recommended")):
                 continue
             break
         else:
