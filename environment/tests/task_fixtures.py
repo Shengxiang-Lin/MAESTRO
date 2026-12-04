@@ -59,7 +59,7 @@ def canonical_reviewed_rows(scene):
 
 
 @lru_cache(maxsize=32)
-def _canonical_fixture(i, difficulty, relation_profile):
+def _canonical_case(i, difficulty, relation_profile):
     # Some generated reference waves are rightly rejected by the public
     # policy. Infrastructure tests require a positive fixture; choose one
     # deterministically without bypassing that policy or editing its evidence.
@@ -75,31 +75,35 @@ def _canonical_fixture(i, difficulty, relation_profile):
             else:
                 scene = current_scene(i + 1000 * offset, difficulty,
                                       relation_profile=relation_profile)
-            episode, turns, _, status = build_canonical_episode(
-                scene, canonical_reviewed_rows(scene), max_attempts=16)
+            reports = canonical_reviewed_rows(scene)
+            episode, turns, audit, status = build_canonical_episode(
+                scene, reports, max_attempts=16)
         except ValueError as exc:
             causes[str(exc).split(":")[0]] += 1
             continue
         if status["status"] == "accepted" and episode is not None and len(turns) >= 3:
-            return scene
+            return scene, reports, episode, turns, audit, status
         causes[status.get("cause", "short_episode")] += 1
     raise AssertionError(f"No accepted canonical fixture for {i}: {dict(causes)}")
 
 
+def canonical_case(i=0, difficulty="hard", *, relation_profile="mixed_access"):
+    """Independent copy of one fully accepted production replay and its audits.
+
+    Only deterministic, default-configuration fixtures are cached. Tests of
+    builders, callbacks, custom configurations or failures execute them directly.
+    """
+    return deepcopy(_canonical_case(i, difficulty, relation_profile))
+
+
 def canonical_fixture(i, difficulty="hard", *, relation_profile="mixed_access"):
     """Use difficulty=None for the current production macro-budget planner."""
-    return deepcopy(_canonical_fixture(i, difficulty, relation_profile))
+    return deepcopy(_canonical_case(i, difficulty, relation_profile)[0])
 
 
 def canonical_sample(i=0, difficulty="hard"):
     """Accepted current canonical bank for runner/export integration tests."""
-    from environment.trajectory_synthesis.main.trajectory_builder import build_canonical_episode
-    scene = canonical_fixture(i, difficulty)
-    reports = canonical_reviewed_rows(scene)
-    episode, _, _, status = build_canonical_episode(scene, reports, max_attempts=16)
-    if status["status"] != "accepted":
-        raise AssertionError(f"Canonical fixture drift: {status}")
-    return scene, reports, episode
+    return deepcopy(_canonical_case(i, difficulty, "mixed_access")[:3])
 
 
 def question_graph():

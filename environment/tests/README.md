@@ -31,7 +31,10 @@ python -m unittest environment.tests.trajectory_synthesis.main.test_main_task_au
 Shared fixtures remain in `task_fixtures.py` and
 `intervention_fixtures.py`. Import reusable graph/report fixtures from these
 modules, not from another `test_*.py` module. Prefer a scene-only fixture
-when the test does not consume reports or episodes. The full runner reports
+when the test does not consume reports or episodes. The deterministic
+canonical case caches the accepted production replay, including reports,
+turns and audits; each consumer receives an independent deep copy. Tests
+of failure, custom settings and runner execution call production directly. The full runner reports
 the ten slowest test methods (excluding class/module setup), without
 rerunning tests. The executable validation/smoke modules
 `question_validation.py` and `orchestration_smoke.py` retain their CLI paths
