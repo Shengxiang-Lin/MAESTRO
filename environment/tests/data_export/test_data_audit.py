@@ -64,6 +64,38 @@ def example():
 
 
 class BaseAuditTests(unittest.TestCase):
+    def test_reference_action_shape_is_shared_by_builder_and_audit(self):
+        from environment.supervision.action_contract import reference_action_issue
+        from environment.supervision.decisions import _build_decisions
+        from environment.data_export.audit import _validate_action
+
+        valid = {"action": "complete", "reasoning": "Checked", "params": {"answer": "A"}}
+        delegated = {"action": "delegate_task", "reasoning": "Check", "params": {"tasks": [{}]}}
+        for action in (valid, delegated, {**valid, "params": {"answer": ""}}):
+            self.assertIsNone(reference_action_issue(action))
+            _validate_action(action, "row")
+        cases = [
+            (None, "action_fields", "invalid_reference_action"),
+            ({**valid, "extra": 1}, "action_fields", "invalid_reference_action"),
+            ({**valid, "action": "other"}, "action_type", "invalid_reference_action"),
+            ({**valid, "reasoning": " "}, "reasoning", "invalid_reference_action"),
+            ({**valid, "params": []}, "action_params", "invalid_reference_action"),
+            ({**delegated, "params": {"tasks": []}}, "delegate_tasks", "invalid_reference_delegation"),
+            ({**delegated, "params": {"tasks": "x"}}, "delegate_tasks", "invalid_reference_delegation"),
+            ({**valid, "params": {"answer": 1}}, "complete_answer", "invalid_reference_completion"),
+        ]
+        for action, issue, builder_error in cases:
+            with self.subTest(issue=issue, action=action):
+                self.assertEqual(reference_action_issue(action), issue)
+                with self.assertRaisesRegex(ValueError, "base_data_quality:" + issue + ":row"):
+                    _validate_action(action, "row")
+                turn = {"task_id": "s", "round": 1, "sample_id": "s-round-01",
+                        "output": action}
+                with self.assertRaisesRegex(ValueError, builder_error + ":trusted:s-round-01"):
+                    _build_decisions([("trusted", [turn], {"max_attempts": 16})],
+                                     {"s": {}}, set(), {})
+
+
     def test_unsplit_valid_case_and_teacher(self):
         report = audit_dataset(*example())
         self.assertEqual(report["case_count"], 4)
