@@ -14,9 +14,8 @@ from environment.trajectory_synthesis.main.action.prompts import TRUSTED_MAIN_TA
 from environment.trajectory_synthesis.main.prompt_renderer import (
     source_catalog, o1_prompt_from_turn, trusted_author_context,
 )
-from environment.trajectory_synthesis.main.trajectory_builder import build_episode
-from environment.tests.task_fixtures import current_scene
-from environment.tests.trajectory_synthesis.main.test_main_turn_dataset import reviewed_rows
+from environment.trajectory_synthesis.main.trajectory_builder import build_canonical_episode
+from environment.tests.task_fixtures import current_scene, canonical_fixture, canonical_reviewed_rows
 
 
 def author_task_prose(assignments):
@@ -621,12 +620,11 @@ class FrozenTaskProseTests(unittest.TestCase):
         )
 
     def test_frozen_dag_and_model_tools_survive_real_prose_authorship(self):
-        scene = current_scene(0)
+        scene = canonical_fixture(0)
         author, critic = TaskProseAuthor(), PassingCritic()
-        episode, turns, audits, status = build_episode(
-            scene, reviewed_rows(scene),
-            author=author, critic=critic,
-            freeze_dispatch=True, max_revisions=0,
+        episode, turns, audits, status = build_canonical_episode(
+            scene, canonical_reviewed_rows(scene),
+            author=author, critic=critic, max_revisions=0,
         )
         self.assertEqual(status["status"], "accepted", status)
         self.assertEqual(episode["trajectory"][-1]["action"], "complete")
@@ -697,8 +695,8 @@ class FrozenTaskProseTests(unittest.TestCase):
             for request in reviewer_calls
         ))
 
-        # Generation-only prompt is compact, but the stored turn still
-        # reconstructs the original byte-for-byte O1 training prompt.
+        # Generation-only context has a compact base and task progress;
+        # the stored turn still reconstructs the byte-for-byte O1 prompt.
         self.assertEqual(len(author.requests), len(turns))
         self.assertEqual(len(critic.requests), len(turns))
         for turn, audit, authored, reviewed in zip(
@@ -724,7 +722,39 @@ class FrozenTaskProseTests(unittest.TestCase):
             )
             self.assertIn("==== AVAILABLE TOOLS (for SubAgents) ====", full_prompt)
             self.assertIn("==== OUTPUT FORMAT ====", full_prompt)
-            self.assertLess(len(context), len(full_prompt))
+            # The compact base omits the O1 tutorial and tool schemas.
+            # Current production may append teacher-only task progress,
+            # which is deliberately not constrained by the base length.
+            base_context = trusted_author_context(
+                scene, turn["input"]["subtask_history"],
+                attempt=turn["round"], max_attempts=16,
+            )
+            self.assertLess(len(base_context), len(full_prompt))
+            guidance_marker = "\n\n==== TEACHER-ONLY TASK PROGRESS GUIDANCE ====\n"
+            self.assertNotIn(guidance_marker, full_prompt)
+            from environment.decision_supervision import (
+                output_requirements, uses_task_aware_supervision,
+            )
+            self.assertTrue(uses_task_aware_supervision(scene))
+            self.assertTrue(context.startswith(base_context + guidance_marker))
+            progress, _ = json.JSONDecoder().raw_decode(
+                context[len(base_context + guidance_marker):]
+            )
+            completing = turn["output"]["action"] == "complete"
+            self.assertEqual(
+                progress["original_output_requirements"], output_requirements(scene)
+            )
+            self.assertEqual(
+                progress["has_prior_feedback"], bool(audit["visible_macros_before_round"])
+            )
+            self.assertEqual(
+                len(progress["received_handoffs"]), len(audit["visible_macros_before_round"])
+            )
+            self.assertEqual(progress["completion_authorized"], completing)
+            self.assertEqual(
+                len(progress["current_investigations"]),
+                0 if completing else len(turn["output"]["params"]["tasks"]),
+            )
             self.assertEqual(audit["full_o1_prompt_chars"], len(full_prompt))
             self.assertEqual(audit["author_context_chars"], len(context))
 
