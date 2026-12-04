@@ -7,7 +7,7 @@ from copy import deepcopy
 from functools import lru_cache
 
 @lru_cache(maxsize=128)
-def _scene(i: int, difficulty: str, relation_profile: str = "mixed_access"):
+def _scene(i: int, difficulty: str | None, relation_profile: str = "mixed_access"):
     from environment.task_construction.grounding.yago import Edge, KnowledgeGraph
     from environment.task_construction.planning.knowledge_index import YagoKnowledgeIndex
     from environment.task_construction.planning.task_plan import make_spec
@@ -58,7 +58,7 @@ def canonical_reviewed_rows(scene):
 
 
 @lru_cache(maxsize=32)
-def _canonical_fixture(i, difficulty):
+def _canonical_fixture(i, difficulty, relation_profile):
     # Some generated reference waves are rightly rejected by the public
     # policy. Infrastructure tests require a positive fixture; choose one
     # deterministically without bypassing that policy or editing its evidence.
@@ -66,8 +66,14 @@ def _canonical_fixture(i, difficulty):
     from environment.trajectory_synthesis.main.trajectory_builder import build_canonical_episode
     causes = Counter()
     for offset in range(32):
-        scene = current_scene(i + 1000 * offset, difficulty)
         try:
+            if difficulty is None:
+                # The production planner supplies relational delivery, compact
+                # claims and diverse acquisition, unlike graded replay fixtures.
+                scene = deepcopy(_scene(i + 1000 * offset, None, relation_profile))
+            else:
+                scene = current_scene(i + 1000 * offset, difficulty,
+                                      relation_profile=relation_profile)
             episode, turns, _, status = build_canonical_episode(
                 scene, canonical_reviewed_rows(scene), max_attempts=16)
         except ValueError as exc:
@@ -79,8 +85,9 @@ def _canonical_fixture(i, difficulty):
     raise AssertionError(f"No accepted canonical fixture for {i}: {dict(causes)}")
 
 
-def canonical_fixture(i, difficulty="hard"):
-    return deepcopy(_canonical_fixture(i, difficulty))
+def canonical_fixture(i, difficulty="hard", *, relation_profile="mixed_access"):
+    """Use difficulty=None for the current production macro-budget planner."""
+    return deepcopy(_canonical_fixture(i, difficulty, relation_profile))
 
 
 def canonical_sample(i=0, difficulty="hard"):

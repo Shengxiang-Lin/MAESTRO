@@ -18,12 +18,10 @@ from environment.data_export.export import export_dataset
 from environment.data_export.source_io import digest
 
 
-CASES = ((0, "medium"), (1, "hard"), (2, "medium"), (3, "hard"))
-FAULTS = (
-    "no_result", "incomplete_retrieval", "wrong_retrieval",
-    "wrong_entity_binding", "report_missing", "result_summary_conflict",
-    "fabricated_claim",
-)
+# Exercise both production evidence relation profiles. Graded replay
+# fixtures omit the native contextual handoffs used by goal invariance.
+CASES = ((0, "mixed_access"), (1, "joint_candidates"),
+         (2, "mixed_access"), (3, "joint_candidates"))
 
 
 def _write_jsonl(path: Path, rows: list[dict]) -> None:
@@ -49,8 +47,13 @@ def run_pilot(output_dir: Path, *, count: int = 4,
     output_dir.mkdir(parents=True, exist_ok=True)
     scenes, reports, episodes, turns = [], [], [], []
     workload = []
-    for index, difficulty in CASES[:count]:
-        scene = canonical_fixture(index, difficulty)
+    for index, relation_profile in CASES[:count]:
+        scene = canonical_fixture(index, None, relation_profile=relation_profile)
+        plan = scene["problem_spec"]["macro_plan"]
+        if (not plan.get("macro_task_range")
+                or plan.get("delivery_policy") != "relational_source_context"
+                or plan.get("claim_policy") != "compact_claims_v1"):
+            raise RuntimeError("orchestration_smoke_requires_production_scene")
         current_reports = canonical_reviewed_rows(scene)
         for delivered in current_reports:
             delivered["report_authoring"]["mode"] = "pilot_deterministic_not_llm_reviewed"
@@ -64,7 +67,8 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         episodes.append(clean)
         turns.extend(clean_turns)
         workload.append({
-            "task_id": scene["task_id"], "difficulty": difficulty,
+            "task_id": scene["task_id"], "relation_profile": relation_profile,
+            "macro_task_range": plan["macro_task_range"],
             "macros": len(current_reports),
             "sources": len(scene["world"]["sources"]),
             "clean_rounds": len(clean["trajectory"]),
