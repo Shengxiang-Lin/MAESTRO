@@ -144,8 +144,10 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--input-dir", type=Path, required=True)
     p.add_argument("--sft-dir", type=Path)
+    p.add_argument("--output", type=Path, help="Save full JSON and print compact summary")
     args = p.parse_args(argv)
-    print(json.dumps(run(args.input_dir, sft_dir=args.sft_dir), ensure_ascii=False, indent=2))
+    from environment.console import emit_report
+    emit_report("Lifecycle Audit", run(args.input_dir, sft_dir=args.sft_dir), args.output)
     return 0
 
 

@@ -164,6 +164,7 @@ def main(argv=None):
     p.add_argument("--vllm-url", help="Optional running vLLM server URL, e.g. http://127.0.0.1:8803")
     p.add_argument("--served-model")
     p.add_argument("--live-samples", type=int, default=6)
+    p.add_argument("--output", type=Path, help="Save full JSON and print compact summary")
     args = p.parse_args(argv)
     if bool(args.vllm_url) != bool(args.served_model) or (args.vllm_url and not args.sft_dir):
         p.error("live parity requires --vllm-url, --served-model, --sft-dir and --tokenizer")
@@ -183,7 +184,8 @@ def main(argv=None):
                                                 base_url=args.vllm_url, model=args.served_model,
                                                 limit=args.live_samples)
     result["limits"] = "Configured policy contract, optional local tokenizer and sampled live input parity. Actual generation quality and real observation distribution remain empirical."
-    print(json.dumps(result, indent=2, ensure_ascii=False))
+    from environment.console import emit_report
+    emit_report("Input Contract", result, args.output)
     return 0
 
 

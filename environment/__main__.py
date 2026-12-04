@@ -8,7 +8,7 @@ from pathlib import Path
 from .console import TASK, TRAJECTORY, INTERVENTION, announce, summarize
 from environment.task_construction.config import DEFAULT_CONFIG, args_from_config, load_config
 from .task_construction.pipeline import construct_tasks, audit_questions
-from .trajectory_synthesis.config import DEFAULT_CONFIG as TRUSTED_CONFIG, load_config as load_trusted_config
+from .trajectory_synthesis.config import DEFAULT_CONFIG as CANONICAL_CONFIG, load_config as load_canonical_config
 from .trajectory_synthesis.generate import generate_from_config as synthesize_trajectories_from_config
 from .evidence_intervention.config import (
     DEFAULT_CONFIG as DISRUPTING_CONFIG, PRESERVING_CONFIG,
@@ -30,6 +30,7 @@ def parser() -> argparse.ArgumentParser:
     opportunity.add_argument("--episodes", type=Path,
                              help="Also audit source-free goal replay from delivered Canonical Results")
     opportunity.add_argument("--output", type=Path, required=True)
+    opportunity.add_argument("--summary", action="store_true", help="Print compact console summary")
     generate = sub.add_parser("construct-tasks",
                               help="Run the complete config-driven generation pipeline")
     generate.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
@@ -54,7 +55,7 @@ def parser() -> argparse.ArgumentParser:
         "synthesize-trajectories",
         help="Canonical evidence execution, reviewed Sub-Agent feedback and Main trajectories",
     )
-    trusted.add_argument("--config", type=Path, default=TRUSTED_CONFIG)
+    trusted.add_argument("--config", type=Path, default=CANONICAL_CONFIG)
     trusted.add_argument("--scenes", type=Path)
     trusted.add_argument("--output-dir", type=Path)
     trusted.add_argument("--max-scenes", type=int)
@@ -103,17 +104,23 @@ def main(argv: list[str] | None = None) -> int:
         result = audit_opportunities(cli.scenes, cli.reports, cli.episodes)
         cli.output.parent.mkdir(parents=True, exist_ok=True)
         write_json_atomic(cli.output, result)
-        summary = {k: v for k, v in result.items() if k not in {"by_scene", "macros"}}
-        if "public_goal_replay" in summary:
-            summary["public_goal_replay"] = {k:v for k,v in summary["public_goal_replay"].items() if k!="by_scene"}
-        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        if cli.summary:
+            from .console import report_summary
+            report_summary("Evidence Opportunities", result, cli.output)
+        else:
+            summary = {k: v for k, v in result.items() if k not in {"by_scene", "macros"}}
+            if "public_goal_replay" in summary:
+                summary["public_goal_replay"] = {
+                    k: v for k, v in summary["public_goal_replay"].items() if k != "by_scene"
+                }
+            print(json.dumps(summary, ensure_ascii=False, indent=2))
         return 0
     if cli.command == "synthesize-trajectories":
         overrides = _cli_overrides(cli, (
             ("scenes", "scenes_path"), ("output_dir", "output_dir"),
             ("max_scenes", "max_scenes"), ("diagnostics", "diagnostics"),
         ))
-        out = overrides.get("output_dir") or load_trusted_config(
+        out = overrides.get("output_dir") or load_canonical_config(
             cli.config
         )["output_dir"]
         announce(TRAJECTORY, config=cli.config, output=out)

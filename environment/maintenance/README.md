@@ -29,3 +29,22 @@ python -m environment.maintenance.audit_tool_coverage --input-dir "$ROOT/unified
 Optional `--sft-dir` and `--length-report` audit sampled and actually retained
 SFT rows. The latter verifies the ordered retained-ID digest. Counts come
 only from delegate_action task tool lists, never from prompt availability.
+
+### Console and machine-readable reports
+
+Production batch logs use short phase summaries. Unified retains its complete
+`manifest.json` and `quality_report.json`; batch acceptance retains
+`acceptance.json` even if the gate fails. Warnings and acceptance errors are
+shown explicitly, but verbose explanatory metadata and hashes stay in JSON.
+Existing audit commands without an output flag still emit JSON to stdout
+(for example, existing `tee` scripts continue to work).
+
+For concise interactive audit output, save the full report explicitly:
+
+```bash
+python -m environment.maintenance.audit_lifecycle --input-dir "$ROOT/unified" --output "$ROOT/lifecycle_audit.json"
+python -m environment.maintenance.audit_tool_coverage --input-dir "$ROOT/unified" --output "$ROOT/tool_coverage.json"
+python -m environment.maintenance.audit_input_contract --output "$ROOT/input_contract.json"
+```
+
+For standalone Unified export, use `--summary` to avoid dumping the complete manifest.

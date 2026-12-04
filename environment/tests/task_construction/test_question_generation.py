@@ -60,13 +60,15 @@ class Stage1GeneratorTests(unittest.TestCase):
             self.assertEqual(len(zipped_graph.edges), 3)
             self.assertTrue(zipped_graph.input_file.endswith(".zip"))
 
-    def test_all_question_relative_imports_resolve_after_cleanup(self):
-        """Catch dormant legacy imports, not only imports reached by a pilot."""
+    def test_task_construction_relative_imports_resolve(self):
+        """Check the maintained package, including imports outside a pilot."""
         import ast
         from pathlib import Path
-        package = Path(__file__).resolve().parents[2] / "generate_question"
+        package = Path(__file__).resolve().parents[2] / "task_construction"
+        files = sorted(package.rglob("*.py"))
+        self.assertTrue(files, "Missing maintained task_construction package")
         failures = []
-        for file in sorted(package.rglob("*.py")):
+        for file in files:
             tree = ast.parse(file.read_text(encoding="utf-8"), filename=str(file))
             for node in ast.walk(tree):
                 if not isinstance(node, ast.ImportFrom) or not node.level or not node.module:
