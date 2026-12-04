@@ -15,8 +15,8 @@ from environment.persistence import file_digest, read_jsonl
 from environment.data_export.source_io import settings_for
 from environment.supervision.thinking import construct
 from environment.trajectory_synthesis.main.prompt_renderer import o1_history, o1_prompt
-from environment.trajectory_synthesis.main.action_assignment import proposed_template_action
-from environment.trajectory_synthesis.main.action_validation import completion_issues
+from environment.trajectory_synthesis.main.action.assignment import proposed_template_action
+from environment.trajectory_synthesis.main.action.validation import completion_issues
 from environment.evidence_intervention.decision_reward_replay import replay_decision_context
 from environment.evidence_intervention.inspection.visible_claim_state import audit_visible_claim_states
 from environment.evidence_intervention.inspection.publication_guard import review_turn_surface

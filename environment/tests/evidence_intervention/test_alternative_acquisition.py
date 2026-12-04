@@ -11,7 +11,7 @@ from environment.task_construction.execution.alternative_access import (
 )
 from environment.tests.task_construction.test_question_generation import fixture
 from environment.trajectory_synthesis.main.prompt_renderer import source_catalog, o1_initial_instruction
-from environment.trajectory_synthesis.main.action_assignment import proposed_template_action
+from environment.trajectory_synthesis.main.action.assignment import proposed_template_action
 from environment.evidence_intervention.state_machine import ExecutionState, deterministic_report
 from environment.evidence_intervention.runtime.faults import Fault, relation_rows
 from environment.evidence_intervention.runtime.evidence_planning import plan_evidence_batch

@@ -56,7 +56,12 @@ class CanonicalStagePathsTests(TestCase):
             for name in names:
                 self.assertFalse((root / Path(*prefix.split(".")) / (name + ".py")).exists())
         errors = []
-        for file in sorted((root / "environment").rglob("*.py")):
+        # Training and baseline consumers are part of the same import contract.
+        files = sorted(file for name in ("environment", "train_maestro", "baseline", "orchestra")
+                       for file in (root / name).rglob("*.py")
+                       if not any(part.startswith(".") or part == "__pycache__"
+                                  for part in file.relative_to(root).parts))
+        for file in files:
             current = ".".join(file.relative_to(root).parts[:-1])
             for node in ast.walk(ast.parse(file.read_text(encoding="utf-8"), filename=str(file))):
                 candidates = []

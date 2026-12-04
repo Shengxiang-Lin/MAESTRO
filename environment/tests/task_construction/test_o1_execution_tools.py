@@ -8,7 +8,7 @@ from environment.task_construction.execution.evidence_tools import (
     tools_from_primitive_steps, validate_scene_evidence_tools,
 )
 from environment.tests.task_fixtures import current_scene
-from environment.trajectory_synthesis.main.action_author import _assignment
+from environment.trajectory_synthesis.main.action.assignment import _assignment
 from environment.trajectory_synthesis.main.prompt_renderer import source_catalog, o1_initial_instruction
 from environment.trajectory_synthesis.subagent.realize import realize_scene
 

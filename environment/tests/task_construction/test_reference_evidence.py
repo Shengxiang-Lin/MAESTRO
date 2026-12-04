@@ -9,7 +9,7 @@ from environment.task_construction.authoring.question import reference_question
 from environment.task_construction.auditing.quality import compile_and_validate
 from environment.task_construction.execution.program_ir import evaluate_program, answer_values
 from environment.trajectory_synthesis.main.prompt_renderer import o1_prompt_from_history
-from environment.trajectory_synthesis.main.action_assignment import _assignment
+from environment.trajectory_synthesis.main.action.assignment import _assignment
 from environment.trajectory_synthesis.main.prompt_renderer import source_catalog
 
 
