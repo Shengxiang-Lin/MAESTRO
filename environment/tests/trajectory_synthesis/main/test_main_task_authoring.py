@@ -695,8 +695,8 @@ class FrozenTaskProseTests(unittest.TestCase):
             for request in reviewer_calls
         ))
 
-        # Generation-only prompt is compact, but the stored turn still
-        # reconstructs the original byte-for-byte O1 training prompt.
+        # Generation-only context has a compact base and task progress;
+        # the stored turn still reconstructs the byte-for-byte O1 prompt.
         self.assertEqual(len(author.requests), len(turns))
         self.assertEqual(len(critic.requests), len(turns))
         for turn, audit, authored, reviewed in zip(
@@ -722,7 +722,39 @@ class FrozenTaskProseTests(unittest.TestCase):
             )
             self.assertIn("==== AVAILABLE TOOLS (for SubAgents) ====", full_prompt)
             self.assertIn("==== OUTPUT FORMAT ====", full_prompt)
-            self.assertLess(len(context), len(full_prompt))
+            # The compact base omits the O1 tutorial and tool schemas.
+            # Current production may append teacher-only task progress,
+            # which is deliberately not constrained by the base length.
+            base_context = trusted_author_context(
+                scene, turn["input"]["subtask_history"],
+                attempt=turn["round"], max_attempts=16,
+            )
+            self.assertLess(len(base_context), len(full_prompt))
+            guidance_marker = "\n\n==== TEACHER-ONLY TASK PROGRESS GUIDANCE ====\n"
+            self.assertNotIn(guidance_marker, full_prompt)
+            from environment.decision_supervision import (
+                output_requirements, uses_task_aware_supervision,
+            )
+            self.assertTrue(uses_task_aware_supervision(scene))
+            self.assertTrue(context.startswith(base_context + guidance_marker))
+            progress, _ = json.JSONDecoder().raw_decode(
+                context[len(base_context + guidance_marker):]
+            )
+            completing = turn["output"]["action"] == "complete"
+            self.assertEqual(
+                progress["original_output_requirements"], output_requirements(scene)
+            )
+            self.assertEqual(
+                progress["has_prior_feedback"], bool(audit["visible_macros_before_round"])
+            )
+            self.assertEqual(
+                len(progress["received_handoffs"]), len(audit["visible_macros_before_round"])
+            )
+            self.assertEqual(progress["completion_authorized"], completing)
+            self.assertEqual(
+                len(progress["current_investigations"]),
+                0 if completing else len(turn["output"]["params"]["tasks"]),
+            )
             self.assertEqual(audit["full_o1_prompt_chars"], len(full_prompt))
             self.assertEqual(audit["author_context_chars"], len(context))
 
