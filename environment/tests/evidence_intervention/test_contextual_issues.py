@@ -217,7 +217,30 @@ class ContextualWitnessTests(unittest.TestCase):
         reports, tasks = self.fixture()
         mutation = next(m for m in contextual_mutations(reports["c"]) if m["scenario"] == "II3")
         reports["c"] = apply_contextual_mutation(reports["c"], mutation)
-        reports["p"]["finish_result"]["summary"] = reports["p"]["finish_result"]["summary"].replace('"subject":"P1"', '"subject":"P2"')
+        self.assertEqual([x["issue_type"] for x in contextual_issues(reports, tasks, "c")], ["II3"])
+        # Exercise the real public inspector with the same perturbed child.
+        # A missing, unfinished or out-of-scope parent cannot prove II3.
+        self.assertEqual(contextual_issues({"c": reports["c"]}, tasks, "c"), [])
+        unrelated = {**tasks, "c": {"depends_on": []}}
+        self.assertEqual(contextual_issues(reports, unrelated, "c"), [])
+        unfinished = deepcopy(reports)
+        unfinished["p"]["finish_result"]["status"] = "failed"
+        self.assertEqual(contextual_issues(unfinished, tasks, "c"), [])
+
+        # Re-render a valid public record with a different subject, rather
+        # than replacing a substring from the retired JSON representation.
+        finish = reports["p"]["finish_result"]
+        parsed = parse_catalog(finish["summary"])
+        self.assertIsNotNone(parsed)
+        self.assertEqual(parsed["records"][0]["subject"], "P1")
+        original = render_catalog(parsed["records"], parsed["notes"])
+        self.assertTrue(finish["summary"].endswith(original))
+        prefix = finish["summary"][:-len(original)]
+        parsed["records"][0]["subject"] = "P2"
+        finish["summary"] = prefix + render_catalog(parsed["records"], parsed["notes"])
+        observed = parse_catalog(finish["summary"])
+        self.assertIsNotNone(observed)
+        self.assertEqual(observed["records"][0]["subject"], "P2")
         self.assertEqual(contextual_issues(reports, tasks, "c"), [])
 
 
