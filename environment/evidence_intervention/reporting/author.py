@@ -1,4 +1,4 @@
-"""4B: compile executed facts, naturalize wording, and review additions.
+"""Compile executed facts, naturalize wording, and review additions.
 
 Execution/Delivery/Observed Discrepancy are owned by contract.py;
 fact validation is isolated in validation.py. This module does not
@@ -11,7 +11,7 @@ from copy import deepcopy
 import json
 import re
 
-from environment.trajectory_synthesis.subagent.reporting import _public_field_text
+from environment.trajectory_synthesis.subagent.report_rendering import _public_field_text
 from environment.trajectory_synthesis.subagent.macro_claim_scope import (
     normalize_report_language,
 )

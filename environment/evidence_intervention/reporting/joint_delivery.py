@@ -4,13 +4,11 @@ No new boilerplate or removed evidence: reuse the reviewed report's
 wording and replace only the delivered output literal. Unsupported surfaces
 fail closed rather than manufacturing a cross-report witness.
 """
-from copy import deepcopy
-from environment.trajectory_synthesis.subagent.public_surface import reviewed_public_view
 from ..inspection.joint_evidence import (
     public_rows, _literal_pattern, joint_result_rows, structured_binding_fields,
 )
 from ..runtime.faults import relation_rows, FaultUnsupported
-from .surface import sanitize_public_report
+from .surface import copy_reviewed_delivery, sanitize_public_report
 
 
 def render_joint_delivery(base, task, attempt, reviewed):
@@ -42,12 +40,7 @@ def render_joint_delivery(base, task, attempt, reviewed):
             raise FaultUnsupported("joint_delivery_ambiguous_structured_literal")
     if old == new or type(old) not in {str, int, float} or type(new) not in {str, int, float}:
         raise FaultUnsupported("joint_delivery_requires_changed_scalar")
-    public = reviewed_public_view(reviewed)
-    result = deepcopy(base)
-    result.pop("_report_mode", None)
-    result["finish_result"] = deepcopy(public["finish_result"])
-    result["trace_summary"] = (public.get("trace_summary", {}).get("narrative")
-                               or result["finish_result"]["summary"])
+    result = copy_reviewed_delivery(base, reviewed)
     rows = joint_result_rows(result, fields, spec if structured else None)
     if not rows or len(rows) != 1 or rows[0][field] != old_answer:
         raise FaultUnsupported("joint_delivery_clean_literal_not_aligned")
@@ -82,11 +75,7 @@ def render_comparison_delivery(base, task, attempt, reviewed):
     new_rows = relation_rows(attempt.product)
     if len(old_rows)!=1 or len(new_rows)!=1:
         raise FaultUnsupported("comparison_delivery_requires_single_answer")
-    public = reviewed_public_view(reviewed)
-    result = deepcopy(base)
-    result.pop("_report_mode",None)
-    result["finish_result"] = deepcopy(public["finish_result"])
-    result["trace_summary"] = public.get("trace_summary",{}).get("narrative") or result["finish_result"]["summary"]
+    result = copy_reviewed_delivery(base, reviewed)
     result = comparison_delivery_surface(
         result, task, old_rows[0]["values"]["answer"], new_rows[0]["values"]["answer"],
     )
@@ -112,11 +101,7 @@ def _render_cardinality(base, reviewed, old_answer, new_answer, contract):
             raise FaultUnsupported("joint_cardinality_ambiguous_count_literal")
     if type(old) is not int or type(new) is not int or old == new or new < 0:
         raise FaultUnsupported("joint_cardinality_invalid_count")
-    public = reviewed_public_view(reviewed)
-    result = deepcopy(base)
-    result.pop("_report_mode", None)
-    result["finish_result"] = deepcopy(public["finish_result"])
-    result["trace_summary"] = public.get("trace_summary", {}).get("narrative") or result["finish_result"]["summary"]
+    result = copy_reviewed_delivery(base, reviewed)
     pattern = _literal_pattern(old)
     if count_result(result, contract) != old or len(pattern.findall(result["finish_result"]["result"])) != 1:
         raise FaultUnsupported("joint_cardinality_ambiguous_result")

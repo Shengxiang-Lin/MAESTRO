@@ -128,5 +128,26 @@ def sanitize_public_report(report: dict) -> dict:
     return result
 
 
+def copy_reviewed_delivery(base: dict, reviewed: dict) -> dict:
+    """Reuse a reviewed public surface before a controlled evidence mutation.
+
+    Keep the original assignment and metadata, copy the vetted finish result,
+    and retain its trace narrative (or the original summary as fallback).
+    Neither input is modified. This is not an admission or mutation rule:
+    callers must independently establish and validate the permitted change.
+    """
+    from environment.trajectory_synthesis.subagent.public_surface import reviewed_public_view
+
+    public = reviewed_public_view(reviewed)
+    result = deepcopy(base)
+    result.pop("_report_mode", None)
+    result["finish_result"] = deepcopy(public["finish_result"])
+    result["trace_summary"] = (
+        public.get("trace_summary", {}).get("narrative")
+        or result["finish_result"]["summary"]
+    )
+    return result
+
+
 def internal_labels_in_text(value: str) -> list[str]:
     return sorted(set(_INTERNAL.findall(value))) if isinstance(value, str) else []
