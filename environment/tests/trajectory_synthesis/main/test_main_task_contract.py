@@ -105,13 +105,28 @@ class TaskContractTests(unittest.TestCase):
             "p": {"finish_result": {"status": "done", "result": "PRJ-ABC123", "summary": "A project was identified."}},
             "q": {"finish_result": {"status": "done", "result": "other result", "summary": "A different source disagrees."}},
         }
-        prompt = "==== SUBTASK HISTORY ====\nResult: PRJ-ABC123\nSummary: A project was identified."
+        prompt = ('==== SUBTASK HISTORY ====\n'
+                  '[Attempt 1] ✅ done | Model: model_1 | Steps: 1/30\n'
+                  '├─ Task: Find the project.\n'
+                  '├─ Result: "PRJ-ABC123"\n'
+                  '└─ Summary: A project was identified.')
         contract = build_round_evidence_contract([a], delivered)
         original = deepcopy(contract)
         public = compact_public_round_contract(contract, prompt, [a])
         self.assertEqual(contract, original)
         self.assertEqual(public["already_returned_reports"], [delivered["q"]["finish_result"]])
         self.assertEqual(public["reports_already_in_history"], 1)
+        # The same two strings elsewhere or in two different reports are
+        # not proof of a visible, correctly associated handoff.
+        split_prompt = ('==== SUBTASK HISTORY ====\n'
+                        '[Attempt 1] ✅ done | Model: model_1 | Steps: 1/30\n'
+                        '├─ Result: "PRJ-ABC123"\n'
+                        '└─ Summary: Another report.\n'
+                        '[Attempt 2] ✅ done | Model: model_1 | Steps: 1/30\n'
+                        '├─ Result: "other result"\n'
+                        '└─ Summary: A project was identified.')
+        self.assertEqual(compact_public_round_contract(contract, split_prompt, [a])
+                         ["already_returned_reports"], contract["public"]["already_returned_reports"])
         self.assertNotIn("current_round_tasks", public)
         self.assertEqual(public["observed_identifier_set_relations"], contract["public"]["observed_identifier_set_relations"])
         payload = {"current_round_task_contract": [{

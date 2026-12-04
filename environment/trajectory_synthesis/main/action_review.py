@@ -141,10 +141,25 @@ def context_limit_error(exc):
 
 
 def _visible_report_already_rendered(report, prompt):
-    """Omit only exact already-visible fields; never infer missing evidence."""
-    return all(isinstance(report.get(k), str) and
-               (not report[k] or report[k] in prompt)
-               for k in ("result", "summary"))
+    """Require one actual done history entry with the exact two surfaces.
+
+    A result quoted in the question, or a summary belonging to a different
+    record, cannot stand in for a delivered report.
+    """
+    result, summary = report.get("result"), report.get("summary")
+    if not isinstance(result, str) or not isinstance(summary, str):
+        return False
+    if not result or result == "-" or not summary:
+        return False
+    history = prompt.split("==== SUBTASK HISTORY ====\n", 1)
+    if len(history) != 2:
+        return False
+    history = history[1].split("\n\n==== TEACHER-ONLY TASK PROGRESS GUIDANCE ====", 1)[0]
+    entries = re.split(r"(?m)(?=^\[Attempt \d+\]|^  \[\d+\] [✅⚠️])", history)
+    surfaces = re.compile(r"(?m)^ *├─ Result: " + re.escape('"' + result + '"')
+                          + r"\n *[├└]─ Summary: " + re.escape(summary) + r"(?=\n|$)")
+    return any("✅ done | Model:" in entry.split("\n", 1)[0]
+               and surfaces.search(entry) for entry in entries)
 
 
 def compact_public_round_contract(contract, prompt, assignments):
