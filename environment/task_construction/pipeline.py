@@ -5,6 +5,8 @@ builders and reviewers, changing only their destinations between stages.
 """
 from __future__ import annotations
 
+from collections import Counter
+
 import copy
 import json
 from pathlib import Path
@@ -158,6 +160,14 @@ def _generate_batch(args) -> dict:
             bool(row.get("public", {}).get("task_input", {}).get("resources"))
             for row in read_jsonl(scene_path)
         ),
+        "initial_resource_count_histogram": dict(Counter(
+            len(row.get("public", {}).get("task_input", {}).get("resources", []))
+            for row in read_jsonl(scene_path)
+        )),
+        "initial_resource_modality_counts": dict(Counter(
+            resource["type"] for row in read_jsonl(scene_path)
+            for resource in row.get("public", {}).get("task_input", {}).get("resources", [])
+        )),
         "failed_scenario": constructed_summary.get("failed", 0),
         "failed_question": failed_question_count,
         "failed_case_files": {

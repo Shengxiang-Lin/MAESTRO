@@ -64,11 +64,13 @@ def _user_task_identity(spec: dict, question: str) -> tuple:
     ))
     # Construction-only identity: compare simulated attachment content,
     # never an opaque resource handle. No private value enters policy input.
-    reference = spec.get("macro_plan", {}).get("reference_acquisition")
-    if reference:
-        cue = spec["macro_plan"]["clues"][reference["clue_source_id"]]
-        return (title, observations, reference["modality"],
-                normalize_label(cue["attribute"]), normalize_label(cue["value"]))
+    references = spec.get("macro_plan", {}).get("reference_acquisitions", [])
+    if references:
+        from environment.task_construction.planning.reference_evidence import tag_values
+        media = tuple(sorted((r["modality"], tuple(sorted(
+            tag_values(r, spec["macro_plan"]["clues"][r["clue_source_id"]]).items())))
+                             for r in references))
+        return (title, observations, media)
     return (title, observations)
 
 

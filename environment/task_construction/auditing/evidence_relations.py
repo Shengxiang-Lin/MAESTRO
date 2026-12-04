@@ -19,10 +19,9 @@ def audit_evidence_relations(scene):
     card = scene.get("public", {}).get("task_input", {})
     scopes = [set(t["source_scope"]) for t in tasks]
     identify = [t for t in plan["macro_tasks"] if t["operation"] == "identify_project"]
-    reference = plan.get("reference_acquisition")
+    reference_ids = {r["macro_id"] for r in plan.get("reference_acquisitions", [])}
     def independent_candidates(task):
-        return all(reference and parent == reference["macro_id"]
-                   for parent in task["depends_on"])
+        return set(task["depends_on"]) <= reference_ids
     valid = (
         plan.get("relation_profile") == JOINT_CANDIDATES
         and len(tasks) == 3

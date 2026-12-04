@@ -27,11 +27,11 @@ class ReferenceEvidenceTests(unittest.TestCase):
             candidate = make_spec(graph, seed=17, ordinal=ordinal, index=index,
                                   reference_media_probability=1.0,
                                   relation_profile="mixed_access")
-            if candidate["macro_plan"].get("reference_acquisition"):
+            if len(candidate["macro_plan"].get("reference_acquisitions", [])) == 1:
                 spec = candidate
                 break
         self.assertIsNotNone(spec)
-        ref = spec["macro_plan"]["reference_acquisition"]
+        ref = spec["macro_plan"]["reference_acquisitions"][0]
         cue = spec["macro_plan"]["clues"][ref["clue_source_id"]]["value"]
         field = ref["match_field"]
         other = ({"item_tag", "collection_tag"} - {field}).pop()
@@ -43,7 +43,7 @@ class ReferenceEvidenceTests(unittest.TestCase):
                              and n.get("value") == cue for n in nodes))
         prompt = o1_prompt_from_history(scene, "No subtasks completed yet.",
                                         attempt=1, max_attempts=16, sub_model="fixture")
-        self.assertIn("Path: workspace://reference_media", prompt)
+        self.assertIn("Path: workspace://" + ref["source_id"], prompt)
         self.assertNotIn("'" + cue + "'", prompt)
         self.assertIn("UNANALYZED", prompt)
         tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
@@ -160,7 +160,7 @@ class ReferenceEvidenceTests(unittest.TestCase):
 
     def test_identification_criterion_varies_without_changing_evidence_schema(self):
         from environment.task_construction.planning.reference_evidence import (
-            choose_reference, source_schema, tag_values, add_reference_dependency,
+            choose_references, source_schema, tag_values, add_reference_dependencies,
         )
         plan = {"macro_task_range": (5, 12),
                 "clues": {"catalog": {"value": "helix", "alternative": "prism"}},
@@ -170,16 +170,49 @@ class ReferenceEvidenceTests(unittest.TestCase):
         sources = [{"source_id": "catalog", "modality": "image"}]
         roles = set()
         for ordinal in range(32):
-            reference = choose_reference(plan, sources, seed=17, ordinal=ordinal)
+            reference = choose_references(plan, sources, seed=17, ordinal=ordinal)[0]
             field = reference["match_field"]
             roles.add(field)
             vals = tag_values(reference, plan["clues"]["catalog"])
             self.assertEqual(set(vals) | {"tag_group_id"}, set(source_schema()))
             self.assertEqual(vals[field], "helix")
-            tasks = add_reference_dependency(plan, reference)
+            tasks = add_reference_dependencies(plan, [reference])
             self.assertEqual(tasks[0]["output_schema"], {field: "str"})
-            self.assertEqual(tasks[1]["input_contract"]["M0"], {field: "str"})
+            self.assertEqual(tasks[1]["input_contract"][reference["macro_id"]], {field: "str"})
         self.assertEqual(roles, {"item_tag", "collection_tag"})
+
+    def test_multiple_reference_roots_bind_only_their_own_candidate_queries(self):
+        from environment.tests.task_construction.test_question_generation import fixture
+        graph = fixture()
+        index = YagoKnowledgeIndex(graph)
+        for ordinal in range(100):
+            spec = make_spec(graph, seed=17, ordinal=ordinal, index=index,
+                             reference_media_probability=1.0)
+            refs = spec["macro_plan"].get("reference_acquisitions", [])
+            if len(refs) < 2:
+                continue
+            scene = compile_and_validate(spec, reference_question(spec))
+            tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
+            world, program = scene["world"]["sources"], scene["gold_program"]
+            self.assertEqual(len({r["modality"] for r in refs}), len(refs))
+            self.assertLessEqual(len(tasks), spec["macro_plan"]["macro_task_range"][1])
+            prompt = o1_prompt_from_history(scene, "No subtasks completed yet.",
+                                           attempt=1, max_attempts=16, sub_model="fixture")
+            for ref in refs:
+                tid = "work_" + ref["macro_id"]
+                self.assertFalse(tasks[tid]["depends_on"])
+                self.assertIn(tid, scene["macro_graph"]["reference_waves"][0])
+                self.assertIn("Path: workspace://" + ref["source_id"], prompt)
+                self.assertIn(ref["modality"] + " " + ref["match_field"].replace("_", " "), scene["question"])
+                consumers = [t for t in tasks.values() if tid in t["depends_on"]]
+                self.assertEqual(len(consumers), 1)
+                self.assertIn(ref["clue_source_id"], consumers[0]["source_ids"])
+                changed = copy.deepcopy(world)
+                changed[ref["source_id"]]["observations"][0]["values"][ref["match_field"]] = "__unmatched_reference__"
+                self.assertNotEqual(answer_values(evaluate_program(program, sources=changed)), scene["gold_answer"])
+            self.assertEqual(answer_values(evaluate_program(program, sources=world)), scene["gold_answer"])
+            return
+        self.fail("No multiple-resource scene within the configured macro budget")
 
 
 if __name__ == "__main__":

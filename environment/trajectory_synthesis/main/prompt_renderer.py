@@ -39,8 +39,8 @@ def o1_initial_instruction(scene: dict) -> str:
     lines = [
         "==== INITIAL TASK INPUTS (PROVIDED SIMULATED OBSERVATIONS) ====",
         ("The following textual observations were supplied by the user. "
-         "The separately listed multimodal resource is UNANALYZED: its contents "
-         "are not available until a Sub-Agent returns an observation."
+         "The separately listed multimodal resources are initially UNANALYZED: "
+         "a resource's contents are available only after its own Sub-Agent observation is returned."
          if resources else
          "These observations were already provided by the user. They are "
          "text descriptions, not attached media or Sub-Agent findings."),
