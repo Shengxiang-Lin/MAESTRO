@@ -77,6 +77,21 @@ def clue_profiles(domain: str) -> tuple:
         raise ValueError("unsupported_clue_domain:" + str(domain)) from exc
 
 
+def discovery_source_profiles(domain, *, seed, ordinal, discoveries):
+    """Sample source inventory independently of the frozen dependency DAG.
+
+    Keep complete modality/title/cue profiles together. A keyed discovery
+    uses its actual parent case set regardless of modality. No extra wave,
+    prerequisite, or tool assignment is inserted to meet a coverage target.
+    """
+    from environment.schema import digest
+    available = clue_profiles(domain)[:discoveries]
+    if len(available) != discoveries or not available:
+        raise ValueError("unsupported_discovery_profile_count")
+    offset = int(digest(seed, ordinal, domain, "discovery-source-order")[:12], 16) % discoveries
+    return available[offset:] + available[:offset]
+
+
 # --- GOAL_LANGUAGE ---
 
 _FOCUS = {

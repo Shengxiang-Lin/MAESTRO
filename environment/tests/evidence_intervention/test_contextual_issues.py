@@ -10,6 +10,81 @@ from environment.evidence_intervention.inspection.contextual_issues import (
 )
 
 
+class SourceScopedContextTests(unittest.TestCase):
+    def test_subject_roles_are_typed_and_not_arbitrary_string_columns(self):
+        from environment.typed_evidence import subject_fields, valid_subject
+        from environment.task_construction.planning.contextual_evidence import typed_contextual_evidence_plan
+        schemas = {
+            "clue_media": {"case_id": "str", "cue": "str"},
+            "relation_1": {"entity_0": "str", "entity_final": "str"},
+            "measure": {"entity_final": "str", "observation_id": "str", "metric_a": "int"},
+            "unscoped": {"description": "str", "answer": "str"},
+        }
+        plan = {"source_schemas": schemas, "macro_tasks": [
+            {"macro_id": "M1", "source_scope": ["clue_media"], "depends_on": []},
+            {"macro_id": "M2", "source_scope": ["relation_1"], "depends_on": ["M1"]},
+            {"macro_id": "M3", "source_scope": ["measure"], "depends_on": ["M2"]},
+            {"macro_id": "M4", "source_scope": ["unscoped"], "depends_on": []},
+        ]}
+        context = typed_contextual_evidence_plan(plan, 17, 1)
+        self.assertEqual(set(context["sources"]), {"clue_media", "relation_1", "measure"})
+        self.assertEqual(context["sources"]["measure"]["subject_fields"],
+                         ["entity_final", "observation_id"])
+        self.assertEqual([(r["parent_source"], r["child_source"], r["subject_field"])
+                          for r in context["relations"]],
+                         [("relation_1", "measure", "entity_final")])
+        self.assertEqual(subject_fields({"entity_12": "str", "case_id": "int",
+                                         "metric_b": "str"}), ["entity_12"])
+        self.assertTrue(valid_subject("https://example.org/" + "a" * 150))
+        self.assertFalse(valid_subject("bad\nidentifier"))
+
+    def test_profile_rotation_preserves_complete_profiles_and_keyed_access(self):
+        from environment.task_construction.grounding.scene_semantics import (
+            clue_profiles, discovery_source_profiles,
+        )
+        for domain in ("academic", "biographical", "institutional", "geographical"):
+            for count in (2, 3):
+                base = clue_profiles(domain)[:count]
+                orders = [discovery_source_profiles(domain, seed=17, ordinal=i,
+                           discoveries=count) for i in range(32)]
+                self.assertTrue(all(set(order) == set(base) for order in orders))
+                self.assertTrue(any(order[0][0][0] != "image" for order in orders))
+                self.assertTrue(any(order[0][0][0] == "image" for order in orders))
+
+    def test_expanded_context_is_materialized_without_changing_executable_handoffs(self):
+        from environment.tests.task_fixtures import current_scene
+        from environment.schema import digest
+        from environment.task_construction.planning.task_plan import SALT
+        from environment.task_construction.planning.contextual_evidence import typed_contextual_evidence_plan
+        from environment.task_construction.auditing.quality import compile_and_validate
+        from environment.trajectory_synthesis.subagent.realize import realize_scene
+        from environment.trajectory_synthesis.subagent.catalog_context import (
+            MAX_RECORDS_PER_MACRO, parse_catalog, render_catalog,
+        )
+        old = current_scene(0)
+        spec = deepcopy(old["problem_spec"])
+        spec["macro_plan"]["contextual_evidence_plan"] = typed_contextual_evidence_plan(
+            spec["macro_plan"], spec["seed"], spec["ordinal"])
+        spec["knowledge_contract_hash"] = digest(spec["macro_plan"], spec["knowledge_witness"],
+                                                 spec["seed"], spec["ordinal"], SALT)
+        scene = compile_and_validate(spec, old["question"])
+        self.assertEqual(old["gold_program"], scene["gold_program"])
+        self.assertEqual(old["task_feedback"], scene["task_feedback"])
+        source_subjects = {c["subject_field"] for s in scene["world"]["sources"].values()
+                           for o in s["observations"] for c in o.get("contextual_records", [])}
+        self.assertIn("case_id", source_subjects)
+        self.assertIn("entity_0", source_subjects)
+        public_subjects = set()
+        for row in realize_scene(scene)["macro_tasks"]:
+            records = row.get("catalog_records", [])
+            self.assertLessEqual(len(records), MAX_RECORDS_PER_MACRO)
+            if records:
+                self.assertEqual(parse_catalog(render_catalog(records))["records"], records)
+                public_subjects.update(c["subject_field"] for c in records)
+        self.assertIn("case_id", public_subjects)
+        self.assertTrue(any(f.startswith("entity_") for f in public_subjects))
+
+
 class ContextualWitnessTests(unittest.TestCase):
     def fixture(self):
         from environment import typed_evidence as typed

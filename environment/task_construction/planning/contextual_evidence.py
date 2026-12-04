@@ -1,9 +1,8 @@
 """Freeze record relationships directly from one evidence profile contract."""
 from __future__ import annotations
 
-SUBJECT_FIELDS = ("project_id", "event_id")
-_CONTEXT_SOURCES = {"entity_index", "project_ref", "event_ledger",
-                    "event_ref", "link_a", "link_b"}
+from environment.typed_evidence import subject_fields
+
 
 
 def _compose(plan, profiles, *, excluded_sources=()):
@@ -13,11 +12,11 @@ def _compose(plan, profiles, *, excluded_sources=()):
     tasks = {t["macro_id"]: t for t in plan["macro_tasks"]}
     sources = {}
     for sid, schema in sorted(schemas.items()):
-        subject_fields = [f for f in SUBJECT_FIELDS if f in schema]
-        if sid not in _CONTEXT_SOURCES or sid in excluded_sources or not subject_fields:
+        identities = subject_fields(schema)
+        if sid in excluded_sources or not identities:
             continue
-        sources[sid] = {"subject_fields": subject_fields,
-                        "profiles": {f: profiles[f] for f in subject_fields}}
+        sources[sid] = {"subject_fields": identities,
+                        "profiles": {f: profiles[f] for f in identities}}
     edges = []
     for task in tasks.values():
         for parent_id in task["depends_on"]:
@@ -46,8 +45,10 @@ def typed_contextual_evidence_plan(plan, seed, ordinal):
     from environment.schema import digest
     from environment.typed_evidence import PROFILES
     names = sorted(PROFILES)
+    identities = sorted({field for schema in plan["source_schemas"].values()
+                         for field in subject_fields(schema)})
     profiles = {field: names[int(digest(seed, ordinal, field, "context-profile")[:12], 16) % len(names)]
-                for field in SUBJECT_FIELDS}
+                for field in identities}
     # A deterministic portion of fresh event-year scenes exercises
     # native-only assertions at BOTH necessary event endpoints. Retain
     # supplemental profiles elsewhere until native coverage is measured.

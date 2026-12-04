@@ -40,8 +40,10 @@ def materialize_context(spec, bank):
             entries = []
             for field in config["subject_fields"]:
                 subject = obs["values"][field]
-                if not isinstance(subject, str) or not subject:
-                    raise ValueError("context_requires_subject_identity")
+                if not typed.valid_subject(subject):
+                    # A malformed or oversized source identifier cannot be
+                    # published as an exact subject. Never shorten or invent it.
+                    continue
                 entry = {"subject_field": field, "subject": subject,
                          "source_fact_ref": ref, "observation_origin_id": obs["evidence_origin_id"],
                          "reference_relations": []}
@@ -63,6 +65,10 @@ def materialize_context(spec, bank):
             if len(parent_rows) != 1:
                 continue
             parent = parent_rows[0]
+            if parent["observation_origin_id"] == child["observation_origin_id"]:
+                # Two access paths to one original observation are not
+                # independent contextual evidence.
+                continue
             child["reference_relations"].append(typed.reference_record(parent, child))
 
 
@@ -169,7 +175,10 @@ def audit_context_execution(scene, execution, macro):
     from collections import Counter
     selected = [c for rec in records.values() for c in rec["selected"]]
     result.update(profile_counts=dict(Counter(c["profile"] for c in selected)),
-                  selected_attribute_counts=dict(Counter(f for c in selected for f in c["values"])))
+                  selected_attribute_counts=dict(Counter(f for c in selected for f in c["values"])),
+                  selected_subject_counts=dict(Counter(c["subject_field"] for c in selected)),
+                  selected_source_counts=dict(Counter(c["source_fact_ref"].split(":", 1)[0]
+                                                       for c in selected)))
     result.update(goal_execution_invariant=invariant,
                   acquired_context_records=sum(len(rec["acquired"]) for rec in records.values()),
                   selected_context_records=sum(len(rec["selected"]) for rec in records.values()),
