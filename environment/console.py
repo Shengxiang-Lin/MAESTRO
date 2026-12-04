@@ -143,6 +143,20 @@ def report_summary(kind: str, result: dict, location=None) -> None:
     elif kind == "Evidence Opportunities":
         _line("Inputs", {"scenes": result.get("scenes")})
         _line("Opportunities", {k: v for k, v in (result.get("opportunities") or {}).items() if type(v) is int})
+    elif kind == "Dataset Audit":
+        _line("Dataset", {"scenes": result.get("scene_count"), "cases": result.get("case_count"),
+                          "decisions": result.get("decision_count")})
+        _line("Sources", result.get("source_counts") or {})
+        _line("Actions", result.get("action_counts") or {})
+        _line("Duplicates", {"exact_rows": result.get("exact_duplicate_decision_rows"),
+                             "action_conflicts": result.get("action_contract_conflict_groups")})
+        for issue in result.get("warnings", []):
+            tqdm.write(f"  WARNING      {issue}")
+    elif kind == "Supervision Quality":
+        _line("Dataset", {"scenes": result.get("scene_count"), "decisions": result.get("decision_count")})
+        for source, info in (result.get("reasoning_surface") or {}).items():
+            _line(source, {"count": info.get("count"), "median_words": info.get("median_words"),
+                           "max_words": info.get("max_words"), "unique": info.get("unique_normalized")})
     elif kind == "Supervision Audit":
         _line("Frozen bank", {"verified_files": result.get("verified_files"),
                               "decisions": result.get("decisions"), "eligible": result.get("eligible")})

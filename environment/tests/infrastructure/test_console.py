@@ -110,3 +110,16 @@ class ConsoleTests(unittest.TestCase):
                     report_summary(kind, result)
                 self.assertIn(expected, buf.getvalue())
                 self.assertNotIn("private prose", buf.getvalue())
+
+    def test_dataset_audit_summary_reports_conflicts_and_warnings(self):
+        from environment.console import report_summary
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            report_summary("Dataset Audit", {
+                "scene_count": 43, "decision_count": 1356,
+                "action_contract_conflict_groups": 2, "warnings": ["conflicting_actions"],
+                "conflict_examples": ["large diagnostic payload"],
+            })
+        self.assertIn("action_conflicts=2", buf.getvalue())
+        self.assertIn("conflicting_actions", buf.getvalue())
+        self.assertNotIn("large diagnostic payload", buf.getvalue())

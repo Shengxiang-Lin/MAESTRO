@@ -18,7 +18,8 @@ from .rewards.decision_reward_state import capture_decision_state
 from .runtime.evidence_planning import plan_evidence_batch, schedule_evidence_requests
 from .runtime.faults import Fault
 from .state_machine import deterministic_report
-from .trajectory_builder import source_catalog, batch_has_independent_dependencies
+from .trajectory_builder import batch_has_independent_dependencies
+from environment.trajectory_synthesis.main.prompt_renderer import source_catalog
 from environment.trajectory_synthesis.main.trajectory_builder import _answer_text
 from environment.trajectory_synthesis.main.action_assignment import proposed_template_action
 
@@ -165,10 +166,6 @@ def execute_received_batch(received, batch, assignments, *, rnd, settings,
     }
 
 
-def _execute_branch(*args, **kwargs):
-    return execute_received_batch(*args, **kwargs)[1]
-
-
 def simulate_recovery_continuation(scene, episode, audit, *, max_rounds=16, max_cost=80,
                                    include_alternatives=True, include_failed_retry=True):
     """Execute a pending reviewed batch, then construct an offline next contract.
@@ -197,11 +194,11 @@ def simulate_recovery_continuation(scene, episode, audit, *, max_rounds=16, max_
     if not repairs:
         return {**base, "status": "not_recovery"}
     result = {**base, "status": "simulated"}
-    result["branches"]["reference"] = _execute_branch(
+    _, result["branches"]["reference"] = execute_received_batch(
         state, chosen, assignments, rnd=rnd, settings=settings, max_cost=max_cost)
     if include_failed_retry:
         # Pick the first *publicly selected* repair, not the hidden fault.
-        result["branches"]["missing_retry"] = _execute_branch(
+        _, result["branches"]["missing_retry"] = execute_received_batch(
             state, chosen, assignments, rnd=rnd, settings=settings, max_cost=max_cost,
             repeat_missing=repairs[0])
     if include_alternatives:
@@ -211,7 +208,7 @@ def simulate_recovery_continuation(scene, episode, audit, *, max_rounds=16, max_
                 catalog=source_catalog(scene), model_alias=settings["model_alias"])
             for item in alternative:
                 item.pop("grouped_request_ids")
-            result["branches"][f"alternate_recheck_{i}"] = _execute_branch(
+            _, result["branches"][f"alternate_recheck_{i}"] = execute_received_batch(
                 state, batch, proposed_template_action(alternative)["params"]["tasks"],
                 rnd=rnd, settings=settings,
                 max_cost=max_cost)

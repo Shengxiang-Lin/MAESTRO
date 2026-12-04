@@ -323,12 +323,15 @@ def main(argv=None):
     parser.add_argument("--require-production", action="store_true",
                         help="Require the complete current production export contract")
     parser.add_argument("--no-progress", action="store_true")
+    from environment.console import add_report_output, emit_report
+    add_report_output(parser)
     args = parser.parse_args(argv)
-    print(json.dumps(audit_output(
+    result = audit_output(
         args.output_dir, verify_manifest=args.verify_manifest or args.require_production,
         require_production=args.require_production,
         progress=not args.no_progress,
-    ), ensure_ascii=False, indent=2))
+    )
+    emit_report("Dataset Audit", result, args.output)
     return 0
 
 
