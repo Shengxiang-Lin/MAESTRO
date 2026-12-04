@@ -255,6 +255,10 @@ def _require_production_manifest(manifest, base_files):
                "missing_manifest_section:" + name)
     _check(set(manifest["base_file_sha256"]) == set(base_files), "base_file_set")
     _check(set(manifest["derived_file_sha256"]) == {PAIR_VIEW}, "current_pair_view_layout")
+    sources = manifest.get("decision_sources") or {}
+    _check(set(sources) == {"clean", "untrusted", "benign"} and
+           all(type(n) is int and n > 0 for n in sources.values()),
+           "production_requires_three_nonempty_sources")
 
 
 def audit_output(output_dir: Path, *, verify_manifest: bool = False,
@@ -292,6 +296,9 @@ def audit_output(output_dir: Path, *, verify_manifest: bool = False,
     labels = read_jsonl(files["private/decision_labels.jsonl"],
                         progress=progress, desc="Read base labels")
     quality = audit_dataset(cases, decisions, labels, progress=progress)
+    if require_production:
+        _check(quality["source_counts"] == manifest["decision_sources"],
+               "production_source_count_mismatch")
     if manifest and "case_layout" in manifest:
         validate_case_references(cases, layout=manifest["case_layout"])
     if manifest and "thinking_supervision" in manifest:

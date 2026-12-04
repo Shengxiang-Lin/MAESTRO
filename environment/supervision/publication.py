@@ -122,7 +122,7 @@ def verify_rows(rows, decisions):
 def publish_unified(root, stage_dirs, decisions, manifest):
     """Aggregate stage records; never generate Thinking in the exporter."""
     stage_dirs = tuple(stage_dirs)
-    if len(stage_dirs) not in {2, 3} or not all(
+    if len(stage_dirs) != 3 or not all(
         (Path(d) / FILE).is_file() and (Path(d) / MANIFEST).is_file()
         for d in stage_dirs
     ):
@@ -177,7 +177,7 @@ def verify_unified(root, manifest, decisions, *, require_constructor=False):
         # integrity checks do not require equality with current source bytes.
         _validate_constructor_sources(meta.get("constructor_source_sha256"))
         sources = meta.get("source_manifests")
-        if (not isinstance(sources, dict) or set(sources) != ({"clean", "untrusted", "benign"} if "benign_augmentation" in manifest.get("source_sha256", {}) else {"clean", "untrusted"})
+        if (not isinstance(sources, dict) or set(sources) != {"clean", "untrusted", "benign"}
                 or not all(_valid_digest(value) for value in sources.values())):
             raise ValueError("thinking_stage_source_manifest_invalid")
     extensions = meta.get("intervention_constructor_sha256_by_source", {})

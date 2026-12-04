@@ -306,6 +306,7 @@ class BatchCLIContractTests(unittest.TestCase):
         self.assertEqual(kwargs["canonical_turns_path"],
                          root / "canonical/main/main_turns.jsonl")
         self.assertEqual(kwargs["goal_disrupting_dir"], root / "goal_disrupting")
+        self.assertEqual(kwargs["goal_preserving_path"], root / "goal_preserving")
         self.assertEqual(kwargs["canonical_reports_path"], root / "canonical/subagent/subtasks.jsonl")
         self.assertEqual(kwargs["output_dir"], root / "unified")
         self.assertIs(kwargs["progress"], False)
@@ -315,6 +316,12 @@ class BatchCLIContractTests(unittest.TestCase):
             main(["--scenes", "scenes.jsonl", "--canonical-episodes", "episodes.jsonl",
                   "--canonical-turns", "turns.jsonl", "--goal-disrupting-dir", "untrusted",
                   "--output-dir", "unified"])
+
+    def test_explicit_export_requires_both_intervention_banks(self):
+        with self.assertRaises(SystemExit):
+            main(["--scenes", "scenes.jsonl", "--canonical-episodes", "episodes.jsonl",
+                  "--canonical-turns", "turns.jsonl", "--goal-disrupting-dir", "disrupting",
+                  "--canonical-reports", "reports.jsonl", "--output-dir", "unified"])
 
     def test_batch_directory_rejects_ambiguous_input_override(self):
         with self.assertRaises(SystemExit):

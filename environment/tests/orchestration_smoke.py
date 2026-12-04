@@ -97,24 +97,27 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         encoding="utf-8",
     )
 
-    untrusted = generate_interventions(
-        scenes_path=output_dir / "canonical" / "main" / "accepted_scenes.jsonl",
-        reports_path=output_dir / "canonical" / "subagent" / "subtasks.jsonl",
-        canonical_episodes_path=output_dir / "canonical" / "main" / "episodes.jsonl",
-        output_dir=output_dir / "goal_disrupting",
-        max_scenes=count, branches_per_scene=feedback_rounds,
-        seed=17,
-        perturbation_operations=["omission", "substitution", "misbinding",
-                                 "misderivation", "distortion"],
-        # Exhaust feasible scenario targets in 4A; the smoke's expensive
-        # language work is still bounded by one selected candidate per wave.
-        max_candidates_per_round=None,
-        max_distractors_per_fault=1,
-        max_selected_per_round=1,
-        max_rounds=16, max_retries=1, max_parallel_tasks=4,
-        workers=2, no_progress=True, overwrite=True, diagnostics=True,
-        main_mode="template", report_mode="template",
-    )
+    def generate_bank(partition):
+        return generate_interventions(
+            scenes_path=output_dir / "canonical" / "main" / "accepted_scenes.jsonl",
+            reports_path=output_dir / "canonical" / "subagent" / "subtasks.jsonl",
+            canonical_episodes_path=output_dir / "canonical" / "main" / "episodes.jsonl",
+            output_dir=output_dir / partition,
+            max_scenes=count, branches_per_scene=feedback_rounds,
+            seed=17,
+            perturbation_operations=["omission", "substitution", "misbinding",
+                                     "misderivation", "distortion"],
+            # Exhaust feasible scenario targets in 4A; the smoke's expensive
+            # language work is still bounded by one selected candidate per wave.
+            max_candidates_per_round=None,
+            max_distractors_per_fault=1,
+            max_selected_per_round=1,
+            max_rounds=16, max_retries=1, max_parallel_tasks=4,
+            workers=2, no_progress=True, overwrite=True, diagnostics=True,
+            main_mode="template", report_mode="template", impact_partition=partition,
+        )
+    untrusted = generate_bank("goal_disrupting")
+    preserving = generate_bank("goal_preserving")
     prefix_checks = _read_jsonl(
         output_dir / "goal_disrupting" / "private" / "diagnostics" / "trusted_prefix_checks.jsonl"
     )
@@ -159,6 +162,14 @@ def run_pilot(output_dir: Path, *, count: int = 4,
     untrusted_thinking = publish_untrusted_thinking(
         output_dir / "canonical" / "main" / "accepted_scenes.jsonl", output_dir / "goal_disrupting", progress=False,
     )
+    benign_public = _read_jsonl(output_dir / "goal_preserving" / "episodes.jsonl")
+    benign_thinking = publish_untrusted_thinking(
+        output_dir / "canonical" / "main" / "accepted_scenes.jsonl",
+        output_dir / "goal_preserving", progress=False, source="benign",
+    )
+    if (not benign_public or preserving["single_turn_accepted"] != len(benign_public)
+            or benign_thinking["decisions"] != len(benign_public)):
+        raise RuntimeError("orchestration_smoke_preserving_coverage_mismatch")
     if trusted_thinking["decisions"] != len(turns) or untrusted_thinking["decisions"] != len(public):
         raise RuntimeError("orchestration_smoke_thinking_coverage_mismatch")
 
@@ -167,21 +178,24 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         canonical_episodes_path=output_dir / "canonical" / "main" / "episodes.jsonl",
         canonical_turns_path=output_dir / "canonical" / "main" / "main_turns.jsonl",
         goal_disrupting_dir=output_dir / "goal_disrupting",
+        goal_preserving_path=output_dir / "goal_preserving",
         output_dir=output_dir / "unified",
         overwrite=True,
         canonical_reports_path=output_dir / "canonical" / "subagent" / "subtasks.jsonl",
     )
     if (unified["evidence_context"]["trusted_reports"] != len(reports)
-            or unified["evidence_context"]["untrusted_attempts"] != len(public)):
+            or unified["evidence_context"]["untrusted_attempts"] != len(public) + len(benign_public)):
         raise RuntimeError("orchestration_smoke_evidence_context_mismatch")
     if (unified["decision_reward_states_by_source"] != {
-            "clean": len(turns), "untrusted": len(public)}
+            "clean": len(turns), "untrusted": len(public), "benign": len(benign_public)}
             or unified["missing_decision_reward_states"] != 0
             or unified["private_context"]["required_claim_snapshots"]
-            != len(turns) - len(episodes) + len(public)):
+            != len(turns) - len(episodes) + len(public) + len(benign_public)):
         raise RuntimeError("paired_pilot_shared_reward_coverage_mismatch")
     if (unified["accepted_fault_cases"] != len(public)
-            or unified["decision_sources"].get("untrusted") != len(public)):
+            or unified["decision_sources"].get("untrusted") != len(public)
+            or unified["accepted_benign_cases"] != len(benign_public)
+            or unified["decision_sources"].get("benign") != len(benign_public)):
         raise RuntimeError("orchestration_smoke_single_turn_export_mismatch")
 
     from environment.data_export.cases import CASE_LAYOUT, index_clean_cases, with_clean_episode
@@ -191,7 +205,7 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         raise RuntimeError("paired_pilot_case_layout_missing")
     saved_clean_bytes = 0
     for case in exported_cases:
-        if case["kind"] == "fault_injected":
+        if case["kind"] in {"fault_injected", "benign"}:
             resolved = with_clean_episode(case, clean_cases)
             if "clean" in case or resolved["clean"] != next(
                     e for e in episodes if e["task_id"] == case["scene_id"]):
@@ -235,6 +249,7 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         "fault_kinds_planned": untrusted.get("atomic_fault_kinds_planned", {}),
         "execution_outcomes": untrusted.get("execution_outcomes", {}),
         "publication_outcomes": untrusted.get("outcomes", {}),
+        "published_goal_preserving_episodes": len(benign_public),
         "published_robust_episodes": len(public),
         "published_robust_turns": untrusted["main_training_turns"],
         "visible_claim_state_labels": untrusted.get(
