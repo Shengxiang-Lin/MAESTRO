@@ -19,7 +19,11 @@ def _critic_dispatch_rewrite_request(review: dict) -> bool:
         r"separate (?:the |this )?(?:task|investigation) into|"
         r"(?:add|change|replace|modify|update|remove|drop|omit) .{0,100}"
         r"(?:output_fields|required_output_fields|output fields|fields to return|entity_final)|"
-        r"(?:next|another) (?:round|delegation) (?:should|must|to))",
+        r"(?:next|another) (?:round|delegation) (?:should|must|to)|"
+        r"(?:original|overall|final|user(?:'s)?) (?:question|goal|request|answer)"
+        r".{0,140}(?:requires?|outputs?|fields?|calculate|metrics?)|"
+        r"(?:omits?|missing|mismatch|output fields|return only)"
+        r".{0,140}(?:original|overall|final|user(?:'s)?) (?:question|goal|request|answer))",
         hint,
     ))
 
@@ -123,3 +127,109 @@ def _tool_neutral_review_payload(prompt: str, assignments: list[dict],
     }
 
 
+
+
+def context_limit_error(exc):
+    """A deterministic server rejection is not a transient transport error."""
+    while exc is not None:
+        message = str(exc).casefold()
+        if ("maximum context length" in message or "context_length_exceeded" in message
+                or "context window exceeded" in message):
+            return True
+        exc = exc.__cause__
+    return False
+
+
+def _visible_report_already_rendered(report, prompt):
+    """Omit only exact already-visible fields; never infer missing evidence."""
+    return all(isinstance(report.get(k), str) and
+               (not report[k] or report[k] in prompt)
+               for k in ("result", "summary"))
+
+
+def compact_public_round_contract(contract, prompt, assignments):
+    """Request-only projection. The full internal reasoning guard stays intact.
+
+    Exact report texts already rendered in O1 history need not be serialized
+    again. Retain the entire row whenever either evidence surface is absent.
+    Current tasks are separately supplied with their local semantic contract.
+    """
+    if contract is None:
+        return None
+    public = contract["public"]
+    result = dict(public)
+    reports = public.get("already_returned_reports")
+    if isinstance(reports, list):
+        # Do not drop a reported status merely because its text occurs elsewhere.
+        # The canonical history contains explicit status on its own entry.
+        visible = "==== SUBTASK HISTORY ====" in prompt
+        if visible:
+            remaining = [row for row in reports if not (
+                row.get("status") == "done" and
+                _visible_report_already_rendered(row, prompt))]
+            result["already_returned_reports"] = remaining
+            result["reports_already_in_history"] = len(reports) - len(remaining)
+    current = public.get("current_round_tasks")
+    if isinstance(current, list) and current == [{
+        "instruction": item["target_instruction"],
+        "context": item["context"],
+        "source_ids": list(item["source_ids"]),
+        "output_fields": list(item["output_fields"]),
+        "needs_upstream": bool(item["needs_upstream"]),
+    } for item in assignments]:
+        result.pop("current_round_tasks")
+    return result
+
+
+def compact_completion_evidence(reports, prompt):
+    if "==== SUBTASK HISTORY ====" not in prompt:
+        return reports
+    return [row for row in reports if not _visible_report_already_rendered(row, prompt)]
+
+
+def compact_task_semantics(contract, instruction, source_ids, output_fields):
+    """Keep every distinct condition, operator and witness; drop exact aliases."""
+    out = dict(contract)
+    for key, value in (("reference_instruction", instruction),
+                       ("source_ids", source_ids), ("output_fields", output_fields)):
+        if out.get(key) == value:
+            out.pop(key, None)
+    return out
+
+
+def compact_trusted_review_payload(payload, assignments):
+    """One current-round contract and one authored surface per task.
+
+    The full original public history is retained. Exact code-appended
+    evidence is represented in the corresponding contract slot, not twice.
+    A differing or additional authored claim remains for independent review.
+    """
+    out = dict(payload)
+    contracts = [dict(row) for row in out.get("current_round_task_contract", [])]
+    tasks = [dict(row) for row in out.get("candidate_task_prose_only", [])]
+    if len(contracts) != len(assignments) or len(tasks) != len(assignments):
+        return out
+    for contract, task, item in zip(contracts, tasks, assignments):
+        if contract.get("semantic_contract"):
+            contract["semantic_contract"] = compact_task_semantics(
+                contract["semantic_contract"], item["target_instruction"],
+                item["source_ids"], item["output_fields"])
+        contract["public_source_descriptions"] = item.get("public_source_descriptions", [])
+        context = item["context"]
+        if context and task["context"].endswith(context):
+            # The contract contains the exact suffix; the candidate contains
+            # only the additional prose, not another copy of that suffix.
+            task["context"] = task["context"][:-len(context)].rstrip()
+    out["current_round_task_contract"] = contracts
+    out["candidate_task_prose_only"] = tasks
+    out.pop("task_prose_constraints", None)
+    out.pop("expected_current_evidence_goals", None)
+    if out.get("published_reasoning") == out.get("candidate_reasoning_only"):
+        out.pop("published_reasoning", None)
+    out["review_scope"] += (
+        " Candidate context contains authored additions only; the exact "
+        "code-owned upstream context is in its current_round_task_contract slot. "
+        "An empty addition is legitimate. Compare local outputs against that "
+        "slot, not against the final question. A correct intermediate handoff "
+        "is not a missing final metric.")
+    return out

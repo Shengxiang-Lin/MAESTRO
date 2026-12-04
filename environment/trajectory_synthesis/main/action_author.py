@@ -25,6 +25,9 @@ from .action_review import (
     _critic_dispatch_rewrite_request, _critic_future_plan_objection,
     _critic_completion_answer_objection, _critic_review_passes,
     _review_only_frozen_tool_objection, _tool_neutral_review_payload,
+    context_limit_error, compact_public_round_contract,
+    compact_completion_evidence, compact_task_semantics,
+    compact_trusted_review_payload,
 )
 from .action_validation import (
     _PAST_FAILED_ATTEMPT, _TRUSTED_MAIN_ORCHESTRATION_META, _FORBIDDEN, _GENERATION_META,
@@ -63,7 +66,9 @@ def author_complete_action(*, template: dict, prompt: str,
         "result": report["finish_result"]["result"],
         "summary": report["finish_result"]["summary"],
     } for report in delivered.values()]
+    public_evidence = compact_completion_evidence(public_evidence, prompt)
     failures = []
+    request_sizes = []
     answer_scope_rereviewed = False
     for attempt in range(max_revisions + 1):
         request = {
@@ -76,6 +81,7 @@ def author_complete_action(*, template: dict, prompt: str,
         if public_derivation is not None:
             request['public_derivation_to_explain'] = public_derivation
         try:
+            request_sizes.append({"stage": "completion_author", "payload_chars": len(json.dumps(request, ensure_ascii=False))})
             proposed = author.complete_json(
                 _COMPLETE_AUTHOR_SYSTEM + (
                     '\nExplain public_derivation_to_explain when supplied. For each '
@@ -89,7 +95,9 @@ def author_complete_action(*, template: dict, prompt: str,
             )
         except Exception as exc:
             failures.append({"stage": "completion_author",
-                             "reason": str(exc)[:200]})
+                             "reason": str(exc)[:200], "context_limit": context_limit_error(exc)})
+            if context_limit_error(exc):
+                break
             continue
         if (not isinstance(proposed, dict)
                 or proposed.get("action", "complete") != "complete"
@@ -191,13 +199,16 @@ def author_complete_action(*, template: dict, prompt: str,
                     'and explanations that ignore unresolved alternatives. '
                     'A frozen answer never excuses a contradictory explanation.'
                 )
+            request_sizes.append({"stage": "completion_critic", "payload_chars": len(json.dumps(review_payload, ensure_ascii=False))})
             review = critic.complete_json(
                 _COMPLETE_CRITIC_SYSTEM,
                 json.dumps(review_payload, ensure_ascii=False),
             )
         except Exception as exc:
             failures.append({"stage": "completion_critic_backend",
-                             "reason": str(exc)[:200]})
+                             "reason": str(exc)[:200], "context_limit": context_limit_error(exc)})
+            if context_limit_error(exc):
+                break
             continue
         # A reviewer that disputes the frozen final value gets ONE fresh
         # evaluation of the same authored text, never an automatic pass.
@@ -228,6 +239,7 @@ def author_complete_action(*, template: dict, prompt: str,
             return candidate, {
                 "status": "accepted", "mode": "llm_reviewed_completion",
                 "attempts": attempt + 1, "review": review,
+                "request_sizes": request_sizes,
                 "completion_answer_scope_rereviewed": answer_scope_rereviewed,
             }
         failures.append({
@@ -239,7 +251,8 @@ def author_complete_action(*, template: dict, prompt: str,
         })
     return None, {
         "status": "failed", "mode": "llm_reviewed_completion",
-        "attempts": max_revisions + 1, "failures": failures,
+        "attempts": attempt + 1, "failures": failures,
+        "request_sizes": request_sizes,
         "reviewed": False,
         "completion_answer_scope_rereviewed": answer_scope_rereviewed,
     }
@@ -305,6 +318,7 @@ def author_delegate_action(
         last["attempts"] = first.get("attempts", 0) + last.get("attempts", 0)
         last["critic_calls"] = first.get("critic_calls", 0) + last.get("critic_calls", 0)
         last["failures"] = first.get("failures", []) + last.get("failures", [])
+        last["request_sizes"] = first.get("request_sizes", []) + last.get("request_sizes", [])
         last["naturalization_failure_count"] = len(first.get("failures", []))
         return result, last
     # Separate runtime-specific prose instructions from the shared O1
@@ -314,7 +328,16 @@ def author_delegate_action(
     # Trusted Main can author/review against a compact evidence-only prompt while
     # validating identifier reuse against the original exact O1 prompt.
     validation_prompt = prompt if validation_prompt is None else validation_prompt
+    compact_trusted = (freeze_assignment_prose and trusted_reasoning_only
+                       and decision_contract is None
+                       and all(item.get("semantic_contract") for item in assignments))
+    public_round = (compact_public_round_contract(round_evidence_contract, prompt, assignments)
+                    if compact_trusted else round_evidence_contract["public"]
+                    if round_evidence_contract is not None else None)
+    request_sizes = []
     def review_json(system, payload):
+        request_sizes.append({"stage": "critic", "payload_chars": len(payload),
+                              "system_chars": len(system)})
         call = lambda: complete_prose_review(critic, system, payload, structured=
             (naturalize_assignment_prose or compiled_prose_review)
             and all(a.get("semantic_contract") for a in assignments))
@@ -360,7 +383,10 @@ def author_delegate_action(
                 "pending_investigations": [
                     ({
                         "reference_instruction": item["target_instruction"],
-                        **({"semantic_contract": item["semantic_contract"]}
+                        **({"semantic_contract": compact_task_semantics(
+                            item["semantic_contract"], item["target_instruction"],
+                            item["source_ids"], item["output_fields"])
+                            if compact_trusted else item["semantic_contract"]}
                            if item.get("semantic_contract") else {}),
                         "prior_visible_context": item["context"],
                         "public_source_descriptions": item.get(
@@ -391,8 +417,7 @@ def author_delegate_action(
                     {"reasoning": "grounded explanation of next investigations"}
                 ),
                 **({
-                    "round_evidence_contract":
-                        round_evidence_contract["public"],
+                    "round_evidence_contract": public_round,
                 } if round_evidence_contract is not None else {}),
                 "writing_guidance": (
                     "Explain the CURRENT-round investigations and how they "
@@ -526,11 +551,16 @@ def author_delegate_action(
                     ),
                 }
         try:
-            call = lambda: author.complete_json(
-                author_system, json.dumps(request, ensure_ascii=False))
+            payload = json.dumps(request, ensure_ascii=False)
+            request_sizes.append({"stage": "author", "payload_chars": len(payload),
+                                  "system_chars": len(author_system)})
+            call = lambda: author.complete_json(author_system, payload)
             candidate = complete_main_request(call) if naturalize_assignment_prose else call()
         except Exception as exc:
-            failures.append({"stage": "author", "reason": str(exc)[:200]})
+            failures.append({"stage": "author", "reason": str(exc)[:200],
+                             "context_limit": context_limit_error(exc)})
+            if context_limit_error(exc):
+                break
             continue
         previous_draft = deepcopy(candidate)
         if compiled_prose_review:
@@ -717,8 +747,7 @@ def author_delegate_action(
                     } if freeze_assignment_prose
                     and trusted_reasoning_only else {}),
                     **({
-                        "current_round_evidence_contract":
-                            round_evidence_contract["public"],
+                        "current_round_evidence_contract": public_round,
                     } if trusted_reasoning_only
                     and round_evidence_contract is not None else {}),
                     "candidate_reasoning_only": (
@@ -794,6 +823,8 @@ def author_delegate_action(
                     },
                     "fixed_tool_and_model_fields_checked_by_code": True,
                 }
+            if compact_trusted and (naturalize_assignment_prose or compiled_prose_review):
+                review_payload = compact_trusted_review_payload(review_payload, assignments)
             critic_calls += 1
             review = review_json(
                 critic_system, json.dumps(review_payload, ensure_ascii=False)
@@ -803,7 +834,10 @@ def author_delegate_action(
                 "stage": "critic_backend", "reason": str(exc)[:200],
                 "candidate": deepcopy(candidate),
                 "diagnostic": getattr(exc, "diagnostic", {}),
+                "context_limit": context_limit_error(exc),
             })
+            if context_limit_error(exc):
+                break
             continue
         # Reviewers can miscompute even a trivial set overlap. If a
         # rejection disputes a publicly witnessed intersection, request
@@ -976,6 +1010,7 @@ def author_delegate_action(
                 "attempts": revision + 1, "review": review,
                 "reviewed": True, "failures": failures,
                 "critic_calls": critic_calls,
+                "request_sizes": request_sizes,
                 **({
                     "reasoning_fidelity_rejections": [
                         {"errors": list(failed.get("errors", []))}
@@ -1010,7 +1045,9 @@ def author_delegate_action(
         "status": "failed",
         "mode": ("llm_reviewed_contract_frozen"
                  if freeze_assignment_prose else "llm_reviewed"),
-        "attempts": max_revisions + 1, "failures": failures,
+        "attempts": revision + 1, "failures": failures,
+        "critic_calls": critic_calls,
+        "request_sizes": request_sizes,
         "critic_dispatch_scope_rereviewed": dispatch_scope_rereviewed,
         **({
             "decision_contract_version": decision_contract.get(

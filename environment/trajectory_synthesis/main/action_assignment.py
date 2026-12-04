@@ -31,11 +31,15 @@ def _prior_context(
             raise ValueError("trusted_main_undelivered_parent_for_context")
         item = delivered[parent]
         result = item["finish_result"]
+        from environment.trajectory_synthesis.subagent.catalog_context import TYPED_HEADER
+        # The full typed catalog is in Main's public history. The handoff
+        # preview must not append a clipped, unparsable duplicate header.
+        narrative = result["summary"].split("\n" + TYPED_HEADER, 1)[0]
         fragments.append(
             (f"Earlier returned group {index}. " if
              "required_tools" in target and len(parents) > 1 else "")
             + "Previously returned result: " + _short(result["result"], 1400)
-            + "; Sub-Agent summary: " + _short(result["summary"], 280)
+            + "; Sub-Agent summary: " + _short(narrative, 280)
         )
     return _short(" ".join(fragments), max_chars)
 
