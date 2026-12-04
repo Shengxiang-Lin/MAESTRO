@@ -111,6 +111,11 @@ def generate_world(spec: dict) -> dict:
             rows.append({"case_id": case, "cue": value})
         rng.shuffle(rows)
         tables[sid] = rows
+    reference = plan.get("reference_acquisition")
+    if reference is not None:
+        tables[reference["source_id"]] = [
+            {"cue": plan["clues"][reference["clue_source_id"]]["value"]}
+        ]
     projects = {
         case: (
             composed_project_id(
@@ -402,6 +407,8 @@ def generate_world(spec: dict) -> dict:
                     case = case_by_project[values["project_id"]]
                 elif "event_id" in values:
                     case = case_by_event[values["event_id"]]
+                elif sid == "reference_media":
+                    continue
                 elif sid.startswith("relation_"):
                     hop = int(sid.rsplit("_", 1)[-1]) - 1
                     case = hop_case[hop][values[f"entity_{hop}"]]
@@ -500,21 +507,34 @@ def compile_macro_solvers(spec: dict) -> dict:
             local.append(node)
             return nid
 
-        if op == "match_clues":
+        reference = plan.get("reference_acquisition")
+        if op == "observe_reference":
+            if not reference or mid != reference["macro_id"] or parents:
+                raise ValueError("invalid_reference_observation_macro")
+            terminal = add("scan", source_id=reference["source_id"])
+        elif op == "match_clues":
             matches = []
-            if len(parents) > 1:
+            candidate_parents = [node for pid, node in zip(task["depends_on"], parents)
+                                 if not reference or pid != reference["macro_id"]]
+            reference_parents = [node for pid, node in zip(task["depends_on"], parents)
+                                 if reference and pid == reference["macro_id"]]
+            if len(candidate_parents) > 1:
                 raise ValueError("match_clues_requires_single_candidate_parent")
             for sid in task["source_scope"]:
                 scanned = (
-                    add("lookup_by_key", parents[0], source_id=sid,
+                    add("lookup_by_key", candidate_parents[0], source_id=sid,
                         input_key_field="case_id",
                         source_key_field="case_id")
-                    if parents else add("scan", source_id=sid)
+                    if candidate_parents else add("scan", source_id=sid)
                 )
-                filtered = add(
-                    "filter_eq", scanned, field="cue",
-                    value=plan["clues"][sid]["value"],
-                )
+                if reference and sid == reference["clue_source_id"]:
+                    if len(reference_parents) != 1:
+                        raise ValueError("unobserved_reference_clue")
+                    filtered = add("join", scanned, reference_parents[0],
+                                   left_on="cue", right_on="cue")
+                else:
+                    filtered = add("filter_eq", scanned, field="cue",
+                                   value=plan["clues"][sid]["value"])
                 matches.append(add(
                     "project", filtered, fields=["case_id"]
                 ))
@@ -856,7 +876,8 @@ def mutate_witness(sources: dict, sid: str,
     if selected is None:
         raise ValueError("missing_cited_task_plan_source:" + sid)
     data = selected["values"]
-    if sid in spec["macro_plan"]["clues"]:
+    if (sid in spec["macro_plan"]["clues"]
+            or sid == (spec["macro_plan"].get("reference_acquisition") or {}).get("source_id")):
         data["cue"] = "__counterfactual_clue__"
     elif sid == "entity_index":
         data["project_id"] = "urn:maestro:fictional:missing-project"
@@ -939,7 +960,13 @@ def audit_information(scene: dict) -> dict:
         return records[0]
     nodes = {n["id"]: n for n in program["nodes"]}
     cue_filters, condition_filter = {}, None
+    reference = plan.get("reference_acquisition")
     for node in program["nodes"]:
+        if (reference and node["op"] == "join"
+                and node.get("left_on") == node.get("right_on") == "cue"
+                and nodes[node["inputs"][1]].get("source_id") == reference["source_id"]
+                and nodes[node["inputs"][0]].get("source_id") == reference["clue_source_id"]):
+            cue_filters[reference["clue_source_id"]] = node["id"]
         if node["op"] == "filter_eq" and node.get("field") == "cue":
             source = nodes[node["inputs"][0]]
             cue_filters[source["source_id"]] = node["id"]
@@ -961,6 +988,8 @@ def audit_information(scene: dict) -> dict:
                 drop_condition and node["id"] == condition_filter
             ):
                 ident, parents = node["id"], list(node["inputs"])
+                if node["op"] == "join" and node["id"] in targets:
+                    parents = parents[:1]
                 field_names = ["case_id", "cue"] if node["id"] in targets \
                     else list(sources["event_ledger"]["schema"])
                 node.clear()
@@ -968,6 +997,17 @@ def audit_information(scene: dict) -> dict:
                     "id": ident, "op": "project", "inputs": parents,
                     "fields": field_names,
                 })
+        # Relaxing a reference join can leave its source scan unreachable.
+        # Prune dead IR nodes in this audit only.
+        reachable = set()
+        by_id = {node["id"]: node for node in p["nodes"]}
+        def visit(nid):
+            if nid not in reachable:
+                reachable.add(nid)
+                for parent in by_id[nid]["inputs"]:
+                    visit(parent)
+        visit(p["output"])
+        p["nodes"] = [node for node in p["nodes"] if node["id"] in reachable]
         return answer_values(evaluate_program(
             p, sources=sources if changed is None else changed,
         ))

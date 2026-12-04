@@ -19,15 +19,19 @@ def audit_evidence_relations(scene):
     card = scene.get("public", {}).get("task_input", {})
     scopes = [set(t["source_scope"]) for t in tasks]
     identify = [t for t in plan["macro_tasks"] if t["operation"] == "identify_project"]
+    reference = plan.get("reference_acquisition")
+    def independent_candidates(task):
+        return all(reference and parent == reference["macro_id"]
+                   for parent in task["depends_on"])
     valid = (
         plan.get("relation_profile") == JOINT_CANDIDATES
         and len(tasks) == 3
-        and all(not t["depends_on"] and t["output_schema"] == {"case_id": "str"} for t in tasks)
+        and all(independent_candidates(t) and t["output_schema"] == {"case_id": "str"} for t in tasks)
         and all(len(s) == 2 for s in scopes)
         and all(not a & b for a, b in combinations(scopes, 2))
         and len(identify) == 1
         and set(identify[0]["depends_on"]) == {t["macro_id"] for t in tasks}
-        and len(card.get("observations", [])) == 7
+        and len(card.get("observations", [])) + len(card.get("resources", [])) == 7
         and card["observations"][-1] == {"modality": "text", "content": JOINT_CANDIDATES_RULE}
     )
     if not valid:
