@@ -29,7 +29,11 @@ python -m unittest environment.tests.trajectory_synthesis.main.test_main_task_au
 ```
 
 Shared fixtures remain in `task_fixtures.py` and
-`intervention_fixtures.py`. The executable validation/smoke modules
+`intervention_fixtures.py`. Import reusable graph/report fixtures from these
+modules, not from another `test_*.py` module. Prefer a scene-only fixture
+when the test does not consume reports or episodes. The full runner reports
+the ten slowest test methods (excluding class/module setup), without
+rerunning tests. The executable validation/smoke modules
 `question_validation.py` and `orchestration_smoke.py` retain their CLI paths
 for CI. The independent-source II1 regression is part of the normal
 `evidence_intervention/test_cross_source_corroboration.py` suite.

@@ -21,7 +21,7 @@ class StructuralStage1Tests(unittest.TestCase):
             validate_macro_task_range([12, 9])
 
     def test_ungraded_native_replay_and_clean_relation_audit(self):
-        from environment.tests.task_construction.test_question_generation import fixture
+        from environment.tests.task_fixtures import question_graph as fixture
         from environment.task_construction.planning.task_plan import make_spec
         from environment.task_construction.authoring.question import reference_question
         from environment.task_construction.auditing.quality import compile_and_validate, validate_replay
@@ -47,7 +47,7 @@ class StructuralStage1Tests(unittest.TestCase):
 
 
     def test_joint_membership_shapes_vary_without_relaxing_necessity(self):
-        from environment.tests.task_construction.test_question_generation import fixture
+        from environment.tests.task_fixtures import question_graph as fixture
         from environment.task_construction.planning.task_plan import make_spec
         from environment.task_construction.authoring.question import reference_question
         from environment.task_construction.auditing.quality import compile_and_validate, validate_replay
@@ -72,7 +72,7 @@ class StructuralStage1Tests(unittest.TestCase):
 
     def test_compact_event_claims_are_source_local_and_cross_wave(self):
         from copy import deepcopy
-        from environment.tests.task_construction.test_question_generation import fixture
+        from environment.tests.task_fixtures import question_graph as fixture
         from environment.task_construction.planning.task_plan import make_spec
         from environment.task_construction.authoring.question import reference_question
         from environment.task_construction.auditing.quality import compile_and_validate, validate_replay
@@ -179,7 +179,7 @@ class StructuralStage1Tests(unittest.TestCase):
             CONTEXTUAL_DELIVERY, RELATIONAL_DELIVERY, DEFAULT_MACRO_TASK_RANGE,
         )
         from environment.task_construction.planning.task_plan import make_spec
-        from environment.tests.task_construction.test_question_generation import fixture
+        from environment.tests.task_fixtures import question_graph as fixture
         from environment.task_construction.authoring.question import reference_question
         from environment.task_construction.auditing.quality import compile_and_validate, validate_replay
         from environment.task_construction.auditing.quality_metrics import summarize_decision_opportunities
@@ -253,7 +253,7 @@ class StructuralStage1Tests(unittest.TestCase):
             CONTEXTUAL_DELIVERY, RELATIONAL_DELIVERY, evaluate_goal_value,
         )
         from environment.task_construction.planning.task_plan import make_spec
-        from environment.tests.task_construction.test_question_generation import fixture
+        from environment.tests.task_fixtures import question_graph as fixture
         from environment.task_construction.authoring.question import reference_question
         from environment.task_construction.auditing.quality import compile_and_validate, validate_replay
         from environment.task_construction.auditing.quality_metrics import summarize_decision_opportunities
@@ -316,7 +316,7 @@ class StructuralStage1Tests(unittest.TestCase):
             GROUPED_DELIVERY, RELATIONAL_DELIVERY, contextual_output_fields,
         )
         from environment.task_construction.planning.task_plan import make_spec
-        from environment.tests.task_construction.test_question_generation import fixture
+        from environment.tests.task_fixtures import question_graph as fixture
         from environment.task_construction.authoring.question import reference_question
         from environment.task_construction.auditing.quality import compile_and_validate, validate_replay
         from environment.task_construction.auditing.evidence_relations import audit_delivered_relation_chains
@@ -377,7 +377,7 @@ class StructuralStage1Tests(unittest.TestCase):
 
     def test_scoped_observation_delivery_uses_executed_source_rows(self):
         from copy import deepcopy
-        from environment.tests.task_construction.test_question_generation import fixture
+        from environment.tests.task_fixtures import question_graph as fixture
         from environment.task_construction.planning.task_plan import make_spec
         from environment.task_construction.authoring.question import reference_question
         from environment.task_construction.auditing.quality import compile_and_validate, validate_replay
@@ -420,7 +420,7 @@ class StructuralStage1Tests(unittest.TestCase):
             DIVERSE_ACQUISITION, RELATIONAL_DELIVERY, evaluate_goal_value,
         )
         from environment.task_construction.planning.task_plan import make_spec, validate_spec
-        from environment.tests.task_construction.test_question_generation import fixture
+        from environment.tests.task_fixtures import question_graph as fixture
         from environment.task_construction.authoring.question import reference_question
         from environment.task_construction.auditing.quality import compile_and_validate, validate_replay
         from environment.task_construction.auditing.quality_metrics import summarize_decision_opportunities
@@ -524,7 +524,7 @@ class StructuralStage1Tests(unittest.TestCase):
         self.assertTrue(thresholds <= set(EVENT_YEAR_THRESHOLDS))
 
     def test_diverse_event_thresholds_compile_and_replay(self):
-        from environment.tests.task_construction.test_question_generation import fixture
+        from environment.tests.task_fixtures import question_graph as fixture
         from environment.task_construction.planning.task_plan import make_spec
         from environment.task_construction.authoring.question import reference_question, guard_question
         from environment.task_construction.auditing.quality import compile_and_validate, validate_replay
@@ -555,7 +555,7 @@ class StructuralStage1Tests(unittest.TestCase):
 
 class NativeEventInventoryTests(unittest.TestCase):
     def test_frozen_event_year_diversity_and_native_surface_cohort(self):
-        from environment.tests.task_construction.test_question_generation import fixture
+        from environment.tests.task_fixtures import question_graph as fixture
         from environment.task_construction.planning.task_plan import make_spec, EVENT_VALUE_DIVERSITY
         from environment.task_construction.authoring.question import reference_question
         from environment.task_construction.auditing.quality import compile_and_validate, validate_replay

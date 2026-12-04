@@ -4,6 +4,7 @@ No retired approval/macro-first/typed-knowledge constructors are imported.
 """
 from __future__ import annotations
 from copy import deepcopy
+import json
 from functools import lru_cache
 
 @lru_cache(maxsize=128)
@@ -99,3 +100,84 @@ def canonical_sample(i=0, difficulty="hard"):
     if status["status"] != "accepted":
         raise AssertionError(f"Canonical fixture drift: {status}")
     return scene, reports, episode
+
+
+def question_graph():
+    from environment.task_construction.grounding.yago import Edge, KnowledgeGraph
+    prefix = "http://schema.org/"
+    return KnowledgeGraph(edges=[
+        Edge("https://example.org/person", prefix+"birthPlace",
+             "https://example.org/town"),
+        Edge("https://example.org/town", prefix+"containedInPlace",
+             "https://example.org/region"),
+        Edge("https://example.org/region", prefix+"containedInPlace",
+             "https://example.org/country"),
+    ], input_file="stage1-generator-test.ttl", scanned=3)
+
+
+def _mock_o1_draft(contract):
+    """A complete, schema-independent human answer for typed task-plan tests."""
+    rows = contract["exact_oracle_answer"]
+    details = "; ".join(
+        ", ".join(str(value) for value in row.values())
+        for row in rows
+    ) or "no matching observations"
+    return {
+        "answer": (
+            f"The assigned investigation returned {len(rows)} records: "
+            f"{details}. Further qualification has not been assessed."
+        ),
+        "summary": (
+            "Reviewed the supplied evidence and established "
+            f"{len(rows)} returned records for this delegated task. "
+            "Later qualification remains unchecked."
+        ),
+        "trace_summary": (
+            "- Reviewed the supplied source annotations to identify "
+            "the evidence relevant to the delegated task.\n"
+            "- Compared the documented observations using only "
+            "the local task's established checks.\n"
+            "- Returned the matching records for subsequent review "
+            "without claiming unperformed eligibility checks."
+        ),
+    }
+
+
+class ReportAuthor:
+    """Current Task-Plan mock: Author owns only public answer and narrative."""
+    def __init__(self, *, fail_signature=None, forged_tool=False):
+        self.calls = []
+        self.fail_signature = fail_signature
+        self.forged_tool = forged_tool
+
+    def complete_json(self, system_prompt, user_prompt):
+        contract = json.loads(user_prompt)["frozen_task_and_evidence"]
+        self.calls.append(contract)
+        signature = json.dumps(contract["exact_oracle_answer"], sort_keys=True)
+        if self.fail_signature == signature:
+            return {"answer": "", "summary": "", "trace_summary": ""}
+        result = _mock_o1_draft(contract)
+        if self.forged_tool:
+            result["trace_summary"] += " Used GoogleSearchAction."
+        return result
+
+
+class ReportCritic:
+    def __init__(self, *, reject_first=False):
+        self.calls = []
+        self.reject_first = reject_first
+
+    def complete_json(self, system_prompt, user_prompt):
+        payload = json.loads(user_prompt)
+        self.calls.append(payload)
+        passed = not (self.reject_first and len(self.calls) == 1)
+        return {
+            "verdict": "pass" if passed else "fail",
+            "grounded": passed,
+            "answer_scope_preserved": True,
+            "evidence_scope_respected": True,
+            "natural": True,
+            "reason": "Supported by frozen evidence." if passed
+                      else "Explain source comparison more precisely.",
+            "repair_hint": "Mention the actual matching workproduct.",
+        }
