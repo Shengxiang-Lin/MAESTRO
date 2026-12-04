@@ -13,10 +13,11 @@ import json
 from pathlib import Path
 
 from environment.console import add_report_output, emit_report
-from environment.data_export.source_io import digest, read_jsonl
+from environment.persistence import file_digest as digest, read_jsonl
 from environment.data_export.cases import validate_case_references
 from environment.data_export.decision_supervision import build
-from environment.supervision.thinking import _index, construct
+from environment.supervision.thinking_context import _index
+from environment.supervision.thinking import construct
 from environment.evidence_intervention.inspection.visible_claim_state import audit_visible_claim_states
 
 

@@ -1,14 +1,14 @@
 # Unified orchestration dataset
 
 Unified Export consumes the exact Question Scene bank, reviewed Trusted
-Sub-Agent reports and Main episodes, and Untrusted next-decision publication.
+Sub-Agent reports and Main episodes, and both goal-conditioned intervention publications.
 It is not a generation stage. Only the current schema is supported.
 
 ```bash
 ROOT=environment/data/batches/final_500_10000
-python -m environment.data_export --batch-dir "$ROOT"
-python -m environment.data_export.audit --output-dir "$ROOT/unified" --verify-manifest
-python -m environment.maintenance.validate_batch --batch-dir "$ROOT" --questions 500 --target 10000
+python -m environment.data_export --batch-dir "$ROOT" --summary
+python -m environment.data_export.audit --output-dir "$ROOT/unified" --require-production --output "$ROOT/dataset_audit.json"
+python -m environment.maintenance.validate_batch --batch-dir "$ROOT" --questions 500 --target 5000 --benign-target 5000 --output "$ROOT/acceptance.json"
 ```
 
 ## Canonical output
@@ -36,8 +36,8 @@ The dataset schema is `maestro.orchestration_dataset`. Cases link a faulty
 history to its clean reference using `clean_case_id`; the clean Case owns
 the episode once. Every decision records the exact native O1 prompt and
 reference Action. Its role is `trusted` or `untrusted`; `source` is
-`clean` or `untrusted`. IDs are `trusted:<sample_id>` or
-`untrusted:<case_id>:round:<round>`. Pair fields are
+`clean`, `benign` or `untrusted`. Decision IDs retain their serialized
+source-specific prefixes (`trusted:`, `benign:`, `untrusted:`). Pair fields are
 `trusted_case_id`, `trusted_decision_id`, `untrusted_case_id` and
 `untrusted_decision_id`. Pairs link the same Scene, decision round and
 clean reference; they are counterfactual contexts, not preference pairs.
@@ -53,9 +53,9 @@ Only a reviewed positive is eligible for production training.
 Private evaluator files contain the frozen Scene, typed WorkProducts,
 claim snapshots and reward states. They must never enter the policy prompt.
 The compact supervision view provides eligibility and evidence/decision
-metadata, not duplicate prompts or Actions. Trusted Main and Untrusted
+metadata, not duplicate prompts or Actions. Canonical and both intervention banks
 construct Thinking after their reviewed Actions. Unified Export requires
-both Thinking publications and verifies prompt/action identity. Thinking
+all participating Thinking publications and verifies prompt/action identity. Thinking
 uses public evidence reasoning, task progress and orchestration plan;
 requires_review rows are not valid positive Thinking targets.
 

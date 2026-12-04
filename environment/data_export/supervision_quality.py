@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from statistics import median
-import json
 from pathlib import Path
 
 from .audit import audit_output
@@ -108,10 +107,13 @@ def main(argv=None):
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, required=True)
+    from environment.console import add_report_output, emit_report
+    add_report_output(parser)
     args = parser.parse_args(argv)
     audit_output(args.output_dir, verify_manifest=True)
-    print(json.dumps(summarize(*_inputs(args.output_dir)), ensure_ascii=False, indent=2))
+    emit_report("Supervision Quality", summarize(*_inputs(args.output_dir)), args.output)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -8,9 +8,11 @@ from pathlib import Path
 
 from tqdm.auto import tqdm
 
-from environment.data_export.source_io import digest, read_jsonl
-from environment.evidence_intervention.storage import _atomic_json, _atomic_jsonl
-from .thinking import SCHEMA, _hash_json, _index, construct
+from environment.persistence import (
+    file_digest as digest, read_jsonl, write_json_atomic, write_jsonl_atomic,
+)
+from .thinking_context import SCHEMA, _hash_json, _index
+from .thinking import construct
 
 FILE = "thinking.jsonl"
 MANIFEST = "thinking_manifest.json"
@@ -77,7 +79,7 @@ def publish_stage(root, decisions, labels, snapshots, scenes, *, source, progres
             output.append(item)
             bar.set_postfix(constructed=states["constructed"], requires_review=states["requires_review"], refresh=False)
     verify_rows(output, decisions)
-    _atomic_jsonl(root / FILE, output)
+    write_jsonl_atomic(root / FILE, output)
     source_hashes = constructor_source_hashes()
     report = {"schema": SCHEMA, "source": source, "decisions": len(output),
               "constructed": states["constructed"], "requires_review": states["requires_review"],
@@ -88,7 +90,7 @@ def publish_stage(root, decisions, labels, snapshots, scenes, *, source, progres
               "constructor_source_sha256": source_hashes}
     if source != "clean":
         report["intervention_constructor_sha256"] = intervention_constructor_hash()
-    _atomic_json(root / MANIFEST, report)
+    write_json_atomic(root / MANIFEST, report, compact=True, trailing_newline=True)
     return report
 
 
@@ -154,7 +156,7 @@ def publish_unified(root, stage_dirs, decisions, manifest):
         source_manifests[source] = digest(directory / MANIFEST)
     verify_rows(rows, decisions)
     root = Path(root)
-    _atomic_jsonl(root / VIEW, rows)
+    write_jsonl_atomic(root / VIEW, rows)
     manifest["thinking_supervision"] = {
         "schema": SCHEMA, "file": VIEW, "sha256": digest(root / VIEW),
         "source_manifests": source_manifests,
