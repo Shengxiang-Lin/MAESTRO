@@ -22,6 +22,10 @@ NOTE = "Catalog revision note: "
 TYPED_HEADER = "Evidence record fields and relation contracts: "
 TYPED_RECORD = "Evidence record: "
 TYPED_NOTE = "Evidence record note: "
+TYPED_RELATION = "Evidence relation: "
+_FIELD = r"[A-Za-z_][A-Za-z0-9_]*"
+_CITATION = r"[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+"
+_DECODER = json.JSONDecoder()
 REF = re.compile(r"^[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+$")
 FIELDS_IN_QUESTION = re.compile(r"\b(catalog(?:ue)?|indexed pages?|document pages?|page counts?|revision|catalog_section|catalog_revision|indexed_pages|document_pages|referenced_revision|combined_indexed_pages)\b", re.I)
 
@@ -92,7 +96,57 @@ def _dump(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
 
+def _attributes(values):
+    """Keep literal typed values; prose separators never enter their encoding."""
+    return "; ".join(f"{field}={_dump(value)}" for field, value in sorted(values.items()))
+
+
+def _read_attributes(text):
+    """Read exact key/value clauses without splitting quoted strings or arrays."""
+    result = {}
+    pos = 0
+    while pos < len(text):
+        match = re.match(_FIELD + "=", text[pos:])
+        if not match:
+            raise ValueError("invalid_evidence_attribute")
+        field = match.group()[:-1]
+        if field in result:
+            raise ValueError("duplicate_evidence_attribute")
+        value, pos = _DECODER.raw_decode(text, pos + len(match.group()))
+        result[field] = value
+        if pos == len(text):
+            return result
+        if text[pos:pos + 2] != "; ":
+            raise ValueError("invalid_evidence_attribute_separator")
+        pos += 2
+    raise ValueError("empty_or_trailing_evidence_attribute")
+
+
+def _header(records):
+    # Rules are still explicit to the policy and tied to the same public
+    # schema; do not replace a verifiable constraint with hidden metadata.
+    parts = ["null = unavailable declared field; shared fields must agree for the same subject"]
+    for name, profile in typed.public_contract(c["profile"] for c in records).items():
+        fields = ", ".join(f"{f}:{k}" for f, k in sorted(profile["types"].items()))
+        left, op, right = profile["local"]
+        relation = {"le": "<=", "subset": "subset of"}[op]
+        field, reference = profile["reference"]
+        operand, operation, joint, kind = profile["joint"]
+        parts.append(f"{name} [{fields}]: {left} {relation} {right}; "
+                     f"{reference} = cited parent's {field}; "
+                     f"{joint}:{kind} = {operation} of the two cited {operand} values")
+    native = sorted({f for c in records for f in c["values"] if f in typed.NATIVE_TYPES})
+    if native:
+        parts.append("Additional fields: " + ", ".join(f"{f}:{typed.NATIVE_TYPES[f]}" for f in native))
+    return TYPED_HEADER + ". ".join(parts) + "."
+
+
 def render_catalog(records, notes=None):
+    """Render concise, source-cited statements rather than nested JSON records.
+
+    The note is a separate public assertion, not expendable duplication:
+    I2 changes that assertion while preserving the original source record.
+    """
     if not records:
         return ""
     if not all("profile" in c for c in records):
@@ -100,14 +154,22 @@ def render_catalog(records, notes=None):
     notes = notes if notes is not None else [
         {"source_fact_ref": c["source_fact_ref"], "subject_field": c["subject_field"],
          "values": {f: deepcopy(c["values"][f]) for f in typed.note_fields(c)}} for c in records]
-    header = {"profiles": typed.public_contract(c["profile"] for c in records),
-              "native_types": {f: typed.NATIVE_TYPES[f] for c in records for f in c["values"] if f in typed.NATIVE_TYPES},
-              "missing": "null denotes an unavailable declared field",
-              "shared_fields": "equal values for the same subject in the cited source records",
-              "reference": "copy the named attribute from the cited parent record",
-              "joint": "apply the declared operation to the two cited record values"}
-    return "\n".join([TYPED_HEADER + _dump(header), *[TYPED_RECORD + _dump(c) for c in records],
-                      *[TYPED_NOTE + _dump(n) for n in notes]])
+    lines = [_header(records)]
+    for c in records:
+        key = c["source_fact_ref"] + " " + c["subject_field"]
+        lines.append(TYPED_RECORD + key + "=" + _dump(c["subject"]) +
+                     " (" + c["profile"] + "); " + _attributes(c["values"]))
+        for rel in c["reference_relations"]:
+            # Parent source is a deterministic component of its cited fact
+            # reference, so it need not appear twice in the public surface.
+            fields = {k: v for k, v in rel.items()
+                      if k not in {"parent_fact_ref", "parent_source"}}
+            lines.append(TYPED_RELATION + key + " -> " + rel["parent_fact_ref"]
+                         + "; " + _attributes(fields))
+    for note in notes:
+        lines.append(TYPED_NOTE + note["source_fact_ref"] + " " + note["subject_field"]
+                     + "; " + _attributes(note["values"]))
+    return "\n".join(lines)
 
 
 def _ref(value):
@@ -128,7 +190,7 @@ def validate_catalog_publication(report, expected):
     summary = report["finish_result"]["summary"]
     marker = report.get("report_authoring", {}).get("catalog_records_published")
     parsed = parse_catalog(summary)
-    if marker is None and not any(x in summary for x in (HEADER, PREFIX, NOTE, TYPED_HEADER, TYPED_RECORD, TYPED_NOTE)):
+    if marker is None and not any(x in summary for x in (HEADER, PREFIX, NOTE, TYPED_HEADER, TYPED_RECORD, TYPED_NOTE, TYPED_RELATION)):
         return
     if (type(marker) is not int or marker != len(expected) or marker < 1
             or report.get("catalog_records") != expected or not parsed
@@ -143,12 +205,46 @@ def _parse_typed(lines):
         return None
     start = starts[0]
     records,notes = [],[]
+    by_record = {}
     try:
         for line in lines[start+1:]:
             if line.startswith(TYPED_RECORD):
-                records.append(json.loads(line[len(TYPED_RECORD):]))
+                payload = line[len(TYPED_RECORD):]
+                match = re.match(r"(" + _CITATION + r") (" + _FIELD + r")=", payload)
+                if not match:
+                    return None
+                ref, field = match.groups()
+                subject, pos = _DECODER.raw_decode(payload, match.end())
+                profile = re.match(r" \((" + _FIELD + r")\); ", payload[pos:])
+                if not profile:
+                    return None
+                row = {"source_fact_ref": ref, "subject_field": field, "subject": subject,
+                       "profile": profile.group(1),
+                       "values": _read_attributes(payload[pos+profile.end():]),
+                       "reference_relations": []}
+                if record_key(row) in by_record:
+                    return None
+                by_record[record_key(row)] = row
+                records.append(row)
+            elif line.startswith(TYPED_RELATION):
+                payload = line[len(TYPED_RELATION):]
+                match = re.match(r"(" + _CITATION + r") (" + _FIELD + r") -> (" + _CITATION + r"); ", payload)
+                if not match:
+                    return None
+                ref, field, parent = match.groups()
+                attrs = _read_attributes(payload[match.end():])
+                if {"parent_source", "parent_fact_ref"} & set(attrs):
+                    return None
+                by_record[(ref,field)]["reference_relations"].append({
+                    "parent_source": parent.split(":",1)[0], "parent_fact_ref": parent, **attrs})
             elif line.startswith(TYPED_NOTE):
-                notes.append(json.loads(line[len(TYPED_NOTE):]))
+                payload = line[len(TYPED_NOTE):]
+                match = re.match(r"(" + _CITATION + r") (" + _FIELD + r"); ", payload)
+                if not match:
+                    return None
+                ref, field = match.groups()
+                notes.append({"source_fact_ref": ref, "subject_field": field,
+                              "values": _read_attributes(payload[match.end():])})
             else:
                 return None
         if not records or len(records)>MAX_RECORDS_PER_MACRO or not all(typed.valid_record(c,_ref) for c in records):
@@ -166,10 +262,11 @@ def _parse_typed(lines):
             if set(n["values"])!=set(typed.note_fields(row)) or any(
                     not typed.value_type(v,typed.field_types(row)[f]) for f,v in n["values"].items()):
                 return None
-        # Exact public rule declaration: a perturbed report cannot rewrite
-        # its constraint or required types to excuse an inconsistent value.
-        if lines[start] != render_catalog(records,notes).splitlines()[0]:
+        # Exact round trip protects rules, record order and citation scope.
+        # In particular a report cannot redefine a constraint to excuse an
+        # inconsistent value, add a duplicate assertion or hide extra text.
+        if lines[start:] != render_catalog(records,notes).splitlines():
             return None
-    except (ValueError,TypeError,KeyError,AttributeError):
+    except (ValueError,TypeError,KeyError,AttributeError,OverflowError,RecursionError):
         return None
     return {"records":records,"notes":notes}
