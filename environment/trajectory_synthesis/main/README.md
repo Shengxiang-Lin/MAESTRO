@@ -33,3 +33,17 @@ no automatic pass and no replacement of a rejected complete episode by a templat
 Reasoning may explain conditional later work while the current task instruction
 stays within its output/source/key/condition contract. Multi-parent literal
 identifier witnesses are shared with the existing reasoning fidelity guard.
+
+### Main generation request projection
+
+The exact O1 history and its internal reasoning-fidelity contract remain
+unchanged. Trusted local-contract Author/Critic requests omit exact duplicate
+history rows and duplicate contract aliases. The Critic receives one current
+slot contract plus authored additions; the code-owned context suffix is
+available in the contract and is not transmitted again in candidate context.
+Contextual source record schemas remain in public history rather than clipped
+handoff summaries. Server context-window rejection is recorded explicitly and
+stops repeated identical prose revisions; compiled recovery may still make a
+distinct, smaller request. Request-size diagnostics report characters, not
+tokenizer estimates. Invalid global-goal objections trigger independent
+local-scope re-review, never automatic acceptance.

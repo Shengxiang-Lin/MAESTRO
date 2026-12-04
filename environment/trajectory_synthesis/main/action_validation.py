@@ -379,6 +379,14 @@ def _trusted_main_compile_task_prose(
             # Preserve the authored handoff without a character quota.
             # Append the existing upstream evidence exactly once.
             context = context.replace(evidence, "").strip()
+            # Authors sometimes repeat individual parent groups but not the
+            # whole assembled block. Remove only exact, complete group
+            # copies; differing statements must survive for the Critic.
+            groups = re.split(r"(?=Earlier returned group \d+\. )", evidence)
+            for group in groups:
+                group = group.strip()
+                if group and group in context:
+                    context = context.replace(group, "").strip()
             context = (context + "\n\n" if context else "") + evidence
         tasks[i]["task_instruction"] = instruction
         tasks[i]["context"] = context

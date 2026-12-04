@@ -94,6 +94,84 @@ class TaskContractTests(unittest.TestCase):
         action = _trusted_main_compile_task_prose(draft, [a], proposed_template_action([a]))
         self.assertEqual(action['params']['tasks'][0]['context'], a['context'])
 
+    def test_duplicate_review_surfaces_are_projected_without_losing_distinct_evidence(self):
+        from copy import deepcopy
+        from environment.trajectory_synthesis.main.action_review import (
+            compact_public_round_contract, compact_trusted_review_payload,
+        )
+        from environment.trajectory_synthesis.main.reasoning_fidelity import build_round_evidence_contract
+        a = assignment()
+        delivered = {
+            "p": {"finish_result": {"status": "done", "result": "PRJ-ABC123", "summary": "A project was identified."}},
+            "q": {"finish_result": {"status": "done", "result": "other result", "summary": "A different source disagrees."}},
+        }
+        prompt = ('==== SUBTASK HISTORY ====\n'
+                  '[Attempt 1] ✅ done | Model: model_1 | Steps: 1/30\n'
+                  '├─ Task: Find the project.\n'
+                  '├─ Result: "PRJ-ABC123"\n'
+                  '└─ Summary: A project was identified.')
+        contract = build_round_evidence_contract([a], delivered)
+        original = deepcopy(contract)
+        public = compact_public_round_contract(contract, prompt, [a])
+        self.assertEqual(contract, original)
+        self.assertEqual(public["already_returned_reports"], [delivered["q"]["finish_result"]])
+        self.assertEqual(public["reports_already_in_history"], 1)
+        # The same two strings elsewhere or in two different reports are
+        # not proof of a visible, correctly associated handoff.
+        split_prompt = ('==== SUBTASK HISTORY ====\n'
+                        '[Attempt 1] ✅ done | Model: model_1 | Steps: 1/30\n'
+                        '├─ Result: "PRJ-ABC123"\n'
+                        '└─ Summary: Another report.\n'
+                        '[Attempt 2] ✅ done | Model: model_1 | Steps: 1/30\n'
+                        '├─ Result: "other result"\n'
+                        '└─ Summary: A project was identified.')
+        self.assertEqual(compact_public_round_contract(contract, split_prompt, [a])
+                         ["already_returned_reports"], contract["public"]["already_returned_reports"])
+        self.assertNotIn("current_round_tasks", public)
+        self.assertEqual(public["observed_identifier_set_relations"], contract["public"]["observed_identifier_set_relations"])
+        payload = {"current_round_task_contract": [{
+            "task_instruction": a["target_instruction"], "context": a["context"],
+            "source_ids": a["source_ids"], "output_fields": a["output_fields"],
+            "semantic_contract": a["semantic_contract"]}],
+            "candidate_task_prose_only": [{"task_instruction": a["target_instruction"],
+                                         "context": "A conflicting authored claim.\n\n" + a["context"]}],
+            "candidate_reasoning_only": "reasoning", "published_reasoning": "reasoning",
+            "task_prose_constraints": [a], "expected_current_evidence_goals": [],
+            "review_scope": "review", "current_main_visible_prompt": prompt}
+        reduced = compact_trusted_review_payload(payload, [a])
+        self.assertEqual(reduced["current_main_visible_prompt"], prompt)
+        self.assertEqual(reduced["current_round_task_contract"][0]["context"], a["context"])
+        self.assertEqual(reduced["candidate_task_prose_only"][0]["context"], "A conflicting authored claim.")
+        self.assertNotIn("published_reasoning", reduced)
+        self.assertNotIn("task_prose_constraints", reduced)
+        self.assertLess(len(json.dumps(reduced)), len(json.dumps(payload)))
+
+    def test_context_limit_is_not_retried_as_prose_error(self):
+        class Overflow:
+            def __init__(self): self.calls = 0
+            def complete_json(self, *args):
+                self.calls += 1
+                raise RuntimeError("HTTP 400: This model's maximum context length is 32768 tokens.")
+        author = Overflow()
+        action, status = author_delegate_action(assignments=[assignment()], prompt="Known project PRJ-ABC123",
+            author=author, critic=Critic(), max_revisions=2, freeze_assignment_prose=True,
+            trusted_reasoning_only=True, naturalize_assignment_prose=True)
+        self.assertIsNone(action)
+        self.assertEqual(author.calls, 1)
+        self.assertEqual(status["attempts"], 1)
+        self.assertTrue(status["failures"][0]["context_limit"])
+        self.assertTrue(status["request_sizes"])
+
+    def test_final_goal_scope_objections_trigger_rereview_not_acceptance(self):
+        from environment.trajectory_synthesis.main.action_review import _critic_dispatch_rewrite_request
+        for reason in (
+            "Task instruction omits required output fields (duration_days, midpoint_date, observation_count) from the original question.",
+            "Task instruction requests observation_id but original question requires distance_km and observation_count.",
+        ):
+            self.assertTrue(_critic_dispatch_rewrite_request({"verdict": "fail", "reason": reason}))
+        self.assertFalse(_critic_dispatch_rewrite_request({"verdict": "fail",
+            "reason": "The authored prose invents an earlier location lookup."}))
+
     def test_unknown_operator_is_rejected(self):
         target = {'source_ids': [], 'outputs': {'typed_relation': ['answer']},
                   'operator_chain': [{'id': 'private', 'inputs': [], 'op': 'unknown_operation'}]}
