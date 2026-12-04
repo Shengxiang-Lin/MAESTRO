@@ -62,6 +62,15 @@ def _user_task_identity(spec: dict, question: str) -> tuple:
             normalize_label(str(item["content"])),
         ) for item in card["observations"]
     ))
+    # Construction-only identity: compare simulated attachment content,
+    # never an opaque resource handle. No private value enters policy input.
+    references = spec.get("macro_plan", {}).get("reference_acquisitions", [])
+    if references:
+        from environment.task_construction.planning.reference_evidence import tag_values
+        media = tuple(sorted((r["modality"], tuple(sorted(
+            tag_values(r, spec["macro_plan"]["clues"][r["clue_source_id"]]).items())))
+                             for r in references))
+        return (title, observations, media)
     return (title, observations)
 
 
@@ -73,6 +82,7 @@ def _construction_identity(args) -> str:
         "max_records": args.max_records,
         "seed": args.seed,
         "joint_candidate_probability": args.joint_candidate_probability,
+        "reference_media_probability": getattr(args, "reference_media_probability", 0.0),
         "macro_task_range": list(args.macro_task_range),
         "knowledge_source_identity": _knowledge_input_identity(args),
         "knowledge_limits": [
@@ -235,6 +245,7 @@ def construct_scenes(args) -> dict:
                 max_hops=args.knowledge_max_hops,
                 index=knowledge_index,
                 joint_candidate_probability=args.joint_candidate_probability,
+                reference_media_probability=getattr(args, "reference_media_probability", 0.0),
             )
             q = reference_question(spec)
             identity = _user_task_identity(spec, q)

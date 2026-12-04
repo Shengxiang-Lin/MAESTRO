@@ -11,6 +11,7 @@ generation:
   seed: 17
   macro_task_range: [5, 12]  # meaningful subgoals, not a minimum chain length
   joint_candidate_probability: 0.35  # sample closed joint candidate obligations independently
+  reference_media_probability: 0.65  # mixed notes + a necessary deferred media cue when budget permits
   flush_every: 1
   diagnostics: false  # optional duplicate per-Scene audit projection
   knowledge_yago: data/world-source/YAGO-4.6

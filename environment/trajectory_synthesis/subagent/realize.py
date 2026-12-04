@@ -371,7 +371,10 @@ def realize_scene(scene: dict, *, evidence_limit: int = 12,
                    if compact_event_claim else {}),
                 **({"closed_candidate_delivery": True}
                    if (scene["problem_spec"]["macro_plan"].get("relation_profile") == "joint_candidates"
-                       and not macro["depends_on"] and terminal_schema == ["case_id"])
+                       and all(parent in {"work_" + r["macro_id"] for r in
+                                           scene["problem_spec"]["macro_plan"].get("reference_acquisitions", [])}
+                               for parent in macro["depends_on"])
+                       and terminal_schema == ["case_id"])
                    else {}),
                 **({"result_encoding": "typed_evidence_json_v1"}
                    if scene["problem_spec"].get("reasoning_pattern") == "task_plan"

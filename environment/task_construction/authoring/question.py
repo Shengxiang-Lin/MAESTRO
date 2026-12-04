@@ -49,6 +49,9 @@ def _intent_reference_question(spec: dict) -> str:
                 f"The provided photographic and spoken descriptions concern a record in the {topic}.",
                 f"The supplied visual and spoken evidence refers to a record in the {topic}.",
             )[spec["ordinal"] % 4]
+            if plan.get("reference_acquisitions"):
+                modalities = " and ".join(r["modality"] for r in plan["reference_acquisitions"])
+                lead = f"The supplied {modalities} resources and reference notes concern a record in the {topic}."
             if plan.get("composer_policy") == "output_first":
                 # A frozen clue can accidentally equal an ordinary phrase
                 # in our deterministic lead (e.g. "catalog" in
@@ -57,8 +60,8 @@ def _intent_reference_question(spec: dict) -> str:
                 safe_leads = (
                     lead,
                     f"The supplied reference card concerns a record in the {topic}.",
-                    f"The provided observation descriptions refer to a record in the {topic}.",
-                    f"The enclosed reference notes concern a record in the {topic}.",
+                    f"The provided reference materials refer to a record in the {topic}.",
+                    f"The enclosed reference materials concern a record in the {topic}.",
                 )
                 allowed = topic + " " + goal["question"]
                 def _safe_lead(candidate):
@@ -75,6 +78,9 @@ def _intent_reference_question(spec: dict) -> str:
                     (candidate for candidate in safe_leads
                      if _safe_lead(candidate)), lead
                 )
+            if plan.get("reference_acquisitions"):
+                from environment.task_construction.planning.reference_evidence import public_identification_criteria
+                lead += " " + public_identification_criteria(plan["reference_acquisitions"])
             if plan["goal_spec"]["output_spec"]["bindings"] != {
                 "answer": "entity"
             }:
@@ -435,6 +441,13 @@ def guard_question(question: str, spec: dict,
         if compact:
             if not _supplied_reference_pointer(q):
                 errors.append("task_plan_reference_material_not_identified")
+            for reference in plan.get("reference_acquisitions", []):
+                field = re.escape(reference["match_field"].replace("_", " "))
+                modality = re.escape(reference["modality"])
+                pattern = (r"\b" + modality + r"(?:'s)?\s+" + field + r"\b"
+                           + r"|\b" + field + r"\s+(?:in|on|of|from)\s+(?:the\s+)?" + modality + r"\b")
+                if not re.search(pattern, q, re.I):
+                    errors.append("task_plan_reference_identification_criterion_missing")
             # Guard against *specific* evidence values being copied into
             # the question, not ordinary vocabulary shared by a semantic
             # goal or topic (e.g., the word "survey" in a regional survey).
@@ -598,7 +611,17 @@ def naturalize_one(spec: dict, *, author, critic, max_revisions: int = 2,
                         item["modality"] for item in spec["task_input"][
                             "observations"]
                     }),
+                    "resources": spec["task_input"].get("resources", []),
+                    **({"identification_criteria": [
+                            r["modality"] + " " + r["match_field"].replace("_", " ")
+                            for r in spec["macro_plan"]["reference_acquisitions"]],
+                        "criterion_rule": "Keep each exact named modality and identification criterion together, without giving its value."}
+                       if spec["macro_plan"].get("reference_acquisitions") else {}),
                     "description": (
+                        "The user supplied textual reference notes and raw media resources "
+                        "that have not been analyzed. Mention the supplied materials, not "
+                        "their hidden media contents or internal source lookups."
+                        if spec["task_input"].get("resources") else
                         "The user has supplied a separate target reference "
                         "card; do not enumerate its observation values in "
                         "the question or expose internal source lookups."
@@ -828,7 +851,12 @@ def naturalize_one(spec: dict, *, author, critic, max_revisions: int = 2,
                     "required_event_condition": plan["condition"],
                     "verification_mode": plan["mode"] == "verify",
                     "user_intent": instruction["intent"]["nonnegotiable_conditions"],
-                    "reference_materials": "initially supplied textual observations",
+                    "reference_materials": (
+                        "supplied textual observations and unanalyzed "
+                        + " and ".join(r["modality"] for r in plan["reference_acquisitions"]) + " resources"
+                        if plan.get("reference_acquisitions") else
+                        "initially supplied textual observations"
+                    ),
                     "frozen_reference_question": initial,
                 }
             else:

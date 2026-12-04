@@ -507,14 +507,18 @@ def _reference_card(plan: dict, sources: list[dict], *,
                 for source in sources}
     if plan.get("question_surface_policy") != MACRO_GOAL_QUESTION:
         raise ValueError("reference_card_unknown_surface_version")
+    from .reference_evidence import resource_handle
+    references = plan.get("reference_acquisitions", [])
+    deferred = {r["clue_source_id"] for r in references}
     observations = [
         {
-            "modality": modality[sid],
+            "modality": "text" if references else modality[sid],
             "content": _reference_observation_text(
                 modality[sid], info["attribute"], info["value"]
             ),
         }
         for sid, info in sorted(plan["clues"].items())
+        if sid not in deferred
     ]
     from environment.task_construction.planning.evidence_plan import JOINT_CANDIDATES, JOINT_CANDIDATES_RULE
     if plan.get("relation_profile") == JOINT_CANDIDATES:
@@ -526,6 +530,7 @@ def _reference_card(plan: dict, sources: list[dict], *,
         )[:12].upper(),
         "kind": "provided_reference_materials",
         "observations": observations,
+        **({"resources": [resource_handle(r) for r in references]} if references else {}),
     }
 
 
@@ -533,7 +538,8 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
               min_hops: int = 2, max_hops: int = 3,
               index: YagoKnowledgeIndex | None = None,
               relation_profile: str | None = None,
-              macro_task_range=None, joint_candidate_probability: float = 0.35) -> dict:
+              macro_task_range=None, joint_candidate_probability: float = 0.35,
+              reference_media_probability: float = 0.0) -> dict:
     """Construct the canonical output-first Goal, World and Task Plan."""
     if difficulty not in (None, "medium", "hard"):
         raise ValueError("invalid_frozen_difficulty_marker")
@@ -611,6 +617,21 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
     clues, sources, schemas = _bind_sources(
         plan, grounding, seed=seed, ordinal=ordinal,
     )
+    if type(reference_media_probability) not in (int, float) or not 0 <= reference_media_probability <= 1:
+        raise ValueError("invalid_reference_media_probability")
+    plan["clues"] = clues
+    from .reference_evidence import choose_references, add_reference_dependencies, source_role, source_schema, candidate_schema
+    reference_draw = random.Random(int(digest(seed, ordinal, "reference-media-mode")[:15], 16)).random()
+    references = (choose_references(plan, sources, seed=seed, ordinal=ordinal)
+                  if reference_draw < reference_media_probability else [])
+    if references:
+        plan["reference_acquisitions"] = references
+        plan["macro_tasks"] = add_reference_dependencies(plan, references)
+        for reference in references:
+            sources.append(source_role(reference))
+            # Shared subject is a nonunique label group, not the target dossier.
+            schemas[reference["source_id"]] = source_schema()
+            schemas[reference["clue_source_id"]] = candidate_schema()
     from environment.task_construction.execution.evidence_tools import (
         bind_source_tools, EXECUTION_TOOL_CONTRACT_VERSION,
     )
@@ -660,7 +681,8 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
         "task_id": f"question-tp-{ordinal:06d}-"+digest(
             seed, ordinal, plan["mode"], hops,
             *([relation_profile] if relation_profile != "mixed_access" else []),
-            *(["macro_budget_v1", list(macro_task_range), COMPACT_CLAIMS, RELATIONAL_DELIVERY, DIVERSE_ACQUISITION, ALTERNATIVE_POLICY, "source_scoped_relational_context"] if difficulty is None else [])
+            *(["macro_budget_v1", list(macro_task_range), COMPACT_CLAIMS, RELATIONAL_DELIVERY, DIVERSE_ACQUISITION, ALTERNATIVE_POLICY, "source_scoped_relational_context"] if difficulty is None else []),
+            *(["deferred_reference_observations", references] if references else [])
         )[:8],
         "scene_id": f"task-plan-{ordinal:06d}",
         "source_anchor": {
@@ -983,6 +1005,26 @@ def validate_spec(spec: dict) -> list[str]:
             acquisition_policy=plan.get("acquisition_policy"),
             evidence_sampling_policy=plan.get("evidence_sampling_policy", BLIND_EVENTS),
         )
+        references = plan.get("reference_acquisitions", [])
+        reference_ids = {r["macro_id"] for r in references}
+        if references:
+            from .reference_evidence import (
+                choose_references, add_reference_dependencies, source_role, source_schema, candidate_schema,
+            )
+            base = {**expected, "clues": plan["clues"]}
+            media_ids = {r["source_id"] for r in references}
+            source_rows = [s for s in spec["sources"] if s["source_id"] not in media_ids]
+            if references != choose_references(base, source_rows, seed=spec["seed"], ordinal=spec["ordinal"]):
+                return ["task_plan_reference_acquisition_not_frozen"]
+            for reference in references:
+                sid = reference["source_id"]
+                reference_rows = [s for s in spec["sources"] if s["source_id"] == sid]
+                if (len(reference_rows) != 1
+                        or any(reference_rows[0].get(k) != v for k, v in source_role(reference).items())
+                        or plan["source_schemas"].get(sid) != source_schema()
+                        or plan["source_schemas"].get(reference["clue_source_id"]) != candidate_schema()):
+                    return ["task_plan_reference_source_contract_mismatch"]
+            expected["macro_tasks"] = add_reference_dependencies(expected, references)
         if (plan["goal_recipe_keys"] != [
                 _predicate_key(fact["predicate"])
                 for fact in paths[target]]
@@ -1020,7 +1062,8 @@ def validate_spec(spec: dict) -> list[str]:
         ]
         access = plan["information_requirements"]["source_access"]
         if (len(discovery) != len(access)
-                or any(bool(task["depends_on"]) != (
+                or any(bool([p for p in task["depends_on"]
+                             if p not in reference_ids]) != (
                     mode == "keyed_lookup"
                 ) for task, mode in zip(discovery, access))):
             return ["task_plan_source_affordance_mismatch"]

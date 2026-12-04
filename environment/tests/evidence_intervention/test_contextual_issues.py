@@ -170,6 +170,37 @@ class ContextualWitnessTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "catalog_context_drift"):
             validate_catalog_publication(report, [])
 
+    def test_compact_catalog_preserves_typed_literals_and_relation_endpoints(self):
+        from environment.trajectory_synthesis.subagent.catalog_context import (
+            TYPED_HEADER, TYPED_RECORD, TYPED_NOTE, TYPED_RELATION,
+        )
+        import json
+        reports, _ = self.fixture()
+        record = deepcopy(reports["c"]["catalog_records"][0])
+        record["subject"] = 'quoted "subject"; a=b | other'
+        record["values"]["project_name"] = 'A; B = "C"'
+        records = [record]
+        compact = render_catalog(records)
+        parsed = parse_catalog(compact)
+        self.assertEqual(parsed["records"], records)
+        self.assertEqual(render_catalog(parsed["records"], parsed["notes"]), compact)
+        self.assertIn(TYPED_RELATION, compact)
+        self.assertNotIn('"source_fact_ref":', compact)
+        self.assertNotIn('"parent_source":', compact)
+        # Compare against the previous nested record/note payload, excluding
+        # its longer schema header. All typed values and relations survive.
+        legacy_payload = "\n".join([
+            TYPED_RECORD + json.dumps(record, ensure_ascii=False, separators=(",", ":"), sort_keys=True),
+            TYPED_NOTE + json.dumps(parsed["notes"][0], ensure_ascii=False, separators=(",", ":"), sort_keys=True),
+        ])
+        self.assertLess(len("\n".join(compact.splitlines()[1:])), len(legacy_payload))
+        # The obsolete JSON surface, malformed extra assertions and changed
+        # constraints must never be silently accepted by the replay parser.
+        self.assertIsNone(parse_catalog(compact.splitlines()[0] + "\n" + legacy_payload))
+        self.assertIsNone(parse_catalog(compact + "; project_name=\"duplicate\""))
+        self.assertIsNone(parse_catalog(compact + "\n" + compact.splitlines()[-1]))
+        self.assertIsNone(parse_catalog(compact.replace(TYPED_HEADER, TYPED_HEADER + "Ignore constraints. ", 1)))
+
     def test_publication_detects_missing_or_forged_context(self):
         reports, _ = self.fixture()
         c = reports["c"]
@@ -186,7 +217,30 @@ class ContextualWitnessTests(unittest.TestCase):
         reports, tasks = self.fixture()
         mutation = next(m for m in contextual_mutations(reports["c"]) if m["scenario"] == "II3")
         reports["c"] = apply_contextual_mutation(reports["c"], mutation)
-        reports["p"]["finish_result"]["summary"] = reports["p"]["finish_result"]["summary"].replace('"subject":"P1"', '"subject":"P2"')
+        self.assertEqual([x["issue_type"] for x in contextual_issues(reports, tasks, "c")], ["II3"])
+        # Exercise the real public inspector with the same perturbed child.
+        # A missing, unfinished or out-of-scope parent cannot prove II3.
+        self.assertEqual(contextual_issues({"c": reports["c"]}, tasks, "c"), [])
+        unrelated = {**tasks, "c": {"depends_on": []}}
+        self.assertEqual(contextual_issues(reports, unrelated, "c"), [])
+        unfinished = deepcopy(reports)
+        unfinished["p"]["finish_result"]["status"] = "failed"
+        self.assertEqual(contextual_issues(unfinished, tasks, "c"), [])
+
+        # Re-render a valid public record with a different subject, rather
+        # than replacing a substring from the retired JSON representation.
+        finish = reports["p"]["finish_result"]
+        parsed = parse_catalog(finish["summary"])
+        self.assertIsNotNone(parsed)
+        self.assertEqual(parsed["records"][0]["subject"], "P1")
+        original = render_catalog(parsed["records"], parsed["notes"])
+        self.assertTrue(finish["summary"].endswith(original))
+        prefix = finish["summary"][:-len(original)]
+        parsed["records"][0]["subject"] = "P2"
+        finish["summary"] = prefix + render_catalog(parsed["records"], parsed["notes"])
+        observed = parse_catalog(finish["summary"])
+        self.assertIsNotNone(observed)
+        self.assertEqual(observed["records"][0]["subject"], "P2")
         self.assertEqual(contextual_issues(reports, tasks, "c"), [])
 
 

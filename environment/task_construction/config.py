@@ -16,6 +16,7 @@ SECTIONS = {
         "flush_every", "knowledge_yago",
         "knowledge_max_triples", "knowledge_max_edges",
         "knowledge_min_hops", "knowledge_max_hops", "joint_candidate_probability",
+        "reference_media_probability",
         "diagnostics",
     },
     "scenario": {
@@ -152,6 +153,9 @@ def args_from_config(config: dict, *, output_dir=None,
     joint_probability = generation.get("joint_candidate_probability", 0.35)
     if type(joint_probability) not in (int, float) or not 0 <= joint_probability <= 1:
         raise ValueError("invalid_joint_candidate_probability")
+    reference_probability = generation.get("reference_media_probability", 0.0)
+    if type(reference_probability) not in (int, float) or not 0 <= reference_probability <= 1:
+        raise ValueError("invalid_reference_media_probability")
     diagnostics = generation.get("diagnostics", False)
     if type(diagnostics) is not bool:
         raise ValueError("question_invalid_diagnostics")
@@ -170,6 +174,7 @@ def args_from_config(config: dict, *, output_dir=None,
         knowledge_max_edges=generation.get("knowledge_max_edges", 250000),
         knowledge_min_hops=lo, knowledge_max_hops=hi,
         joint_candidate_probability=joint_probability,
+        reference_media_probability=reference_probability,
         no_progress=False, verbose_progress=False, diagnostics=diagnostics,
         scenario_api_base=scenario.get("api_base"),
         scenario_model=scenario.get("model"),
