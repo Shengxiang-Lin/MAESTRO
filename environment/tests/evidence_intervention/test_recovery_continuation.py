@@ -71,7 +71,7 @@ class RecoveryContinuationTests(unittest.TestCase):
         from unittest.mock import patch
         from environment.evidence_intervention.recovery_review import review_recovery_continuation
         from environment.evidence_intervention.state_machine import deterministic_report
-        from environment.trajectory_synthesis.main.action_assignment import proposed_template_action
+        from environment.trajectory_synthesis.main.action.assignment import proposed_template_action
 
         tid = self.scene["macro_graph"]["reference_waves"][0][0]
         episode, _, audit = build_faulted_decision(

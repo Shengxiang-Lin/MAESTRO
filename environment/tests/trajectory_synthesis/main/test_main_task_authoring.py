@@ -5,14 +5,12 @@ from copy import deepcopy
 import json
 import unittest
 
-from environment.trajectory_synthesis.main.action_author import (
-    _assignment,
-    _trusted_main_task_prose_issues,
-    _trusted_main_compile_task_prose,
-    _trusted_main_task_prose_repair_guidance, author_delegate_action,
-    trusted_main_reasoning_issues, TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM,
-    proposed_template_action,
+from environment.trajectory_synthesis.main.action.assignment import _assignment, proposed_template_action
+from environment.trajectory_synthesis.main.action.validation import (
+    _trusted_main_task_prose_issues, _trusted_main_compile_task_prose, _trusted_main_task_prose_repair_guidance, trusted_main_reasoning_issues,
 )
+from environment.trajectory_synthesis.main.action.author import author_delegate_action
+from environment.trajectory_synthesis.main.action.prompts import TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM
 from environment.trajectory_synthesis.main.prompt_renderer import (
     source_catalog, o1_prompt_from_turn, trusted_author_context,
 )
@@ -95,17 +93,16 @@ class PassingCritic:
 
 
 class CriticDispatchBoundaryTests(unittest.TestCase):
-    def test_action_author_facade_uses_split_modules(self):
-        from environment.trajectory_synthesis.main import (
-            action_author, action_assignment, action_prompts, action_review,
-            action_validation,
+    def test_action_modules_own_their_implementation(self):
+        from environment.trajectory_synthesis.main.action import (
+            author, assignment, prompts, review, validation,
         )
-        self.assertIs(action_author._assignment, action_assignment._assignment)
-        self.assertIs(action_author.action_issues, action_validation.action_issues)
-        self.assertIs(action_author.completion_issues, action_validation.completion_issues)
-        self.assertIs(action_author._critic_review_passes, action_review._critic_review_passes)
-        self.assertEqual(action_author.TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM,
-                         action_prompts.TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM)
+        self.assertEqual(author.author_delegate_action.__module__, author.__name__)
+        self.assertEqual(assignment._assignment.__module__, assignment.__name__)
+        self.assertEqual(validation.action_issues.__module__, validation.__name__)
+        self.assertEqual(validation.completion_issues.__module__, validation.__name__)
+        self.assertEqual(review._critic_review_passes.__module__, review.__name__)
+        self.assertTrue(prompts.TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM)
 
     """Do not let a Critic redesign a code-frozen Trusted Main investigation."""
 
@@ -221,9 +218,8 @@ class CriticDispatchBoundaryTests(unittest.TestCase):
 
     def test_trusted_completion_review_improvements_are_retained(self):
         """Prompt rollback must NOT roll back P1 or Completion review."""
-        from environment.trajectory_synthesis.main.action_author import (
-            _COMPLETE_CRITIC_SYSTEM, author_complete_action,
-        )
+        from environment.trajectory_synthesis.main.action.prompts import _COMPLETE_CRITIC_SYSTEM
+        from environment.trajectory_synthesis.main.action.author import author_complete_action
         self.assertIn("Main-Agent's AUTHORED", _COMPLETE_CRITIC_SYSTEM)
         self.assertIn("final answer", _COMPLETE_CRITIC_SYSTEM)
         self.assertIn("NOT submitted for your review", _COMPLETE_CRITIC_SYSTEM)
@@ -311,9 +307,7 @@ class FrozenTaskProseTests(unittest.TestCase):
                          assignment["source_ids"][0], errors)
 
     def test_identifier_and_missing_source_hints_are_public_and_scoped(self):
-        from environment.trajectory_synthesis.main.action_author import (
-            _trusted_main_task_prose_repair_guidance,
-        )
+        from environment.trajectory_synthesis.main.action.validation import _trusted_main_task_prose_repair_guidance
         assignments = [{
             "target_instruction": (
                 "Check relation_2 and relation_3 for the identifier "
@@ -360,9 +354,7 @@ class FrozenTaskProseTests(unittest.TestCase):
         )
 
     def test_identifier_repair_with_no_visible_id_does_not_guess(self):
-        from environment.trajectory_synthesis.main.action_author import (
-            _trusted_main_task_prose_repair_guidance,
-        )
+        from environment.trajectory_synthesis.main.action.validation import _trusted_main_task_prose_repair_guidance
         assignment = {
             "target_instruction": "Inspect the public field notes for a clue.",
             "context": "No prior Sub-Agent results are available.",

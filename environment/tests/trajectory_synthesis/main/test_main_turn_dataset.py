@@ -17,7 +17,7 @@ from environment.trajectory_synthesis.main.trajectory_builder import build_canon
 from functools import wraps
 from unittest.mock import patch
 from environment.trajectory_synthesis.main.prompt_renderer import o1_prompt, o1_history, o1_prompt_from_turn
-from environment.trajectory_synthesis.main.action_author import action_issues
+from environment.trajectory_synthesis.main.action.validation import action_issues
 
 
 def fixture(i=0):
@@ -54,9 +54,7 @@ def scripted_review(test):
     Construct and validate actions through the real template path before
     injecting a scripted review event. Keep actual typed-goal checks active.
     """
-    from environment.trajectory_synthesis.main.action_author import (
-        author_delegate_action, author_complete_action,
-    )
+    from environment.trajectory_synthesis.main.action.author import author_delegate_action, author_complete_action
 
     def delegate(**kwargs):
         actor = kwargs["author"]
@@ -88,11 +86,8 @@ def scripted_review(test):
 class MainTurnDatasetTests(unittest.TestCase):
 
     def test_v14_critic_receives_current_intermediate_lookup_scope(self):
-        from environment.trajectory_synthesis.main.action_author import (
-            author_delegate_action,
-            TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM,
-            TRUSTED_MAIN_REASONING_CRITIC_SYSTEM,
-        )
+        from environment.trajectory_synthesis.main.action.author import author_delegate_action
+        from environment.trajectory_synthesis.main.action.prompts import TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM, TRUSTED_MAIN_REASONING_CRITIC_SYSTEM
         # Final question asks to compare two metric tables, but this
         # current round is only the first dependency-key lookup.
         assignment = {
@@ -170,9 +165,7 @@ class MainTurnDatasetTests(unittest.TestCase):
         )
 
     def test_v14_reasoning_guard_uses_prior_visible_status_only(self):
-        from environment.trajectory_synthesis.main.action_author import (
-            trusted_main_reasoning_issues,
-        )
+        from environment.trajectory_synthesis.main.action.validation import trusted_main_reasoning_issues
         delivered = {
             "public_slot": {"finish_result": {
                 "status": "done", "result": "Case-016",
@@ -377,10 +370,9 @@ class MainTurnDatasetTests(unittest.TestCase):
         ))
 
     def test_metadata_leak_rejected_and_tool_only_critic_gets_second_review(self):
-        from environment.trajectory_synthesis.main.action_author import (
-            _assignment, proposed_template_action, author_delegate_action,
-            completion_issues,
-        )
+        from environment.trajectory_synthesis.main.action.assignment import _assignment, proposed_template_action
+        from environment.trajectory_synthesis.main.action.author import author_delegate_action
+        from environment.trajectory_synthesis.main.action.validation import completion_issues
         from environment.trajectory_synthesis.main.prompt_renderer import source_catalog
         scene = fixture(1)
         target = scene["macro_graph"]["tasks"][0]
@@ -484,9 +476,7 @@ class MainTurnDatasetTests(unittest.TestCase):
             build_episode(scene, altered)
 
     def test_dependent_instruction_must_reuse_visible_upstream_identity(self):
-        from environment.trajectory_synthesis.main.action_author import (
-            _assignment, proposed_template_action,
-        )
+        from environment.trajectory_synthesis.main.action.assignment import _assignment, proposed_template_action
         from environment.trajectory_synthesis.main.prompt_renderer import source_catalog
         scene = fixture(0)
         graph = scene["macro_graph"]
@@ -599,9 +589,7 @@ class MainTurnDatasetTests(unittest.TestCase):
         self.assertEqual(status["authoring"]["status"], "failed")
 
     def test_completion_critic_reviews_only_new_prose_not_frozen_answer(self):
-        from environment.trajectory_synthesis.main.action_author import (
-            author_complete_action,
-        )
+        from environment.trajectory_synthesis.main.action.author import author_complete_action
         delivered = {
             "metric_date": {
                 "finish_result": {
@@ -705,10 +693,8 @@ class MainTurnDatasetTests(unittest.TestCase):
         self.assertEqual(evidence_critic.calls, 1)
 
     def test_completion_publishes_complete_sentences_and_minimal_evidence(self):
-        from environment.trajectory_synthesis.main.action_author import (
-            author_complete_action, completion_issues,
-            _complete_reasoning_prose,
-        )
+        from environment.trajectory_synthesis.main.action.author import author_complete_action
+        from environment.trajectory_synthesis.main.action.validation import completion_issues, _complete_reasoning_prose
         delivered = {"last": {"finish_result": {
             "result": "132",
             "summary": "The returned distance is 132.",
@@ -804,9 +790,7 @@ class MainTurnDatasetTests(unittest.TestCase):
         )
 
     def test_completion_sentence_boundary_failure_rejects_unreviewed_prose(self):
-        from environment.trajectory_synthesis.main.action_author import (
-            author_complete_action,
-        )
+        from environment.trajectory_synthesis.main.action.author import author_complete_action
         delivered = {"last": {"finish_result": {
             "result": "132", "summary": "The count is 132.",
         }}}
