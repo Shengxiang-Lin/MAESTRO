@@ -8,7 +8,6 @@ import json
 import unittest
 import yaml
 
-from environment.tests.intervention_fixtures import sample
 from environment.tests.task_fixtures import canonical_sample
 from environment.evidence_intervention.generate_interventions import generate_interventions
 from environment.evidence_intervention.scenario.round_sampling import plan_feedback_rounds
@@ -133,7 +132,7 @@ class ScenarioFeasibilityTests(unittest.TestCase):
                          set())
 
     def test_single_turn_constructor_freezes_trusted_and_uses_one_atom(self):
-        scene, _, clean = sample(0)
+        scene, _, clean = canonical_sample(0)
         kinds = [kind for kind in TARGETS["I1"][2]] + [
             "result_summary_conflict", "fabricated_claim",
             "wrong_retrieval", "wrong_entity_binding", "computation_error",

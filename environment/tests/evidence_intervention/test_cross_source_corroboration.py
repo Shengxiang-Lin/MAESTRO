@@ -16,7 +16,7 @@ from environment.evidence_intervention.reporting.surface import render_records
 from environment.evidence_intervention.scenario.observable_scenarios import (
     classify_observable_scenario, comparable_incoming_tasks,
 )
-from environment.tests.intervention_fixtures import sample
+from environment.tests.task_fixtures import current_scene
 
 
 class CorroborationPlanTests(unittest.TestCase):
@@ -102,8 +102,7 @@ def _report(value: str, sid: str):
 
 class PublicCorroborationTests(unittest.TestCase):
     def _state(self):
-        scene, reports, _ = sample(0)
-        scene = deepcopy(scene)
+        scene = current_scene(0)
         # A common upstream project scope is not independent evidence.
         # Only the two separately cited source rows support entity_0.
         scene["world"]["sources"] = {
