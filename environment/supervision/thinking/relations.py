@@ -6,7 +6,7 @@ from collections import defaultdict
 from environment.evidence_intervention.orchestration.action_binding import _mentions
 from environment.evidence_intervention.runtime.evidence_operators import align_claims
 
-from .thinking_context import _literal, _location, _report_key, _safe
+from .context import _literal, _location, _report_key, _safe
 
 def _shared_public_source(left, right):
     # Explicit fact references are public only when present on both actual

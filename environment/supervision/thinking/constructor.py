@@ -10,20 +10,19 @@ from __future__ import annotations
 from environment.identifiers import unknown_public_identifiers
 from environment.evidence_intervention.orchestration.action_binding import bind_tasks, _mentions, mentions_field
 
-# Keep the established import surface while each responsibility owns its implementation.
-from .thinking_context import (
-    SCHEMA, OPERATION, REPAIR, _hash_json, _index, public_sections, public_reports,
-    _claim_key, anchor_claims, _location, _literal, _claim_line, _order, _safe,
-    _report_key, _report_name, _by_task,
+from .context import (
+    SCHEMA, OPERATION, REPAIR, _hash_json, public_sections, public_reports, anchor_claims, _literal, _claim_line, _order, _safe, _report_key, _report_name,
 )
-from .thinking_relations import _shared_public_source, evidence_relations
-from .thinking_witnesses import (
-    _has_complete_result, joint_witnesses, joint_repair_witnesses,
-    literal_identifier_list, _case_list, _single_result, _lookup_uses,
-    historical_witnesses, direct_result_evidence, completion_operation_evidence,
+from .relations import evidence_relations
+from .witnesses import (
+    joint_witnesses, joint_repair_witnesses, historical_witnesses, direct_result_evidence, completion_operation_evidence,
 )
-from .thinking_progress import output_goal_lines, progress_lines, dependency_impact_lines
-from .intervention_thinking import render_impact, render_invariant_completion, render_scoped_omissions, render_alternative_support, render_sensitive_effect
+from .progress import (
+    output_goal_lines, progress_lines, dependency_impact_lines,
+)
+from .intervention import (
+    render_impact, render_invariant_completion, render_scoped_omissions, render_alternative_support, render_sensitive_effect,
+)
 
 
 def _render_reasoning(*groups):

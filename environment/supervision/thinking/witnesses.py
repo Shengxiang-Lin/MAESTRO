@@ -9,7 +9,7 @@ from environment.identifiers import PUBLIC_IDENTIFIER
 from environment.trajectory_synthesis.main.action.contract import public_identifier_join
 from environment.evidence_intervention.orchestration.action_binding import _mentions, mentions_field
 
-from .thinking_context import REPAIR, _by_task, _literal, _report_key, _report_name, _safe
+from .context import REPAIR, _by_task, _literal, _report_key, _report_name, _safe
 
 def _has_complete_result(context, result):
     """A literal result must end at a public context delimiter, not a prefix."""
@@ -400,7 +400,7 @@ def completion_operation_evidence(proof, action, reports, public, *, scene, anch
     invariance, only statements identical across every revalidated public
     hypothesis may be asserted. Do not use hidden expected values as inputs.
     """
-    from .intervention_thinking import _bind_support_operands
+    from .intervention import _bind_support_operands
     from environment.evidence_semantics.support import (
         answer_text, prove_public_invariance, solve_public_goal,
     )

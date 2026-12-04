@@ -227,3 +227,13 @@ production routing. See [Tests](tests/README.md) for targeted suites.
 
 Implementation history and retired variants are available in Git history.
 This document describes the maintained production workflow.
+
+### Structured Thinking implementation
+
+`supervision/thinking/` owns the deterministic constructor, visible context,
+evidence relations, progress, witnesses and intervention-impact rendering.
+Import functions from their owning modules. Constructor manifests use the
+current physical source paths and hashes; retired flat source identities are
+not supported. Regenerate the complete dataset with the final code revision.
+New publication rejects mismatched constructor hashes; incomplete journals
+from an older revision must not be resumed using the new code.

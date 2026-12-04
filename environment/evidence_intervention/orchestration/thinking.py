@@ -5,7 +5,7 @@ from environment.persistence import read_jsonl
 from environment.data_export.source_io import settings_for
 from environment.supervision.decisions import _build_decisions
 from environment.supervision.publication import publish_stage
-from environment.supervision.thinking_context import _index
+from environment.supervision.thinking.context import _index
 
 
 def publish_thinking(scenes_path, output_dir, *, progress=True, source="untrusted"):

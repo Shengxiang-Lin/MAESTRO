@@ -2,7 +2,7 @@
 from copy import deepcopy
 import unittest
 
-from environment.supervision.intervention_thinking import render_impact
+from environment.supervision.thinking.intervention import render_impact
 from environment.evidence_intervention.reporting.surface import render_records, COMPLETE_ROW_PARTIAL_FIELDS
 from environment.evidence_intervention.inspection.joint_evidence import public_projection_witness
 from environment.tests.evidence_intervention.test_joint_evidence import task

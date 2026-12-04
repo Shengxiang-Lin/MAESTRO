@@ -52,10 +52,16 @@ class CanonicalStagePathsTests(TestCase):
         retired_actions = {"action_author", "action_assignment", "action_prompts",
                            "action_review", "action_validation", "task_contract"}
         forbidden.update(f"{main_package}.{name}" for name in retired_actions)
+        supervision = "environment.supervision"
+        retired_thinking = {"thinking_context", "thinking_progress", "thinking_relations",
+                            "thinking_witnesses", "intervention_thinking"}
+        forbidden.update(f"{supervision}.{name}" for name in retired_thinking)
+        # The thinking package retains the package name, not its flat API.
+        forbidden.update(f"{supervision}.thinking.{name}" for name in ["_render_reasoning","_relevant_claim_ids","_dispatch_focus","_compact_record_claims","construct","_hash_json","_index","public_sections","public_reports","_claim_key","anchor_claims","_location","_literal","_claim_line","_order","_safe","_report_key","_report_name","_by_task","SCHEMA","OPERATION","REPAIR","output_goal_lines","progress_lines","dependency_impact_lines","_shared_public_source","evidence_relations","_has_complete_result","joint_witnesses","joint_repair_witnesses","literal_identifier_list","_case_list","_single_result","_lookup_uses","historical_witnesses","direct_result_evidence","_operator_summary","completion_operation_evidence","_visible_catalog_witness","_finish","_records","_consumer_fields","_endpoint","_catalog","_prior_support","_omission","_display_conflict","_cross_conflict","_native_prior_conflict","_projection","_render","render_impact","_bind_support_operands","render_invariant_completion","render_scoped_omissions","render_alternative_support","render_sensitive_effect"])
         forbidden.update(f"{main_package}.action.contract.{name}" for name in (
             "critic_repair_guidance", "complete_prose_review", "complete_main_request",
         ))
-        for prefix, names in ((package, retired), (main_package, retired_actions)):
+        for prefix, names in ((package, retired), (main_package, retired_actions), (supervision, retired_thinking | {"thinking"})):
             for name in names:
                 self.assertFalse((root / Path(*prefix.split(".")) / (name + ".py")).exists())
         errors = []
