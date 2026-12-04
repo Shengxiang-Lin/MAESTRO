@@ -181,6 +181,36 @@ class ReferenceEvidenceTests(unittest.TestCase):
             self.assertEqual(tasks[1]["input_contract"][reference["macro_id"]], {field: "str"})
         self.assertEqual(roles, {"item_tag", "collection_tag"})
 
+    def test_public_identification_criteria_allow_bound_coordination(self):
+        from environment.task_construction.authoring.question import (
+            _reference_identification_contract, _missing_reference_criteria,
+        )
+        contract = _reference_identification_contract({"reference_acquisitions": [
+            {"modality": "audio", "match_field": "collection_tag", "source_id": "private"},
+            {"modality": "image", "match_field": "collection_tag"},
+            {"modality": "video", "match_field": "item_tag"},
+        ]})
+        self.assertNotIn("private", str(contract))
+        for phrase in (
+            "audio collection tag and image collection tag and video item tag",
+            "audio and image collection tags plus video item tag",
+            "collection tags from the supplied audio and image resources and the video item tag",
+            "audio, image collection tags and the video item tag",
+        ):
+            self.assertEqual(_missing_reference_criteria(phrase, contract), [], phrase)
+        for phrase in (
+            "audio and image and video collection tags",
+            "audio item tag and image collection tag and video collection tag",
+            "audio and image descriptions with collection tags; video item tag",
+            "audio, image, and video identification tags",
+            "collection tags from audio and video item tag",
+        ):
+            self.assertTrue(_missing_reference_criteria(phrase, contract), phrase)
+        self.assertEqual(
+            _missing_reference_criteria("audio and image collection tags", contract),
+            [{"modality": "video", "field": "item tag"}],
+        )
+
     def test_multiple_reference_roots_bind_only_their_own_candidate_queries(self):
         from environment.tests.task_construction.test_question_generation import fixture
         graph = fixture()
