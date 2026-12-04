@@ -153,6 +153,11 @@ def _generate_batch(args) -> dict:
         "selection_policy": "fixed_initial_candidates_no_refill_no_quota_filter",
         "macro_task_range": list(args.macro_task_range),
         "joint_candidate_probability": args.joint_candidate_probability,
+        "reference_media_probability": getattr(args, "reference_media_probability", 0.0),
+        "initial_resource_scenes": sum(
+            bool(row.get("public", {}).get("task_input", {}).get("resources"))
+            for row in read_jsonl(scene_path)
+        ),
         "failed_scenario": constructed_summary.get("failed", 0),
         "failed_question": failed_question_count,
         "failed_case_files": {

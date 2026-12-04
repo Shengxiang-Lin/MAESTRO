@@ -35,10 +35,15 @@ def o1_initial_instruction(scene: dict) -> str:
     if not observations:
         raise ValueError("orchestration_empty_initial_task_input")
     counts = {}
+    resources = card.get("resources", [])
     lines = [
         "==== INITIAL TASK INPUTS (PROVIDED SIMULATED OBSERVATIONS) ====",
-        "These observations were already provided by the user. They are "
-        "text descriptions, not attached media or Sub-Agent findings.",
+        ("The following textual observations were supplied by the user. "
+         "The separately listed multimodal resource is UNANALYZED: its contents "
+         "are not available until a Sub-Agent returns an observation."
+         if resources else
+         "These observations were already provided by the user. They are "
+         "text descriptions, not attached media or Sub-Agent findings."),
     ]
     for obs in observations:
         modality = obs["modality"]
@@ -54,6 +59,8 @@ def o1_initial_instruction(scene: dict) -> str:
         "denote simulated investigation workspaces, not physical media.",
     ])
     for entry in scene["public"]["available_source_descriptions"]:
+        if entry["source_id"] in {resource["id"] for resource in resources}:
+            continue
         lines.append(
             "- " + entry["source_id"] + " [" + entry["modality_hint"] + ", " +
             entry.get("access_mode", "browse") + "]: " + entry["title"]
@@ -93,6 +100,10 @@ def trusted_author_context(
     if not isinstance(subtask_history, str):
         raise TypeError("orchestration_subtask_history_must_be_string")
     instruction = o1_initial_instruction(scene)
+    resources = scene["public"].get("task_input", {}).get("resources", [])
+    if resources:
+        instruction += "\n\nMultimodal Inputs:\n" + "\n".join(
+            f"  - Type: {m['type']}, ID: {m['id']}, Path: {m['path']}" for m in resources)
     if "task_input" not in scene["public"]:
         # Scenes without an initial reference card enumerate sources in O1 modal_inputs rather than the
         # initial instruction. Keep every publicly visible source and URL.
@@ -160,7 +171,7 @@ def o1_prompt_from_history(
         "category": scene.get("problem_spec", {}).get("macro_plan", {}).get(
             "domain", "general",
         ),
-        "modal_inputs": [] if has_reference_inputs else [
+        "modal_inputs": scene["public"].get("task_input", {}).get("resources", []) if has_reference_inputs else [
             {
                 "type": source["modality_hint"],
                 "id": sid,
