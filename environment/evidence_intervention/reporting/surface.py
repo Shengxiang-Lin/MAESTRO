@@ -136,7 +136,7 @@ def copy_reviewed_delivery(base: dict, reviewed: dict) -> dict:
     Neither input is modified. This is not an admission or mutation rule:
     callers must independently establish and validate the permitted change.
     """
-    from environment.trajectory_synthesis.subagent.public_surface import reviewed_public_view
+    from environment.trajectory_synthesis.subagent.report.surface import reviewed_public_view
 
     public = reviewed_public_view(reviewed)
     result = deepcopy(base)

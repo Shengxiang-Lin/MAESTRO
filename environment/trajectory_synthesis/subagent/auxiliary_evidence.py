@@ -29,7 +29,7 @@ _CLAUSE = re.compile(
 
 
 def _valid_literal(value):
-    from .public_surface import clean_public_prose
+    from .report.surface import clean_public_prose
     return (isinstance(value, str) and 0 < len(value.strip()) <= 120
             and not any(ord(ch) < 32 for ch in value)
             and clean_public_prose(value) == value)

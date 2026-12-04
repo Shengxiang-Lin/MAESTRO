@@ -132,10 +132,8 @@ class CombinedStage2Tests(unittest.TestCase):
                 self.assertEqual(before["trace_summary"]["steps"],
                                  after["trace_summary"]["steps"])
                 self.assertEqual(after["finish_result"]["status"], "done")
-                from environment.trajectory_synthesis.subagent.reporting import (
-                    code_owned_result, _o1_answer_issues,
-                    _o1_answer_requirements,
-                )
+                from environment.trajectory_synthesis.subagent.report.rendering import code_owned_result
+                from environment.trajectory_synthesis.subagent.report.validation import _o1_answer_issues, _o1_answer_requirements
                 self.assertEqual(after["answer_text"], code_owned_result(before))
                 self.assertEqual(_o1_answer_issues(
                     after["finish_result"]["result"],

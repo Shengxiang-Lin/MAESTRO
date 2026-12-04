@@ -14,7 +14,8 @@ from environment.tests.task_fixtures import current_scene
 from environment.trajectory_synthesis.config import DEFAULT_CONFIG, load_config
 from environment.trajectory_synthesis.subagent.realize import realize_scene
 from environment.trajectory_synthesis.subagent.naturalize import naturalize_subtasks
-from environment.trajectory_synthesis.subagent.reporting import author_critic_report, trace_narrative, code_owned_result
+from environment.trajectory_synthesis.subagent.report.author import author_critic_report
+from environment.trajectory_synthesis.subagent.report.rendering import trace_narrative, code_owned_result
 
 
 def scene(i, difficulty="medium"):
@@ -135,7 +136,7 @@ class StageLocalScopeRegressions(unittest.TestCase):
         }
 
     def test_join_must_not_pretend_inactive_rows_are_filtered(self):
-        from environment.trajectory_synthesis.subagent.reporting import _macro_scope_issues
+        from environment.trajectory_synthesis.subagent.report.validation import _macro_scope_issues
         contract = self._contract(
             [{"entry_label": "Entry-03", "active": False,
               "measured_value": 58, "group_id": "Collection group D"},
@@ -156,7 +157,7 @@ class StageLocalScopeRegressions(unittest.TestCase):
         )
 
     def test_annotation_join_cannot_claim_register_disagreement(self):
-        from environment.trajectory_synthesis.subagent.reporting import _macro_scope_issues
+        from environment.trajectory_synthesis.subagent.report.validation import _macro_scope_issues
         contract = self._contract(
             [{"route_code": "R-01", "observed_status": True}],
             ["join"], ["route_code", "observed_status"],
@@ -177,7 +178,7 @@ class StageLocalScopeRegressions(unittest.TestCase):
         )
 
     def test_glossary_scan_does_not_approve_or_filter(self):
-        from environment.trajectory_synthesis.subagent.reporting import _macro_scope_issues
+        from environment.trajectory_synthesis.subagent.report.validation import _macro_scope_issues
         contract = self._contract(
             [{"route_code": "R-01", "group_id": "Collection group A"}],
             ["scan"], ["route_code", "group_id"],
@@ -203,9 +204,7 @@ class StageLocalScopeRegressions(unittest.TestCase):
         )
 
     def test_scan_can_truthfully_say_filtering_was_not_performed(self):
-        from environment.trajectory_synthesis.subagent.reporting import (
-            _scan_claims_completed_filter, _macro_scope_issues,
-        )
+        from environment.trajectory_synthesis.subagent.report.validation import _scan_claims_completed_filter, _macro_scope_issues
         contract = self._contract(
             [{"group_id": "Collection group C", "minimum_required": 68},
              {"group_id": "Collection group B", "minimum_required": 71}],
@@ -231,9 +230,7 @@ class StageLocalScopeRegressions(unittest.TestCase):
                 )
 
     def test_scan_still_rejects_positive_unexecuted_filter_claim(self):
-        from environment.trajectory_synthesis.subagent.reporting import (
-            _scan_claims_completed_filter, _macro_scope_issues,
-        )
+        from environment.trajectory_synthesis.subagent.report.validation import _scan_claims_completed_filter, _macro_scope_issues
         contract = self._contract(
             [{"group_id": "Collection group C", "minimum_required": 68}],
             ["scan"], ["group_id", "minimum_required"],
@@ -254,7 +251,7 @@ class StageLocalScopeRegressions(unittest.TestCase):
                 )
 
     def test_intermediate_join_does_not_claim_unexecuted_time_check(self):
-        from environment.trajectory_synthesis.subagent.reporting import _macro_scope_issues
+        from environment.trajectory_synthesis.subagent.report.validation import _macro_scope_issues
         contract = self._contract(
             [{"entry_label": "Entry-02", "event_step": 68,
               "group_id": "Collection group B"}],
@@ -278,7 +275,7 @@ class StageLocalScopeRegressions(unittest.TestCase):
         )
 
     def test_wrong_fact_ref_is_not_accepted_as_an_entry_status(self):
-        from environment.trajectory_synthesis.subagent.oracle_review import (
+        from environment.trajectory_synthesis.subagent.report.grounding import (
             critic_oracle_contradiction, mismatched_entry_refs,
         )
         facts = {
@@ -302,10 +299,9 @@ class StageLocalScopeRegressions(unittest.TestCase):
         ))
 
     def test_wrong_author_entry_fact_ref_is_rejected_by_guard(self):
-        from environment.trajectory_synthesis.subagent.reporting import (
-            _guard, _teacher_contract,
-        )
-        from environment.trajectory_synthesis.subagent.oracle_review import (
+        from environment.trajectory_synthesis.subagent.report.validation import _guard
+        from environment.trajectory_synthesis.subagent.report.contract import _teacher_contract
+        from environment.trajectory_synthesis.subagent.report.grounding import (
             positive_entry_provenance,
         )
         frozen = scene(25, "easy")
@@ -323,7 +319,7 @@ class StageLocalScopeRegressions(unittest.TestCase):
             "Checked the register entries and validated the output "
             f"with the incorrectly attributed {label} ({wrong})."
         )
-        from environment.trajectory_synthesis.subagent.reporting import _normalize_author_result
+        from environment.trajectory_synthesis.subagent.report.rendering import _normalize_author_result
         rows = teacher["answer"]
         contract = _teacher_contract(teacher, question=frozen["question"],
                                      is_terminal=True)
@@ -342,7 +338,7 @@ class StageLocalScopeRegressions(unittest.TestCase):
         )
 
     def test_real_oracle_facts_map_to_correct_entries(self):
-        from environment.trajectory_synthesis.subagent.oracle_review import entry_fact_index
+        from environment.trajectory_synthesis.subagent.report.grounding import entry_fact_index
         frozen = scene(25, "easy")
         realized = realize_scene(frozen)
         teacher = next(
@@ -363,7 +359,7 @@ class ActiveStatusPrecisionRegressions(unittest.TestCase):
     """Examples sampled from 42 false-positive 'all...active' rejections."""
 
     def test_scan_field_descriptions_are_not_all_active_assertions(self):
-        from environment.trajectory_synthesis.subagent.reporting import _macro_scope_issues
+        from environment.trajectory_synthesis.subagent.report.validation import _macro_scope_issues
         contract = {
             "exact_oracle_answer": [
                 {"entry_label": "Entry-03", "active": False},
@@ -395,7 +391,7 @@ class ActiveStatusPrecisionRegressions(unittest.TestCase):
                 )
 
     def test_explicit_claim_all_records_active_is_still_rejected(self):
-        from environment.trajectory_synthesis.subagent.reporting import _macro_scope_issues
+        from environment.trajectory_synthesis.subagent.report.validation import _macro_scope_issues
         contract = {
             "exact_oracle_answer": [
                 {"entry_label": "Entry-03", "active": False},
@@ -425,20 +421,18 @@ class ActiveStatusPrecisionRegressions(unittest.TestCase):
 
 
 class ReportingUnitTests(unittest.TestCase):
-    def test_reporting_modules_preserve_existing_entry_points(self):
-        from environment.trajectory_synthesis.subagent import (
-            reporting, report_contract, report_rendering, report_validation,
-            report_prompts,
+    def test_report_package_owns_each_responsibility(self):
+        from environment.trajectory_synthesis.subagent.report import (
+            author, contract, rendering, validation, prompts,
         )
-        self.assertIs(reporting._teacher_contract, report_contract._teacher_contract)
-        self.assertIs(reporting.code_owned_result, report_rendering.code_owned_result)
-        self.assertIs(reporting.trace_narrative, report_rendering.trace_narrative)
-        self.assertIs(reporting._guard, report_validation._guard)
-        self.assertEqual(reporting.SUBAGENT_REPORT_AUTHOR_SYSTEM,
-                         report_prompts.SUBAGENT_REPORT_AUTHOR_SYSTEM)
+        self.assertEqual(author.author_critic_report.__module__, author.__name__)
+        self.assertEqual(contract._teacher_contract.__module__, contract.__name__)
+        self.assertEqual(rendering.code_owned_result.__module__, rendering.__name__)
+        self.assertEqual(validation._guard.__module__, validation.__name__)
+        self.assertTrue(prompts.SUBAGENT_REPORT_AUTHOR_SYSTEM)
 
     def test_empty_structured_answer_still_done(self):
-        from environment.trajectory_synthesis.subagent.reporting import _normalize_author_result
+        from environment.trajectory_synthesis.subagent.report.rendering import _normalize_author_result
         text, errors = _normalize_author_result([], [], ["entry_label"])
         self.assertEqual(errors, [])
         self.assertEqual(text, "No records matched the assigned task.")
@@ -751,7 +745,7 @@ class ReportingUnitTests(unittest.TestCase):
         self.assertEqual(len(critic.calls), 1)
 
     def test_report_style_rewrite_preserves_claims_and_unsafe_markers(self):
-        from environment.trajectory_synthesis.subagent.macro_claim_scope import (
+        from environment.trajectory_synthesis.subagent.report.scope import (
             normalize_report_language,
         )
         original = (
@@ -775,9 +769,8 @@ class ReportingUnitTests(unittest.TestCase):
 
         # Style normalization must not turn private identifiers or invented
         # tool usage into publishable, ostensibly grounded claims.
-        from environment.trajectory_synthesis.subagent.reporting import (
-            _guard, _teacher_contract, _o1_answer_requirements,
-        )
+        from environment.trajectory_synthesis.subagent.report.validation import _guard, _o1_answer_requirements
+        from environment.trajectory_synthesis.subagent.report.contract import _teacher_contract
         record = realize_scene(scene(42, "medium"))["macro_tasks"][0]
         contract = _teacher_contract(record, question=None, is_terminal=False)
         contract["requires_o1_answer"] = True
@@ -813,9 +806,7 @@ class ReportingUnitTests(unittest.TestCase):
 
     def test_exact_one_field_scalar_answers_do_not_need_filler(self):
         """Accept exact short intermediate IDs and final scalar answers."""
-        from environment.trajectory_synthesis.subagent.reporting import (
-            _o1_answer_issues, _exact_single_field_scalar_text,
-        )
+        from environment.trajectory_synthesis.subagent.report.validation import _o1_answer_issues, _exact_single_field_scalar_text
         values = (
             ("answer", 132), ("answer", "Ashbourne County"),
             ("answer", "second"), ("answer", "2020-11-19"),
@@ -864,7 +855,7 @@ class ReportingUnitTests(unittest.TestCase):
                          ["answer_missing_required_values:B"])
 
     def test_o1_answer_guard_accepts_short_grounded_non_scalar_prose(self):
-        from environment.trajectory_synthesis.subagent.reporting import _o1_answer_issues
+        from environment.trajectory_synthesis.subagent.report.validation import _o1_answer_issues
         contract = {
             "exact_oracle_answer": [{"answer": "yes"}],
             "answer_required_literals": ["yes"],
@@ -881,9 +872,7 @@ class ReportingUnitTests(unittest.TestCase):
 
     def test_exact_structured_inner_oracle_answers_can_be_rendered(self):
         """Qwen emitted {'difference':186,...}; Oracle wraps it in 'answer'."""
-        from environment.trajectory_synthesis.subagent.reporting import (
-            _exact_structured_o1_answer, _o1_answer_issues,
-        )
+        from environment.trajectory_synthesis.subagent.report.validation import _exact_structured_o1_answer, _o1_answer_issues
         cases = [
             {"difference": 186, "higher_source": "first"},
             {"duration_days": 213, "entity": "Lakehurst Region",
@@ -967,7 +956,7 @@ class ReportingUnitTests(unittest.TestCase):
            
         )
         self.assertEqual(info["status"], "accepted", info)
-        from environment.trajectory_synthesis.subagent.reporting import requires_cited_result
+        from environment.trajectory_synthesis.subagent.report.author import requires_cited_result
         if requires_cited_result(record, is_terminal=True):
             self.assertEqual(published["finish_result"]["result"], code_owned_result(record))
             self.assertFalse(info["verified_structured_answer_rendered"])
@@ -984,9 +973,8 @@ class ReportingUnitTests(unittest.TestCase):
         )
 
     def test_public_source_ids_not_confused_with_internal_macro_ids(self):
-        from environment.trajectory_synthesis.subagent.reporting import (
-            _guard, _teacher_contract, _o1_answer_requirements,
-        )
+        from environment.trajectory_synthesis.subagent.report.validation import _guard, _o1_answer_requirements
+        from environment.trajectory_synthesis.subagent.report.contract import _teacher_contract
         record = realize_scene(scene(0, "medium"))["macro_tasks"][0]
         contract = _teacher_contract(record, question=None, is_terminal=False)
         contract["requires_o1_answer"] = True
@@ -1031,10 +1019,8 @@ class ReportingUnitTests(unittest.TestCase):
         self.assertIn("summary_internal_teacher_jargon", errors)
 
     def test_multi_source_filters_are_attributed_to_their_sources(self):
-        from environment.trajectory_synthesis.subagent.reporting import (
-            _source_scoped_filter_steps,
-            SUBAGENT_REPORT_CRITIC_SYSTEM,
-        )
+        from environment.trajectory_synthesis.subagent.report.contract import _source_scoped_filter_steps
+        from environment.trajectory_synthesis.subagent.report.prompts import SUBAGENT_REPORT_CRITIC_SYSTEM
         steps = [
             {"operation": "lookup_by_key", "source_id": "M3_a",
              "action": "Retrieve a record from M3_a"},
@@ -1096,7 +1082,7 @@ class ReportingUnitTests(unittest.TestCase):
         )
         self.assertEqual(status["status"], "accepted", status)
         self.assertEqual(status["attempts"], 1)
-        from environment.trajectory_synthesis.subagent.reporting import requires_cited_result
+        from environment.trajectory_synthesis.subagent.report.author import requires_cited_result
         self.assertEqual(published["finish_result"]["result"],
                          code_owned_result(terminal) if requires_cited_result(terminal, is_terminal=True) else expected)
         self.assertEqual(published["answer"], terminal["answer"])
@@ -1166,7 +1152,7 @@ class ReportingUnitTests(unittest.TestCase):
            
         )
         self.assertEqual(info["status"], "accepted", info)
-        from environment.trajectory_synthesis.subagent.reporting import requires_cited_result
+        from environment.trajectory_synthesis.subagent.report.author import requires_cited_result
         self.assertEqual(reviewed["finish_result"]["result"],
                          code_owned_result(record) if requires_cited_result(record, is_terminal=True) else str(numeric))
         self.assertEqual(reviewed["answer"], record["answer"])
@@ -1195,9 +1181,8 @@ class ReportingUnitTests(unittest.TestCase):
         self.assertTrue(any(atom.get("observation_semantics") for atom in atoms))
 
     def test_o1_guard_keeps_domain_project_names_but_rejects_projection_ops(self):
-        from environment.trajectory_synthesis.subagent.reporting import (
-            _guard, _teacher_contract, _o1_answer_requirements,
-        )
+        from environment.trajectory_synthesis.subagent.report.validation import _guard, _o1_answer_requirements
+        from environment.trajectory_synthesis.subagent.report.contract import _teacher_contract
         record = realize_scene(scene(0, "medium"))["macro_tasks"][0]
         contract = _teacher_contract(
             record, question=None, is_terminal=False,
@@ -1246,7 +1231,7 @@ class ReportingUnitTests(unittest.TestCase):
         )
 
     def test_pending_source_disagreement_check_is_not_a_positive_claim(self):
-        from environment.trajectory_synthesis.subagent.macro_claim_scope import (
+        from environment.trajectory_synthesis.subagent.report.scope import (
             macro_claim_issues,
         )
         contract = {"reported_year_disagreement_established": False}
@@ -1266,9 +1251,8 @@ class ReportingUnitTests(unittest.TestCase):
         )
 
     def test_o1_guard_rejects_missing_values_and_fabricated_tool_actions(self):
-        from environment.trajectory_synthesis.subagent.reporting import (
-            _guard, _teacher_contract, _o1_answer_requirements,
-        )
+        from environment.trajectory_synthesis.subagent.report.validation import _guard, _o1_answer_requirements
+        from environment.trajectory_synthesis.subagent.report.contract import _teacher_contract
         row = realize_scene(scene(0, "medium"))["macro_tasks"][0]
         contract = _teacher_contract(row, question=None, is_terminal=False)
         contract["requires_o1_answer"] = True
@@ -1323,10 +1307,9 @@ class ReportingUnitTests(unittest.TestCase):
 
     def test_clean_subagent_success_language_is_allowed_but_tool_fiction_is_not(self):
         """Real O1 traces use positive self-assessment without needing a template."""
-        from environment.trajectory_synthesis.subagent.reporting import (
-            _guard, _teacher_contract, _o1_answer_requirements,
-            SUBAGENT_REPORT_AUTHOR_SYSTEM, SUBAGENT_REPORT_CRITIC_SYSTEM,
-        )
+        from environment.trajectory_synthesis.subagent.report.validation import _guard, _o1_answer_requirements
+        from environment.trajectory_synthesis.subagent.report.contract import _teacher_contract
+        from environment.trajectory_synthesis.subagent.report.prompts import SUBAGENT_REPORT_AUTHOR_SYSTEM, SUBAGENT_REPORT_CRITIC_SYSTEM
         record = realize_scene(scene(0, "medium"))["macro_tasks"][0]
         contract = _teacher_contract(record, question=None, is_terminal=False)
         contract["requires_o1_answer"] = True

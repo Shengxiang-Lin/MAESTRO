@@ -178,7 +178,7 @@ class PublicCorroborationTests(unittest.TestCase):
         from collections import Counter
         from environment.tests.task_fixtures import current_scene
         from environment.trajectory_synthesis.subagent.realize import realize_scene
-        from environment.trajectory_synthesis.subagent.reporting import code_owned_result
+        from environment.trajectory_synthesis.subagent.report.rendering import code_owned_result
         from environment.trajectory_synthesis.main.trajectory_builder import build_episode
         from environment.evidence_intervention.runtime.faults import Fault
         from environment.evidence_intervention.trajectory_builder import build_faulted_decision

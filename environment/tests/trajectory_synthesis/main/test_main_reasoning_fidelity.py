@@ -13,7 +13,7 @@ from environment.trajectory_synthesis.main.reasoning_fidelity import (
     build_round_evidence_contract, check_reasoning_fidelity,
     visible_identifier_set_witness,
 )
-from environment.trajectory_synthesis.subagent.public_surface import (
+from environment.trajectory_synthesis.subagent.report.surface import (
     clean_public_prose, reviewed_public_view,
 )
 

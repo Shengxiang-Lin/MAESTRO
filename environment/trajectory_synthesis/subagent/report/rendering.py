@@ -5,7 +5,7 @@ import json
 import re
 
 from environment.task_construction.authoring.surface_quality import SCHEMA_LABELS
-from .report_contract import _canonical
+from .contract import _canonical
 
 
 def _readable_value(value) -> str:
