@@ -40,17 +40,6 @@ class BatchAcceptanceTests(unittest.TestCase):
                    "source_generation_modes": {
                        k: {"llm_reviewed_contract_frozen": v} for k, v in sources.items()}}
         args = (q, t, u, cap, m, quality)
-        report = evaluate(*args, questions=50, target=250)
-        self.assertEqual(report["status"], "pass")
-        self.assertEqual(report["requires_manual_review"], 2)
-        broken = deepcopy(args)
-        broken[2]["main_training_turns"] = 249
-        broken[2]["decision_reward_missing"] = 1
-        report = evaluate(*broken, questions=50, target=250)
-        self.assertEqual(report["status"], "fail")
-        self.assertIn("untrusted_target_not_met", report["errors"])
-        self.assertIn("decision_reward_missing", report["errors"])
-
         # Benign has an exact accepted-decision target and partition.
         from environment.evidence_intervention.output_layout import production_summary
         shared_args = deepcopy(args)
@@ -73,8 +62,21 @@ class BatchAcceptanceTests(unittest.TestCase):
         self.assertEqual(benign["candidate_goal_hints"], {"noncritical_candidate": 300})
         self.assertIn("goal_hint_outcomes", benign)
         self.assertEqual(benign["published_action_types"], {"delegate_task": 230, "complete": 20})
-        self.assertEqual(evaluate(*shared_args, questions=50, target=250,
-                                  benign=benign, benign_target=250)["status"], "pass")
+        report = evaluate(*shared_args, questions=50, target=250,
+                          benign=benign, benign_target=250)
+        self.assertEqual(report["status"], "pass")
+        self.assertEqual(report["requires_manual_review"], 2)
+        broken = deepcopy(shared_args)
+        broken[2]["main_training_turns"] = 249
+        broken[2]["decision_reward_missing"] = 1
+        report = evaluate(*broken, questions=50, target=250, benign=benign, benign_target=250)
+        self.assertEqual(report["status"], "fail")
+        self.assertIn("untrusted_target_not_met", report["errors"])
+        self.assertIn("decision_reward_missing", report["errors"])
+        with self.assertRaises(TypeError):
+            evaluate(*shared_args, questions=50, target=250)
+        self.assertIn("unified_source_counts", evaluate(*args, questions=50, target=250,
+                      benign=benign, benign_target=250)["errors"])
         short = {**benign, "accepted": 249, "status": "partial"}
         self.assertIn("benign_target_not_met", evaluate(*shared_args, questions=50, target=250,
             benign=short, benign_target=250)["errors"])
@@ -101,11 +103,11 @@ class BatchAcceptanceTests(unittest.TestCase):
         self.assertIn("benign_impact_partition", evaluate(*shared_args, questions=50, target=250,
             benign=legacy, benign_target=250)["errors"])
 
-        obsolete = deepcopy(args)
+        obsolete = deepcopy(shared_args)
         obsolete[4]["schema"] = "obsolete_dataset"
         obsolete[4].pop("evidence_context")
         obsolete[4]["derived_file_sha256"]["views/obsolete.jsonl"] = "fixture"
-        report = evaluate(*obsolete, questions=50, target=250)
+        report = evaluate(*obsolete, questions=50, target=250, benign=benign, benign_target=250)
         self.assertEqual(report["status"], "fail")
         self.assertIn("current_dataset_schema", report["errors"])
         self.assertIn("missing_manifest_section:evidence_context", report["errors"])

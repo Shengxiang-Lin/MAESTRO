@@ -35,7 +35,7 @@ jobs:
       - name: Run four-scene orchestration smoke
         run: |
           python -m environment.tests.orchestration_smoke \
-            --count 4 --feedback-rounds 2 \
+            --count 4 \
             --output-dir environment/data/orchestration_smoke_ci
       - name: Upload pilot diagnostics and a few example trajectories
         if: always()
@@ -54,3 +54,9 @@ jobs:
             environment/data/orchestration_smoke_ci/goal_disrupting/private/diagnostics/candidate_selection.jsonl
             environment/data/orchestration_smoke_ci/goal_disrupting/episodes.jsonl
             environment/data/orchestration_smoke_ci/goal_disrupting/main_turns.jsonl
+            environment/data/orchestration_smoke_ci/goal_preserving/summary.json
+            environment/data/orchestration_smoke_ci/goal_preserving/round_index.jsonl
+            environment/data/orchestration_smoke_ci/goal_preserving/private/diagnostics/trusted_prefix_checks.jsonl
+            environment/data/orchestration_smoke_ci/goal_preserving/private/diagnostics/candidate_selection.jsonl
+            environment/data/orchestration_smoke_ci/goal_preserving/episodes.jsonl
+            environment/data/orchestration_smoke_ci/goal_preserving/main_turns.jsonl

@@ -49,13 +49,14 @@ class StageThinkingPublicationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "identity"):
             verify_rows([item], [row])
 
-    def test_unified_join_checks_both_stages(self):
+    def test_unified_join_checks_all_three_sources(self):
         row, label, snap = example()
         item = construct(row, label, snap)
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
-            clean, fault, unified = root / "clean", root / "fault", root / "unified"
-            for directory, source, rows in ((clean, "clean", [item]), (fault, "untrusted", [])):
+            clean, fault, benign, unified = (root / name for name in ("clean", "fault", "benign", "unified"))
+            for directory, source, rows in ((clean, "clean", [item]), (fault, "untrusted", []),
+                                            (benign, "benign", [])):
                 _atomic_jsonl(directory / FILE, rows)
                 _atomic_json(directory / MANIFEST, {
                     "schema": item["schema"], "source": source, "decisions": len(rows),
@@ -65,7 +66,9 @@ class StageThinkingPublicationTests(unittest.TestCase):
                     "constructed": len(rows), "requires_review": 0,
                 })
             manifest = {}
-            publish_unified(unified, (clean, fault), [row], manifest)
+            with self.assertRaisesRegex(ValueError, "incomplete_stage"):
+                publish_unified(unified, (clean, fault), [row], manifest)
+            publish_unified(unified, (clean, fault, benign), [row], manifest)
             self.assertEqual(manifest["thinking_supervision"]["status_counts"], {"constructed": 1})
             self.assertTrue((unified / VIEW).is_file())
             self.assertEqual(manifest["thinking_supervision"]["constructor_source_sha256"],
@@ -102,12 +105,12 @@ class StageThinkingPublicationTests(unittest.TestCase):
                 with self.subTest(key=key):
                     _atomic_json(fault / MANIFEST, {**original, key: value})
                     with self.assertRaisesRegex(ValueError, error):
-                        publish_unified(root / "rejected", (clean, fault), [row], {})
+                        publish_unified(root / "rejected", (clean, fault, benign), [row], {})
                     self.assertFalse((root / "rejected" / VIEW).exists())
             (fault / FILE).unlink()
             (fault / MANIFEST).unlink()
             with self.assertRaisesRegex(ValueError, "incomplete_stage"):
-                publish_unified(unified, (clean, fault), [row], {})
+                publish_unified(unified, (clean, fault, benign), [row], {})
 
     def test_missing_both_stage_publications_is_rejected(self):
         with TemporaryDirectory() as tmp:

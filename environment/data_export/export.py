@@ -75,7 +75,7 @@ def export_dataset(
     overwrite: bool = False, strict_conflicts: bool = False,
     progress: bool = False,
     canonical_reports_path: Path,
-    goal_preserving_path: Path | None = None,
+    goal_preserving_path: Path,
 ) -> dict:
     paths = [Path(p) for p in (
         scenes_path, canonical_episodes_path, canonical_turns_path,
@@ -90,12 +90,13 @@ def export_dataset(
         raise FileNotFoundError("missing_untrusted_generation_manifest")
     if json.loads((goal_disrupting_dir / "manifest.json").read_text(encoding="utf-8"))["settings"].get("capacity_only"):
         raise ValueError("capacity_only_bank_not_publishable")
-    if goal_preserving_path is not None:
-        goal_preserving_path = Path(goal_preserving_path)
-        if not goal_preserving_path.is_dir() or not (goal_preserving_path / "manifest.json").is_file():
-            raise ValueError("benign_requires_shared_intervention_bank")
-        if json.loads((goal_preserving_path / "manifest.json").read_text(encoding="utf-8"))["settings"].get("capacity_only"):
-            raise ValueError("capacity_only_bank_not_publishable")
+    goal_preserving_dir = Path(goal_preserving_path)
+    if not (goal_preserving_dir / "manifest.json").is_file():
+        raise FileNotFoundError("missing_goal_preserving_generation_manifest")
+    if goal_preserving_dir.resolve() == goal_disrupting_dir.resolve():
+        raise ValueError("intervention_banks_must_be_independent")
+    if json.loads((goal_preserving_dir / "manifest.json").read_text(encoding="utf-8"))["settings"].get("capacity_only"):
+        raise ValueError("capacity_only_bank_not_publishable")
     source_settings = {
         "trusted": settings_for(paths[2], paths[0], "trusted"),
     }
@@ -153,32 +154,27 @@ def export_dataset(
                               progress=progress, desc="Read Untrusted decisions"),
          source_settings["untrusted"]),
     ], scenes, accepted, states, progress=progress)
-    goal_preserving_dir = None
-    if goal_preserving_path is not None:
-        goal_preserving_dir = Path(goal_preserving_path)
-        if goal_preserving_dir.resolve() == goal_disrupting_dir.resolve():
-            raise ValueError("intervention_banks_must_be_independent")
-        extra_cases, extra_decisions, extra_labels, extra_claims = collect_goal_preserving(
-            goal_preserving_dir, scenes=scenes, clean=clean, accepted_scenes_path=untrusted_scenes_path,
-            episodes_path=paths[1], reports_path=canonical_reports_path, progress=progress)
-        cases.extend(extra_cases)
-        decisions.extend(extra_decisions)
-        labels.extend(extra_labels)
-        trusted_claims.extend(extra_claims)
-        for d, l in zip(extra_decisions, extra_labels):
-            key = (d["case_id"], d["decision_round"])
-            if key in states:
-                raise ValueError("benign_duplicate_reward_identity")
-            states[key] = l["reward_state"]
-        # Never admit a branch from the wrong partition, even if its stored
-        # category tag or generation manifest was modified.
-        if untrusted_manifest["settings"].get("impact_partition") != "goal_disrupting":
-            raise ValueError("untrusted_requires_goal_disrupting_partition")
-        verify_partition(goal_disrupting_dir, scenes, clean, branches,
-                         states, "goal_disrupting", untrusted_scenes_path,
-                         paths[1], canonical_reports_path)
-    if not decisions:
-        raise ValueError("no_main_decisions")
+    extra_cases, extra_decisions, extra_labels, extra_claims = collect_goal_preserving(
+        goal_preserving_dir, scenes=scenes, clean=clean, accepted_scenes_path=untrusted_scenes_path,
+        episodes_path=paths[1], reports_path=canonical_reports_path, progress=progress)
+    cases.extend(extra_cases)
+    decisions.extend(extra_decisions)
+    labels.extend(extra_labels)
+    trusted_claims.extend(extra_claims)
+    for d, l in zip(extra_decisions, extra_labels):
+        key = (d["case_id"], d["decision_round"])
+        if key in states:
+            raise ValueError("benign_duplicate_reward_identity")
+        states[key] = l["reward_state"]
+    # Never admit a branch from the wrong partition, even if its stored
+    # category tag or generation manifest was modified.
+    if untrusted_manifest["settings"].get("impact_partition") != "goal_disrupting":
+        raise ValueError("untrusted_requires_goal_disrupting_partition")
+    verify_partition(goal_disrupting_dir, scenes, clean, branches,
+                     states, "goal_disrupting", untrusted_scenes_path,
+                     paths[1], canonical_reports_path)
+    if {d["source"] for d in decisions} != {"clean", "untrusted", "benign"}:
+        raise ValueError("unified_requires_three_nonempty_sources")
     expected_states = {(d["case_id"], d["decision_round"]) for d in decisions}
     if set(states) != expected_states:
         raise ValueError("unified_reward_state_identity_mismatch")
@@ -218,7 +214,7 @@ def export_dataset(
         "case_layout": CASE_LAYOUT,
         "source_sha256": {
             "scenes": digest(paths[0]),
-            **({"benign_augmentation": digest(goal_preserving_dir / "manifest.json")} if goal_preserving_path is not None else {}),
+            "benign_augmentation": digest(goal_preserving_dir / "manifest.json"),
             "untrusted_scenes": digest(untrusted_scenes_path),
             "clean_episodes": digest(paths[1]),
             "clean_turns": digest(paths[2]),
@@ -286,9 +282,7 @@ def export_dataset(
     from .decision_supervision import publish as publish_decision_supervision
     publish_decision_supervision(output_dir, manifest=result)
     from environment.supervision.publication import publish_unified
-    stage_dirs = (paths[2].parent, goal_disrupting_dir)
-    if goal_preserving_dir is not None:
-        stage_dirs += (goal_preserving_dir,)
+    stage_dirs = (paths[2].parent, goal_disrupting_dir, goal_preserving_dir)
     publish_unified(output_dir, stage_dirs, decisions, result)
     _write_json(output_dir / "manifest.json", result)
     # Verify persisted private context together with immutable base files.
@@ -335,11 +329,12 @@ def main(argv=None):
             args.output_dir = batch / "unified"
     elif any(getattr(args, name) is None for name in (
         "scenes", "canonical_episodes", "canonical_turns", "goal_disrupting_dir",
-        "canonical_reports", "output_dir",
+        "canonical_reports", "goal_preserving_path", "output_dir",
     )):
         parser.error(
             "Without --batch-dir, --scenes, --canonical-episodes, "
-            "--canonical-turns, --goal-disrupting-dir, --canonical-reports, and --output-dir are required"
+            "--canonical-turns, --goal-disrupting-dir, --goal-preserving-path, "
+            "--canonical-reports, and --output-dir are required"
         )
     result = export_dataset(
         scenes_path=args.scenes, canonical_episodes_path=args.canonical_episodes,

@@ -2,7 +2,12 @@
 
 Unified Export consumes the exact Question Scene bank, reviewed Trusted
 Sub-Agent reports and Main episodes, and both goal-conditioned intervention publications.
-It is not a generation stage. Only the current schema is supported.
+It is not a generation stage. Only the current three-source schema is supported.
+Both intervention banks are mandatory, independently verified and nonempty.
+The explicit CLI requires `--goal-preserving-path` and `--goal-disrupting-dir`.
+Production acceptance requires both positive decision targets. The offline
+orchestration smoke generates both banks separately with template language;
+this is a contract test, not a real-model acceptance result.
 
 ```bash
 ROOT=environment/data/batches/final_500_10000

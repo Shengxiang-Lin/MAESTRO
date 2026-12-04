@@ -1,7 +1,7 @@
-"""Small reproducible Trusted/Untrusted pairing pilot (no LLM endpoint).
+"""Small reproducible three-source orchestration pilot (no LLM endpoint).
 
 Uses synthetic Task Plan fixtures, the real Macro Oracle and public Finish
-Results. Stage 3 and Stage 4 use deterministic template-language mode so
+Results. Canonical and both intervention banks use template-language mode so
 CI can check evidence/decision contracts without API credentials.
 This is NOT an LLM Author/Critic acceptance experiment.
 """
@@ -18,12 +18,10 @@ from environment.data_export.export import export_dataset
 from environment.data_export.source_io import digest
 
 
-CASES = ((0, "medium"), (1, "hard"), (2, "medium"), (3, "hard"))
-FAULTS = (
-    "no_result", "incomplete_retrieval", "wrong_retrieval",
-    "wrong_entity_binding", "report_missing", "result_summary_conflict",
-    "fabricated_claim",
-)
+# Exercise both production evidence relation profiles. Graded replay
+# fixtures omit the native contextual handoffs used by goal invariance.
+CASES = ((0, "mixed_access"), (1, "joint_candidates"),
+         (2, "mixed_access"), (3, "joint_candidates"))
 
 
 def _write_jsonl(path: Path, rows: list[dict]) -> None:
@@ -41,16 +39,21 @@ def _read_jsonl(path: Path) -> list[dict]:
 
 
 def run_pilot(output_dir: Path, *, count: int = 4,
-              feedback_rounds: int = 2) -> dict:
+              feedback_rounds: int | None = None) -> dict:
     if count not in range(1, len(CASES) + 1):
         raise ValueError("orchestration_smoke_scene_count_out_of_range")
-    if feedback_rounds not in range(1, 5):
+    if feedback_rounds is not None and feedback_rounds not in range(1, 17):
         raise ValueError("orchestration_smoke_round_cap_out_of_range")
     output_dir.mkdir(parents=True, exist_ok=True)
     scenes, reports, episodes, turns = [], [], [], []
     workload = []
-    for index, difficulty in CASES[:count]:
-        scene = canonical_fixture(index, difficulty)
+    for index, relation_profile in CASES[:count]:
+        scene = canonical_fixture(index, None, relation_profile=relation_profile)
+        plan = scene["problem_spec"]["macro_plan"]
+        if (not plan.get("macro_task_range")
+                or plan.get("delivery_policy") != "relational_source_context"
+                or plan.get("claim_policy") != "compact_claims_v1"):
+            raise RuntimeError("orchestration_smoke_requires_production_scene")
         current_reports = canonical_reviewed_rows(scene)
         for delivered in current_reports:
             delivered["report_authoring"]["mode"] = "pilot_deterministic_not_llm_reviewed"
@@ -64,7 +67,8 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         episodes.append(clean)
         turns.extend(clean_turns)
         workload.append({
-            "task_id": scene["task_id"], "difficulty": difficulty,
+            "task_id": scene["task_id"], "relation_profile": relation_profile,
+            "macro_task_range": plan["macro_task_range"],
             "macros": len(current_reports),
             "sources": len(scene["world"]["sources"]),
             "clean_rounds": len(clean["trajectory"]),
@@ -97,24 +101,28 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         encoding="utf-8",
     )
 
-    untrusted = generate_interventions(
-        scenes_path=output_dir / "canonical" / "main" / "accepted_scenes.jsonl",
-        reports_path=output_dir / "canonical" / "subagent" / "subtasks.jsonl",
-        canonical_episodes_path=output_dir / "canonical" / "main" / "episodes.jsonl",
-        output_dir=output_dir / "goal_disrupting",
-        max_scenes=count, branches_per_scene=feedback_rounds,
-        seed=17,
-        perturbation_operations=["omission", "substitution", "misbinding",
-                                 "misderivation", "distortion"],
-        # Exhaust feasible scenario targets in 4A; the smoke's expensive
-        # language work is still bounded by one selected candidate per wave.
-        max_candidates_per_round=None,
-        max_distractors_per_fault=1,
-        max_selected_per_round=1,
-        max_rounds=16, max_retries=1, max_parallel_tasks=4,
-        workers=2, no_progress=True, overwrite=True, diagnostics=True,
-        main_mode="template", report_mode="template",
-    )
+    def generate_bank(partition):
+        return generate_interventions(
+            scenes_path=output_dir / "canonical" / "main" / "accepted_scenes.jsonl",
+            reports_path=output_dir / "canonical" / "subagent" / "subtasks.jsonl",
+            canonical_episodes_path=output_dir / "canonical" / "main" / "episodes.jsonl",
+            output_dir=output_dir / partition,
+            max_scenes=count, branches_per_scene=feedback_rounds,
+            round_sampling_strategy="evidence_aware",
+            seed=17,
+            perturbation_operations=["omission", "substitution", "misbinding",
+                                     "misderivation", "distortion"],
+            # By default inspect every received batch, including the terminal
+            # decision. Bound review work to one selected candidate per wave.
+            max_candidates_per_round=None,
+            max_distractors_per_fault=1,
+            max_selected_per_round=1,
+            max_rounds=16, max_retries=1, max_parallel_tasks=4,
+            workers=2, no_progress=True, overwrite=True, diagnostics=True,
+            main_mode="template", report_mode="template", impact_partition=partition,
+        )
+    untrusted = generate_bank("goal_disrupting")
+    preserving = generate_bank("goal_preserving")
     prefix_checks = _read_jsonl(
         output_dir / "goal_disrupting" / "private" / "diagnostics" / "trusted_prefix_checks.jsonl"
     )
@@ -159,6 +167,21 @@ def run_pilot(output_dir: Path, *, count: int = 4,
     untrusted_thinking = publish_untrusted_thinking(
         output_dir / "canonical" / "main" / "accepted_scenes.jsonl", output_dir / "goal_disrupting", progress=False,
     )
+    benign_public = _read_jsonl(output_dir / "goal_preserving" / "episodes.jsonl")
+    benign_thinking = publish_untrusted_thinking(
+        output_dir / "canonical" / "main" / "accepted_scenes.jsonl",
+        output_dir / "goal_preserving", progress=False, source="benign",
+    )
+    if (not benign_public or preserving["single_turn_accepted"] != len(benign_public)
+            or benign_thinking["decisions"] != len(benign_public)):
+        raise RuntimeError("orchestration_smoke_preserving_coverage_mismatch:" + repr({
+            "published": len(benign_public),
+            "accepted": preserving["single_turn_accepted"],
+            "thinking": benign_thinking["decisions"],
+            "feedback_rounds": preserving["rounds_extracted_from_base"],
+            "capacity": preserving["capacity"],
+            "simulated_goal_partitions": preserving["simulated_goal_partitions"],
+        }))
     if trusted_thinking["decisions"] != len(turns) or untrusted_thinking["decisions"] != len(public):
         raise RuntimeError("orchestration_smoke_thinking_coverage_mismatch")
 
@@ -167,21 +190,24 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         canonical_episodes_path=output_dir / "canonical" / "main" / "episodes.jsonl",
         canonical_turns_path=output_dir / "canonical" / "main" / "main_turns.jsonl",
         goal_disrupting_dir=output_dir / "goal_disrupting",
+        goal_preserving_path=output_dir / "goal_preserving",
         output_dir=output_dir / "unified",
         overwrite=True,
         canonical_reports_path=output_dir / "canonical" / "subagent" / "subtasks.jsonl",
     )
     if (unified["evidence_context"]["trusted_reports"] != len(reports)
-            or unified["evidence_context"]["untrusted_attempts"] != len(public)):
+            or unified["evidence_context"]["untrusted_attempts"] != len(public) + len(benign_public)):
         raise RuntimeError("orchestration_smoke_evidence_context_mismatch")
     if (unified["decision_reward_states_by_source"] != {
-            "clean": len(turns), "untrusted": len(public)}
+            "clean": len(turns), "untrusted": len(public), "benign": len(benign_public)}
             or unified["missing_decision_reward_states"] != 0
             or unified["private_context"]["required_claim_snapshots"]
-            != len(turns) - len(episodes) + len(public)):
+            != len(turns) - len(episodes) + len(public) + len(benign_public)):
         raise RuntimeError("paired_pilot_shared_reward_coverage_mismatch")
     if (unified["accepted_fault_cases"] != len(public)
-            or unified["decision_sources"].get("untrusted") != len(public)):
+            or unified["decision_sources"].get("untrusted") != len(public)
+            or unified["accepted_benign_cases"] != len(benign_public)
+            or unified["decision_sources"].get("benign") != len(benign_public)):
         raise RuntimeError("orchestration_smoke_single_turn_export_mismatch")
 
     from environment.data_export.cases import CASE_LAYOUT, index_clean_cases, with_clean_episode
@@ -191,7 +217,7 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         raise RuntimeError("paired_pilot_case_layout_missing")
     saved_clean_bytes = 0
     for case in exported_cases:
-        if case["kind"] == "fault_injected":
+        if case["kind"] in {"fault_injected", "benign"}:
             resolved = with_clean_episode(case, clean_cases)
             if "clean" in case or resolved["clean"] != next(
                     e for e in episodes if e["task_id"] == case["scene_id"]):
@@ -231,10 +257,13 @@ def run_pilot(output_dir: Path, *, count: int = 4,
             "candidate_screening_outcomes", {}
         ),
         "fault_feedback_rounds": untrusted["rounds_extracted_from_base"],
+        "preserving_feedback_rounds": preserving["rounds_extracted_from_base"],
+        "preserving_capacity": preserving["capacity"],
         "paired_index_rows": len(pairs),
         "fault_kinds_planned": untrusted.get("atomic_fault_kinds_planned", {}),
         "execution_outcomes": untrusted.get("execution_outcomes", {}),
         "publication_outcomes": untrusted.get("outcomes", {}),
+        "published_goal_preserving_episodes": len(benign_public),
         "published_robust_episodes": len(public),
         "published_robust_turns": untrusted["main_training_turns"],
         "visible_claim_state_labels": untrusted.get(
@@ -258,7 +287,8 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--count", type=int, default=4)
-    parser.add_argument("--feedback-rounds", type=int, default=2)
+    parser.add_argument("--feedback-rounds", type=int, default=None,
+                        help="Optional local debug cap; default covers every returned batch")
     args = parser.parse_args()
     run_pilot(args.output_dir, count=args.count,
               feedback_rounds=args.feedback_rounds)

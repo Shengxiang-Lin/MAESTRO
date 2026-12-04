@@ -30,7 +30,7 @@ def _coverage(counts, expected, *, allowed, require_all=False):
 
 
 def evaluate(question, trusted, fault, capacity, manifest, quality, *,
-             questions, target, benign=None, benign_target=None):
+             questions, target, benign, benign_target):
     errors = []
     def require(condition, reason):
         if not condition:
@@ -78,7 +78,8 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
             and manifest.get("paired_decisions") == n
             and manifest.get("decision_sources", {}).get("untrusted") == n,
             "unified_untrusted_count")
-    require(manifest.get("decision_sources") == quality.get("source_counts"),
+    require(manifest.get("decision_sources") == quality.get("source_counts")
+            and set(manifest.get("decision_sources") or {}) == {"clean", "untrusted", "benign"},
             "unified_source_counts")
     require(manifest.get("missing_decision_reward_states") == 0
             and manifest.get("decision_reward_states_by_source") == manifest.get("decision_sources"),
@@ -93,54 +94,50 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
         modes = quality.get("source_generation_modes", {}).get(source, {})
         require(bool(modes) and all(k.startswith("llm_reviewed_") for k in modes),
                 "nonreviewed_actions:" + source)
-    if benign_target is not None:
-        b = (benign or {}).get("accepted", 0)
-        benign = benign or {}
-        require(benign.get("impact_partition") == "goal_preserving", "benign_impact_partition")
-        require(benign.get("global_target_main_turns") == benign_target, "benign_target_mismatch")
-        require(benign.get("mode") == "llm" and benign.get("status") == "done"
-                and b == benign_target, "benign_target_not_met")
-        bcap = benign.get("capacity") or {}
-        require(bcap.get("target") == benign_target and bcap.get("accepted") == b
-                and bcap.get("target_gap") == 0 and bcap.get("structural_target_gap") == 0,
-                "benign_capacity_target_mismatch")
-        require(benign.get("published_goal_partitions") == {"goal_preserving": b}, "benign_impact_partition")
-        require(_coverage(benign.get("published_scenario_types"), b, allowed=SCENARIOS,
-                          require_all=True), "benign_scenario_coverage")
-        require(_coverage(benign.get("published_action_types"), b, allowed=ACTIONS)
-                and benign.get("published_action_types") == source_actions.get("benign"),
-                "benign_action_coverage")
-        require(fault.get("impact_partition") == "goal_disrupting"
-                and fault.get("published_goal_partitions") == {"goal_disrupting": n}, "untrusted_impact_partition")
-        for key in ("decision_reward_missing", "decision_reward_unscorable",
-                    "decision_reward_replay_failures", "publication_generation_process_leaks"):
-            require(benign.get(key) == 0, "benign_" + key)
-        require(manifest.get("accepted_benign_cases") == b
-                and manifest.get("decision_sources", {}).get("benign") == b, "benign_unified_count")
-        modes = quality.get("source_generation_modes", {}).get("benign", {})
-        require(bool(modes) and all(k.startswith("llm_reviewed_") for k in modes), "benign_nonreviewed_actions")
-        require(manifest.get("sample_types") == {"canonical": manifest.get("decision_sources", {}).get("clean", 0), "benign": b, "untrusted": n}, "unified_sample_types")
+    b = benign.get("accepted", 0)
+    require(benign.get("impact_partition") == "goal_preserving", "benign_impact_partition")
+    require(benign.get("global_target_main_turns") == benign_target, "benign_target_mismatch")
+    require(benign.get("mode") == "llm" and benign.get("status") == "done"
+            and b == benign_target, "benign_target_not_met")
+    bcap = benign.get("capacity") or {}
+    require(bcap.get("target") == benign_target and bcap.get("accepted") == b
+            and bcap.get("target_gap") == 0 and bcap.get("structural_target_gap") == 0,
+            "benign_capacity_target_mismatch")
+    require(benign.get("published_goal_partitions") == {"goal_preserving": b}, "benign_impact_partition")
+    require(_coverage(benign.get("published_scenario_types"), b, allowed=SCENARIOS,
+                      require_all=True), "benign_scenario_coverage")
+    require(_coverage(benign.get("published_action_types"), b, allowed=ACTIONS)
+            and benign.get("published_action_types") == source_actions.get("benign"),
+            "benign_action_coverage")
+    require(fault.get("impact_partition") == "goal_disrupting"
+            and fault.get("published_goal_partitions") == {"goal_disrupting": n}, "untrusted_impact_partition")
+    for key in ("decision_reward_missing", "decision_reward_unscorable",
+                "decision_reward_replay_failures", "publication_generation_process_leaks"):
+        require(benign.get(key) == 0, "benign_" + key)
+    require(manifest.get("accepted_benign_cases") == b
+            and manifest.get("decision_sources", {}).get("benign") == b, "benign_unified_count")
+    modes = quality.get("source_generation_modes", {}).get("benign", {})
+    require(bool(modes) and all(k.startswith("llm_reviewed_") for k in modes), "benign_nonreviewed_actions")
+    require(manifest.get("sample_types") == {"canonical": manifest.get("decision_sources", {}).get("clean", 0), "benign": b, "untrusted": n}, "unified_sample_types")
     thinking = manifest.get("thinking_supervision", {}).get("status_counts", {})
     require(set(thinking) <= {"constructed", "requires_review"}
             and sum(thinking.values()) == manifest.get("decision_count")
             and thinking.get("constructed", 0) > 0, "thinking_coverage")
     return {"status": "pass" if not errors else "fail", "errors": errors,
-            **({"benign_target": benign_target,
-                "benign_accepted": (benign or {}).get("accepted", 0),
-                "benign_target_gap": benign_target - (benign or {}).get("accepted", 0)} if benign_target is not None else {}),
+            "benign_target": benign_target,
+            "benign_accepted": b,
+            "benign_target_gap": benign_target - b,
             "question_candidates": questions, "accepted_questions": q,
             "trusted_scenes": t, "untrusted_target": target, "untrusted_accepted": n,
             "scenario_counts": counts,
             "scenario_counts_by_partition": {
                 "goal_disrupting": counts,
-                **({"goal_preserving": (benign or {}).get("published_scenario_types", {})}
-                   if benign_target is not None else {}),
+                "goal_preserving": benign.get("published_scenario_types", {}),
             },
             "action_counts_by_partition": {
                 "canonical": clean_actions,
                 "goal_disrupting": source_actions.get("untrusted", {}),
-                **({"goal_preserving": source_actions.get("benign", {})}
-                   if benign_target is not None else {}),
+                "goal_preserving": source_actions.get("benign", {}),
             },
             "thinking_status_counts": thinking,
             "requires_manual_review": thinking.get("requires_review", 0),
@@ -148,22 +145,20 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
             "limits": "Integrity and count checks only; inspect evidence and Thinking semantics separately. requires_review rows are not valid Thinking targets."}
 
 
-def run(root, *, questions, target, benign_target=None):
+def run(root, *, questions, target, benign_target):
     root = Path(root)
     def read(name):
         return json.loads((root / name).read_text(encoding="utf-8"))
     quality = audit_output(root / "unified", verify_manifest=True,
                            require_production=True, progress=True)
-    benign = None
-    if benign_target is not None:
-        shared = read("goal_preserving/summary.json")
-        if shared.get("impact_partition") != "goal_preserving":
-            raise ValueError("benign_summary_missing_goal_preserving_partition")
-        bcap = read("goal_preserving/capacity.json")
-        if (bcap.get("phase") != "after_review"
-                or shared.get("capacity") != {k: v for k, v in bcap.items() if k != "phase"}):
-            raise ValueError("benign_capacity_summary_mismatch")
-        benign = {**shared, "accepted": shared["main_training_turns"]}
+    shared = read("goal_preserving/summary.json")
+    if shared.get("impact_partition") != "goal_preserving":
+        raise ValueError("benign_summary_missing_goal_preserving_partition")
+    bcap = read("goal_preserving/capacity.json")
+    if (bcap.get("phase") != "after_review"
+            or shared.get("capacity") != {k: v for k, v in bcap.items() if k != "phase"}):
+        raise ValueError("benign_capacity_summary_mismatch")
+    benign = {**shared, "accepted": shared["main_training_turns"]}
     result = evaluate(read("tasks/summary.json"), read("canonical/summary.json"),
                     read("goal_disrupting/summary.json"), read("goal_disrupting/capacity.json"),
                     read("unified/manifest.json"), quality,
@@ -189,10 +184,10 @@ def main(argv=None):
     parser.add_argument("--batch-dir", type=Path, required=True)
     parser.add_argument("--questions", type=int, required=True)
     parser.add_argument("--target", type=int, required=True)
-    parser.add_argument("--benign-target", type=int)
+    parser.add_argument("--benign-target", type=int, required=True)
     add_report_output(parser)
     args = parser.parse_args(argv)
-    if min(args.questions, args.target) <= 0 or (args.benign_target is not None and args.benign_target <= 0):
+    if min(args.questions, args.target, args.benign_target) <= 0:
         parser.error("positive budgets required")
     report = run(args.batch_dir, questions=args.questions, target=args.target, benign_target=args.benign_target)
     emit_report("Batch Acceptance", report, args.output)
