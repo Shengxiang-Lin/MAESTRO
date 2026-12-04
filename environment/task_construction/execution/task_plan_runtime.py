@@ -114,7 +114,8 @@ def generate_world(spec: dict) -> dict:
     reference = plan.get("reference_acquisition")
     if reference is not None:
         tables[reference["source_id"]] = [
-            {"cue": plan["clues"][reference["clue_source_id"]]["value"]}
+            {"resource_id": reference["source_id"],
+             "cue": plan["clues"][reference["clue_source_id"]]["value"]}
         ]
     projects = {
         case: (
@@ -511,7 +512,11 @@ def compile_macro_solvers(spec: dict) -> dict:
         if op == "observe_reference":
             if not reference or mid != reference["macro_id"] or parents:
                 raise ValueError("invalid_reference_observation_macro")
-            terminal = add("scan", source_id=reference["source_id"])
+            acquired = add("scan", source_id=reference["source_id"])
+            # The same directly acquired observation supplies the cue and
+            # source-scoped contextual facts. Only cue is the executable
+            # handoff; contextual records remain attached to the cited row.
+            terminal = add("project", acquired, fields=["cue"])
         elif op == "match_clues":
             matches = []
             candidate_parents = [node for pid, node in zip(task["depends_on"], parents)
@@ -964,7 +969,8 @@ def audit_information(scene: dict) -> dict:
     for node in program["nodes"]:
         if (reference and node["op"] == "join"
                 and node.get("left_on") == node.get("right_on") == "cue"
-                and nodes[node["inputs"][1]].get("source_id") == reference["source_id"]
+                and nodes[node["inputs"][1]]["op"] == "project"
+                and nodes[nodes[node["inputs"][1]]["inputs"][0]].get("source_id") == reference["source_id"]
                 and nodes[node["inputs"][0]].get("source_id") == reference["clue_source_id"]):
             cue_filters[reference["clue_source_id"]] = node["id"]
         if node["op"] == "filter_eq" and node.get("field") == "cue":

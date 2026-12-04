@@ -56,6 +56,51 @@ class ReferenceEvidenceTests(unittest.TestCase):
         changed[ref["source_id"]]["observations"][0]["values"]["cue"] = "__unmatched_reference__"
         self.assertNotEqual(answer_values(evaluate_program(program, sources=changed)), scene["gold_answer"])
         self.assertEqual(answer_values(evaluate_program(program, sources=world)), scene["gold_answer"])
+        # The SAME acquired source record also supplies ordinary relational
+        # context; no separate media-only intervention representation.
+        from environment.trajectory_synthesis.subagent.catalog_context import (
+            selected_public_context, render_catalog, parse_catalog,
+        )
+        from environment.task_construction.execution.field_contract import macro_field_contract
+        from environment.evidence_intervention.inspection.contextual_issues import (
+            contextual_issues, _typed_mutations,
+        )
+        execution = evaluate_program(program, sources=world)
+        tid = producer["task_id"]
+        records = selected_public_context(scene, execution)[tid]
+        self.assertEqual(len(records), 1)
+        record = records[0]
+        self.assertEqual(record["subject_field"], "resource_id")
+        self.assertEqual(record["subject"], ref["source_id"])
+        observation = world[ref["source_id"]]["observations"][0]
+        self.assertIn(record["source_fact_ref"], observation["fact_refs"])
+        self.assertGreaterEqual(len(record["values"]), 3)
+        contract = macro_field_contract(scene, tid)
+        self.assertIn("cue", contract["sources"][ref["source_id"]]["decision_required_fields"])
+        self.assertNotIn("resource_id", contract["handoff_required_fields"])
+        parsed = parse_catalog(render_catalog(records))
+        self.assertEqual(parsed["records"], records)
+        variants = _typed_mutations(parsed)
+        self.assertTrue({"I1", "I2", "I3"} <= {v["scenario"] for v in variants})
+        reports = {tid: {"finish_result": {"status": "done", "result": "",
+                                               "summary": render_catalog(records)}}}
+        self.assertEqual(contextual_issues(reports, tasks, tid), [])
+        for variant in variants:
+            mutated = copy.deepcopy(parsed)
+            parent = mutated
+            for key in variant["path"][:-1]:
+                parent = parent[key]
+            parent[variant["path"][-1]] = variant["replacement"]
+            report = copy.deepcopy(reports)
+            report[tid]["finish_result"]["summary"] = render_catalog(
+                mutated["records"], mutated["notes"])
+            findings = contextual_issues(report, tasks, tid)
+            self.assertTrue(any(f["issue_type"] == variant["scenario"] for f in findings))
+        # Source-scoped context does not create an extra executable source,
+        # nor does it alter the goal if the context is omitted.
+        from environment.task_construction.execution.contextual_evidence import strip_context
+        self.assertEqual(answer_values(evaluate_program(program, sources=strip_context(world))),
+                         scene["gold_answer"])
 
 
 if __name__ == "__main__":

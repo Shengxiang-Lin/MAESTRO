@@ -15,7 +15,7 @@ POLICY = "typed_relational_context"
 # Entity positions are schema roles, not independent sources; identical
 # values in different roles must not be merged into one context record.
 _SUBJECT_KEYS = frozenset({"case_id", "project_id", "event_id",
-                           "observation_id", "entity_final"})
+                           "observation_id", "entity_final", "resource_id"})
 _ENTITY_POSITION = re.compile(r"entity_[0-9]+")
 
 

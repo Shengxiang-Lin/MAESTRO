@@ -627,7 +627,9 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
         plan["reference_acquisition"] = reference
         plan["macro_tasks"] = add_reference_dependency(plan, reference)
         sources.append(source_role(reference))
-        schemas[REFERENCE_SOURCE] = {"cue": "str"}
+        # The supplied resource is a source-local subject, not a candidate case.
+        # Its observation can carry the same typed context as other sources.
+        schemas[REFERENCE_SOURCE] = {"resource_id": "str", "cue": "str"}
     from environment.task_construction.execution.evidence_tools import (
         bind_source_tools, EXECUTION_TOOL_CONTRACT_VERSION,
     )
@@ -677,7 +679,7 @@ def make_spec(kg, *, seed: int, ordinal: int, difficulty: str | None = None,
         "task_id": f"question-tp-{ordinal:06d}-"+digest(
             seed, ordinal, plan["mode"], hops,
             *([relation_profile] if relation_profile != "mixed_access" else []),
-            *(["macro_budget_v1", list(macro_task_range), COMPACT_CLAIMS, RELATIONAL_DELIVERY, DIVERSE_ACQUISITION, ALTERNATIVE_POLICY, "source_scoped_relational_context"] if difficulty is None else [])
+            *(["macro_budget_v1", list(macro_task_range), COMPACT_CLAIMS, RELATIONAL_DELIVERY, DIVERSE_ACQUISITION, ALTERNATIVE_POLICY, "source_scoped_relational_context"] if difficulty is None else []),
             *(["deferred_reference_observation", reference["clue_source_id"]] if reference else [])
         )[:8],
         "scene_id": f"task-plan-{ordinal:06d}",
@@ -1013,7 +1015,7 @@ def validate_spec(spec: dict) -> list[str]:
             reference_rows = [s for s in spec["sources"] if s["source_id"] == REFERENCE_SOURCE]
             if (len(reference_rows) != 1
                     or any(reference_rows[0].get(k) != v for k, v in source_role(reference).items())
-                    or plan["source_schemas"].get(REFERENCE_SOURCE) != {"cue": "str"}):
+                    or plan["source_schemas"].get(REFERENCE_SOURCE) != {"resource_id": "str", "cue": "str"}):
                 return ["task_plan_reference_source_contract_mismatch"]
             expected["macro_tasks"] = add_reference_dependency(expected, reference)
         if (plan["goal_recipe_keys"] != [
