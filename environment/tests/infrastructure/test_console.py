@@ -86,3 +86,27 @@ class ConsoleTests(unittest.TestCase):
                            "base_file_sha256": {"decisions.jsonl": "privatehash"}}, "manifest.json")
         self.assertIn("decisions=1,356", buf.getvalue())
         self.assertNotIn("privatehash", buf.getvalue())
+
+    def test_optional_audit_summaries_keep_counts_and_hide_verbose_payloads(self):
+        from environment.console import report_summary
+        examples = [
+            ("Supervision Audit", {"verified_files": 12, "decisions": 1356,
+                                   "eligible": 1354, "changed_status": [],
+                                   "samples": ["private prose"]}, "verified_files=12"),
+            ("Goal Contrast", {"reference_rows": 500, "rows": 500, "pairs": 12,
+                               "matched_pairs": ["private prose"]}, "pairs=12"),
+            ("Recovery Audit", {"status": "fail", "published_episodes": 500,
+                                "sampled_episodes": 10, "error_count": 1,
+                                "errors": [{"round_sample_id": "r1", "error": "missing_final_journal"}],
+                                "examples": ["private prose"]}, "r1: missing_final_journal"),
+            ("Lifecycle Audit", {"selected_sft_splits": {"train": {
+                "count": 1000, "tables": {"partition": {"canonical": 260}},
+                "warnings": ["missing_initial_planning"]}}}, "train: missing_initial_planning"),
+        ]
+        for kind, result, expected in examples:
+            with self.subTest(kind=kind):
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    report_summary(kind, result)
+                self.assertIn(expected, buf.getvalue())
+                self.assertNotIn("private prose", buf.getvalue())

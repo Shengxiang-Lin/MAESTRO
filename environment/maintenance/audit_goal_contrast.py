@@ -5,6 +5,7 @@ import argparse
 import json
 from pathlib import Path
 
+from environment.console import add_report_output, emit_report
 from environment.evidence_intervention.scenario.contrast import CATALOG, ContrastIndex, load_catalog
 from environment.persistence import file_digest
 
@@ -48,9 +49,11 @@ def audit(batch_dir):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--batch-dir", type=Path, required=True)
+    add_report_output(parser)
     args = parser.parse_args(argv)
-    print(json.dumps(audit(args.batch_dir), ensure_ascii=False, indent=2))
+    emit_report("Goal Contrast", audit(args.batch_dir), args.output)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

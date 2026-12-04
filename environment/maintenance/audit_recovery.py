@@ -11,18 +11,15 @@ import json
 from pathlib import Path
 import random
 
+from environment.console import add_report_output, emit_report
 from environment.evidence_intervention.recovery_continuation import simulate_recovery_continuation
-
-
-def _rows(path):
-    with path.open(encoding="utf-8") as stream:
-        return [json.loads(line) for line in stream if line.strip()]
+from environment.persistence import read_jsonl
 
 
 def run(root, *, limit=None, seed=17, max_cost=80, max_rounds=16, review_config=None):
     root = Path(root)
-    scenes = {row["task_id"]: row for row in _rows(root / "canonical/main/accepted_scenes.jsonl")}
-    published = _rows(root / "goal_disrupting/episodes.jsonl")
+    scenes = {row["task_id"]: row for row in read_jsonl(root / "canonical/main/accepted_scenes.jsonl")}
+    published = read_jsonl(root / "goal_disrupting/episodes.jsonl")
     review_kwargs = _review_settings(root, review_config, max_rounds) if review_config else None
     by_id = {row["round_sample_id"]: row for row in published}
     if len(by_id) != len(published):
@@ -139,24 +136,24 @@ def _review_settings(root, config_path, max_rounds):
                     cfg["main_max_revisions"], cfg["report_max_revisions"]))
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--batch-dir", required=True)
     parser.add_argument("--limit", type=int)
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--max-cost", type=int, default=80)
     parser.add_argument("--max-rounds", type=int, default=16)
-    parser.add_argument("--review-config", help="Optional existing untrusted YAML for bounded LLM review")
-    args = parser.parse_args()
+    parser.add_argument("--review-config", help="Goal-disrupting YAML for optional bounded LLM review")
+    add_report_output(parser)
+    args = parser.parse_args(argv)
     if args.limit is not None and args.limit < 1:
         parser.error("--limit must be positive")
     result = run(args.batch_dir, limit=args.limit, seed=args.seed,
                  max_cost=args.max_cost, max_rounds=args.max_rounds,
                  review_config=args.review_config)
-    print(json.dumps(result, ensure_ascii=False, indent=2))
-    if result["status"] != "pass":
-        raise SystemExit(1)
+    emit_report("Recovery Audit", result, args.output)
+    return 0 if result["status"] == "pass" else 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -6,6 +6,7 @@ from collections import Counter, defaultdict
 import json
 from pathlib import Path
 
+from environment.console import add_report_output, emit_report
 from environment.maintenance.audit_input_contract import configuration_contract, check_prompt
 
 SCENARIOS = ("I1", "I2", "I3", "II1", "II2", "II3")
@@ -144,9 +145,8 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--input-dir", type=Path, required=True)
     p.add_argument("--sft-dir", type=Path)
-    p.add_argument("--output", type=Path, help="Save full JSON and print compact summary")
+    add_report_output(p)
     args = p.parse_args(argv)
-    from environment.console import emit_report
     emit_report("Lifecycle Audit", run(args.input_dir, sft_dir=args.sft_dir), args.output)
     return 0
 

@@ -10,6 +10,7 @@ import argparse
 import json
 from pathlib import Path
 
+from environment.console import add_report_output, emit_report
 from environment.data_export.audit import audit_output
 from environment.data_export.cases import CASE_LAYOUT
 from environment.data_export.export import DATASET_SCHEMA
@@ -189,12 +190,11 @@ def main(argv=None):
     parser.add_argument("--questions", type=int, required=True)
     parser.add_argument("--target", type=int, required=True)
     parser.add_argument("--benign-target", type=int)
-    parser.add_argument("--output", type=Path, help="Save full JSON and print compact summary")
+    add_report_output(parser)
     args = parser.parse_args(argv)
     if min(args.questions, args.target) <= 0 or (args.benign_target is not None and args.benign_target <= 0):
         parser.error("positive budgets required")
     report = run(args.batch_dir, questions=args.questions, target=args.target, benign_target=args.benign_target)
-    from environment.console import emit_report
     emit_report("Batch Acceptance", report, args.output)
     return 0 if report["status"] == "pass" else 1
 
