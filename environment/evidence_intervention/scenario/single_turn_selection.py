@@ -454,6 +454,8 @@ def select_single_turn_candidates(
             "coordination_pattern": pattern,
             "decision_action": action.get("action"),
             "delegated_tools": sorted(decision_tools(action)),
+            "canonical_tools": sorted(decision_tools(old)),
+            "anchor_dispatch_diagnostic": audit.get("anchor_dispatch_diagnostic", "not_recorded"),
             "action_transition": transition,
             "completion_diagnostic": (audit.get("completion_diagnostics") or {}).get("nonblocking_completion", "not_simulated"),
             "completion_blockers": {k: (audit.get("completion_diagnostics") or {}).get(k, 0)
@@ -622,9 +624,41 @@ def select_single_turn_candidates(
                           for row in known) / len(known), 4) if known else None),
         }
 
+    # Diagnose the original anchor, not just the tools selected after
+    # intervention. Include initial-only tools and unsimulated later rounds.
+    from environment.task_construction.execution.evidence_tools import registered_o1_tool_names
+    anchor_counts = {tool: {"initial_rounds": 0, "later_rounds": 0}
+                     for tool in registered_o1_tool_names()}
+    for ep in (canonical_episodes or {}).values():
+        for step in ep.get("trajectory", []):
+            for tool in decision_tools(step):
+                item = anchor_counts.setdefault(tool, {"initial_rounds": 0, "later_rounds": 0})
+                item["initial_rounds" if step["attempt"] == 1 else "later_rounds"] += 1
+    anchor_rows = defaultdict(list)
+    for row in rows:
+        for tool in row["canonical_tools"]:
+            anchor_rows[tool].append(row)
+    for tool, item in sorted(anchor_counts.items()):
+        bank = anchor_rows[tool]
+        anchors = lambda rr: len({(r["question_id"], r["feedback_round"]) for r in rr})
+        eligible = [r for r in bank if r["candidate_rank"] is not None]
+        preserving = [r for r in eligible if r["goal_partition"] == "goal_preserving"]
+        item.update({
+            "simulated_rounds": anchors(bank),
+            "eligible_rounds": anchors(eligible),
+            "preserving_rounds": anchors(preserving),
+            "candidate_trials": len(bank),
+            "eligible_trials": len(eligible),
+            "preserving_trials": len(preserving),
+            "retained_tool_trials": sum(tool in r["delegated_tools"] for r in bank),
+            "partitions": dict(sorted(Counter(r["goal_partition"] for r in bank).items())),
+            "screening_reasons": dict(sorted(Counter(r["selection_reason"] for r in bank).items())),
+            "anchor_dispatch_reasons": dict(sorted(Counter(r["anchor_dispatch_diagnostic"] for r in bank).items())),
+        })
     stats = {
         "capacity": capacity_report(rows, target=target_main_turns, per_round_cap=max_selected_per_round),
         "execution_coverage": {
+            "canonical_anchor_by_tool": anchor_counts,
             "eligible_decisions_by_tool": dict(sorted(Counter(
                 tool for row in available for tool in row["delegated_tools"]).items())),
             "initial_selected_decisions_by_tool": dict(sorted(Counter(

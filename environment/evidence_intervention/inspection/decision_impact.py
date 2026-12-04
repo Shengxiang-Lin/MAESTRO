@@ -13,6 +13,44 @@ from environment.evidence_semantics.policy import SEMANTICS_VERSION
 PARTITIONS = ("all", "goal_preserving", "goal_disrupting")
 
 
+def dispatch_contracts(bound):
+    """Task identity, operation, tool, model and authorized acquisition route."""
+    return {r["task_id"]: (r["operation"], r["tools"], r["model"],
+                           r.get("selected_acquisition_route"))
+            for r in bound["selected"]}
+
+
+def preserving_anchor_binding(old, state, issues, conflicts):
+    """Prove that the clean delegation remains admissible in the new state.
+
+    This is not an equality-to-Gold or a fault-type shortcut. In particular,
+    a repair, absent proof or unavailable parent cannot be bypassed merely
+    to obtain a preserving example. No preference over other legal waves
+    is necessary to establish that this particular wave is still legal.
+    """
+    from .goal_assessment import bind_nonblocking_witnesses
+    if old.get("action") != "delegate_task":
+        return None, "anchor_not_delegation"
+    if state.get("scorable") is not True or state.get("can_complete"):
+        return None, "anchor_state_unscorable_or_complete"
+    context = state.get("decision_context") or {}
+    if (context.get("repairs") or
+            any(row["kind"] == "repair" for row in state["actionable"]) or
+            state.get("public_conflict_blocked_task_ids")):
+        return None, "repair_or_conflict_required"
+    if not bind_nonblocking_witnesses(issues, conflicts, state.get("goal_impact") or []):
+        return None, "nonblocking_witness_not_certified"
+    tasks = old.get("params", {}).get("tasks", [])
+    original = bind_tasks(tasks, state)
+    if not original.get("valid"):
+        return None, "anchor_binding:" + str(original.get("reason"))
+    if len(original["task_ids"]) > state.get("max_parallel_tasks", len(tasks)):
+        return None, "anchor_parallel_cap_exceeded"
+    if any(row["kind"] != "new" for row in original["selected"]):
+        return None, "anchor_contains_repair"
+    return original, "anchor_admissible"
+
+
 def decision_impact(canonical, episode, audit):
     """Assess the actual one-step decision against its frozen clean anchor.
 
@@ -145,20 +183,10 @@ def decision_impact(canonical, episode, audit):
                         or not mentions_field(assignment.get("task_instruction", ""), focus["attribute"])):
                     return unknown
         return "goal_disrupting"
-    if (old.get("action") != "delegate_task"
-            or any(row["kind"] == "repair" for row in state["actionable"])
-            or state.get("public_conflict_blocked_task_ids")):
-        return unknown
-    if not bind_nonblocking_witnesses(issues, conflicts, state.get("goal_impact") or []):
-        return unknown
-    original = bind_tasks(old.get("params", {}).get("tasks", []), state)
-    if not original.get("valid") or set(original["task_ids"]) != set(binding["task_ids"]):
+    original, _ = preserving_anchor_binding(old, state, issues, conflicts)
+    if original is None or set(original["task_ids"]) != set(binding["task_ids"]):
         return unknown
     # Alternative endpoint choices and task/tool bindings must also agree.
-    def contracts(bound):
-        return {r["task_id"]: (r["operation"], r["tools"], r["model"],
-                               r.get("selected_acquisition_route"))
-                for r in bound["selected"]}
-    if contracts(original) != contracts(binding):
+    if dispatch_contracts(original) != dispatch_contracts(binding):
         return unknown
     return "goal_preserving"

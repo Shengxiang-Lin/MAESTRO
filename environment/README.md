@@ -418,3 +418,19 @@ multisets per Scene, including zero-count tool classes. Intervention summaries
 separate eligible and initially selected tool-bearing decisions from actual
 reviewed published actions. Missing coverage in an intervention partition is
 diagnostic, not a reason to manufacture a task or relabel an anomaly.
+
+### Canonical anchor preservation
+
+Intervention candidates with a current witness-bound nonblocking proof and an
+admissible clean delegation keep that task batch before dynamic scheduling.
+Current requests and assignment contexts are rebuilt; the same task, operation,
+tool, model and acquisition route must bind again. Required repairs, unresolved
+conflicts and unsupported witnesses do not use this route. Final reviewed
+feedback and Main actions are still replayed and partition-checked. Both banks
+use the same policy, not a target-label-specific dispatch override.
+
+`execution_coverage.canonical_anchor_by_tool` reports initial/later clean
+decision counts, simulated and eligible rounds/trials, preserving yield,
+screening outcomes and anchor admission reasons in normal and capacity-only
+summaries. No per-tool quota is imposed. Existing Canonical data are reusable;
+new intervention output directories are required for the changed code signature.

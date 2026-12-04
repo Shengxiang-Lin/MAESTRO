@@ -263,6 +263,37 @@ class GoalPartitionTests(unittest.TestCase):
         branch["trajectory"][0]["params"]["answer"] = "3"
         self.assertEqual(decision_impact(clean, branch, audit), "unclassified")
 
+    def test_anchor_admission_is_independent_of_scheduler_rank(self):
+        from environment.evidence_intervention.inspection.decision_impact import (
+            preserving_anchor_binding, dispatch_contracts,
+        )
+        from environment.task_construction.execution.evidence_tools import registered_o1_tool_names
+        for tool in registered_o1_tool_names():
+            with self.subTest(tool=tool):
+                clean, branch, audit = self.fixture()
+                old = clean["trajectory"][0]
+                old["params"]["tasks"][0]["tools"] = [tool]
+                state = audit["decision_reward_states"][0]
+                state["actionable"][0]["tools"] = [tool]
+                state["max_parallel_tasks"] = 1
+                independent = deepcopy(state["actionable"][0])
+                independent.update(task_id="other", target_fields=["other_field"],
+                                   priority=999)
+                state["actionable"].append(independent)
+                issues = audit["observable_issue_snapshots"][0]["issues"]
+                binding, reason = preserving_anchor_binding(old, state, issues, [])
+                self.assertEqual(reason, "anchor_admissible")
+                self.assertEqual(binding["task_ids"], ["next"])
+                self.assertEqual(dispatch_contracts(binding)["next"][1], [tool])
+                # A legal but higher-ranked alternative cannot erase this wave.
+                # Conversely, a required repair or an unbound witness must veto it.
+                independent["kind"] = "repair"
+                self.assertIsNone(preserving_anchor_binding(old, state, issues, [])[0])
+                independent["kind"] = "new"
+                self.assertIsNone(preserving_anchor_binding(old, state, [], [])[0])
+                state["actionable"].pop(0)
+                self.assertIsNone(preserving_anchor_binding(old, state, issues, [])[0])
+
     def test_invariance_requires_actual_proof_and_same_dispatch(self):
         clean, branch, audit = self.fixture()
         self.assertEqual(decision_impact(clean, branch, audit), "goal_preserving")
