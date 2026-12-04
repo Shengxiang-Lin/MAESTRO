@@ -39,7 +39,7 @@ jobs:
             exit 1
           fi
           # Relative imports in the canonical subagent package may be lazy.
-          if git grep -nE 'from \\.(reporting|report_(contract|rendering|validation|prompts)|macro_claim_scope|oracle_review|public_surface) import' -- 'environment/trajectory_synthesis/subagent/*.py'; then
+          if git grep -nE 'from \.(reporting|report_(contract|rendering|validation|prompts)|macro_claim_scope|oracle_review|public_surface) import' -- 'environment/trajectory_synthesis/subagent/*.py'; then
             exit 1
           fi
       - name: Check canonical identity names

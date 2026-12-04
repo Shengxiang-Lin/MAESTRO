@@ -39,6 +39,32 @@ class CanonicalStagePathsTests(TestCase):
             inputs[0].write_text("changed", encoding="utf-8")
             self.assertNotEqual(signature, generation_signature(inputs, settings))
 
+    def test_moved_report_modules_have_no_remaining_imports(self):
+        """Resolve relative imports statically, including imports inside functions."""
+        import ast
+        from importlib.util import resolve_name
+        root = Path(__file__).resolve().parents[3]
+        package = "environment.trajectory_synthesis.subagent"
+        retired = {"reporting", "report_contract", "report_rendering", "report_validation",
+                   "report_prompts", "macro_claim_scope", "oracle_review", "public_surface"}
+        forbidden = {f"{package}.{name}" for name in retired}
+        errors = []
+        for file in sorted((root / "environment").rglob("*.py")):
+            current = ".".join(file.relative_to(root).parts[:-1])
+            for node in ast.walk(ast.parse(file.read_text(encoding="utf-8"), filename=str(file))):
+                candidates = []
+                if isinstance(node, ast.Import):
+                    candidates = [alias.name for alias in node.names]
+                elif isinstance(node, ast.ImportFrom):
+                    module = node.module or ""
+                    if node.level:
+                        module = resolve_name("." * node.level + module, current)
+                    candidates = [module] + [f"{module}.{alias.name}" for alias in node.names]
+                if any(name == old or name.startswith(old + ".")
+                       for name in candidates for old in forbidden):
+                    errors.append(f"{file.relative_to(root)}:{node.lineno}: {candidates}")
+        self.assertFalse(errors, "\n".join(errors))
+
     def test_current_packages_have_no_retired_compatibility_directories(self):
         root = Path(__file__).resolve().parents[2]
         for dirname in ("implement_subtask", "base_orchestration",
