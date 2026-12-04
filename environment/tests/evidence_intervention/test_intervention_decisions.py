@@ -404,6 +404,11 @@ class SingleTurnBranchTests(unittest.TestCase):
                 "max_distractors_per_fault": 1,
                 "target_main_turns": 2,
             })
+            policy = cfg["generation"]
+            (bank / "main/manifest.json").write_text(json.dumps({
+                "max_attempts": policy["max_rounds"], "sub_model": policy["sub_model"],
+                "model_alias": policy["model_alias"],
+            }), encoding="utf-8")
             config_path = root / "pilot.yaml"
             config_path.write_text(
                 yaml.safe_dump(cfg), encoding="utf-8",

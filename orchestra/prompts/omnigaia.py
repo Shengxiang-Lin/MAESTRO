@@ -52,7 +52,20 @@ class OmniGAIAMainAgentPrompt:
         tools: List[Any] | None = None,
     ) -> str:
         remaining_attempts = max_attempts - attempt_index
-        model_pricing_table = build_model_pricing_table(sub_models, model_to_alias)
+        if len(sub_models) == 1:
+            model_selection_guide = f"Available SubAgent model: {sub_models[0]}\nUse this model for every delegated subtask."
+            retry_model_guidance = ""
+        else:
+            model_pricing_table = build_model_pricing_table(sub_models, model_to_alias)
+            model_selection_guide = f"""{model_pricing_table}
+
+Note: Higher-priced models are generally more capable. Price correlates with model strength.
+
+Model Selection Strategy:
+- Choose cheaper models for simple tasks (e.g., straightforward web search)
+- Choose more capable models for complex reasoning, video analysis, or multi-step tasks
+- You can assign DIFFERENT models to different parallel subtasks based on their complexity"""
+            retry_model_guidance = ", or switching to a more capable model"
         tools_description = format_tools_description(tools or [])
 
         modal_inputs = meta.get("modal_inputs", [])
@@ -133,7 +146,7 @@ DECISION PROCESS:
 3. PLAN next action:
    - Results sufficient → Use 'complete' with the answer
    - Need more work → Identify what subtasks are NOW unblocked by previous results
-   - Subtask FAILED or INCOMPLETE → You can RETRY the failed/incomplete subtask in the next round. Adjust the instruction, context, or model if needed to improve the chance of success
+   - Subtask FAILED or INCOMPLETE → You can RETRY the failed/incomplete subtask in the next round. Adjust the instruction or context (and model if alternatives are available) to improve the chance of success
    - Submit all currently-runnable subtasks in parallel as the next batch (including retries of failed subtasks alongside newly unblocked subtasks)
    - Think ahead: what will you need AFTER this batch? Plan accordingly with your remaining budget
 
@@ -145,14 +158,7 @@ BUDGET AWARENESS:
 - If a result looks correct and was verified, trust it and complete
 
 ==== MODEL SELECTION GUIDE ====
-{model_pricing_table}
-
-Note: Higher-priced models are generally more capable. Price correlates with model strength.
-
-Model Selection Strategy:
-- Choose cheaper models for simple tasks (e.g., straightforward web search)
-- Choose more capable models for complex reasoning, video analysis, or multi-step tasks
-- You can assign DIFFERENT models to different parallel subtasks based on their complexity
+{model_selection_guide}
 
 ==== Progress ====
 [Attempt {attempt_index}/{max_attempts}] Remaining {remaining_attempts} attempts
@@ -224,7 +230,7 @@ If only ONE subtask can run right now (others depend on its result):
 4. Maximize parallelism WITHIN each round: if two things CAN run independently NOW, they SHOULD be parallel subtasks
 5. Select relevant tools from AVAILABLE TOOLS section for each subtask
 6. Think in phases: what can I do now in parallel? What must wait for next round?
-7. If a subtask returns status "failed" or "incomplete", you MAY retry it in the next delegation round. When retrying, consider: adjusting the task instruction to be more specific, providing additional context from other completed subtasks, or switching to a more capable model. Retried subtasks can run in parallel with other new subtasks.
+7. If a subtask returns status "failed" or "incomplete", you MAY retry it in the next delegation round. When retrying, consider: adjusting the task instruction to be more specific, providing additional context from other completed subtasks{retry_model_guidance}. Retried subtasks can run in parallel with other new subtasks.
 """.strip()
 
 

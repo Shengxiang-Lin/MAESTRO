@@ -33,6 +33,11 @@ class BenignInterventionEntrypointTests(unittest.TestCase):
                 (canonical / "main").mkdir(parents=True)
                 (canonical / "subagent").mkdir()
                 (canonical / "summary.json").write_text(json.dumps({"status": "partial"}))
+                manifest = canonical / "main/manifest.json"
+                policy = load_config(config)
+                settings = {"max_attempts": policy["max_rounds"], "sub_model": policy["sub_model"],
+                            "model_alias": policy["model_alias"]}
+                manifest.write_text(json.dumps(settings))
                 for name in ("main/accepted_scenes.jsonl", "subagent/subtasks.jsonl", "main/episodes.jsonl"):
                     (canonical / name).touch()
                 output = root / partition
@@ -60,6 +65,9 @@ class BenignInterventionEntrypointTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "intervention_config_partition_mismatch"):
                         generate_from_config(config, canonical_dir=canonical, output_dir=output,
                                              expected_partition="wrong")
+                    manifest.write_text(json.dumps({**settings, "max_attempts": settings["max_attempts"] + 1}))
+                    with self.assertRaisesRegex(ValueError, "policy_contract_mismatch:max_rounds"):
+                        generate_from_config(config, canonical_dir=canonical, output_dir=output, capacity_only=True)
                     self.assertEqual(shared.call_count, 1)
 
     def test_capacity_banks_and_legacy_augmentation_cannot_be_exported(self):

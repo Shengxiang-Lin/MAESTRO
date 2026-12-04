@@ -47,6 +47,39 @@ class FixedConfigurationSurfaceTests(unittest.TestCase):
                         "untrusted_orchestration.yaml"):
             self.assertFalse((TRUSTED.parent / removed).exists(), removed)
 
+    def test_production_policy_matches_real_evaluation(self):
+        from environment.maintenance.audit_input_contract import configuration_contract
+        result = configuration_contract()
+        self.assertEqual(result["max_attempts"], 16)
+        self.assertEqual(result["evaluation_max_attempts"], 10)
+        self.assertFalse(result["round_budget_equal"])
+        self.assertFalse(result["single_specialist_pricing_visible"])
+        self.assertEqual(result["context_tokens"], 16384)
+        self.assertEqual(result["completion_tokens"], 8192)
+
+    def test_single_specialist_prompt_is_price_and_backend_independent(self):
+        from unittest.mock import patch
+        from orchestra.prompts.omnigaia import OmniGAIAMainAgentPrompt
+        from environment.maintenance.audit_input_contract import check_prompt
+        kwargs = dict(instruction="Find the answer", meta={}, prior_context="",
+                      attempt_index=1, max_attempts=16, sub_models=["model_1"])
+        with patch("orchestra.prompts.omnigaia.build_model_pricing_table",
+                   side_effect=AssertionError("single specialist should not resolve prices")):
+            a = OmniGAIAMainAgentPrompt.build_prompt(**kwargs, model_to_alias={"local-model": "model_1"})
+            b = OmniGAIAMainAgentPrompt.build_prompt(**kwargs, model_to_alias={"remote-model": "model_1"})
+        self.assertEqual(a, b)
+        self.assertIn("Available SubAgent model: model_1", a)
+        self.assertNotIn("Input $/1K", a)
+        self.assertNotIn("Higher-priced", a)
+        self.assertNotIn("local-model", a)
+        self.assertNotIn("remote-model", a)
+        row = {"decision_id": "test", "decision_round": 1, "prompt": [{"role": "user", "content": a}]}
+        self.assertEqual(check_prompt(row, {"max_attempts": 16}), 1)
+        row["prompt"][0]["content"] = a.replace("Available SubAgent model: model_1",
+                                              "| Model | Input $/1K | Output $/1K |")
+        with self.assertRaisesRegex(ValueError, "legacy_o1_pricing_table"):
+            check_prompt(row, {"max_attempts": 16})
+
     def test_intervention_configs_have_identical_schema(self):
         a, b = (yaml.safe_load(p.read_text(encoding="utf-8")) for p in (BENIGN, UNTRUSTED))
         self.assertEqual(set(a), set(b))

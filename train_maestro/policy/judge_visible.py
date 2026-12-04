@@ -14,10 +14,10 @@ from pathlib import Path
 import re
 
 _RENDERER = Path(__file__).resolve().parents[2] / "orchestra/prompts/omnigaia.py"
-_RENDERER_BLOB = "7c4da8a280bd2a8ed98cf4245e0ad987678c3796"
+_RENDERER_BLOB = "bb18e8dbec0e4f5180403ef9b101f521d1627eba"
 _NAMES = ("task_type", "category", "modal_inputs", "models", "attempt",
           "max_attempts", "remaining", "question", "history", "tools",
-          "sub_models", "sub_models", "sub_models")
+          "sub_models", "sub_models", "sub_models", "retry_model_guidance")
 _MARKERS = ("==== MODEL SELECTION GUIDE ====", "==== Progress ====",
             "==== QUESTION ====", "==== SUBTASK HISTORY ====",
             "==== AVAILABLE TOOLS (for SubAgents) ====", "==== OUTPUT FORMAT ====")
@@ -73,7 +73,7 @@ def _pattern():
                 chunks.append(f"(?P={name})")
             else:
                 value = (r"\d+" if name in ("attempt", "max_attempts", "remaining")
-                         else r"[^\n]*" if name in ("task_type", "category", "sub_models")
+                         else r"[^\n]*" if name in ("task_type", "category", "sub_models", "retry_model_guidance")
                          else r".*?")
                 chunks.append(f"(?P<{name}>{value})")
                 seen.add(name)
@@ -127,6 +127,18 @@ def compact_visible_prompt(prompt: str) -> tuple[str, str]:
         return prompt, "full_unknown_or_ambiguous_template"
     if not isinstance(aliases, list) or not all(isinstance(x, str) for x in aliases):
         return prompt, "full_unknown_or_ambiguous_template"
+    # The current renderer moves the model-selection guide and retry advice
+    # into dynamic fields. Validate the fixed single-specialist text rather
+    # than treating arbitrary content as a recognized static constraint.
+    if len(aliases) == 1:
+        expected = f"Available SubAgent model: {aliases[0]}\nUse this model for every delegated subtask."
+        if fields["models"] != expected or fields["retry_model_guidance"] != "":
+            return prompt, "full_unknown_or_ambiguous_template"
+    else:
+        if fields["retry_model_guidance"] != ", or switching to a more capable model":
+            return prompt, "full_unknown_or_ambiguous_template"
+        # Preserve the complete multi-model selection guide verbatim; its
+        # price rows are dynamic and are not summarized by the projection.
     compact = "\n\n".join(x for x in (
         _CONSTRAINTS,
         fields["task_type"], fields["category"], fields["modal_inputs"],
