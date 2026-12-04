@@ -333,9 +333,10 @@ class GlobalContextTests(unittest.TestCase):
             "task_type": "Task Type: Multi-source investigation",
             "category": "Category: general",
             "modal_inputs": "Multimodal Inputs:\n  - Type: text, ID: A, Path: workspace://A",
-            "models": "| Model | Input $/1K | Output $/1K |\n| model_1 | $0.10000 | $0.20000 |",
+            "models": "Available SubAgent model: model_1\nUse this model for every delegated subtask.",
             "attempt": "2", "max_attempts": "5", "remaining": "3",
             "question": question, "history": history, "tools": tools, "sub_models": "['model_1']",
+            "retry_model_guidance": "",
         }
         names = iter(_NAMES)
         prompt = "".join(p.value if isinstance(p, ast.Constant) else fields[next(names)]
@@ -347,6 +348,7 @@ class GlobalContextTests(unittest.TestCase):
         self.assertIn(history, compact)
         self.assertIn(fields["modal_inputs"], compact)
         self.assertIn(fields["models"], compact)
+        self.assertNotIn("Input $/1K", compact)
         self.assertIn("Attempt 2/5; remaining 3 attempts", compact)
         self.assertIn("Search facts.", compact)
         self.assertEqual(json.loads(compact.split("Parameters: ")[1]), schema)
@@ -356,9 +358,36 @@ class GlobalContextTests(unittest.TestCase):
         self.assertEqual(json.loads(build_global_judge_prompt(prompt, full))["main_visible_prompt"], compact)
         for modified in (prompt.replace(question, question + "\n==== SUBTASK HISTORY ===="),
                          prompt.replace("Examples of good phased parallel decomposition:", "New mandatory instruction:"),
-                         prompt.replace("Remaining 3 attempts", "Remaining 4 attempts")):
+                         prompt.replace("Remaining 3 attempts", "Remaining 4 attempts"),
+                         prompt.replace("Available SubAgent model: model_1", "Available SubAgent model: model_2"),
+                         prompt.replace("from other completed subtasks. Retried", "from other completed subtasks, or switching to a more capable model. Retried")):
             self.assertEqual(compact_visible_prompt(modified)[0], modified)
         self.assertEqual(compact_visible_prompt(VISIBLE)[0], VISIBLE)
+
+        # Exercise the actual source renderer, with only its pricing helper
+        # stubbed, so this CPU contract needs no live model or baseline imports.
+        from train_maestro.policy.judge_visible import _RENDERER
+        source = ast.parse(_RENDERER.read_bytes())
+        source.body = [n for n in source.body if not (
+            isinstance(n, ast.ImportFrom) and n.module == "orchestra.base_main_agent")]
+        prices = "| Model | Input $/1K | Output $/1K |\\n| model_1 | $0.10000 | $0.20000 |"
+        namespace = {"build_model_pricing_table": lambda *_: prices}
+        exec(compile(source, str(_RENDERER), "exec"), namespace)
+        builder = namespace["OmniGAIAMainAgentPrompt"]
+        for aliases in (["model_1"], ["model_1", "model_2"]):
+            rendered = builder.build_prompt(instruction=question, meta={}, prior_context="",
+                                            attempt_index=2, max_attempts=5, sub_models=aliases,
+                                            subtask_history=history)
+            projection, mode = compact_visible_prompt(rendered)
+            self.assertEqual(mode, "compact_o1_v1")
+            self.assertIn(question, projection)
+            self.assertIn(history, projection)
+            if len(aliases) == 1:
+                self.assertNotIn("Input $/1K", projection)
+                self.assertIn(fields["models"], projection)
+            else:
+                self.assertIn(prices, projection)
+                self.assertIn("Choose cheaper models", projection)
 
     def test_semantic_goal_preserves_lookup_and_computation_without_internal_ids(self):
         from train_maestro.policy.judge_reference import remaining_work
