@@ -66,7 +66,7 @@ class TrajectoryConfigurationTests(TestCase):
         self.assertEqual(kwargs["main_workers"], 16)
         self.assertEqual(kwargs["subagent_max_revisions"], 2)
         self.assertEqual(kwargs["main_max_revisions"], 2)
-        self.assertEqual(kwargs["max_attempts"], 16)
+        self.assertEqual(kwargs["max_attempts"], 10)
         self.assertEqual(kwargs["author_model"], "local-qwen3.5-9b-1")
         self.assertEqual(kwargs["critic_model"], "local-qwen3.5-9b-1")
         self.assertTrue(kwargs["scenes_path"].is_absolute())

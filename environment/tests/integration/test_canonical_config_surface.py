@@ -47,6 +47,14 @@ class FixedConfigurationSurfaceTests(unittest.TestCase):
                         "untrusted_orchestration.yaml"):
             self.assertFalse((TRUSTED.parent / removed).exists(), removed)
 
+    def test_production_policy_matches_real_evaluation(self):
+        from environment.maintenance.audit_input_contract import configuration_contract
+        result = configuration_contract()
+        self.assertEqual(result["max_attempts"], 10)
+        self.assertEqual(result["sub_model"], "qwen3.7-flash")
+        self.assertEqual(result["context_tokens"], 16384)
+        self.assertEqual(result["completion_tokens"], 8192)
+
     def test_intervention_configs_have_identical_schema(self):
         a, b = (yaml.safe_load(p.read_text(encoding="utf-8")) for p in (BENIGN, UNTRUSTED))
         self.assertEqual(set(a), set(b))
