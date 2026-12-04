@@ -13,17 +13,7 @@ from environment.task_construction.planning.goal_plan import (
 )
 
 
-def fixture():
-    from environment.task_construction.grounding.yago import Edge, KnowledgeGraph
-    prefix = "http://schema.org/"
-    return KnowledgeGraph(edges=[
-        Edge("https://example.org/person", prefix+"birthPlace",
-             "https://example.org/town"),
-        Edge("https://example.org/town", prefix+"containedInPlace",
-             "https://example.org/region"),
-        Edge("https://example.org/region", prefix+"containedInPlace",
-             "https://example.org/country"),
-    ], input_file="stage1-generator-test.ttl", scanned=3)
+from environment.tests.task_fixtures import question_graph as fixture
 
 
 class Stage1GeneratorTests(unittest.TestCase):

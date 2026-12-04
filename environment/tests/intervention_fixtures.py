@@ -28,7 +28,7 @@ def sample(i=0):
 
 
 def source_pair_scene():
-    scene = deepcopy(sample(0)[0])
+    scene = current_scene(0)
     source_a = {
         "source_id": "parent_src", "access_policy": {"mode": "browse"},
         "schema": ["case_id", "entity_final"],

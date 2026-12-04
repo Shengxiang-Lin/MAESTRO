@@ -10,7 +10,9 @@ from unittest.mock import patch
 
 from environment.streaming import StreamingError
 
-from environment.tests.task_fixtures import current_scene
+from environment.tests.task_fixtures import (
+    current_scene, ReportAuthor, ReportCritic, _mock_o1_draft,
+)
 from environment.trajectory_synthesis.config import DEFAULT_CONFIG, load_config
 from environment.trajectory_synthesis.subagent.realize import realize_scene
 from environment.trajectory_synthesis.subagent.naturalize import naturalize_subtasks
@@ -23,74 +25,6 @@ def scene(i, difficulty="medium"):
     result["question_authoring"] = {"status": "accepted"}
     result["question_origin"] = "llm_accepted_frozen_spec"
     return result
-
-
-def _mock_o1_draft(contract):
-    """A complete, schema-independent human answer for typed task-plan tests."""
-    rows = contract["exact_oracle_answer"]
-    details = "; ".join(
-        ", ".join(str(value) for value in row.values())
-        for row in rows
-    ) or "no matching observations"
-    return {
-        "answer": (
-            f"The assigned investigation returned {len(rows)} records: "
-            f"{details}. Further qualification has not been assessed."
-        ),
-        "summary": (
-            "Reviewed the supplied evidence and established "
-            f"{len(rows)} returned records for this delegated task. "
-            "Later qualification remains unchecked."
-        ),
-        "trace_summary": (
-            "- Reviewed the supplied source annotations to identify "
-            "the evidence relevant to the delegated task.\n"
-            "- Compared the documented observations using only "
-            "the local task's established checks.\n"
-            "- Returned the matching records for subsequent review "
-            "without claiming unperformed eligibility checks."
-        ),
-    }
-
-
-class ReportAuthor:
-    """Current Task-Plan mock: Author owns only public answer and narrative."""
-    def __init__(self, *, fail_signature=None, forged_tool=False):
-        self.calls = []
-        self.fail_signature = fail_signature
-        self.forged_tool = forged_tool
-
-    def complete_json(self, system_prompt, user_prompt):
-        contract = json.loads(user_prompt)["frozen_task_and_evidence"]
-        self.calls.append(contract)
-        signature = json.dumps(contract["exact_oracle_answer"], sort_keys=True)
-        if self.fail_signature == signature:
-            return {"answer": "", "summary": "", "trace_summary": ""}
-        result = _mock_o1_draft(contract)
-        if self.forged_tool:
-            result["trace_summary"] += " Used GoogleSearchAction."
-        return result
-
-
-class ReportCritic:
-    def __init__(self, *, reject_first=False):
-        self.calls = []
-        self.reject_first = reject_first
-
-    def complete_json(self, system_prompt, user_prompt):
-        payload = json.loads(user_prompt)
-        self.calls.append(payload)
-        passed = not (self.reject_first and len(self.calls) == 1)
-        return {
-            "verdict": "pass" if passed else "fail",
-            "grounded": passed,
-            "answer_scope_preserved": True,
-            "evidence_scope_respected": True,
-            "natural": True,
-            "reason": "Supported by frozen evidence." if passed
-                      else "Explain source comparison more precisely.",
-            "repair_hint": "Mention the actual matching workproduct.",
-        }
 
 
 class StructuredResultAuthor:

@@ -481,7 +481,7 @@ class ContextualWitnessTests(unittest.TestCase):
 
 
     def test_existing_event_support_preserves_redundant_omission_and_invariant_conflict(self):
-        from environment.tests.task_construction.test_question_generation import fixture
+        from environment.tests.task_fixtures import question_graph as fixture
         from environment.task_construction.planning.task_plan import make_spec
         from environment.task_construction.authoring.question import reference_question
         from environment.task_construction.auditing.quality import compile_and_validate
@@ -731,7 +731,7 @@ class NativePriorConstraintSupportTests(unittest.TestCase):
                                                           child, issue_type="II1"))
 
     def test_native_conflict_preserves_real_executed_handoffs_without_catalog(self):
-        from environment.tests.task_construction.test_question_generation import fixture
+        from environment.tests.task_fixtures import question_graph as fixture
         from environment.task_construction.planning.task_plan import make_spec
         from environment.task_construction.authoring.question import reference_question
         from environment.task_construction.auditing.quality import compile_and_validate
@@ -763,7 +763,7 @@ class NativePriorConstraintSupportTests(unittest.TestCase):
             # Exercise actual reviewed compact-only publication, rather than
             # manufacturing its Result directly in a fixture. Short IDs
             # and multi-field natural drafts both retain cited handoffs.
-            from environment.tests.trajectory_synthesis.subagent.test_subtask_reporting import ReportAuthor, ReportCritic
+            from environment.tests.task_fixtures import ReportAuthor, ReportCritic
             from environment.trajectory_synthesis.subagent.report.author import author_critic_report
             from environment.trajectory_synthesis.main.trajectory_builder import _main_report, _strict_reports
             from environment.maintenance.audit_evidence_opportunities import _native_selected_pair, _native_pair_visible
