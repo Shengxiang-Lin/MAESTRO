@@ -14,9 +14,8 @@ from environment.trajectory_synthesis.main.action.prompts import TRUSTED_MAIN_TA
 from environment.trajectory_synthesis.main.prompt_renderer import (
     source_catalog, o1_prompt_from_turn, trusted_author_context,
 )
-from environment.trajectory_synthesis.main.trajectory_builder import build_episode
-from environment.tests.task_fixtures import current_scene
-from environment.tests.trajectory_synthesis.main.test_main_turn_dataset import reviewed_rows
+from environment.trajectory_synthesis.main.trajectory_builder import build_canonical_episode
+from environment.tests.task_fixtures import current_scene, canonical_fixture, canonical_reviewed_rows
 
 
 def author_task_prose(assignments):
@@ -621,12 +620,11 @@ class FrozenTaskProseTests(unittest.TestCase):
         )
 
     def test_frozen_dag_and_model_tools_survive_real_prose_authorship(self):
-        scene = current_scene(0)
+        scene = canonical_fixture(0)
         author, critic = TaskProseAuthor(), PassingCritic()
-        episode, turns, audits, status = build_episode(
-            scene, reviewed_rows(scene),
-            author=author, critic=critic,
-            freeze_dispatch=True, max_revisions=0,
+        episode, turns, audits, status = build_canonical_episode(
+            scene, canonical_reviewed_rows(scene),
+            author=author, critic=critic, max_revisions=0,
         )
         self.assertEqual(status["status"], "accepted", status)
         self.assertEqual(episode["trajectory"][-1]["action"], "complete")

@@ -232,62 +232,64 @@ class MainTurnDatasetTests(unittest.TestCase):
             self.assertTrue(all(x["private_only"] for x in private))
             self.assertNotIn("private_macro_alignment", json.dumps(turns))
 
-    def test_information_arrives_after_the_round_not_before(self):
-        scene = fixture(2)
-        rows = reviewed_rows(scene)
-        by_id = {r["macro_task_id"]: r for r in rows}
-        _, turns, audit, _ = build_episode(scene, rows)
-        first_prompt = o1_prompt_from_turn(
-            scene, turns[0], max_attempts=16, sub_model="qwen3-8b",
-        )
-        self.assertIn("No subtasks completed yet.", first_prompt)
-        self.assertNotIn("PUBLIC_SUMMARY_", first_prompt)
-        for turn, record in zip(turns, audit):
-            prompt = o1_prompt_from_turn(
-                scene, turn, max_attempts=16, sub_model="qwen3-8b",
-            )
-            visible = set(record["visible_macros_before_round"])
-            for tid, row in by_id.items():
-                marker = "PUBLIC_SUMMARY_" + tid.replace("work_M", "S")
-                if tid in visible:
-                    self.assertIn(marker, prompt)
-                else:
-                    self.assertNotIn(marker, prompt)
-        self.assertIn("Parallel Batch", turns[1]["input"]["subtask_history"])
-        self.assertTrue(any(
-            len(t["output"]["params"]["tasks"]) > 1
-            for t in turns if t["output"]["action"] == "delegate_task"
-        ))
-
-    def test_every_main_round_sees_all_previous_subagent_feedback(self):
-        scene = fixture(2)
-        rows = reviewed_rows(scene)
-        episode, turns, audits, status = build_episode(scene, rows)
-        self.assertEqual(status["status"], "accepted")
-        self.assertEqual(turns[0]["input"]["subtask_history"],
-                         "No subtasks completed yet.")
-        prior_feedback = []
-        for i, turn in enumerate(turns):
-            history = turn["input"]["subtask_history"]
-            # Each turn's history contains *every previous* Sub-Agent
-            # result (including all parallel subtasks), but never the current
-            # round's future Sub-Agent results.
-            for previous in prior_feedback:
-                self.assertIn(previous, history)
-            if i == 0:
-                self.assertNotIn("PUBLIC_SUMMARY_", history)
-            self.assertEqual(turn["round"], i + 1)
-            if i < len(episode["trajectory"]):
-                trajectory_round = episode["trajectory"][i]
-                if trajectory_round["action"] == "delegate_task":
-                    for result in trajectory_round["result"]["subtask_results"]:
-                        marker = result["finish_result"]["summary"]
-                        self.assertNotIn(marker, history)
-                        prior_feedback.append(marker)
-        self.assertTrue(prior_feedback)
-        self.assertEqual(audits[-1]["action"], "complete")
-        for marker in prior_feedback:
-            self.assertIn(marker, turns[-1]["input"]["subtask_history"])
+    def test_canonical_history_contains_exactly_preceding_public_feedback(self):
+        """Check both absence of future evidence and retention of all prior batches."""
+        parallel_seen = False
+        for ordinal in (0, 1, 2, 3, 4):
+            scene, _, episode, turns, audits, status = canonical_case(ordinal)
+            with self.subTest(ordinal=ordinal):
+                self.assertEqual(status["status"], "accepted")
+                self.assertEqual(len(turns), len(audits))
+                self.assertEqual(len(turns), len(episode["trajectory"]))
+                prior_entries = []
+                visible_ids = []
+                for index, (turn, audit, step) in enumerate(
+                    zip(turns, audits, episode["trajectory"]), 1
+                ):
+                    expected = o1_history(prior_entries)
+                    self.assertEqual(turn["input"]["subtask_history"], expected)
+                    self.assertEqual(turn["round"], index)
+                    self.assertEqual(audit["visible_macros_before_round"], visible_ids)
+                    prompt = o1_prompt_from_turn(
+                        scene, turn, max_attempts=16, sub_model="qwen3-8b",
+                    )
+                    self.assertIn(expected, prompt)
+                    if index == 1:
+                        self.assertEqual(expected, "No subtasks completed yet.")
+                    if step["action"] == "delegate_task":
+                        batch = step["result"]
+                        ids = audit["newly_delivered_macro_ids"]
+                        self.assertEqual(len(ids), len(batch["subtask_results"]))
+                        self.assertTrue(set(ids).isdisjoint(visible_ids))
+                        parallel_seen |= len(ids) > 1
+                        entries = []
+                        for item in batch["subtask_results"]:
+                            finish = item["finish_result"]
+                            entries.append({
+                                "status": finish["status"],
+                                "instruction": item["task_instruction"],
+                                "model": item["model"],
+                                "steps_taken": item["steps_taken"],
+                                "max_steps": item["statistics"]["max_steps"],
+                                "cost": item["cost"],
+                                "result": finish["result"],
+                                "summary": finish["summary"],
+                                "trace_summary": item["trace_summary"],
+                            })
+                        prior_entries.append({
+                            "attempt": index,
+                            "is_parallel_batch": True,
+                            "subtask_results": entries,
+                            "total_cost": batch["total_cost"],
+                            "total_steps": batch["total_steps"],
+                        })
+                        visible_ids.extend(ids)
+                    else:
+                        self.assertEqual(step["action"], "complete")
+                        self.assertEqual(index, len(turns))
+                        self.assertTrue(visible_ids)
+                        self.assertEqual(audit["newly_delivered_macro_ids"], [])
+        self.assertTrue(parallel_seen, "fixture cohort must exercise parallel feedback")
 
     def test_canonical_fixture_replay_isolated(self):
         scene, reports, episode, turns, audit, status = canonical_case(0)
@@ -837,17 +839,26 @@ class MainTurnDatasetTests(unittest.TestCase):
     def test_all_completions_use_their_own_visible_evidence(self):
         reasons = set()
         for i in (0, 1, 2, 3, 4):
-            scene = fixture(i)
-            episode, turns, _, status = build_episode(
-                scene, reviewed_rows(scene),
-            )
-            self.assertEqual(status["status"], "accepted")
-            reason = turns[-1]["output"]["reasoning"]
-            previous_history = turns[-1]["input"]["subtask_history"]
-            # No private or future outcome is used to create the rationale.
-            self.assertIn("The returned finding states:", reason)
-            self.assertIn("PUBLIC_SUMMARY_", previous_history)
-            reasons.add(reason)
+            scene, _, episode, turns, audits, status = canonical_case(i)
+            with self.subTest(ordinal=i):
+                self.assertEqual(status["status"], "accepted")
+                final = turns[-1]["output"]
+                self.assertEqual(final["action"], "complete")
+                reason = final["reasoning"]
+                previous_history = turns[-1]["input"]["subtask_history"]
+                # The current public proof renderer cites actually delivered
+                # results, not a fixed historical completion sentence.
+                observed = [
+                    item["finish_result"]["result"].strip().replace("\n", " ")[:360].rstrip()
+                    for step in episode["trajectory"][:-1]
+                    if step["action"] == "delegate_task"
+                    for item in step["result"]["subtask_results"]
+                ]
+                self.assertTrue(any(quote and quote in reason for quote in observed))
+                self.assertTrue(previous_history)
+                self.assertTrue(audits[-1]["visible_macros_before_round"])
+                self.assertEqual(final["params"], episode["trajectory"][-1]["params"])
+                reasons.add(reason)
         self.assertGreaterEqual(len(reasons), 4)
 
     def test_atomic_journal_resume_and_public_private_outputs(self):
