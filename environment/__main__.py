@@ -8,7 +8,7 @@ from pathlib import Path
 from .console import TASK, TRAJECTORY, INTERVENTION, announce, summarize
 from environment.task_construction.config import DEFAULT_CONFIG, args_from_config, load_config
 from .task_construction.pipeline import construct_tasks, audit_questions
-from .trajectory_synthesis.config import DEFAULT_CONFIG as TRUSTED_CONFIG, load_config as load_trusted_config
+from .trajectory_synthesis.config import DEFAULT_CONFIG as CANONICAL_CONFIG, load_config as load_canonical_config
 from .trajectory_synthesis.generate import generate_from_config as synthesize_trajectories_from_config
 from .evidence_intervention.config import (
     DEFAULT_CONFIG as DISRUPTING_CONFIG, PRESERVING_CONFIG,
@@ -55,7 +55,7 @@ def parser() -> argparse.ArgumentParser:
         "synthesize-trajectories",
         help="Canonical evidence execution, reviewed Sub-Agent feedback and Main trajectories",
     )
-    trusted.add_argument("--config", type=Path, default=TRUSTED_CONFIG)
+    trusted.add_argument("--config", type=Path, default=CANONICAL_CONFIG)
     trusted.add_argument("--scenes", type=Path)
     trusted.add_argument("--output-dir", type=Path)
     trusted.add_argument("--max-scenes", type=int)
@@ -120,7 +120,7 @@ def main(argv: list[str] | None = None) -> int:
             ("scenes", "scenes_path"), ("output_dir", "output_dir"),
             ("max_scenes", "max_scenes"), ("diagnostics", "diagnostics"),
         ))
-        out = overrides.get("output_dir") or load_trusted_config(
+        out = overrides.get("output_dir") or load_canonical_config(
             cli.config
         )["output_dir"]
         announce(TRAJECTORY, config=cli.config, output=out)

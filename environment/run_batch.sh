@@ -36,6 +36,12 @@ if [[ -e "$BATCH" || -L "$BATCH" ]]; then
 fi
 mkdir -p "$(dirname "$BATCH")"
 mkdir "$BATCH"
+# Keep redirected production logs readable. Modern tqdm honors this default;
+# an explicitly supplied environment setting still takes precedence.
+if [[ ! -t 2 ]]; then
+  export TQDM_MININTERVAL="${TQDM_MININTERVAL:-5}"
+fi
+export PYTHONUNBUFFERED="${PYTHONUNBUFFERED:-1}"
 printf '%s\n' '============================================================' \
   '  MAESTRO | Environment' \
   '  Executable Tasks / Canonical Trajectories / Evidence Interventions' \

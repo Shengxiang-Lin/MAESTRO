@@ -30,7 +30,7 @@ task dependencies.
 | `execution/` | exact World, Program IR, evidence source access and Replay |
 | `authoring/` | optional Scenario Author and reviewed Question language |
 | `auditing/` | strict Replay and evidence/graph-quality diagnostics |
-| `stages.py` | ordered candidate construction and crash-safe review journals |
+| `construction.py` | ordered candidate construction and crash-safe review journals |
 | `pipeline.py` | one supported generation pipeline and quality reporting |
 
 ## Outputs and acceptance
@@ -41,8 +41,8 @@ questions. Canonical trajectory synthesis must consume the latter. Check
 `tasks/summary.json` and `tasks/quality_report.json` for acceptance,
 rejection reasons, replay correctness and structural diversity.
 
-The defaults use the local `local-qwen3.5-9b` OpenAI-compatible server at
-`http://127.0.0.1:8807/v1`; Scenario Author/Critic is disabled. Ensure
+The defaults use the local `local-qwen3.5-9b-1` OpenAI-compatible server at
+`http://127.0.0.1:8809/v1`; Scenario Author/Critic is disabled. Ensure
 `data/world-source/YAGO-4.6` is available. No DashScope key is required
 for this local default.
 

@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from environment.persistence import write_json_atomic
+
 from tqdm.auto import tqdm
+
+from environment.persistence import write_json_atomic
 
 TASK = "Task Construction"
 TRAJECTORY = "Trajectory Synthesis"
@@ -86,9 +88,9 @@ def report_summary(kind: str, result: dict, location=None) -> None:
                               "disrupting_target": result.get("untrusted_target")})
         _line("Thinking", result.get("thinking_status_counts") or {})
         for name, counts in (result.get("scenario_counts_by_partition") or {}).items():
-            _line(name, {s: counts.get(s, 0) for s in SCENARIOS})
+            _line("Scenarios", {"partition": name, **{s: counts.get(s, 0) for s in SCENARIOS}})
         for name, counts in (result.get("action_counts_by_partition") or {}).items():
-            _line(name, counts)
+            _line("Actions", {"partition": name, **counts})
         _line("Coverage", {"dispatch_mismatches": (result.get("execution_coverage") or {}).get("canonical_dispatch_mismatch_count")})
         _line("Checks", {"errors": len(result.get("errors", [])),
                          "warnings": len(result.get("quality_warnings", [])),
@@ -101,6 +103,8 @@ def report_summary(kind: str, result: dict, location=None) -> None:
         _line("Rounds", {"environment": result.get("max_attempts"), "evaluation": result.get("evaluation_max_attempts")})
         _line("Tokens", {"context": result.get("context_tokens"), "completion": result.get("completion_tokens"),
                          "prompt_reserve": result.get("prompt_reserve_tokens"), "sft_max": result.get("training_max_length")})
+        if result.get("round_budget_equal") is False:
+            tqdm.write("  NOTE         Environment and evaluation round budgets differ.")
         _line("Policy", {"thinking": result.get("thinking_enabled"), "parser": result.get("reasoning_parser"),
                          "temperature": result.get("temperature"), "top_p": result.get("top_p"),
                          "pricing_visible": result.get("single_specialist_pricing_visible")})
@@ -119,8 +123,11 @@ def report_summary(kind: str, result: dict, location=None) -> None:
         _line("Rejected", result.get("rejected") or {})
     elif kind == "Tool Coverage":
         unified = result.get("unified") or {}
-        _line("Coverage", {"dispatch_mismatches": unified.get("canonical_dispatch_mismatch_count")})
-        _line("Assignments", (unified.get("published") or {}).get("assignments_by_tool") or {})
+        published = unified.get("published") or {}
+        _line("Coverage", {"dispatch_mismatches": unified.get("canonical_dispatch_mismatch_count"),
+                           "missing_tools": len(published.get("missing_registered_tools", [])),
+                           "unknown_tools": len(published.get("unknown_tools", []))})
+        _line("Assignments", published.get("assignments_by_tool") or {})
         for section in ("sft", "effective_sft"):
             for split, info in (result.get(section) or {}).items():
                 _line(f"{section}/{split}", {"decisions": info.get("decisions"), **(info.get("assignments_by_tool") or {})})
