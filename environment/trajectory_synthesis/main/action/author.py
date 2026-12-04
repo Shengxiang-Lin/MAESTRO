@@ -10,32 +10,18 @@ import re
 from copy import deepcopy
 from environment.evidence_semantics.completion_contract import completion_reasoning_issues
 
-from .task_contract import (
-    compile_task_contract, contract_prose_issues, critic_repair_guidance,
-    public_identifier_join, complete_prose_review, compile_prose_requirements,
-    complete_main_request,
+from .contract import (
+    contract_prose_issues, critic_repair_guidance, complete_prose_review, complete_main_request,
 )
-from .action_prompts import (
-    _AUTHOR_SYSTEM, _CRITIC_SYSTEM, _COMPLETE_AUTHOR_SYSTEM, _COMPLETE_CRITIC_SYSTEM,
-    TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM, TRUSTED_MAIN_REASONING_CRITIC_SYSTEM,
-    TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM, TRUSTED_MAIN_TASK_PROSE_CRITIC_SYSTEM,
+from .prompts import (
+    _AUTHOR_SYSTEM, _CRITIC_SYSTEM, _COMPLETE_AUTHOR_SYSTEM, _COMPLETE_CRITIC_SYSTEM, TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM, TRUSTED_MAIN_TASK_PROSE_CRITIC_SYSTEM,
 )
-from .action_assignment import _short, _prior_context, _assignment, proposed_template_action
-from .action_review import (
-    _critic_dispatch_rewrite_request, _critic_future_plan_objection,
-    _critic_completion_answer_objection, _critic_review_passes,
-    _review_only_frozen_tool_objection, _tool_neutral_review_payload,
-    context_limit_error, compact_public_round_contract,
-    compact_completion_evidence, compact_task_semantics,
-    compact_trusted_review_payload,
+from .assignment import proposed_template_action
+from .review import (
+    _critic_dispatch_rewrite_request, _critic_future_plan_objection, _critic_completion_answer_objection, _critic_review_passes, _review_only_frozen_tool_objection, _tool_neutral_review_payload, context_limit_error, compact_public_round_contract, compact_completion_evidence, compact_task_semantics, compact_trusted_review_payload,
 )
-from .action_validation import (
-    _PAST_FAILED_ATTEMPT, _TRUSTED_MAIN_ORCHESTRATION_META, _FORBIDDEN, _GENERATION_META,
-    _TRUSTED_MAIN_IDENTIFIER, _TRUSTED_MAIN_GENERIC_CLAUSE, _TRUSTED_MAIN_TEMPLATE_FILLER,
-    trusted_main_reasoning_issues, _trusted_main_generic_template_only,
-    _trusted_main_task_prose_issues, _trusted_main_task_prose_repair_guidance,
-    _trusted_main_compile_task_prose, action_issues, completion_issues,
-    _complete_reasoning_prose,
+from .validation import (
+    _FORBIDDEN, _GENERATION_META, _TRUSTED_MAIN_IDENTIFIER, _trusted_main_task_prose_issues, _trusted_main_task_prose_repair_guidance, _trusted_main_compile_task_prose, action_issues, completion_issues, _complete_reasoning_prose,
 )
 
 
