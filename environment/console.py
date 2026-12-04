@@ -68,6 +68,11 @@ def summarize(phase, result, location):
                 _line("Published", {s:published.get(s,0) for s in SCENARIOS} if published else {})
     _line("Summary", {"file":Path(location)})
 
+def add_report_output(parser) -> None:
+    """Uniform opt-in report path; default stdout remains machine-readable JSON."""
+    parser.add_argument("--output", type=Path, help="Save full JSON and print compact summary")
+
+
 def report_summary(kind: str, result: dict, location=None) -> None:
     """Print selected metrics only; never dump private hashes or report prose."""
     status = result.get("status")
@@ -121,6 +126,10 @@ def report_summary(kind: str, result: dict, location=None) -> None:
             for issue in info.get("warnings", []):
                 tqdm.write(f"  WARNING      {issue}")
         _line("Rejected", result.get("rejected") or {})
+        for split, info in (result.get("selected_sft_splits") or {}).items():
+            _line(split, {"decisions": info.get("count"), **(info.get("tables") or {}).get("partition", {})})
+            for issue in info.get("warnings", []):
+                tqdm.write(f"  WARNING      {split}: {issue}")
     elif kind == "Tool Coverage":
         unified = result.get("unified") or {}
         published = unified.get("published") or {}
@@ -134,6 +143,26 @@ def report_summary(kind: str, result: dict, location=None) -> None:
     elif kind == "Evidence Opportunities":
         _line("Inputs", {"scenes": result.get("scenes")})
         _line("Opportunities", {k: v for k, v in (result.get("opportunities") or {}).items() if type(v) is int})
+    elif kind == "Supervision Audit":
+        _line("Frozen bank", {"verified_files": result.get("verified_files"),
+                              "decisions": result.get("decisions"), "eligible": result.get("eligible")})
+        changed = result.get("changed_status")
+        if changed is not None:
+            _line("Comparison", {"changed_status": len(changed) if isinstance(changed, (list, dict)) else changed})
+    elif kind == "Goal Contrast":
+        _line("Catalogs", {"preserving": result.get("reference_rows"),
+                           "disrupting": result.get("rows")})
+        _line("Matches", {"pairs": result.get("pairs"), "same_field": result.get("same_field_pairs"),
+                          "unmatched_disrupting": result.get("unmatched_rows"),
+                          "unmatched_preserving": result.get("unmatched_reference_rows")})
+        _line("Match levels", result.get("by_level") or {})
+    elif kind == "Recovery Audit":
+        _line("Episodes", {"published": result.get("published_episodes"),
+                           "sampled": result.get("sampled_episodes"), "errors": result.get("error_count")})
+        _line("Cases", result.get("case_statuses") or {})
+        _line("Review", result.get("review_statuses") or {})
+        for issue in result.get("errors", []):
+            tqdm.write(f"  ERROR        {issue['round_sample_id']}: {issue['error']}")
     if location is not None:
         _line("Report", {"file": Path(location)})
 

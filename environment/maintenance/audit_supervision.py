@@ -12,6 +12,7 @@ from collections import Counter, defaultdict
 import json
 from pathlib import Path
 
+from environment.console import add_report_output, emit_report
 from environment.data_export.source_io import digest, read_jsonl
 from environment.data_export.cases import validate_case_references
 from environment.data_export.decision_supervision import build
@@ -208,9 +209,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input-dir", type=Path, required=True)
     parser.add_argument("--sample-limit", type=int, default=7)
+    add_report_output(parser)
     args = parser.parse_args(argv)
-    print(json.dumps(run(args.input_dir, sample_limit=args.sample_limit),
-                     ensure_ascii=False, indent=2))
+    emit_report("Supervision Audit", run(args.input_dir, sample_limit=args.sample_limit), args.output)
     return 0
 
 

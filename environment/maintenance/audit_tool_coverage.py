@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from hashlib import sha256
 
+from environment.console import add_report_output, emit_report
 from environment.persistence import read_jsonl
 from environment.tool_coverage import canonical_tool_coverage, row_tool_coverage
 
@@ -46,11 +47,11 @@ def main(argv=None):
     parser.add_argument("--input-dir", required=True, type=Path)
     parser.add_argument("--sft-dir", type=Path)
     parser.add_argument("--length-report", type=Path)
-    parser.add_argument("--output", type=Path, help="Save full JSON and print compact summary")
+    add_report_output(parser)
     args = parser.parse_args(argv)
-    from environment.console import emit_report
     emit_report("Tool Coverage", audit(args.input_dir, args.sft_dir, args.length_report), args.output)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

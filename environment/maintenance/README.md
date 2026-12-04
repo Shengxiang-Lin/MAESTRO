@@ -48,3 +48,17 @@ python -m environment.maintenance.audit_input_contract --output "$ROOT/input_con
 ```
 
 For standalone Unified export, use `--summary` to avoid dumping the complete manifest.
+
+### Remaining diagnostic interfaces
+
+The same optional `--output FILE` contract applies to:
+
+- `audit_supervision --input-dir PATH`: frozen hashes, public claims and Thinking replay.
+- `audit_goal_contrast --batch-dir PATH`: independently accepted witness catalogs.
+- `audit_recovery --batch-dir PATH`: bounded post-decision recovery; optional model review with `--review-config`.
+
+All seven maintenance report commands share the same output option. Without
+it, stdout remains JSON. The recovery diagnostic never publishes continuation
+training rows. Maintenance must not alter source journals or bypass frozen
+source fingerprints. Historical completion remains a dependency of recovery
+diagnostics and pre-typed fixtures, not a supported historical generation CLI.
