@@ -9,7 +9,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from environment.tests.task_fixtures import current_scene, canonical_fixture, canonical_reviewed_rows
+from environment.tests.task_fixtures import (
+    current_scene, canonical_case, canonical_fixture, canonical_reviewed_rows,
+)
 from environment.trajectory_synthesis.subagent.realize import realize_scene
 from environment.trajectory_synthesis.main.trajectory_builder import build_episode
 from environment.trajectory_synthesis.main.generate_turns import generate_turns
@@ -195,9 +197,7 @@ class MainTurnDatasetTests(unittest.TestCase):
 
     def test_one_training_example_per_o1_main_decision(self):
         for i in range(15):
-            scene = fixture(i)
-            records = reviewed_rows(scene)
-            episode, turns, private, status = build_episode(scene, records)
+            scene, records, episode, turns, private, status = canonical_case(i)
             self.assertEqual(status["status"], "accepted")
             self.assertEqual(len(turns), len(episode["trajectory"]))
             self.assertEqual(len(turns), len(private))
@@ -289,10 +289,21 @@ class MainTurnDatasetTests(unittest.TestCase):
         for marker in prior_feedback:
             self.assertIn(marker, turns[-1]["input"]["subtask_history"])
 
+    def test_canonical_fixture_replay_isolated(self):
+        scene, reports, episode, turns, audit, status = canonical_case(0)
+        baseline = canonical_case(0)
+        scene["question"] = "changed"
+        reports[0]["finish_result"]["result"] = "changed"
+        episode["trajectory"].clear()
+        turns[0]["input"].clear()
+        audit[0].clear()
+        status["status"] = "changed"
+        self.assertEqual(canonical_case(0), baseline)
+
     def test_compact_input_renders_identical_o1_prompts(self):
-        scene = fixture(7)
-        _, turns, private, status = build_episode(
-            scene, reviewed_rows(scene), max_attempts=18,
+        scene = canonical_fixture(7)
+        _, turns, private, status = build_canonical_episode(
+            scene, canonical_reviewed_rows(scene), max_attempts=18,
             sub_model="other-model", model_alias="model_custom",
         )
         self.assertEqual(status["status"], "accepted")
@@ -462,18 +473,18 @@ class MainTurnDatasetTests(unittest.TestCase):
         )
 
     def test_missing_tampered_unreviewed_records_fail_closed(self):
-        scene = fixture(1)
-        rows = reviewed_rows(scene)
+        scene = current_scene(1)
+        rows = canonical_reviewed_rows(scene)
         with self.assertRaisesRegex(ValueError, "complete_accepted_scene"):
-            build_episode(scene, rows[:-1])
+            build_canonical_episode(scene, rows[:-1])
         altered = deepcopy(rows)
         altered[0]["answer"] = [{"fabricated": 1}]
         with self.assertRaisesRegex(ValueError, "not_grounded"):
-            build_episode(scene, altered)
+            build_canonical_episode(scene, altered)
         altered = deepcopy(rows)
         altered[0]["report_authoring"]["status"] = "failed"
         with self.assertRaisesRegex(ValueError, "not_reviewed"):
-            build_episode(scene, altered)
+            build_canonical_episode(scene, altered)
 
     def test_dependent_instruction_must_reuse_visible_upstream_identity(self):
         from environment.trajectory_synthesis.main.action.assignment import _assignment, proposed_template_action
