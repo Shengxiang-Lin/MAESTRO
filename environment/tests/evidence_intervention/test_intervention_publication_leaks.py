@@ -8,10 +8,9 @@ from __future__ import annotations
 
 import unittest
 
-from environment.trajectory_synthesis.main.action_author import (
-    action_issues, author_delegate_action, completion_issues,
-    proposed_template_action,
-)
+from environment.trajectory_synthesis.main.action.validation import action_issues, completion_issues
+from environment.trajectory_synthesis.main.action.author import author_delegate_action
+from environment.trajectory_synthesis.main.action.assignment import proposed_template_action
 from environment.trajectory_synthesis.main.generation_meta import (
     generation_process_leak,
 )

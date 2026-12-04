@@ -42,6 +42,14 @@ jobs:
           if git grep -nE 'from \.(reporting|report_(contract|rendering|validation|prompts)|macro_claim_scope|oracle_review|public_surface) import' -- 'environment/trajectory_synthesis/subagent/*.py'; then
             exit 1
           fi
+      - name: Check action package migration
+        run: |
+          if git grep -nE 'trajectory_synthesis[./]main[./](action_(author|assignment|prompts|review|validation)|task_contract)([./[:space:]"]|$)' -- '*.py' '*.sh' '*.yaml' '*.yml' ':!.github/workflows/environment-tests.yml'; then
+            exit 1
+          fi
+          if git grep -nE 'from \.(action_(author|assignment|prompts|review|validation)|task_contract) import' -- 'environment/trajectory_synthesis/main/*.py'; then
+            exit 1
+          fi
       - name: Check canonical identity names
         run: |
           if git grep -nE 'stage[234]:|stage[234]_(decision|case)_id|maestro_stage[34]|o1_compat|stage_local_claims|stage_local_claim_issues|_stage_scope_issues|environment\.tests\.(stage[1-4]|current_stage1|test_stage[1-4]|test_current_stage_pipeline)' -- '*.py'; then

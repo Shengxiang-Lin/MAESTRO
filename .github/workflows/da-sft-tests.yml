@@ -3,8 +3,7 @@ name: MAESTRO DA-SFT CPU contracts
 on:
   pull_request:
     paths:
-      - "environment/data_export/**"
-      - "environment/tests/data_export/test_data_audit.py"
+      - "environment/**"
       - "baseline/da-sft/**"
       - "baseline/da-grpo/prepare_data.py"
       - "baseline/dataset_common.py"
@@ -20,8 +19,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "environment/data_export/**"
-      - "environment/tests/data_export/test_data_audit.py"
+      - "environment/**"
       - "baseline/da-sft/**"
       - "baseline/da-grpo/prepare_data.py"
       - "baseline/dataset_common.py"

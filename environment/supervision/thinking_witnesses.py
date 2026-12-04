@@ -6,7 +6,7 @@ import json
 import re
 
 from environment.identifiers import PUBLIC_IDENTIFIER
-from environment.trajectory_synthesis.main.task_contract import public_identifier_join
+from environment.trajectory_synthesis.main.action.contract import public_identifier_join
 from environment.evidence_intervention.orchestration.action_binding import _mentions, mentions_field
 
 from .thinking_context import REPAIR, _by_task, _literal, _report_key, _report_name, _safe

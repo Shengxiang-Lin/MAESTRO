@@ -11,9 +11,8 @@ from __future__ import annotations
 from copy import deepcopy
 from .perturbation import describe as describe_perturbation
 
-from environment.trajectory_synthesis.main.action_author import (
-    action_issues, author_delegate_action, author_complete_action,
-)
+from environment.trajectory_synthesis.main.action.validation import action_issues
+from environment.trajectory_synthesis.main.action.author import author_delegate_action, author_complete_action
 from environment.trajectory_synthesis.main.prompt_renderer import (
     o1_history, o1_prompt, source_catalog,
 )

@@ -326,7 +326,7 @@ class DecisionContextTests(unittest.TestCase):
 
     def test_large_operand_tables_use_a_bounded_public_completion_template(self):
         from environment.evidence_intervention.inspection.goal_assessment import completion_template
-        from environment.trajectory_synthesis.main.action_validation import completion_issues
+        from environment.trajectory_synthesis.main.action.validation import completion_issues
         state = received_state()
         rows = [{'values': {'entity_final': 'Ravenfield Province', 'metric_a': 38},
                  'source_fact_refs': ['src:F001']}]

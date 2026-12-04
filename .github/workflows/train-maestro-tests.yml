@@ -3,13 +3,13 @@ on:
   pull_request:
     paths:
       - "train_maestro/**"
-      - "environment/data_export/**"
+      - "environment/**"
       - ".github/workflows/train-maestro-tests.yml"
   push:
     branches: [main]
     paths:
       - "train_maestro/**"
-      - "environment/data_export/**"
+      - "environment/**"
       - ".github/workflows/train-maestro-tests.yml"
   workflow_dispatch:
 permissions:

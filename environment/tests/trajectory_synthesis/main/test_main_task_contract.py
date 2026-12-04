@@ -1,11 +1,11 @@
 """Semantic handoff, repair and strict rejection regressions independent of live LLMs."""
 import json
 import unittest
-from environment.trajectory_synthesis.main.task_contract import compile_task_contract, contract_prose_issues
-from environment.trajectory_synthesis.main.action_author import (
-    author_delegate_action, _trusted_main_compile_task_prose, proposed_template_action,
-    _critic_dispatch_rewrite_request,
-)
+from environment.trajectory_synthesis.main.action.contract import compile_task_contract, contract_prose_issues
+from environment.trajectory_synthesis.main.action.author import author_delegate_action
+from environment.trajectory_synthesis.main.action.validation import _trusted_main_compile_task_prose
+from environment.trajectory_synthesis.main.action.assignment import proposed_template_action
+from environment.trajectory_synthesis.main.action.review import _critic_dispatch_rewrite_request
 
 
 def assignment():
@@ -96,7 +96,7 @@ class TaskContractTests(unittest.TestCase):
 
     def test_duplicate_review_surfaces_are_projected_without_losing_distinct_evidence(self):
         from copy import deepcopy
-        from environment.trajectory_synthesis.main.action_review import (
+        from environment.trajectory_synthesis.main.action.review import (
             compact_public_round_contract, compact_trusted_review_payload,
         )
         from environment.trajectory_synthesis.main.reasoning_fidelity import build_round_evidence_contract
@@ -163,7 +163,7 @@ class TaskContractTests(unittest.TestCase):
         self.assertTrue(status["request_sizes"])
 
     def test_final_goal_scope_objections_trigger_rereview_not_acceptance(self):
-        from environment.trajectory_synthesis.main.action_review import _critic_dispatch_rewrite_request
+        from environment.trajectory_synthesis.main.action.review import _critic_dispatch_rewrite_request
         for reason in (
             "Task instruction omits required output fields (duration_days, midpoint_date, observation_count) from the original question.",
             "Task instruction requests observation_id but original question requires distance_km and observation_count.",
@@ -239,7 +239,7 @@ class TaskContractTests(unittest.TestCase):
         ))
 
     def test_public_overlap_uses_only_complete_returned_lists(self):
-        from environment.trajectory_synthesis.main.task_contract import public_identifier_join
+        from environment.trajectory_synthesis.main.action.contract import public_identifier_join
         target = {'depends_on': ['left','right'], 'external_inputs': ['a','b'],
                   'operator_chain': [{'op': 'join', 'inputs': ['a','b'], 'left_on': 'case_id', 'right_on': 'case_id'}]}
         reports = {'left': {'finish_result': {'result': 'Dossier-A1, Dossier-A2, Dossier-X3'}},
@@ -250,7 +250,7 @@ class TaskContractTests(unittest.TestCase):
         self.assertIsNone(public_identifier_join(target, reports))
 
     def test_review_backend_receives_required_issue_schema(self):
-        from environment.trajectory_synthesis.main.task_contract import complete_prose_review
+        from environment.trajectory_synthesis.main.action.contract import complete_prose_review
         class SchemaBackend:
             def complete_json(self, system, payload, response_schema=None):
                 self.schema = response_schema
@@ -261,7 +261,7 @@ class TaskContractTests(unittest.TestCase):
         self.assertIn('quote', backend.schema['properties']['issues']['items']['required'])
 
     def test_legacy_feedback_keeps_exact_claim_and_trusted_overlap(self):
-        from environment.trajectory_synthesis.main.task_contract import critic_repair_guidance
+        from environment.trajectory_synthesis.main.action.contract import critic_repair_guidance
         a = assignment(); a['semantic_contract']['observed_identifier_join'] = {'shared_identifiers': ['Dossier-X3']}
         candidate = {'reasoning': 'We have six unique dossier identifiers.', 'params': {'tasks': []}}
         hints = critic_repair_guidance({'reason': "The claim 'We have six unique dossier identifiers' is incorrect."}, candidate, [a])
@@ -269,7 +269,7 @@ class TaskContractTests(unittest.TestCase):
         self.assertTrue(any('Dossier-X3' in h for h in hints))
 
     def test_reasoning_cannot_invent_or_abbreviate_identifiers(self):
-        from environment.trajectory_synthesis.main.action_author import _trusted_main_task_prose_issues
+        from environment.trajectory_synthesis.main.action.validation import _trusted_main_task_prose_issues
         a = assignment()
         draft = {'reasoning': 'The project PRJ-ABC is ready for the next investigation.',
                  'tasks': [{'task_instruction': a['target_instruction'],
@@ -278,14 +278,15 @@ class TaskContractTests(unittest.TestCase):
         self.assertIn('trusted_main_reasoning_invented_visible_identifier', issues)
 
     def test_handoff_shortening_never_creates_partial_identifiers(self):
-        from environment.trajectory_synthesis.main.action_author import _short, _TRUSTED_MAIN_IDENTIFIER
+        from environment.trajectory_synthesis.main.action.assignment import _short
+        from environment.trajectory_synthesis.main.action.validation import _TRUSTED_MAIN_IDENTIFIER
         text = 'Already returned identifier PRJ-ABCDEFGHIJKLMNO and supporting observations.'
         clipped = _short(text, 38)
         self.assertTrue(set(_TRUSTED_MAIN_IDENTIFIER.findall(clipped)) <= set(_TRUSTED_MAIN_IDENTIFIER.findall(text)))
         self.assertLessEqual(len(clipped), 38)
 
     def test_shortened_context_cannot_authorize_an_unseen_identifier(self):
-        from environment.trajectory_synthesis.main.action_author import _trusted_main_task_prose_issues
+        from environment.trajectory_synthesis.main.action.validation import _trusted_main_task_prose_issues
         a = assignment(); a['context'] = 'Previously returned result: PRJ-ABC...'
         draft = {'reasoning': 'Use project PRJ-ABC to request the eligible event records.',
                  'tasks': [{'task_instruction': a['target_instruction'],

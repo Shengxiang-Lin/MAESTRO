@@ -5,8 +5,8 @@ import json
 import re
 from copy import deepcopy
 
-from .generation_meta import GENERATION_PROCESS_RE
-from .task_contract import contract_prose_issues, compile_prose_requirements
+from ..generation_meta import GENERATION_PROCESS_RE
+from .contract import contract_prose_issues, compile_prose_requirements
 
 
 # A narrow check for a claim of a previous failed tool/Sub-Agent execution

@@ -2,8 +2,12 @@
 import unittest, json
 from copy import deepcopy
 from urllib.error import HTTPError
-from environment.trajectory_synthesis.main.action_author import _trusted_main_compile_task_prose, _trusted_main_task_prose_issues, _TRUSTED_MAIN_IDENTIFIER, proposed_template_action, author_delegate_action
-from environment.trajectory_synthesis.main.task_contract import complete_main_request, critic_repair_guidance, public_identifier_join
+from environment.trajectory_synthesis.main.action.validation import (
+    _trusted_main_compile_task_prose, _trusted_main_task_prose_issues, _TRUSTED_MAIN_IDENTIFIER,
+)
+from environment.trajectory_synthesis.main.action.assignment import proposed_template_action
+from environment.trajectory_synthesis.main.action.author import author_delegate_action
+from environment.trajectory_synthesis.main.action.contract import complete_main_request, critic_repair_guidance, public_identifier_join
 from environment.trajectory_synthesis.main.reasoning_fidelity import check_reasoning_fidelity
 
 def assignment():

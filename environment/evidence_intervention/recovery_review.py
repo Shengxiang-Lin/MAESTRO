@@ -9,10 +9,10 @@ from __future__ import annotations
 from copy import deepcopy
 
 from environment.supervision.thinking import construct
-from environment.trajectory_synthesis.main.action_author import (
-    author_delegate_action, author_complete_action, action_issues, proposed_template_action,
-)
-from environment.trajectory_synthesis.main.action_validation import completion_issues
+from environment.trajectory_synthesis.main.action.author import author_delegate_action, author_complete_action
+from environment.trajectory_synthesis.main.action.validation import action_issues
+from environment.trajectory_synthesis.main.action.assignment import proposed_template_action
+from environment.trajectory_synthesis.main.action.validation import completion_issues
 from environment.trajectory_synthesis.main.prompt_renderer import o1_history, o1_prompt
 from .decision_reward_replay import replay_decision_context
 from .inspection.goal_assessment import completion_template

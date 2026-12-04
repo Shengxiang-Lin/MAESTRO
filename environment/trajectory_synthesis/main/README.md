@@ -47,3 +47,17 @@ stops repeated identical prose revisions; compiled recovery may still make a
 distinct, smaller request. Request-size diagnostics report characters, not
 tokenizer estimates. Invalid global-goal objections trigger independent
 local-scope re-review, never automatic acceptance.
+
+## Action package
+
+The Main action implementation is organized under `action/`:
+
+- `author.py`: delegate and completion authoring and review orchestration.
+- `assignment.py`: frozen task assignments and dependency-safe public context.
+- `contract.py`: local task obligations and public identifiers.
+- `prompts.py`: Author/Critic instructions.
+- `review.py`: independent review verdict checks and scoped review payloads.
+- `validation.py`: deterministic action and prose checks.
+
+Import from the owning module. Flat action modules are retired; serialized
+contracts and generation behavior are unchanged.

@@ -9,7 +9,7 @@ from __future__ import annotations
 from copy import deepcopy
 import re
 
-from environment.trajectory_synthesis.main.action_author import _assignment
+from environment.trajectory_synthesis.main.action.assignment import _assignment
 from ..orchestration.reasoning_fidelity import derivation_instructions
 from environment.decision_supervision import uses_task_aware_supervision
 from environment.task_construction.execution.field_scope import repair_scope

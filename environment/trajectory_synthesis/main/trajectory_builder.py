@@ -28,12 +28,13 @@ from .prompt_renderer import (
     o1_prompt, o1_history, o1_prompt_from_turn, source_catalog,
     trusted_author_context,
 )
-from .action_author import (
-    _assignment, action_issues, completion_issues,
-    author_delegate_action, author_complete_action,
-    TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM, TRUSTED_MAIN_REASONING_CRITIC_SYSTEM,
-    TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM, TRUSTED_MAIN_TASK_PROSE_CRITIC_SYSTEM,
-    trusted_main_reasoning_issues,
+from .action.assignment import _assignment
+from .action.validation import (
+    action_issues, completion_issues, trusted_main_reasoning_issues,
+)
+from .action.author import author_delegate_action, author_complete_action
+from .action.prompts import (
+    TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM, TRUSTED_MAIN_REASONING_CRITIC_SYSTEM, TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM, TRUSTED_MAIN_TASK_PROSE_CRITIC_SYSTEM,
 )
 from environment.decision_supervision import (
     author_context as task_aware_author_context, task_progress,

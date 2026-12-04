@@ -13,10 +13,9 @@ from copy import deepcopy
 from hashlib import sha256
 import json
 
-from environment.trajectory_synthesis.main.action_author import (
-    _assignment, action_issues, proposed_template_action,
-    author_delegate_action, author_complete_action,
-)
+from environment.trajectory_synthesis.main.action.assignment import _assignment, proposed_template_action
+from environment.trajectory_synthesis.main.action.validation import action_issues
+from environment.trajectory_synthesis.main.action.author import author_delegate_action, author_complete_action
 from environment.trajectory_synthesis.main.prompt_renderer import (
     o1_prompt, o1_history, source_catalog,
 )
@@ -37,7 +36,7 @@ from environment.decision_supervision import (
     uses_task_aware_supervision,
 )
 from .inspection.goal_assessment import completion_template
-from environment.trajectory_synthesis.main.action_validation import completion_issues
+from environment.trajectory_synthesis.main.action.validation import completion_issues
 from .runtime.evidence_planning import evidence_handoff_context
 from .trajectory_builder import (
     _MAIN_DECISION_AUTHOR_SYSTEM, _MAIN_REASONING_CRITIC_SYSTEM, _history_batch,

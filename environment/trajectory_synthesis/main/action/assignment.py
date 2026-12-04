@@ -5,7 +5,7 @@ import re
 from environment.task_construction.execution.evidence_tools import (
     registered_o1_tool_names, tools_from_primitive_steps,
 )
-from .task_contract import compile_task_contract, public_identifier_join
+from .contract import compile_task_contract, public_identifier_join
 
 
 def _short(value, limit=500) -> str:

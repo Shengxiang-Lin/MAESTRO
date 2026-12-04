@@ -21,7 +21,7 @@ from .state_machine import deterministic_report
 from .trajectory_builder import batch_has_independent_dependencies
 from environment.trajectory_synthesis.main.prompt_renderer import source_catalog
 from environment.trajectory_synthesis.main.trajectory_builder import _answer_text
-from environment.trajectory_synthesis.main.action_assignment import proposed_template_action
+from environment.trajectory_synthesis.main.action.assignment import proposed_template_action
 
 
 def alternative_recheck_batches(state, snapshot, chosen):

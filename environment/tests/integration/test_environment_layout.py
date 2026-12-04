@@ -39,7 +39,7 @@ class CanonicalStagePathsTests(TestCase):
             inputs[0].write_text("changed", encoding="utf-8")
             self.assertNotEqual(signature, generation_signature(inputs, settings))
 
-    def test_moved_report_modules_have_no_remaining_imports(self):
+    def test_moved_packages_have_no_remaining_imports(self):
         """Resolve relative imports statically, including imports inside functions."""
         import ast
         from importlib.util import resolve_name
@@ -48,8 +48,20 @@ class CanonicalStagePathsTests(TestCase):
         retired = {"reporting", "report_contract", "report_rendering", "report_validation",
                    "report_prompts", "macro_claim_scope", "oracle_review", "public_surface"}
         forbidden = {f"{package}.{name}" for name in retired}
+        main_package = "environment.trajectory_synthesis.main"
+        retired_actions = {"action_author", "action_assignment", "action_prompts",
+                           "action_review", "action_validation", "task_contract"}
+        forbidden.update(f"{main_package}.{name}" for name in retired_actions)
+        for prefix, names in ((package, retired), (main_package, retired_actions)):
+            for name in names:
+                self.assertFalse((root / Path(*prefix.split(".")) / (name + ".py")).exists())
         errors = []
-        for file in sorted((root / "environment").rglob("*.py")):
+        # Training and baseline consumers are part of the same import contract.
+        files = sorted(file for name in ("environment", "train_maestro", "baseline", "orchestra")
+                       for file in (root / name).rglob("*.py")
+                       if not any(part.startswith(".") or part == "__pycache__"
+                                  for part in file.relative_to(root).parts))
+        for file in files:
             current = ".".join(file.relative_to(root).parts[:-1])
             for node in ast.walk(ast.parse(file.read_text(encoding="utf-8"), filename=str(file))):
                 candidates = []
