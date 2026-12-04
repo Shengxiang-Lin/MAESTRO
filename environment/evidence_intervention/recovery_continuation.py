@@ -11,16 +11,14 @@ from __future__ import annotations
 from copy import deepcopy
 
 from .decision_reward_replay import replay_decision_context
-from .inspection.historical_completion import terminal_derivation
-from .inspection.joint_evidence import public_rows
+from environment.evidence_semantics.decision import analyze_decision, capture_context
+from environment.evidence_semantics.support import validate_public_goal
 from .orchestration.action_binding import bind_tasks
-from .rewards.decision_reward_state import capture_decision_state
 from .runtime.evidence_planning import plan_evidence_batch, schedule_evidence_requests
 from .runtime.faults import Fault
 from .state_machine import deterministic_report
 from .trajectory_builder import batch_has_independent_dependencies
 from environment.trajectory_synthesis.main.prompt_renderer import source_catalog
-from environment.trajectory_synthesis.main.trajectory_builder import _answer_text
 from environment.trajectory_synthesis.main.action.assignment import proposed_template_action
 
 
@@ -48,47 +46,28 @@ def alternative_recheck_batches(state, snapshot, chosen):
 
 def _next_contract(state, *, rnd, max_parallel_tasks, max_retries, model_alias, max_cost):
     """Derive the next admissible contract only AFTER the returned batch."""
-    scheduling = state.scheduling_state()
-    goal = terminal_derivation(state, scheduling, allow_missing=True)
-    graph = state.scene["macro_graph"]
-    tid = graph["terminal_task_id"]
-    report = state.public_reports.get(tid)
-    # Ordinary completion needs a delivered, parseable terminal result.
-    # A private effective_answer() alone cannot establish a public answer.
-    public_answer = None
-    if (not scheduling["repair"] and not scheduling["ready"]
-            and report is not None and state.public_status(tid) == "done"):
-        rows = public_rows(report, state.tasks[tid]["outputs"]["typed_relation"])
-        if rows and rows == state.effective_answer() and rows == state.scene["gold_answer"]:
-            public_answer = _answer_text({"gold_answer": rows})
-    if goal is not None:
-        public_answer = goal["derived_answer"]
-    eligible_repairs = [t for t in scheduling["repair"]
-                        if len(state.attempts[t]) <= max_retries and state.ready(t)]
-    ready = [t for t in scheduling["ready"] if t not in eligible_repairs]
-    # Do not label an exhausted unresolved state as completed or safe.
-    unresolved = set(scheduling["repair"]) - set(eligible_repairs)
-    if unresolved and goal is None:
+    context = analyze_decision(state, max_retries=max_retries)
+    scheduling = context.scheduling
+    goal = context.completion
+    remaining = sorted(scheduling["repair"])
+    # The private validator is only a veto on a publicly derived answer.
+    # No Gold value or private WorkProduct may supply a completion.
+    if goal is not None and not validate_public_goal(state.scene, goal):
+        return {"status": "public_goal_private_admission_failed", "action": None,
+                "remaining_repairs": remaining}
+    if goal is None and set(remaining) - set(context.repairs):
         return {"status": "unresolved_repair_budget", "action": None,
-                "remaining_repairs": sorted(scheduling["repair"])}
-    if public_answer is not None:
-        snapshot = capture_decision_state(
-            state, round_number=rnd, repairs=[], ready=[], blocked=[],
-            max_parallel_tasks=max_parallel_tasks, catalog=source_catalog(state.scene),
-            model_alias=model_alias, event_pending=False, can_complete=True,
-            goal_assessment=goal,
-        )
-        return {"status": "completion_supported",
-                "reward_state": snapshot,
-                "action": {"action": "complete", "params": {"answer": public_answer}},
-                "remaining_repairs": sorted(scheduling["repair"])}
+                "remaining_repairs": remaining}
     catalog = source_catalog(state.scene)
-    snapshot = capture_decision_state(
-        state, round_number=rnd, repairs=eligible_repairs, ready=ready,
-        blocked=scheduling["blocked"], max_parallel_tasks=max_parallel_tasks,
-        catalog=catalog, model_alias=model_alias, event_pending=False,
-        can_complete=False,
+    snapshot = capture_context(
+        state, context, round_number=rnd, max_parallel_tasks=max_parallel_tasks,
+        catalog=catalog, model_alias=model_alias,
     )
+    if goal is not None and snapshot["scorable"]:
+        return {"status": "completion_supported", "reward_state": snapshot,
+                "action": {"action": "complete", "params": {"answer": goal["derived_answer"]}},
+                "remaining_repairs": remaining}
+    eligible_repairs, ready = context.repairs, context.ready
     if not snapshot["scorable"]:
         return {"status": "unscorable_next_state", "action": None,
                 "remaining_repairs": sorted(scheduling["repair"])}

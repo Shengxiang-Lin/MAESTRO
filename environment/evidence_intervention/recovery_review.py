@@ -195,18 +195,10 @@ def review_recovery_continuation(scene, episode, audit, *, parent_case_id,
                     or action["params"] != contract["action"]["params"]):
                 return reject("continuation_main_dispatch_drift", report_reviews=reviews)
     else:
-        proof = reward.get("goal_assessment")
-        if proof:
-            from environment.evidence_semantics.materialized_support import completion_reports
-            delivered = completion_reports(proof, received.public_reports)
-            template = completion_template(proof, delivered)
-        else:
-            tid = scene["macro_graph"]["terminal_task_id"]
-            delivered = {tid: received.public_reports[tid]}
-            quote = delivered[tid]["finish_result"]["result"].strip().replace("\n", " ")[:360].rstrip()
-            template = {"action": "complete",
-                        "reasoning": 'The returned result supports the requested answer. Evidence: "' + quote + '".',
-                        "params": deepcopy(contract["action"]["params"])}
+        proof = reward["goal_assessment"]
+        from environment.evidence_semantics.materialized_support import completion_reports
+        delivered = completion_reports(proof, received.public_reports)
+        template = completion_template(proof, delivered)
         action, status = author_complete_action(
             template=template, prompt=prompt, delivered=delivered,
             author=author, critic=critic, max_revisions=max_revisions)

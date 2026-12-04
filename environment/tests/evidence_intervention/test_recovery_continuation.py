@@ -42,6 +42,32 @@ class RecoveryContinuationTests(unittest.TestCase):
         self.assertEqual(replay_reward_states(self.scene, episode, audit), original)
         self.assertEqual(result, simulate_recovery_continuation(self.scene, episode, audit))
 
+    def test_next_completion_uses_shared_typed_context(self):
+        from environment.tests.evidence_intervention.test_decision_context import received_state
+        from environment.evidence_semantics.decision import analyze_decision, capture_context
+        from environment.evidence_intervention.recovery_continuation import _next_contract
+
+        state = received_state()
+        state.scene["public"] = {"available_source_descriptions": []}
+        context = analyze_decision(state, max_retries=1)
+        self.assertEqual(context.completion["derived_answer"], "second")
+        expected = capture_context(state, context, round_number=2,
+                                   max_parallel_tasks=4, catalog={}, model_alias="model_1")
+        kwargs = dict(rnd=2, max_parallel_tasks=4, max_retries=1,
+                      model_alias="model_1", max_cost=80)
+        before = deepcopy(state.audit())
+        result = _next_contract(state, **kwargs)
+        self.assertEqual(result["status"], "completion_supported")
+        self.assertEqual(result["action"], {"action": "complete", "params": {"answer": "second"}})
+        self.assertEqual(result["reward_state"], expected)
+        self.assertEqual(state.audit(), before)
+        self.assertNotIn("t", state.current)
+        # Changing the private answer can veto, but cannot supply a new answer.
+        state.scene["gold_answer"] = [{"answer": "first"}]
+        rejected = _next_contract(state, **kwargs)
+        self.assertEqual(rejected["status"], "public_goal_private_admission_failed")
+        self.assertIsNone(rejected["action"])
+
     def test_budget_prevents_execution(self):
         tid = self.scene["macro_graph"]["reference_waves"][0][0]
         episode, _, audit = build_faulted_decision(
