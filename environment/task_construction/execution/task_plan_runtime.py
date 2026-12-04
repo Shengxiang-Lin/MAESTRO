@@ -111,9 +111,9 @@ def generate_world(spec: dict) -> dict:
             rows.append({"case_id": case, "cue": value})
         rng.shuffle(rows)
         tables[sid] = rows
-    reference = plan.get("reference_acquisition")
-    if reference is not None:
-        from environment.task_construction.planning.reference_evidence import group_observation
+    references = plan.get("reference_acquisitions", [])
+    from environment.task_construction.planning.reference_evidence import group_observation
+    for reference in references:
         sid = reference["clue_source_id"]
         clue = plan["clues"][sid]
         def group(value):
@@ -415,7 +415,7 @@ def generate_world(spec: dict) -> dict:
                     case = case_by_project[values["project_id"]]
                 elif "event_id" in values:
                     case = case_by_event[values["event_id"]]
-                elif sid == "reference_media":
+                elif sid in {r["source_id"] for r in references}:
                     continue
                 elif sid.startswith("relation_"):
                     hop = int(sid.rsplit("_", 1)[-1]) - 1
@@ -515,9 +515,12 @@ def compile_macro_solvers(spec: dict) -> dict:
             local.append(node)
             return nid
 
-        reference = plan.get("reference_acquisition")
+        references = plan.get("reference_acquisitions", [])
+        by_macro = {r["macro_id"]: r for r in references}
+        by_clue = {r["clue_source_id"]: r for r in references}
         if op == "observe_reference":
-            if not reference or mid != reference["macro_id"] or parents:
+            reference = by_macro.get(mid)
+            if not reference or parents:
                 raise ValueError("invalid_reference_observation_macro")
             acquired = add("scan", source_id=reference["source_id"])
             # The same directly acquired observation supplies the cue and
@@ -527,9 +530,9 @@ def compile_macro_solvers(spec: dict) -> dict:
         elif op == "match_clues":
             matches = []
             candidate_parents = [node for pid, node in zip(task["depends_on"], parents)
-                                 if not reference or pid != reference["macro_id"]]
-            reference_parents = [node for pid, node in zip(task["depends_on"], parents)
-                                 if reference and pid == reference["macro_id"]]
+                                 if pid not in by_macro]
+            reference_parents = {pid: node for pid, node in zip(task["depends_on"], parents)
+                                 if pid in by_macro}
             if len(candidate_parents) > 1:
                 raise ValueError("match_clues_requires_single_candidate_parent")
             for sid in task["source_scope"]:
@@ -539,10 +542,11 @@ def compile_macro_solvers(spec: dict) -> dict:
                         source_key_field="case_id")
                     if candidate_parents else add("scan", source_id=sid)
                 )
-                if reference and sid == reference["clue_source_id"]:
-                    if len(reference_parents) != 1:
+                reference = by_clue.get(sid)
+                if reference:
+                    if reference["macro_id"] not in reference_parents:
                         raise ValueError("unobserved_reference_clue")
-                    filtered = add("join", scanned, reference_parents[0],
+                    filtered = add("join", scanned, reference_parents[reference["macro_id"]],
                                    left_on="cue", right_on=reference["match_field"])
                 else:
                     filtered = add("filter_eq", scanned, field="cue",
@@ -888,8 +892,9 @@ def mutate_witness(sources: dict, sid: str,
     if selected is None:
         raise ValueError("missing_cited_task_plan_source:" + sid)
     data = selected["values"]
-    reference = spec["macro_plan"].get("reference_acquisition") or {}
-    if sid == reference.get("source_id"):
+    reference = next((r for r in spec["macro_plan"].get("reference_acquisitions", [])
+                      if r["source_id"] == sid), None)
+    if reference:
         data[reference["match_field"]] = "__counterfactual_clue__"
     elif sid in spec["macro_plan"]["clues"]:
         data["cue"] = "__counterfactual_clue__"
@@ -974,15 +979,16 @@ def audit_information(scene: dict) -> dict:
         return records[0]
     nodes = {n["id"]: n for n in program["nodes"]}
     cue_filters, condition_filter = {}, None
-    reference = plan.get("reference_acquisition")
+    references = plan.get("reference_acquisitions", [])
     for node in program["nodes"]:
-        if (reference and node["op"] == "join"
-                and node.get("left_on") == "cue"
-                and node.get("right_on") == reference["match_field"]
-                and nodes[node["inputs"][1]]["op"] == "project"
-                and nodes[nodes[node["inputs"][1]]["inputs"][0]].get("source_id") == reference["source_id"]
-                and nodes[node["inputs"][0]].get("source_id") == reference["clue_source_id"]):
-            cue_filters[reference["clue_source_id"]] = node["id"]
+        for reference in references:
+            if (node["op"] == "join"
+                    and node.get("left_on") == "cue"
+                    and node.get("right_on") == reference["match_field"]
+                    and nodes[node["inputs"][1]]["op"] == "project"
+                    and nodes[nodes[node["inputs"][1]]["inputs"][0]].get("source_id") == reference["source_id"]
+                    and nodes[node["inputs"][0]].get("source_id") == reference["clue_source_id"]):
+                cue_filters[reference["clue_source_id"]] = node["id"]
         if node["op"] == "filter_eq" and node.get("field") == "cue":
             source = nodes[node["inputs"][0]]
             cue_filters[source["source_id"]] = node["id"]
