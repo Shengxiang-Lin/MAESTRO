@@ -30,6 +30,7 @@ def parser() -> argparse.ArgumentParser:
     opportunity.add_argument("--episodes", type=Path,
                              help="Also audit source-free goal replay from delivered Canonical Results")
     opportunity.add_argument("--output", type=Path, required=True)
+    opportunity.add_argument("--summary", action="store_true", help="Print compact console summary")
     generate = sub.add_parser("construct-tasks",
                               help="Run the complete config-driven generation pipeline")
     generate.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
@@ -103,10 +104,16 @@ def main(argv: list[str] | None = None) -> int:
         result = audit_opportunities(cli.scenes, cli.reports, cli.episodes)
         cli.output.parent.mkdir(parents=True, exist_ok=True)
         write_json_atomic(cli.output, result)
-        summary = {k: v for k, v in result.items() if k not in {"by_scene", "macros"}}
-        if "public_goal_replay" in summary:
-            summary["public_goal_replay"] = {k:v for k,v in summary["public_goal_replay"].items() if k!="by_scene"}
-        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        if cli.summary:
+            from .console import report_summary
+            report_summary("Evidence Opportunities", result, cli.output)
+        else:
+            summary = {k: v for k, v in result.items() if k not in {"by_scene", "macros"}}
+            if "public_goal_replay" in summary:
+                summary["public_goal_replay"] = {
+                    k: v for k, v in summary["public_goal_replay"].items() if k != "by_scene"
+                }
+            print(json.dumps(summary, ensure_ascii=False, indent=2))
         return 0
     if cli.command == "synthesize-trajectories":
         overrides = _cli_overrides(cli, (

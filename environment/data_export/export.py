@@ -312,6 +312,8 @@ def main(argv=None):
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--no-progress", action="store_true",
                         help="Disable tqdm progress bars for batch logs")
+    parser.add_argument("--summary", action="store_true",
+                        help="Print compact console summary; full manifest is always saved")
     args = parser.parse_args(argv)
     if args.batch_dir is not None:
         if any(getattr(args, name) is not None for name in (
@@ -347,7 +349,11 @@ def main(argv=None):
         progress=not args.no_progress, canonical_reports_path=args.canonical_reports,
         goal_preserving_path=args.goal_preserving_path,
     )
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    if args.summary:
+        from environment.console import report_summary
+        report_summary("Unified Export", result, args.output_dir / "manifest.json")
+    else:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 
 

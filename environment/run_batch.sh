@@ -36,7 +36,19 @@ if [[ -e "$BATCH" || -L "$BATCH" ]]; then
 fi
 mkdir -p "$(dirname "$BATCH")"
 mkdir "$BATCH"
-printf '[Environment] Batch=%s | Task candidates=%s | Goal-preserving target=%s | Goal-disrupting target=%s\n' "$BATCH" "$TASK_CANDIDATES" "$PRESERVING_TARGET" "$DISRUPTING_TARGET"
+printf '%s\n' '============================================================' \
+  '  MAESTRO | Environment' \
+  '  Executable Tasks / Canonical Trajectories / Evidence Interventions' \
+  '============================================================'
+printf '  Batch        %s\n  Candidates   %s | Preserving=%s | Disrupting=%s\n' \
+  "$BATCH" "$TASK_CANDIDATES" "$PRESERVING_TARGET" "$DISRUPTING_TARGET"
+if (( CAPACITY_ONLY )); then
+  printf '  Mode         capacity-only (no publication)\n'
+elif (( PARALLEL_INTERVENTIONS )); then
+  printf '  Mode         production | parallel interventions\n'
+else
+  printf '  Mode         production | sequential interventions\n'
+fi
 python -m environment construct-tasks \
   --target "$TASK_CANDIDATES" --output-dir "$BATCH/tasks"
 python -m environment synthesize-trajectories \
@@ -49,7 +61,7 @@ if (( CAPACITY_ONLY )); then
     --scenes "$BATCH/canonical/main/accepted_scenes.jsonl" \
     --reports "$BATCH/canonical/subagent/subtasks.jsonl" \
     --episodes "$BATCH/canonical/main/episodes.jsonl" \
-    --output "$BATCH/evidence_opportunities.json"
+    --output "$BATCH/evidence_opportunities.json" --summary
   python -m environment intervene-preserving \
     --canonical-dir "$BATCH/canonical" --target "$PRESERVING_TARGET" \
     --output-dir "$BATCH/capacity_preserving" --capacity-only
@@ -105,9 +117,9 @@ else
   python -m environment intervene-disrupting "${disrupting_args[@]}" \
     --output-dir "$BATCH/goal_disrupting"
 fi
-python -m environment.data_export --batch-dir "$BATCH"
+python -m environment.data_export --batch-dir "$BATCH" --summary
 # The generation commands can finish with partial yield. Do not treat that
 # as success: the gate checks the exact target, coverage and frozen integrity.
 python -m environment.maintenance.validate_batch \
   --batch-dir "$BATCH" --questions "$TASK_CANDIDATES" --target "$DISRUPTING_TARGET" --benign-target "$PRESERVING_TARGET" \
-  | tee "$BATCH/acceptance.json"
+  --output "$BATCH/acceptance.json"

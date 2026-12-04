@@ -46,9 +46,10 @@ def main(argv=None):
     parser.add_argument("--input-dir", required=True, type=Path)
     parser.add_argument("--sft-dir", type=Path)
     parser.add_argument("--length-report", type=Path)
+    parser.add_argument("--output", type=Path, help="Save full JSON and print compact summary")
     args = parser.parse_args(argv)
-    print(json.dumps(audit(args.input_dir, args.sft_dir, args.length_report),
-                     ensure_ascii=False, indent=2))
+    from environment.console import emit_report
+    emit_report("Tool Coverage", audit(args.input_dir, args.sft_dir, args.length_report), args.output)
 
 
 if __name__ == "__main__":

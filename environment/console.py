@@ -6,7 +6,9 @@ or validation policies are changed by this presentation layer.
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
+from environment.persistence import write_json_atomic
 from tqdm.auto import tqdm
 
 TASK = "Task Construction"
@@ -17,7 +19,7 @@ SCENARIOS = ("I1", "I2", "I3", "II1", "II2", "II3")
 
 def _line(label, values):
     parts = [f"{k}={v:,}" if type(v) is int else f"{k}={v}"
-             for k,v in values.items() if v is not None]
+             for k, v in values.items() if v is not None]
     if parts:
         tqdm.write(f"  {label:<12} " + " | ".join(parts))
 
@@ -60,6 +62,79 @@ def summarize(phase, result, location):
                                   "review_attempts":cap.get("review_attempts"),
                                   "target_gap":cap.get("target_gap")})
             published = result.get("published_scenario_types") or {}
-            if isinstance(published,dict):
+            if isinstance(published, dict):
                 _line("Published", {s:published.get(s,0) for s in SCENARIOS} if published else {})
     _line("Summary", {"file":Path(location)})
+
+def report_summary(kind: str, result: dict, location=None) -> None:
+    """Print selected metrics only; never dump private hashes or report prose."""
+    status = result.get("status")
+    heading = f"[MAESTRO | {kind}]" + (f" {str(status).upper()}" if status else " DONE")
+    tqdm.write(heading)
+    if kind == "Unified Export":
+        _line("Dataset", {"scenes": result.get("scene_count"), "cases": result.get("case_count"),
+                          "decisions": result.get("decision_count"), "pairs": result.get("paired_decisions")})
+        _line("Decisions", result.get("decision_sources") or {})
+        _line("Thinking", (result.get("thinking_supervision") or {}).get("status_counts") or {})
+    elif kind == "Batch Acceptance":
+        _line("Tasks", {"candidates": result.get("question_candidates"),
+                        "accepted": result.get("accepted_questions"),
+                        "canonical": result.get("trusted_scenes")})
+        _line("Publication", {"preserving": result.get("benign_accepted"),
+                              "preserving_target": result.get("benign_target"),
+                              "disrupting": result.get("untrusted_accepted"),
+                              "disrupting_target": result.get("untrusted_target")})
+        _line("Thinking", result.get("thinking_status_counts") or {})
+        for name, counts in (result.get("scenario_counts_by_partition") or {}).items():
+            _line(name, {s: counts.get(s, 0) for s in SCENARIOS})
+        for name, counts in (result.get("action_counts_by_partition") or {}).items():
+            _line(name, counts)
+        _line("Coverage", {"dispatch_mismatches": (result.get("execution_coverage") or {}).get("canonical_dispatch_mismatch_count")})
+        _line("Checks", {"errors": len(result.get("errors", [])),
+                         "warnings": len(result.get("quality_warnings", [])),
+                         "requires_review": result.get("requires_manual_review")})
+        for issue in result.get("errors", []):
+            tqdm.write(f"  ERROR        {issue}")
+        for issue in result.get("quality_warnings", []):
+            tqdm.write(f"  WARNING      {issue}")
+    elif kind == "Input Contract":
+        _line("Rounds", {"environment": result.get("max_attempts"), "evaluation": result.get("evaluation_max_attempts")})
+        _line("Tokens", {"context": result.get("context_tokens"), "completion": result.get("completion_tokens"),
+                         "prompt_reserve": result.get("prompt_reserve_tokens"), "sft_max": result.get("training_max_length")})
+        _line("Policy", {"thinking": result.get("thinking_enabled"), "parser": result.get("reasoning_parser"),
+                         "temperature": result.get("temperature"), "top_p": result.get("top_p"),
+                         "pricing_visible": result.get("single_specialist_pricing_visible")})
+        for split, info in (result.get("sft") or {}).items():
+            _line(split, {"samples": info.get("count"),
+                          "overlong": sum(info.get("excluded_by_training_length", {}).values()),
+                          "prompt_reserve_exceeded": sum(info.get("exceeds_full_completion_reserve", {}).values())})
+        if result.get("live"):
+            _line("Live parity", {"exact": result["live"].get("exact_token_parity")})
+    elif kind == "Lifecycle Audit":
+        for section in ("published", "eligible_for_sft"):
+            info = result.get(section) or {}
+            _line(section, {"decisions": info.get("count"), **(info.get("tables") or {}).get("partition", {})})
+            for issue in info.get("warnings", []):
+                tqdm.write(f"  WARNING      {issue}")
+        _line("Rejected", result.get("rejected") or {})
+    elif kind == "Tool Coverage":
+        unified = result.get("unified") or {}
+        _line("Coverage", {"dispatch_mismatches": unified.get("canonical_dispatch_mismatch_count")})
+        _line("Assignments", (unified.get("published") or {}).get("assignments_by_tool") or {})
+        for section in ("sft", "effective_sft"):
+            for split, info in (result.get(section) or {}).items():
+                _line(f"{section}/{split}", {"decisions": info.get("decisions"), **(info.get("assignments_by_tool") or {})})
+    elif kind == "Evidence Opportunities":
+        _line("Inputs", {"scenes": result.get("scenes")})
+        _line("Opportunities", {k: v for k, v in (result.get("opportunities") or {}).items() if type(v) is int})
+    if location is not None:
+        _line("Report", {"file": Path(location)})
+
+
+def emit_report(kind: str, result: dict, output: Path | None = None) -> None:
+    """Keep stdout JSON for existing automation, or persist it and show a summary."""
+    if output is None:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
+    write_json_atomic(output, result, trailing_newline=True)
+    report_summary(kind, result, output)

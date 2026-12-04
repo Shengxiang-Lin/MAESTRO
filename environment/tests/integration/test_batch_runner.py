@@ -25,7 +25,9 @@ class BatchRunnerTests(unittest.TestCase):
                 "with open(os.environ['TEST_LOG'], 'a') as out:\n"
                 "    out.write(json.dumps(sys.argv[1:]) + '\\n')\n"
                 "if sys.argv[2] == 'environment.maintenance.validate_batch':\n"
-                "    print(json.dumps({'status': 'fail'}))\n"
+                "    from pathlib import Path\n"
+                "    Path(sys.argv[sys.argv.index('--output') + 1]).write_text(json.dumps({'status': 'fail'}))\n"
+                "    print('[MAESTRO | Batch Acceptance] FAIL')\n"
                 "    sys.exit(1)\n",
                 encoding="utf-8",
             )
@@ -58,6 +60,9 @@ class BatchRunnerTests(unittest.TestCase):
             self.assertEqual(calls[2][3::2], calls[3][3::2])
             self.assertNotIn("--contrast-reference", calls[3])
             self.assertEqual(calls[4][calls[4].index("--batch-dir") + 1], str(batch))
+            self.assertIn("--summary", calls[4])
+            self.assertEqual(calls[5][calls[5].index("--output") + 1], str(batch / "acceptance.json"))
+            self.assertIn("MAESTRO | Batch Acceptance", result.stdout)
             self.assertEqual(json.loads((batch / "acceptance.json").read_text()),
                              {"status": "fail"})
             previous = log.read_text()
@@ -153,7 +158,8 @@ elif args[1] == "environment.data_export":
     assert (root / "preserving.finished").exists()
     assert (root / "disrupting.finished").exists()
 elif args[1] == "environment.maintenance.validate_batch":
-    print(json.dumps({"status": "pass"}))
+    Path(args[args.index("--output") + 1]).write_text(json.dumps({"status": "pass"}))
+    print("[MAESTRO | Batch Acceptance] PASS")
 """,
                 encoding="utf-8",
             )

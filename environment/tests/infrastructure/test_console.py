@@ -48,3 +48,41 @@ class ConsoleTests(unittest.TestCase):
         self.assertIn("target_gap=13",out)
         self.assertIn("review_attempts=266",out)
         self.assertNotIn("CAPACITY ONLY",out)
+
+    def test_report_summary_does_not_mutate_or_dump_full_json(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from environment.console import emit_report
+        report = {
+            "status": "fail", "errors": ["target_gap"], "quality_warnings": ["review"],
+            "limits": "LONG PRIVATE REPORT DESCRIPTION",
+            "accepted_questions": 49, "trusted_scenes": 43,
+            "thinking_status_counts": {"constructed": 1354, "requires_review": 2},
+            "execution_coverage": {"canonical_dispatch_mismatch_count": 0},
+        }
+        with TemporaryDirectory() as tmp:
+            target = Path(tmp) / "acceptance.json"
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                emit_report("Batch Acceptance", report, target)
+            self.assertEqual(json.loads(target.read_text()), report)
+            output = buf.getvalue()
+            self.assertIn("FAIL", output)
+            self.assertIn("target_gap", output)
+            self.assertIn("WARNING", output)
+            self.assertIn("constructed=1,354", output)
+            self.assertNotIn(report["limits"], output)
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                emit_report("Batch Acceptance", report)
+            self.assertEqual(json.loads(buf.getvalue()), report)
+
+    def test_export_summary_omits_hashes(self):
+        from environment.console import report_summary
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            report_summary("Unified Export", {"scene_count": 43, "decision_count": 1356,
+                           "base_file_sha256": {"decisions.jsonl": "privatehash"}}, "manifest.json")
+        self.assertIn("decisions=1,356", buf.getvalue())
+        self.assertNotIn("privatehash", buf.getvalue())

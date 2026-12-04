@@ -189,11 +189,13 @@ def main(argv=None):
     parser.add_argument("--questions", type=int, required=True)
     parser.add_argument("--target", type=int, required=True)
     parser.add_argument("--benign-target", type=int)
+    parser.add_argument("--output", type=Path, help="Save full JSON and print compact summary")
     args = parser.parse_args(argv)
     if min(args.questions, args.target) <= 0 or (args.benign_target is not None and args.benign_target <= 0):
         parser.error("positive budgets required")
     report = run(args.batch_dir, questions=args.questions, target=args.target, benign_target=args.benign_target)
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    from environment.console import emit_report
+    emit_report("Batch Acceptance", report, args.output)
     return 0 if report["status"] == "pass" else 1
 
 
