@@ -41,10 +41,10 @@ def _read_jsonl(path: Path) -> list[dict]:
 
 
 def run_pilot(output_dir: Path, *, count: int = 4,
-              feedback_rounds: int = 2) -> dict:
+              feedback_rounds: int | None = None) -> dict:
     if count not in range(1, len(CASES) + 1):
         raise ValueError("orchestration_smoke_scene_count_out_of_range")
-    if feedback_rounds not in range(1, 5):
+    if feedback_rounds is not None and feedback_rounds not in range(1, 17):
         raise ValueError("orchestration_smoke_round_cap_out_of_range")
     output_dir.mkdir(parents=True, exist_ok=True)
     scenes, reports, episodes, turns = [], [], [], []
@@ -104,11 +104,12 @@ def run_pilot(output_dir: Path, *, count: int = 4,
             canonical_episodes_path=output_dir / "canonical" / "main" / "episodes.jsonl",
             output_dir=output_dir / partition,
             max_scenes=count, branches_per_scene=feedback_rounds,
+            round_sampling_strategy="evidence_aware",
             seed=17,
             perturbation_operations=["omission", "substitution", "misbinding",
                                      "misderivation", "distortion"],
-            # Exhaust feasible scenario targets in 4A; the smoke's expensive
-            # language work is still bounded by one selected candidate per wave.
+            # By default inspect every received batch, including the terminal
+            # decision. Bound review work to one selected candidate per wave.
             max_candidates_per_round=None,
             max_distractors_per_fault=1,
             max_selected_per_round=1,
@@ -169,7 +170,14 @@ def run_pilot(output_dir: Path, *, count: int = 4,
     )
     if (not benign_public or preserving["single_turn_accepted"] != len(benign_public)
             or benign_thinking["decisions"] != len(benign_public)):
-        raise RuntimeError("orchestration_smoke_preserving_coverage_mismatch")
+        raise RuntimeError("orchestration_smoke_preserving_coverage_mismatch:" + repr({
+            "published": len(benign_public),
+            "accepted": preserving["single_turn_accepted"],
+            "thinking": benign_thinking["decisions"],
+            "feedback_rounds": preserving["rounds_extracted_from_base"],
+            "capacity": preserving["capacity"],
+            "simulated_goal_partitions": preserving["simulated_goal_partitions"],
+        }))
     if trusted_thinking["decisions"] != len(turns) or untrusted_thinking["decisions"] != len(public):
         raise RuntimeError("orchestration_smoke_thinking_coverage_mismatch")
 
@@ -245,6 +253,8 @@ def run_pilot(output_dir: Path, *, count: int = 4,
             "candidate_screening_outcomes", {}
         ),
         "fault_feedback_rounds": untrusted["rounds_extracted_from_base"],
+        "preserving_feedback_rounds": preserving["rounds_extracted_from_base"],
+        "preserving_capacity": preserving["capacity"],
         "paired_index_rows": len(pairs),
         "fault_kinds_planned": untrusted.get("atomic_fault_kinds_planned", {}),
         "execution_outcomes": untrusted.get("execution_outcomes", {}),
@@ -273,7 +283,8 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--count", type=int, default=4)
-    parser.add_argument("--feedback-rounds", type=int, default=2)
+    parser.add_argument("--feedback-rounds", type=int, default=None,
+                        help="Optional local debug cap; default covers every returned batch")
     args = parser.parse_args()
     run_pilot(args.output_dir, count=args.count,
               feedback_rounds=args.feedback_rounds)

@@ -90,6 +90,6 @@ class BenignInterventionEntrypointTests(unittest.TestCase):
                 export_dataset(**opts, goal_preserving_path=benign)
             legacy = root / "augmentation.json"
             legacy.write_text("{}")
-            with self.assertRaisesRegex(ValueError, "benign_requires_shared_intervention_bank"):
+            with self.assertRaisesRegex(FileNotFoundError, "missing_goal_preserving_generation_manifest"):
                 export_dataset(**opts, goal_preserving_path=legacy)
             self.assertFalse((root / "unified").exists())

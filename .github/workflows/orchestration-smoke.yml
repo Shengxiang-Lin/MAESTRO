@@ -35,7 +35,7 @@ jobs:
       - name: Run four-scene orchestration smoke
         run: |
           python -m environment.tests.orchestration_smoke \
-            --count 4 --feedback-rounds 2 \
+            --count 4 \
             --output-dir environment/data/orchestration_smoke_ci
       - name: Upload pilot diagnostics and a few example trajectories
         if: always()
