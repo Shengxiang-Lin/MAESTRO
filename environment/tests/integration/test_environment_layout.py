@@ -52,6 +52,9 @@ class CanonicalStagePathsTests(TestCase):
         retired_actions = {"action_author", "action_assignment", "action_prompts",
                            "action_review", "action_validation", "task_contract"}
         forbidden.update(f"{main_package}.{name}" for name in retired_actions)
+        forbidden.update(f"{main_package}.action.contract.{name}" for name in (
+            "critic_repair_guidance", "complete_prose_review", "complete_main_request",
+        ))
         for prefix, names in ((package, retired), (main_package, retired_actions)):
             for name in names:
                 self.assertFalse((root / Path(*prefix.split(".")) / (name + ".py")).exists())
@@ -76,6 +79,13 @@ class CanonicalStagePathsTests(TestCase):
                        for name in candidates for old in forbidden):
                     errors.append(f"{file.relative_to(root)}:{node.lineno}: {candidates}")
         self.assertFalse(errors, "\n".join(errors))
+
+    def test_action_review_helpers_have_single_owner(self):
+        from environment.trajectory_synthesis.main.action import contract, review
+
+        for name in ("critic_repair_guidance", "complete_prose_review", "complete_main_request"):
+            self.assertFalse(hasattr(contract, name), name)
+            self.assertEqual(getattr(review, name).__module__, review.__name__)
 
     def test_current_packages_have_no_retired_compatibility_directories(self):
         root = Path(__file__).resolve().parents[2]

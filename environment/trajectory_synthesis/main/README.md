@@ -61,3 +61,7 @@ The Main action implementation is organized under `action/`:
 
 Import from the owning module. Flat action modules are retired; serialized
 contracts and generation behavior are unchanged.
+
+The review module owns validated repair guidance, structured Critic requests,
+and the existing bounded Main request retry policy. The contract module only
+compiles task obligations and validates or completes their public prose.

@@ -7,7 +7,8 @@ from environment.trajectory_synthesis.main.action.validation import (
 )
 from environment.trajectory_synthesis.main.action.assignment import proposed_template_action
 from environment.trajectory_synthesis.main.action.author import author_delegate_action
-from environment.trajectory_synthesis.main.action.contract import complete_main_request, critic_repair_guidance, public_identifier_join
+from environment.trajectory_synthesis.main.action.contract import public_identifier_join
+from environment.trajectory_synthesis.main.action.review import complete_main_request, critic_repair_guidance
 from environment.trajectory_synthesis.main.reasoning_fidelity import check_reasoning_fidelity
 
 def assignment():

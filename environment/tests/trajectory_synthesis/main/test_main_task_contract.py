@@ -250,7 +250,7 @@ class TaskContractTests(unittest.TestCase):
         self.assertIsNone(public_identifier_join(target, reports))
 
     def test_review_backend_receives_required_issue_schema(self):
-        from environment.trajectory_synthesis.main.action.contract import complete_prose_review
+        from environment.trajectory_synthesis.main.action.review import complete_prose_review
         class SchemaBackend:
             def complete_json(self, system, payload, response_schema=None):
                 self.schema = response_schema
@@ -261,7 +261,7 @@ class TaskContractTests(unittest.TestCase):
         self.assertIn('quote', backend.schema['properties']['issues']['items']['required'])
 
     def test_legacy_feedback_keeps_exact_claim_and_trusted_overlap(self):
-        from environment.trajectory_synthesis.main.action.contract import critic_repair_guidance
+        from environment.trajectory_synthesis.main.action.review import critic_repair_guidance
         a = assignment(); a['semantic_contract']['observed_identifier_join'] = {'shared_identifiers': ['Dossier-X3']}
         candidate = {'reasoning': 'We have six unique dossier identifiers.', 'params': {'tasks': []}}
         hints = critic_repair_guidance({'reason': "The claim 'We have six unique dossier identifiers' is incorrect."}, candidate, [a])
