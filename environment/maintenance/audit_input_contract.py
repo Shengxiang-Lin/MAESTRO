@@ -27,14 +27,17 @@ def configuration_contract(root=ROOT):
              "orchestra_o1_omnigaia_maestro_stage1_qwen37_flash",
              "orchestra_o1_omnigaia_maestro_grpo_qwen37_flash")
     evaluations = [load(eval_root + name + ".yaml") for name in names]
-    budget = evaluations[0]["max_attempts"]
+    budget = configs[0]["max_attempts"]
+    evaluation_budget = evaluations[0]["max_attempts"]
     sub_models = evaluations[0]["sub_models"]
     if (len(sub_models) != 1 or any(
-            e["max_attempts"] != budget or e["sub_models"] != sub_models for e in evaluations)
+            e["max_attempts"] != evaluation_budget or e["sub_models"] != sub_models for e in evaluations)
             or any(c.get("max_attempts", c.get("max_rounds")) != budget
-                   or c["sub_model"] != sub_models[0] or c["model_alias"] != "model_1"
+                   or c["sub_model"] != configs[0]["sub_model"] or c["model_alias"] != "model_1"
                    for c in configs)):
         raise ValueError("o1_environment_evaluation_contract_mismatch")
+    # Training horizon is intentionally independent of the fixed evaluation horizon.
+    # A single masked specialist has no model-selection pricing signal.
     registry = load("config/model_config.yaml")["models"]
     models = [registry[e["main_model"]] for e in evaluations]
     keys = ("max_model_len", "max_completion_tokens", "temperature", "top_p", "reasoning_parser")
@@ -48,7 +51,10 @@ def configuration_contract(root=ROOT):
     training = load("train_maestro/evidence/aligned_pilot_20.yaml")["training"]
     if training["max_length"] > expected["max_model_len"] or training["skip_overlong"] is not True:
         raise ValueError("invalid_pilot_training_length_contract")
-    return {"max_attempts": budget, "sub_model": sub_models[0], "model_alias": "model_1",
+    return {"max_attempts": budget, "evaluation_max_attempts": evaluation_budget,
+            "round_budget_equal": budget == evaluation_budget,
+            "sub_model": configs[0]["sub_model"], "evaluation_sub_model": sub_models[0],
+            "single_specialist_pricing_visible": False, "model_alias": "model_1",
             "context_tokens": expected["max_model_len"], "completion_tokens": expected["max_completion_tokens"],
             "prompt_reserve_tokens": expected["max_model_len"] - expected["max_completion_tokens"],
             "training_max_length": training["max_length"], "thinking_enabled": True,
@@ -61,6 +67,10 @@ def check_prompt(row, contract):
     if (not isinstance(prompt, list) or len(prompt) != 1 or set(prompt[0]) != {"role", "content"}
             or prompt[0]["role"] != "user" or not isinstance(prompt[0]["content"], str)):
         raise ValueError("invalid_o1_user_message:" + row["decision_id"])
+    # Check template pricing only, never legitimate prices in question/evidence.
+    prefix = prompt[0]["content"].split("==== Progress ====", 1)[0]
+    if "| Model | Input $/1K | Output $/1K |" in prefix:
+        raise ValueError("legacy_o1_pricing_table:" + row["decision_id"])
     # Check the actual progress section, not an occurrence embedded in evidence.
     matches = re.findall(r"^==== Progress ====\s*\n\[Attempt (\d+)/(\d+)\] Remaining (\d+) attempts", prompt[0]["content"], re.M)
     if len(matches) != 1:

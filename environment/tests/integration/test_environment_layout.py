@@ -132,6 +132,11 @@ class CanonicalStagePathsTests(TestCase):
                     (bank / "main").mkdir(parents=True)
                     (bank / "subagent").mkdir()
                     (bank / "summary.json").write_text('{"status":"done"}')
+                    policy = __import__("yaml").safe_load(config.read_text(encoding="utf-8"))["generation"]
+                    (bank / "main/manifest.json").write_text(__import__("json").dumps({
+                        "max_attempts": policy["max_rounds"], "sub_model": policy["sub_model"],
+                        "model_alias": policy["model_alias"],
+                    }), encoding="utf-8")
                     for name in ("main/accepted_scenes.jsonl", "subagent/subtasks.jsonl", "main/episodes.jsonl"):
                         (bank / name).touch()
                     summary = generate_disrupting_from_config(

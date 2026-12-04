@@ -59,7 +59,7 @@ def load_config(path: str | Path = DEFAULT_CONFIG) -> dict:
         "max_scenes": generate.get("max_scenes"),
         "diagnostics": generate.get("diagnostics", False),
         "evidence_limit": generate.get("evidence_limit", 12),
-        "max_attempts": generate.get("max_attempts", 10),
+        "max_attempts": generate.get("max_attempts", 16),
         "sub_model": generate.get("sub_model"),
         "model_alias": generate.get("model_alias"),
         "api_base": model.get("api_base"),

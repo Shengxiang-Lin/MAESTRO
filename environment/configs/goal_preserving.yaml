@@ -21,7 +21,7 @@ generation:
     - misbinding
     - misderivation
     - distortion
-  max_rounds: 10
+  max_rounds: 16
   max_cost: 80
   max_retries: 1
   max_parallel_tasks: 4
@@ -31,7 +31,7 @@ generation:
   diagnostics: false  # optional per-candidate diagnostic projections
   report_max_revisions: 2
   main_max_revisions: 2
-  sub_model: qwen3.7-flash  # policy-visible model; review endpoint remains local
+  sub_model: local-qwen3.5-9b-1
   model_alias: model_1
 
 model:

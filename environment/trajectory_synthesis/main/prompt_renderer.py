@@ -189,6 +189,7 @@ def o1_prompt_from_history(
             } for sid, source in sources.items()
         ],
     }
+    # The shared O1 builder renders the single specialist alias without pricing.
     # Exact descriptions and parameter schemas from baseline Action classes.
     tool_objects = [SimpleNamespace(**definition)
                     for definition in o1_tool_definitions()]

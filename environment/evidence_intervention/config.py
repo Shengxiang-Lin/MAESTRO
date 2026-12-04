@@ -91,7 +91,7 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> dict:
         "perturbation_operations": run.get("perturbation_operations", [
             "omission", "substitution", "misbinding", "misderivation", "distortion",
         ]),
-        "max_rounds": run.get("max_rounds", 10),
+        "max_rounds": run.get("max_rounds", 16),
         "max_cost": run.get("max_cost", 80),
         "max_retries": run.get("max_retries", 1),
         "max_parallel_tasks": run.get("max_parallel_tasks", 4),

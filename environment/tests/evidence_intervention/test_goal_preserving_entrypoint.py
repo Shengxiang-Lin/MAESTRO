@@ -65,7 +65,7 @@ class BenignInterventionEntrypointTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "intervention_config_partition_mismatch"):
                         generate_from_config(config, canonical_dir=canonical, output_dir=output,
                                              expected_partition="wrong")
-                    manifest.write_text(json.dumps({**settings, "max_attempts": 16}))
+                    manifest.write_text(json.dumps({**settings, "max_attempts": settings["max_attempts"] + 1}))
                     with self.assertRaisesRegex(ValueError, "policy_contract_mismatch:max_rounds"):
                         generate_from_config(config, canonical_dir=canonical, output_dir=output, capacity_only=True)
                     self.assertEqual(shared.call_count, 1)
