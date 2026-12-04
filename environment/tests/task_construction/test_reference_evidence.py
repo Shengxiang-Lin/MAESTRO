@@ -186,11 +186,11 @@ class ReferenceEvidenceTests(unittest.TestCase):
             _reference_identification_contract, _missing_reference_criteria,
         )
         contract = _reference_identification_contract({"reference_acquisitions": [
-            {"modality": "audio", "match_field": "collection_tag", "source_id": "private"},
+            {"modality": "audio", "match_field": "collection_tag", "source_id": "PRIVATE_SOURCE_123"},
             {"modality": "image", "match_field": "collection_tag"},
             {"modality": "video", "match_field": "item_tag"},
         ]})
-        self.assertNotIn("private", str(contract))
+        self.assertNotIn("PRIVATE_SOURCE_123", str(contract))
         for phrase in (
             "audio collection tag and image collection tag and video item tag",
             "audio and image collection tags plus video item tag",
@@ -210,6 +210,52 @@ class ReferenceEvidenceTests(unittest.TestCase):
             _missing_reference_criteria("audio and image collection tags", contract),
             [{"modality": "video", "field": "item tag"}],
         )
+
+    def test_author_and_critic_share_public_reference_contract(self):
+        import json
+        from environment.task_construction.authoring.question import (
+            naturalize_one, guard_question,
+        )
+        from environment.task_construction.planning.goal_plan import goal_question
+        from environment.tests.task_construction.test_question_generation import fixture
+        graph = fixture()
+        index = YagoKnowledgeIndex(graph)
+        for ordinal in range(100):
+            spec = make_spec(graph, seed=17, ordinal=ordinal, index=index,
+                             reference_media_probability=1.0)
+            refs = spec["macro_plan"].get("reference_acquisitions", [])
+            if len(refs) >= 2:
+                break
+        else:
+            self.fail("No multi-reference fixture")
+        criteria = " and ".join(r["modality"] + " " + r["match_field"].replace("_", " ")
+                                for r in refs)
+        topic = spec["scenario"]["topic"]
+        goal = goal_question(spec["macro_plan"])
+        good = f"Using the supplied reference notes and {criteria} to identify the record in the {topic}, " + goal
+        bad = f"Using the supplied reference notes to identify the record in the {topic}, " + goal
+        self.assertIn("task_plan_reference_identification_criterion_missing", guard_question(bad, spec))
+        self.assertEqual(guard_question(good, spec), [])
+        authors, critics = [], []
+
+        class Author:
+            def complete_json(self, system, request):
+                authors.append(json.loads(request)["contract"])
+                return {"question": bad if len(authors) == 1 else good}
+
+        class Critic:
+            def complete_json(self, system, request):
+                critics.append(json.loads(request)["frozen_contract"])
+                return {"verdict": "pass", "all_constraints_preserved": True,
+                        "no_unlicensed_facts": True, "same_answer_scope": True,
+                        "natural": True}
+
+        _, result = naturalize_one(spec, author=Author(), critic=Critic(), max_revisions=1)
+        self.assertEqual(result["status"], "accepted", result)
+        self.assertEqual(len(critics), 1)
+        self.assertEqual(authors[0]["reference_identification"], critics[0]["reference_identification"])
+        self.assertEqual(authors[1]["missing_reference_criteria"],
+                         authors[0]["reference_identification"]["required_criteria"])
 
     def test_multiple_reference_roots_bind_only_their_own_candidate_queries(self):
         from environment.tests.task_construction.test_question_generation import fixture
