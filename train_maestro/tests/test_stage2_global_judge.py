@@ -58,7 +58,7 @@ def claim_record():
     return {
         "task_id": "scene_A", "round_sample_id": "scene_A-fork-round-02",
         "main_can_act_from_round": 3,
-        "schema": "claim_source_dependency", "schema_version": 1,
+        "schema": "claim_source_dependency",
         "private_only": True,
         "claim_nodes": [
             {"claim_id": "c1", "report_task_id": "A", "observed_in_round": 2,
@@ -422,6 +422,10 @@ class GlobalContextTests(unittest.TestCase):
             record = claim_record()
             file.write_text(json.dumps(record) + "\n", encoding="utf-8")
             self.assertEqual(len(index_claim_snapshots(file)), 1)
+            for invalid in (dict(record, schema="wrong"), dict(record, private_only=False)):
+                file.write_text(json.dumps(invalid) + "\n", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "private claim-state schema"):
+                    index_claim_snapshots(file)
             file.write_text(json.dumps(record) + "\n" + json.dumps(record) + "\n")
             with self.assertRaisesRegex(ValueError, "Duplicate"):
                 index_claim_snapshots(file)

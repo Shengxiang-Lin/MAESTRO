@@ -61,7 +61,7 @@ def generation_signature(inputs: tuple[Path, ...], settings: dict) -> dict:
         "../trajectory_synthesis/main/action/review.py",
         "../trajectory_synthesis/main/action/validation.py",
         "../trajectory_synthesis/main/action/contract.py",
-        "../decision_supervision.py", "../input_validation.py", "../persistence.py",
+        "../decision_supervision.py", "../input_validation.py", "../persistence.py", "../schema.py",
         "../authoring/clients.py", "../task_construction/authoring/backend.py",
         "../task_construction/execution/field_scope.py",
         "../task_construction/execution/field_contract.py",

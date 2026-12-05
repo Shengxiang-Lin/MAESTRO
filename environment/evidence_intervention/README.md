@@ -24,6 +24,12 @@ requests always carry precise field scope, and final replay always verifies
 operation, fields and public verification focus. Identifier validation uses
 only the actual O1 prompt, not assignment or teacher-only metadata.
 
+Private claim snapshots share one schema and privacy check with export and
+the training evaluator; no redundant numeric schema version is emitted.
+Reward snapshots retain their versioned evaluator schema and must match the
+private pre-action round before replay or publication. Intervention manifests
+must declare the current decision semantics at export.
+
 ## Observable evidence scenarios
 
 | Scenario | Observable condition |

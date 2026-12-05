@@ -58,7 +58,7 @@ def clean_reference_identity(scene: dict, reports: dict[str, dict]) -> dict:
     Depends on the frozen environment and the canonical Main-visible
     Trusted Sub-Agent Finish Results, not on optional LLM wording of Main actions.
     Raw reviewed reports and their public presentation yield the same
-    identity. This preserves existing v1 IDs of reviewed public episodes.
+    identity. Only the scene and reviewed evidence fingerprints define it.
     """
     world_sha = _hash(scene["world"])
     graph_sha = _hash(scene["macro_graph"])
@@ -70,7 +70,6 @@ def clean_reference_identity(scene: dict, reports: dict[str, dict]) -> dict:
         scene["task_id"], world_sha, graph_sha, report_sha,
     ])
     return {
-        "version": "maestro.clean_reference.v1",
         "clean_reference_id": "clean-" + identity[:24],
         "world_sha256": world_sha,
         "macro_graph_sha256": graph_sha,

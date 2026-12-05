@@ -302,7 +302,6 @@ def _publish(output: Path, planned: list[dict],
                     "main_can_act_from_round":
                         snapshot["main_can_act_from_round"],
                     "schema": claim_audit.get("schema"),
-                    "schema_version": claim_audit.get("schema_version"),
                     "claim_nodes": snapshot.get("claim_nodes", []),
                     "claim_states": snapshot.get("claim_states", {}),
                     "claim_relations": snapshot.get("claim_relations", []),

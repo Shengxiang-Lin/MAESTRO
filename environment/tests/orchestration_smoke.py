@@ -16,6 +16,7 @@ from environment.trajectory_synthesis.main.trajectory_builder import build_canon
 from environment.evidence_intervention.generate_interventions import generate_interventions
 from environment.data_export.export import export_dataset
 from environment.data_export.source_io import digest
+from environment.evidence_semantics.policy import CANONICAL_EPISODE_FORMAT, SEMANTICS_VERSION
 
 
 # Exercise both production evidence relation profiles. Graded replay
@@ -90,6 +91,8 @@ def run_pilot(output_dir: Path, *, count: int = 4,
     (output_dir / "canonical" / "main" / "manifest.json").write_text(
         json.dumps({
             "scenes_sha256": digest(output_dir / "scenes.jsonl"),
+            "episode_format": CANONICAL_EPISODE_FORMAT,
+            "evidence_semantics_version": SEMANTICS_VERSION,
             "code_sha256": {
                 "prompt_renderer.py": digest(Path(__file__).resolve().parents[1]
                                        / "trajectory_synthesis/main/prompt_renderer.py"),

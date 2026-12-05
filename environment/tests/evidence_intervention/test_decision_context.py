@@ -152,6 +152,11 @@ class DecisionContextTests(unittest.TestCase):
     def test_actual_terminal_delivery_can_satisfy_goal_without_local_capability(self):
         state = received_state()
         policy = MainCapabilityPolicy(allow_local_derivation=False)
+        self.assertEqual(policy.as_dict(), {
+            "allow_local_derivation": False, "max_hypotheses": 16,
+            "max_operators": 32, "max_input_rows": 512,
+            "max_intermediate_rows": 4096,
+        })
         self.assertIsNone(assess_typed_completion(state, state.scheduling_state(), policy=policy))
         rows = [{"answer": "second"}]
         state.scene["task_feedback"].append({"task_id": "t",

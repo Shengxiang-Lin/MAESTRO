@@ -1,4 +1,4 @@
-"""Shared deterministic identifiers and source/entity label normalization."""
+"""Shared data identity, private claim schema and label normalization."""
 from __future__ import annotations
 
 import hashlib
@@ -6,6 +6,15 @@ import json
 import re
 import unicodedata
 from urllib.parse import unquote
+
+
+CLAIM_SCHEMA = "claim_source_dependency"
+
+
+def is_private_claim_snapshot(record: object) -> bool:
+    """One format and privacy check for publication and evaluator ingestion."""
+    return (isinstance(record, dict) and record.get("schema") == CLAIM_SCHEMA
+            and record.get("private_only") is True)
 
 
 def digest(*parts: object) -> str:

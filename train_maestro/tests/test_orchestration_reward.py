@@ -52,6 +52,12 @@ class DeterministicRewardTests(unittest.TestCase):
         self.c = option("C", "entry_label", "source_C", priority=0.6)
         self.env = state(self.a, self.b, self.c)
 
+    def test_incompatible_reward_schema_is_rejected_before_scoring(self):
+        candidate = delegate(("source_A", "project_id"))
+        for invalid in (None, {}, {**self.env, "schema": "retired"}):
+            with self.assertRaisesRegex(ValueError, "missing/incompatible private decision reward state"):
+                score_decision(candidate, invalid)
+
     def test_parallel_coverage_and_priority_ranking(self):
         abc = delegate(("source_A","project_id"), ("source_B","status_code"),
                        ("source_C","entry_label"))

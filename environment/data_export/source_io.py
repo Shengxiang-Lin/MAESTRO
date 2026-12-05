@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 
 from environment.persistence import file_digest as digest, read_jsonl
+from environment.evidence_semantics.policy import CANONICAL_EPISODE_FORMAT, SEMANTICS_VERSION
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -27,10 +28,15 @@ def settings_for(turns_path: Path, scenes_path: Path, stage: str) -> dict:
         raise FileNotFoundError(path)
     manifest = json.loads(path.read_text(encoding="utf-8"))
     if stage == "trusted":
+        if (manifest.get("episode_format") != CANONICAL_EPISODE_FORMAT
+                or manifest.get("evidence_semantics_version") != SEMANTICS_VERSION):
+            raise ValueError("trusted_generation_contract_mismatch")
         expected = manifest.get("scenes_sha256")
         cfg = manifest
         code_hash = (manifest.get("code_sha256") or {}).get("prompt_renderer.py")
     elif stage == "untrusted":
+        if manifest.get("decision_semantics_version") != SEMANTICS_VERSION:
+            raise ValueError("untrusted_generation_contract_mismatch")
         recorded = manifest.get("input_sha256") or []
         expected = recorded[0] if recorded else None
         cfg = manifest.get("settings") or {}
@@ -73,6 +79,8 @@ def index_rows(items, field, description):
 
 def read_reward_snapshots(path, *, source, progress=False):
     """Index a single bank's raw journal IDs; qualification happens after replay."""
+    from environment.evidence_intervention.rewards.decision_reward_state import is_private_reward_snapshot
+
     if source not in {"benign", "untrusted"}:
         raise ValueError("invalid_reward_snapshot_source")
     states = {}
@@ -83,5 +91,8 @@ def read_reward_snapshots(path, *, source, progress=False):
         key = (cid, rnd)
         if key in states:
             raise ValueError("duplicate_" + source + "_reward_snapshot")
-        states[key] = row["state"]
+        state = row.get("state")
+        if not is_private_reward_snapshot(state, rnd):
+            raise ValueError("invalid_" + source + "_reward_snapshot_contract")
+        states[key] = state
     return states

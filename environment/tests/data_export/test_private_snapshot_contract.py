@@ -84,6 +84,16 @@ class PrivateSnapshotContractTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "identity_mismatch"):
                     self.verify()
 
+    def test_shared_schema_and_privacy_check_rejects_invalid_snapshots(self):
+        manifest = self.publish()
+        for invalid in (dict(self.claim, schema="wrong"), dict(self.claim, private_only=False)):
+            self.write_rows(self.source, [invalid])
+            with self.assertRaisesRegex(ValueError, "invalid_claim_snapshot"):
+                collect_private_context(self.scenes, self.decisions, self.source)
+            self.rewrite_frozen(manifest, [invalid])
+            with self.assertRaisesRegex(ValueError, "schema_mismatch"):
+                self.verify()
+
     def test_duplicate_and_future_claims_remain_rejected(self):
         manifest = self.publish()
         future = deepcopy(self.claim)

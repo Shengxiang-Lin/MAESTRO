@@ -22,8 +22,7 @@ from environment.evidence_intervention.runtime.evidence_operators import (
 )
 from environment.evidence_intervention.inspection.visible_claim_extraction import extract_visible_claims
 
-SCHEMA = "claim_source_dependency"
-SCHEMA_VERSION = 1
+from environment.schema import CLAIM_SCHEMA as SCHEMA
 
 
 def _claim_id(task_id: str, round_number: int, claim: dict) -> str:
@@ -406,7 +405,6 @@ def audit_visible_claim_states(scene: dict, trajectory: list[dict], *,
     )
     return {
         "schema": SCHEMA,
-        "schema_version": SCHEMA_VERSION,
         "applicable": bool(snapshots),
         "observation_scope": (
             "only_main_visible_result_and_summary;"

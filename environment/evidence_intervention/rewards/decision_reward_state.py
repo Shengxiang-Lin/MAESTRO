@@ -13,6 +13,18 @@ from environment.evidence_intervention.runtime.evidence_planning import evidence
 
 SCHEMA = "maestro.decision_reward_state.v1"
 
+
+def has_reward_state_schema(state: object) -> bool:
+    """The persisted reward format is a required evaluator admission check."""
+    return isinstance(state, dict) and state.get("schema") == SCHEMA
+
+
+def is_private_reward_snapshot(state: object, decision_round: int) -> bool:
+    """Bind a persisted private snapshot to its exact pre-action round."""
+    return (has_reward_state_schema(state) and state.get("private_only") is True
+            and type(state.get("decision_round")) is int
+            and state["decision_round"] == decision_round)
+
 # Empirical urgency defaults, not unique correct-action labels.
 URGENCY = {
     "verify_conflicting_evidence": 1.0,
