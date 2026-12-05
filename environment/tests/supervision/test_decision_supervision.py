@@ -93,7 +93,7 @@ class DecisionSupervisionTests(unittest.TestCase):
                 self.assertEqual(report["graph_contract_issues"],
                                  {"evidence_tool_contract_version_mismatch": 1})
                 self.assertEqual(report["graph_statistics"]["contract_versions"],
-                                 {version or "legacy_or_missing": 1})
+                                 {version or "missing": 1})
 
     def test_invalid_tool_and_extra_keys_flagged(self):
         scene, decision, label = fixture()
