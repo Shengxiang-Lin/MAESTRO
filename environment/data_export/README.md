@@ -83,7 +83,12 @@ all participating Thinking publications and verifies prompt/action identity. Thi
 uses public evidence reasoning, task progress and orchestration plan;
 requires_review rows are not valid positive Thinking targets.
 
-All output hashes and counts are recorded in the manifest. Source fingerprints
+Output hashes and publication counts are recorded in the manifest. The
+`quality_report.json` audit independently recomputes `reward_state_coverage`
+from each actual private label (missing, invalid, unscorable, and valid by
+source). Production requires exact coverage, captured decision context and
+valid proof binding; the manifest does not repeat reward coverage counts.
+Source fingerprints
 record both intervention banks symmetrically (manifest, episodes, turns and
 private reward states), alongside canonical sources. The accepted-case counts
 are `accepted_goal_preserving_cases` and `accepted_goal_disrupting_cases`.

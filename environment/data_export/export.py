@@ -18,7 +18,7 @@ from environment.persistence import write_json_atomic, write_jsonl_atomic
 
 from environment.supervision.decisions import _build_decisions, DECISION_SCHEMA, LABEL_SCHEMA
 from .source_io import digest, read_jsonl, settings_for, index_rows, read_reward_snapshots
-from .audit import audit_dataset, audit_output
+from .audit import audit_dataset, audit_output, require_reward_coverage
 from .private_context import publish_private_context
 from .canonical_reward_replay import collect_canonical_rewards
 from environment.evidence_intervention.rewards.decision_reward_state import is_private_reward_snapshot
@@ -183,6 +183,7 @@ def export_dataset(
     # Metadata only: never modify policy prompts or expert reference actions.
     pairs = annotate_and_pair(cases, decisions)
     quality = audit_dataset(cases, decisions, labels, progress=progress)
+    require_reward_coverage(quality)
     if strict_conflicts and quality["action_contract_conflict_groups"]:
         raise ValueError("conflicting_labels_for_identical_prompt:"
                          + json.dumps(quality["action_contract_conflict_examples"],
@@ -248,14 +249,6 @@ def export_dataset(
         "goal_preserving_journal_outcomes": dict(sorted(preserving_status_counts.items())),
         "goal_disrupting_journal_outcomes": dict(sorted(status_counts.items())),
         "accepted_goal_disrupting_cases": len(accepted),
-        "missing_decision_reward_states": sum(
-            labels[i]["reward_state"] is None
-            for i in range(len(decisions))
-        ),
-        "decision_reward_states_by_source": dict(sorted(Counter(
-            d["source"] for d, label in zip(decisions, labels)
-            if label["reward_state"] is not None
-        ).items())),
         "decision_reward_parallel_policy": {
             "canonical": "all_dependency_ready_goals",
             "goal_disrupting": {"max_parallel_tasks": parallel_cap},

@@ -228,9 +228,12 @@ def run_pilot(output_dir: Path, *, count: int = 4,
     if (unified["evidence_context"]["trusted_reports"] != len(reports)
             or unified["evidence_context"]["untrusted_attempts"] != len(public) + len(benign_public)):
         raise RuntimeError("orchestration_smoke_evidence_context_mismatch")
-    if (unified["decision_reward_states_by_source"] != {
+    quality = json.loads((output_dir / "unified" / "quality_report.json").read_text())
+    coverage = quality["reward_state_coverage"]
+    if (coverage["valid_by_source"] != {
             "canonical": len(turns), "goal_disrupting": len(public), "goal_preserving": len(benign_public)}
-            or unified["missing_decision_reward_states"] != 0
+            or any(coverage[key] != 0 for key in ("missing", "invalid", "unscorable"))
+            or {"missing_decision_reward_states", "decision_reward_states_by_source"} & unified.keys()
             or unified["private_context"]["required_claim_snapshots"]
             != len(turns) - len(episodes) + len(public) + len(benign_public)):
         raise RuntimeError("paired_pilot_shared_reward_coverage_mismatch")

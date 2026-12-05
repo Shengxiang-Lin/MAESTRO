@@ -29,11 +29,11 @@ class BatchAcceptanceTests(unittest.TestCase):
              "decision_supervision": {"schema": "fixture"},
              "scene_count": 42, "accepted_goal_disrupting_cases": 250, "paired_decisions": 250,
              "decision_sources": sources, "decision_count": 595,
-             "missing_decision_reward_states": 0, "decision_reward_states_by_source": sources,
              "private_context": {"missing_claim_snapshots": 0, "present_claim_snapshots": 553,
                                  "required_claim_snapshots": 553},
              "thinking_supervision": {"status_counts": {"constructed": 593, "requires_review": 2}}}
         quality = {"source_counts": sources, "exact_duplicate_decision_rows": 0,
+                   "reward_state_coverage": {"missing": 0, "invalid": 0, "unscorable": 0, "valid_by_source": sources},
                    "source_action_counts": {"canonical": {"delegate_task": 303, "complete": 42},
                                             "goal_disrupting": u["published_action_types"]},
                    "action_contract_conflict_groups": 0,
@@ -46,10 +46,11 @@ class BatchAcceptanceTests(unittest.TestCase):
         shared_args[2]["impact_partition"] = "goal_disrupting"
         shared_args[2]["published_goal_partitions"] = {"goal_disrupting": 250}
         src = {**sources, "goal_preserving": 250}
-        shared_args[4].update(decision_sources=src, decision_reward_states_by_source=src,
+        shared_args[4].update(decision_sources=src,
                               accepted_goal_preserving_cases=250, decision_count=845)
         shared_args[4]["thinking_supervision"]["status_counts"]["constructed"] = 843
         shared_args[5]["source_counts"] = src
+        shared_args[5]["reward_state_coverage"]["valid_by_source"] = src
         shared_args[5]["source_action_counts"]["goal_preserving"] = {"delegate_task": 230, "complete": 20}
         shared_args[5]["source_generation_modes"]["goal_preserving"] = {"llm_reviewed_contract_frozen": 250}
         benign = production_summary({**shared_args[2], "impact_partition": "goal_preserving",
@@ -68,6 +69,15 @@ class BatchAcceptanceTests(unittest.TestCase):
         duplicate_metadata = deepcopy(shared_args)
         duplicate_metadata[4]["sample_types"] = dict(src)
         self.assertIn("retired_sample_type_summary", evaluate(*duplicate_metadata, questions=50, target=250,
+                      benign=benign, benign_target=250)["errors"])
+        for key in ("missing", "invalid", "unscorable"):
+            broken_rewards = deepcopy(shared_args)
+            broken_rewards[5]["reward_state_coverage"][key] = 1
+            self.assertIn("unified_reward_coverage", evaluate(*broken_rewards, questions=50, target=250,
+                          benign=benign, benign_target=250)["errors"])
+        duplicate_rewards = deepcopy(shared_args)
+        duplicate_rewards[4]["missing_decision_reward_states"] = 0
+        self.assertIn("retired_reward_coverage_summary", evaluate(*duplicate_rewards, questions=50, target=250,
                       benign=benign, benign_target=250)["errors"])
         wrong_count = deepcopy(shared_args)
         wrong_count[4]["decision_count"] += 1

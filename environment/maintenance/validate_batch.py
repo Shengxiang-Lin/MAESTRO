@@ -81,9 +81,12 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
     require(manifest.get("decision_sources") == quality.get("source_counts")
             and set(manifest.get("decision_sources") or {}) == {"canonical", "goal_disrupting", "goal_preserving"},
             "unified_source_counts")
-    require(manifest.get("missing_decision_reward_states") == 0
-            and manifest.get("decision_reward_states_by_source") == manifest.get("decision_sources"),
+    rewards = quality.get("reward_state_coverage") or {}
+    require(all(rewards.get(key) == 0 for key in ("missing", "invalid", "unscorable"))
+            and rewards.get("valid_by_source") == quality.get("source_counts"),
             "unified_reward_coverage")
+    require(not {"missing_decision_reward_states", "decision_reward_states_by_source"} & manifest.keys(),
+            "retired_reward_coverage_summary")
     private = manifest.get("private_context", {})
     require(private.get("missing_claim_snapshots") == 0
             and private.get("present_claim_snapshots") == private.get("required_claim_snapshots")

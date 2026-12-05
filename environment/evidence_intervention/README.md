@@ -38,7 +38,10 @@ pre-action round before replay or publication. The complete terminal proof is
 stored once in `goal_assessment`; `decision_context.completion_sha256` binds
 that proof by a canonical JSON SHA-256 digest (null for no proof). Captured
 contexts carrying the previous duplicated `completion` payload are rejected.
-Scoring, goal-impact classification, and Thinking verify this binding. Intervention manifests
+Scoring, goal-impact classification, and Thinking verify this binding. Reward
+states no longer duplicate `len(actionable)` as `eligible_task_count` or the
+context schema as `decision_semantics_version`. Episode and generation-manifest
+semantics identifiers remain unchanged. Intervention manifests
 must declare the current decision semantics at export.
 
 ## Observable evidence scenarios

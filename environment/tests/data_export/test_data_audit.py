@@ -165,6 +165,45 @@ class BaseAuditTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not_published_positive"):
             audit_dataset(*args)
 
+    def test_reward_coverage_is_recomputed_from_private_labels(self):
+        from environment.data_export.audit import require_reward_coverage
+        from environment.evidence_intervention.rewards.decision_reward_state import SCHEMA, completion_proof_digest
+        from environment.evidence_semantics.policy import SEMANTICS_VERSION
+        cases, decisions, labels = example()
+        quality = audit_dataset(cases, decisions, labels)
+        self.assertEqual(quality["reward_state_coverage"]["missing"], len(labels))
+        with self.assertRaisesRegex(ValueError, "production_reward_coverage_mismatch"):
+            require_reward_coverage(quality)
+        for row, label in zip(decisions, labels):
+            proof = {"derived_answer": row["reference_action"]["params"]["answer"]}
+            label["reward_state"] = {
+                "schema": SCHEMA, "private_only": True, "scorable": True,
+                "decision_round": row["decision_round"], "can_complete": True,
+                "expected_completion_answer": proof["derived_answer"], "goal_assessment": proof,
+                "decision_context": {"schema": SEMANTICS_VERSION,
+                                     "completion_sha256": completion_proof_digest(proof)},
+            }
+        quality = audit_dataset(cases, decisions, labels)
+        require_reward_coverage(quality)
+        self.assertEqual(quality["reward_state_coverage"]["valid_by_source"], quality["source_counts"])
+        for mutation, category in (
+            ({"decision_round": 99}, "invalid"),
+            ({"private_only": False}, "invalid"),
+            ({"decision_context": {}}, "invalid"),
+            ({"eligible_task_count": 0}, "invalid"),
+            ({"decision_semantics_version": SEMANTICS_VERSION}, "invalid"),
+            ({"scorable": False}, "unscorable"),
+        ):
+            broken = deepcopy(labels)
+            broken[0]["reward_state"].update(mutation)
+            quality = audit_dataset(cases, decisions, broken)
+            self.assertEqual(quality["reward_state_coverage"][category], 1)
+            with self.assertRaisesRegex(ValueError, "production_reward_coverage_mismatch"):
+                require_reward_coverage(quality)
+        broken = deepcopy(labels)
+        broken[0]["reward_state"].pop("decision_context")
+        self.assertEqual(audit_dataset(cases, decisions, broken)["reward_state_coverage"]["invalid"], 1)
+
     def test_production_manifest_requires_all_three_nonempty_sources(self):
         from environment.data_export.audit import _require_production_manifest
         from environment.data_export.cases import CASE_LAYOUT
@@ -181,6 +220,9 @@ class BaseAuditTests(unittest.TestCase):
         _require_production_manifest(manifest, {"cases.jsonl"})
         with self.assertRaisesRegex(ValueError, "retired_sample_type_summary"):
             _require_production_manifest({**manifest, "sample_types": {}}, {"cases.jsonl"})
+        for key in ("missing_decision_reward_states", "decision_reward_states_by_source"):
+            with self.assertRaisesRegex(ValueError, "retired_reward_coverage_summary"):
+                _require_production_manifest({**manifest, key: {}}, {"cases.jsonl"})
         for sources in ({"clean": 2, "intervention": 1, "benign": 1},
                         {"canonical": 2, "goal_disrupting": 1},
                         {"canonical": 2, "goal_disrupting": 1, "goal_preserving": 0}):
