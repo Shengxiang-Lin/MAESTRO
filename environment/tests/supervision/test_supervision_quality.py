@@ -18,7 +18,8 @@ class SupervisionQualityTests(unittest.TestCase):
         scene, decision, label = fixture()
         report = summarize([decision], [label], [scene])
         self.assertEqual(report["decision_count"], 1)
-        self.assertEqual(report["statistics"]["clean_max_legal_width"], {1: 1})
+        self.assertEqual(report["statistics"]["canonical_max_legal_width"], {1: 1})
+        self.assertNotIn("clean_max_legal_width", report["statistics"])
 
     def test_unparsed_does_not_assert_missing(self):
         scene, _, _ = fixture()

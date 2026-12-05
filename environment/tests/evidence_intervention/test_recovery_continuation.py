@@ -136,6 +136,8 @@ class RecoveryContinuationTests(unittest.TestCase):
                 report_critic=object(), sub_model="qwen3-8b")
         self.assertEqual(candidate["status"], "reviewed", candidate.get("reason"))
         self.assertEqual(candidate["decision_round"], 3)
+        self.assertEqual(candidate["decision"]["source"], "goal_disrupting")
+        self.assertEqual(candidate["thinking"]["source"], "goal_disrupting")
         self.assertEqual(candidate["decision"]["case_id"], "sample-fork:recovery:reference")
         self.assertEqual(candidate["claim_snapshot"]["main_can_act_from_round"], 3)
         self.assertEqual(candidate["label"]["reward_state"]["decision_round"], 3)
@@ -160,10 +162,15 @@ class RecoveryContinuationTests(unittest.TestCase):
         admitted = validate_candidate(candidate, *args)
         if candidate["thinking"]["status"] == "constructed":
             self.assertEqual(admitted["state_type"], "recovery_continuation")
+            self.assertEqual(admitted["source"], "goal_disrupting")
             self.assertEqual(admitted["prompt"], candidate["decision"]["prompt"])
             self.assertEqual(admitted["action"], candidate["decision"]["reference_action"])
         else:
             self.assertIsNone(admitted)
+        retired = deepcopy(candidate)
+        retired["decision"]["source"] = "untrusted"
+        with self.assertRaisesRegex(ValueError, "candidate_identity_mismatch"):
+            validate_candidate(retired, *args)
         for key, error in (("prompt", "public_prompt_drift"), ("thinking", "thinking_drift"),
                            ("reward", "next_reward_mismatch"), ("prefix", "received_prefix_changed")):
             tampered = deepcopy(candidate)

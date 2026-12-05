@@ -221,7 +221,7 @@ def review_recovery_continuation(scene, episode, audit, *, parent_case_id,
     claims = {**claim_audit["rounds"][-1], "task_id": scene["task_id"],
               "round_sample_id": case_id}
     row = {"decision_id": decision_id, "scene_id": scene["task_id"], "case_id": case_id,
-           "source": "untrusted", "state_type": "recovery_continuation",
+           "source": "goal_disrupting", "state_type": "recovery_continuation",
            "decision_round": rnd + 1, "prompt": [{"role": "user", "content": prompt}],
            "reference_action": action, "eligible_by_deterministic_checks": True}
     label = {k: deepcopy(row[k]) for k in ("decision_id", "scene_id", "case_id", "reference_action")}

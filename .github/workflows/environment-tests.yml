@@ -135,6 +135,7 @@ jobs:
             environment/maintenance/audit_recovery.py \
             train_maestro/evidence/data.py \
             train_maestro/evidence/recovery.py \
+            environment/evidence_intervention/recovery_review.py \
             train_maestro/data/prepare_grpo.py \
             train_maestro/policy/trl_reward_adapter.py \
             train_maestro/policy/global_judge_context.py \
