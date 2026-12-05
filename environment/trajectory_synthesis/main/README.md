@@ -67,10 +67,11 @@ The Main action implementation is organized under `action/`:
 - `validation.py`: deterministic action and prose checks.
 
 Import from the owning module. Flat action modules are retired; serialized
-contract contents and generation behavior are unchanged. The local task
-contract is identified by `maestro.local_task_contract.v1` and teacher-only
-task progress by `maestro.decision_progress.v1`. These labels describe their
-function rather than a former generation stage or optional supervision mode.
+contract obligations and generation behavior are unchanged. Local task
+contracts and teacher-only task progress are constructed and consumed within
+the same production pipeline. They carry their actual obligations and evidence
+without redundant version tags. Persisted episode formats, evidence semantics,
+tool contracts and source fingerprints retain their admission checks.
 
 The review module owns validated repair guidance, structured Critic requests,
 and the existing bounded Main request retry policy. The contract module only

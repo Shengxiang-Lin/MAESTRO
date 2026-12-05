@@ -12,8 +12,6 @@ from environment.task_construction.execution.evidence_tools import (
     registered_o1_tool_names,
 )
 
-DECISION_PROGRESS_VERSION = "maestro.decision_progress.v1"
-
 
 def output_requirements(scene: dict) -> list[str]:
     """Semantic output names, not hidden answer values."""
@@ -120,7 +118,6 @@ def task_progress(scene: dict, delivered: dict, selected_ids: list[str],
             )),
         })
     return {
-        "version": DECISION_PROGRESS_VERSION,
         "original_output_requirements": output_requirements(scene),
         "has_prior_feedback": bool(delivered),
         "received_handoffs": handoffs,

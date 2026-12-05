@@ -89,7 +89,7 @@ jobs:
       - name: Check canonical identity names
         # Historical schema labels must not return as producer or consumer contracts.
         run: |
-          if git grep -nE 'stage[234]:|stage[234]_(decision|case)_id|maestro_stage[34]|o1_compat|stage_local_claims|stage_local_claim_issues|_stage_scope_issues|environment\.tests\.(stage[1-4]|current_stage1|test_stage[1-4]|test_current_stage_pipeline)|stage3\.local_task_contract\.v1|maestro\.task_aware_decision\.v1' -- '*.py'; then
+          if git grep -nE 'stage[234]:|stage[234]_(decision|case)_id|maestro_stage[34]|o1_compat|stage_local_claims|stage_local_claim_issues|_stage_scope_issues|environment\.tests\.(stage[1-4]|current_stage1|test_stage[1-4]|test_current_stage_pipeline)|stage3\.local_task_contract\.v1|maestro\.task_aware_decision\.v1|maestro\.(local_task_contract|decision_progress)\.v[0-9]+|LOCAL_TASK_CONTRACT_VERSION|DECISION_PROGRESS_VERSION' -- '*.py'; then
             exit 1
           fi
       - name: Check test package layout
