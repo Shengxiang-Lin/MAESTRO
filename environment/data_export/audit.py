@@ -16,7 +16,7 @@ from tqdm.auto import tqdm
 
 from environment.supervision.action_contract import reference_action_issue
 from environment.evidence_intervention.rewards.decision_reward_state import is_private_reward_snapshot
-from .source_io import digest, read_jsonl
+from .source_io import digest, read_jsonl, SOURCE_NAMES
 from .pairing import PAIR_SCHEMA, PAIR_VIEW, verify_paired_views
 from .cases import CASE_LAYOUT, validate_case_references
 from .identity import canonical_case_id
@@ -265,6 +265,11 @@ def _require_production_manifest(manifest, base_files):
                  "evidence_context", "decision_supervision", "thinking_supervision"):
         _check(isinstance(manifest.get(name), dict) and bool(manifest[name]),
                "missing_manifest_section:" + name)
+    hashes = manifest.get("source_sha256")
+    _check(isinstance(hashes, dict) and set(hashes) == SOURCE_NAMES
+           and all(isinstance(value, str) and len(value) == 64
+                   and all(c in "0123456789abcdef" for c in value) for value in hashes.values()),
+           "production_source_fingerprint_set")
     _check(set(manifest["base_file_sha256"]) == set(base_files), "base_file_set")
     _check(set(manifest["derived_file_sha256"]) == {PAIR_VIEW}, "current_pair_view_layout")
     _check("sample_types" not in manifest, "retired_sample_type_summary")
@@ -321,6 +326,8 @@ def audit_output(output_dir: Path, *, verify_manifest: bool = False,
     quality = audit_dataset(cases, decisions, labels, progress=progress)
     if require_production:
         require_reward_coverage(quality)
+        _check(json.loads((root / "quality_report.json").read_text(encoding="utf-8")) == quality,
+               "production_quality_report_drift")
         _check(quality["source_counts"] == manifest["decision_sources"],
                "production_source_count_mismatch")
         _check(manifest.get("decision_count") == quality["decision_count"],

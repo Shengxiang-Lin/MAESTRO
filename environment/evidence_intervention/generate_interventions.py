@@ -1071,7 +1071,7 @@ def generate_interventions(
         ),
         "publication_status": "filtered_by_visibility_or_language_review",
         "decision_unit": "single_turn",
-        "pipeline": "maestro_untrusted_orchestration",
+        "pipeline": "maestro.evidence_intervention",
         "impact_partition": impact_partition,
         "simulated_goal_partitions": dict(Counter(row["goal_partition"] for row in selection_rows)),
         "candidate_goal_hints": dict(Counter(plan.get("candidate_goal_hint", "unknown") for plan in planned if not plan["skip_reason"])),

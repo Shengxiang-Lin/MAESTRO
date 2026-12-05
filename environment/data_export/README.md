@@ -89,8 +89,14 @@ from each actual private label (missing, invalid, unscorable, and valid by
 source). Production requires exact coverage, captured decision context and
 valid proof binding; the manifest does not repeat reward coverage counts.
 Source fingerprints
-record both intervention banks symmetrically (manifest, episodes, turns and
-private reward states), alongside canonical sources. The accepted-case counts
+record both intervention banks symmetrically (manifest, episodes, turns,
+round index, private reward states and claim snapshots), alongside canonical
+sources including the generation manifest. Export checks all declared generation
+source-code hashes against the current implementation, and binds the exact
+canonical report input. It checks the 18 input file hashes again before final
+publication. Production audit recomputes the quality report from frozen labels;
+batch acceptance additionally verifies source file hashes against the original
+batch directory. Training only needs the frozen Unified dataset. The accepted-case counts
 are `accepted_goal_preserving_cases` and `accepted_goal_disrupting_cases`.
 Both banks also record journal outcome counts without copying diagnostic Cases.
 The audit
