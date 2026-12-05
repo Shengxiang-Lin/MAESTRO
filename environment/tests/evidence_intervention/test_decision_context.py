@@ -9,7 +9,7 @@ from environment.evidence_semantics.decision import analyze_decision
 from environment.evidence_intervention.rewards.decision_reward_state import capture_context
 from environment.evidence_intervention.state_machine import ExecutionState, Attempt
 from environment.task_construction.execution.program_ir import Relation
-from environment.evidence_semantics.goal_rows import parse_goal_rows
+from environment.evidence_semantics.public_records import parse_goal_rows
 from environment.evidence_semantics.report_surface import render_records
 from environment.evidence_intervention.rewards.orchestration_reward import score_decision, _legal_optima
 

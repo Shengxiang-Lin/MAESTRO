@@ -16,10 +16,8 @@ PROMPT_RENDERER = "environment/trajectory_synthesis/main/prompt_renderer.py"
 SHARED_SOURCES = (
     "environment/data_export/identity.py",
     "environment/decision_supervision.py",
-    "environment/evidence_intervention/inspection/conflict_detection.py",
     "environment/evidence_intervention/inspection/contextual_issues.py",
     "environment/evidence_intervention/inspection/goal_assessment.py",
-    "environment/evidence_semantics/goal_rows.py",
     "environment/evidence_intervention/inspection/goal_support.py",
     "environment/evidence_intervention/inspection/joint_evidence.py",
     "environment/evidence_intervention/inspection/observable_issues.py",
@@ -35,7 +33,6 @@ SHARED_SOURCES = (
     "environment/evidence_semantics/completion_contract.py",
     "environment/evidence_semantics/decision.py",
     "environment/evidence_semantics/policy.py",
-    "environment/evidence_semantics/rationale_claims.py",
     "environment/evidence_semantics/support.py",
     "environment/evidence_semantics/support_trace.py",
     "environment/generation_manifest.py",

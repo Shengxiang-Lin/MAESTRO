@@ -28,7 +28,7 @@ def preserving_anchor_binding(old, state, issues, conflicts):
     to obtain a preserving example. No preference over other legal waves
     is necessary to establish that this particular wave is still legal.
     """
-    from .goal_assessment import bind_nonblocking_witnesses
+    from environment.evidence_semantics.support import bind_nonblocking_witnesses
     if old.get("action") != "delegate_task":
         return None, "anchor_not_delegation"
     if state.get("scorable") is not True or state.get("can_complete"):
@@ -77,7 +77,7 @@ def decision_impact(canonical, episode, audit):
     old, new, state = old[0], new[0], states[0]
     if state.get("scorable") is not True or state.get("decision_round") != rnd:
         return unknown
-    from .goal_assessment import bind_nonblocking_witnesses
+    from environment.evidence_semantics.support import bind_nonblocking_witnesses
     from ..scenario.single_turn_selection import current_public_witness
     issues, conflicts = current_public_witness(audit, rnd)
     if not issues and not conflicts:

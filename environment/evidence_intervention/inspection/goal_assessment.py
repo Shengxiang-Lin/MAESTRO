@@ -5,93 +5,6 @@ from environment.task_construction.execution.field_contract import (
     _FIELD_SAFE_OPS, static_consumer_requirements,
 )
 
-LOCAL_NONBLOCKING_BASES = frozenset({
-    "public_disjoint_catalog_context", "public_prior_constraint_support",
-    "public_complete_rows_unused_fields", "public_unused_display_claim_conflict",
-    "public_unchanged_consumer_projection",
-})
-CROSS_NONBLOCKING_BASES = frozenset({
-    "public_unused_cross_report_claim_conflict",
-    "public_prior_constraint_invariant_conflict",
-})
-
-
-def bound_nonblocking_conflict(event, proofs):
-    """Bind a nonblocking proof to the actual two endpoints and observed values.
-
-    Shared by decision partitioning and terminal admission. A local proof,
-    missing endpoint, or stale conflict value cannot release another event.
-    """
-    proof = event.get("goal_impact") or {}
-    endpoints = [e.get("task_id") for e in proof.get("endpoints", [])]
-    return bool(
-        proof in proofs and proof.get("basis") in CROSS_NONBLOCKING_BASES
-        and proof.get("decision_effect") == "invariance_allowed"
-        and proof.get("impact_level") == "none"
-        and event.get("comparison_kind", "same_claim") == "same_claim"
-        and proof.get("claim") == event.get("claim")
-        and proof.get("observed_values") == event.get("observed_values")
-        and endpoints == event.get("compared_parent_tasks")
-        and len(endpoints) == 2 and len(set(endpoints)) == 2
-        and all(endpoints)
-    )
-
-
-def bind_nonblocking_witnesses(issues, conflicts, proofs):
-    """Return the unique current proofs, or None on an uncovered witness.
-
-    A proof object's presence in a reward snapshot is not sufficient:
-    local witnesses must identify the same task and anomaly, and cross
-    witnesses must bind an actual received disagreement. Generation,
-    completion and decision partitioning share these admission semantics.
-    Extra historical proofs cannot cover an unrelated current witness.
-    """
-    if not (issues or conflicts) or not proofs:
-        return None
-    if any(not isinstance(p, dict)
-           or p.get("basis") not in LOCAL_NONBLOCKING_BASES | CROSS_NONBLOCKING_BASES
-           or p.get("decision_effect") != "invariance_allowed"
-           or p.get("impact_level") != "none" for p in proofs):
-        return None
-    bound = []
-    def record(proof):
-        if proof not in bound:
-            bound.append(proof)
-    for issue in issues:
-        proof = issue.get("goal_impact")
-        if not isinstance(proof, dict) or proof not in proofs:
-            return None
-        basis = proof["basis"]
-        if basis in LOCAL_NONBLOCKING_BASES:
-            if not proof.get("task_id") or proof["task_id"] != issue.get("task_id"):
-                return None
-            if basis in {"public_disjoint_catalog_context", "public_prior_constraint_support"}:
-                if not proof.get("contextual_issue") or proof["contextual_issue"] != issue.get("contextual_issue"):
-                    return None
-            elif basis == "public_complete_rows_unused_fields":
-                if issue.get("issue_type") != "I1" or not proof.get("missing_fields"):
-                    return None
-            elif basis == "public_unused_display_claim_conflict":
-                if (issue.get("issue_type") != "I2" or not proof.get("disputed_field")
-                        or proof["disputed_field"] != issue.get("changed_field")):
-                    return None
-            elif basis == "public_unchanged_consumer_projection":
-                if (not proof.get("changed_field") or proof["changed_field"] != issue.get("changed_field")
-                        or proof.get("issue_type") != issue.get("issue_type")):
-                    return None
-        else:
-            if (issue.get("issue_type") != "II1"
-                    or issue.get("task_id") not in {p.get("task_id") for p in proof.get("endpoints", [])}
-                    or not any(bound_nonblocking_conflict(event, [proof]) for event in conflicts)):
-                return None
-        record(proof)
-    for event in conflicts:
-        if not bound_nonblocking_conflict(event, proofs):
-            return None
-        record(event["goal_impact"])
-    return bound
-
-
 COMPLETION_BASES = frozenset({
     "public_terminal_rederivation", "public_terminal_nonblocking_context",
     "public_goal_support", "public_goal_hypothesis_invariance",
@@ -512,12 +425,6 @@ def nonblocking_report_impact(state, task_id):
     return ancillary_conflict_impact(state, task_id) or projection_impact(state, task_id) or contextual_report_impact(state, task_id)
 
 
-def _observed_nonblocking_proofs(issues, conflicts):
-    """One current-witness binding for completion and decision supervision."""
-    return bind_nonblocking_witnesses(issues, conflicts,
-        [i.get("goal_impact") for i in issues] + [e.get("goal_impact") for e in conflicts])
-
-
 def nonblocking_impacts(state, repairs):
     """Publish only proofs bound to every current public anomaly.
 
@@ -526,6 +433,7 @@ def nonblocking_impacts(state, repairs):
     """
     if repairs or not hasattr(state, "observable_issues"):
         return []
+    from environment.evidence_semantics.support import _observed_nonblocking_proofs
     return _observed_nonblocking_proofs(
         state.observable_issues(),
         getattr(state, "nonblocking_public_conflicts", lambda: [])(),
