@@ -32,7 +32,7 @@ from .inspection.publication_guard import review_turn_surface
 from .storage import _atomic_json, _atomic_jsonl, generation_signature
 from environment.streaming import run_bounded
 from environment.input_validation import require_input_files
-from environment.persistence import file_digest as _hash_file, read_jsonl
+from environment.persistence import file_digest as _hash_file, read_jsonl, ensure_generation_manifest
 from .scenario.candidate_exploration import expand_all_rounds
 from .scenario.single_turn_selection import select_single_turn_candidates, capacity_report, current_public_witness
 from .scenario.contrast import CATALOG, make_catalog, descriptors
@@ -290,15 +290,8 @@ def generate_interventions(
         raise ValueError("single_turn_must_preserve_frozen_trusted_history")
     if overwrite and output.exists():
         shutil.rmtree(output)
-    output.mkdir(parents=True, exist_ok=True)
-    manifest = output / "manifest.json"
-    if manifest.is_file():
-        if json.loads(manifest.read_text(encoding="utf-8")) != signature:
-            raise ValueError("untrusted_resume_input_or_code_signature_mismatch")
-    elif any(output.iterdir()):
-        raise ValueError("untrusted_existing_output_without_manifest")
-    else:
-        _atomic_json(manifest, signature)
+    ensure_generation_manifest(output, signature, source="untrusted",
+                               compact=True, trailing_newline=True)
     # Baseline Macro/Source verification affordances are diagnostic only.
     # Do not reclassify complementary evidence as an independent verifier
     # or read hidden World rows into Main decisions.

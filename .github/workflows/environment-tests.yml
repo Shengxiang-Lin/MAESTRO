@@ -117,6 +117,9 @@ jobs:
             environment/evidence_intervention/runtime/contextual_mutations.py \
             environment/evidence_intervention/reporting/context_acquisition.py \
             environment/task_construction/execution/program_ir.py \
+            environment/generation_manifest.py \
+            environment/persistence.py \
+            environment/data_export/source_io.py \
             environment/evidence_semantics/support.py \
             train_maestro/policy/judge_reference.py
       - name: Validate batch runner syntax

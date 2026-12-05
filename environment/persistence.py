@@ -84,3 +84,24 @@ def write_jsonl_atomic(path: Path, rows) -> None:
         for row in rows:
             stream.write(json.dumps(row, ensure_ascii=False) + "\n")
     os.replace(temporary, path)
+
+
+def ensure_generation_manifest(directory: Path, signature: dict, *, source: str,
+                               compact: bool = False,
+                               trailing_newline: bool = False) -> None:
+    """Initialize an empty output or validate its exact current signature.
+
+    Existing products without a manifest and mismatched signatures fail
+    closed. Overwrite and exclusive access remain the caller's responsibility.
+    """
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    manifest = directory / "manifest.json"
+    if manifest.is_file():
+        if json.loads(manifest.read_text(encoding="utf-8")) != signature:
+            raise ValueError(f"{source}_resume_input_or_code_signature_mismatch")
+    elif any(directory.iterdir()):
+        raise ValueError(f"{source}_existing_output_without_manifest")
+    else:
+        write_json_atomic(manifest, signature, compact=compact,
+                          trailing_newline=trailing_newline)

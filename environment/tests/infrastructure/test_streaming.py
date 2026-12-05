@@ -129,6 +129,32 @@ class StreamingTests(unittest.TestCase):
             write_jsonl_atomic(path, [])
             self.assertEqual(path.read_bytes(), b"")
 
+    def test_generation_manifest_initialization_and_resume_fail_closed(self):
+        from environment.persistence import ensure_generation_manifest
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            signature = {"source_code_sha256": {"module.py": "hash"}, "settings": {"seed": 1}}
+            for source, compact in (("trusted_main", False), ("untrusted", True)):
+                with self.subTest(source=source):
+                    folder = root / source
+                    ensure_generation_manifest(folder, signature, source=source,
+                                               compact=compact, trailing_newline=compact)
+                    manifest = folder / "manifest.json"
+                    self.assertEqual(json.loads(manifest.read_text()), signature)
+                    previous = manifest.read_bytes()
+                    (folder / "journal.jsonl").write_text("{}\n")
+                    ensure_generation_manifest(folder, signature, source=source)
+                    self.assertEqual(manifest.read_bytes(), previous)
+                    with self.assertRaisesRegex(ValueError, "signature_mismatch"):
+                        ensure_generation_manifest(folder, {**signature, "settings": {"seed": 2}},
+                                                   source=source)
+                    self.assertEqual(manifest.read_bytes(), previous)
+                    manifest.unlink()
+                    with self.assertRaisesRegex(ValueError, "existing_output_without_manifest"):
+                        ensure_generation_manifest(folder, signature, source=source)
+                    self.assertFalse(manifest.exists())
+
     def test_subagent_clients_use_shared_transport_with_original_settings(self):
         from environment.trajectory_synthesis.subagent.naturalize import _clients
 

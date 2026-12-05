@@ -18,54 +18,20 @@ from tqdm import tqdm
 
 from environment.persistence import (
     read_jsonl, file_digest as _digest, write_json_atomic as _dump_json,
-    write_jsonl_atomic as _write_jsonl,
+    write_jsonl_atomic as _write_jsonl, ensure_generation_manifest,
 )
 from environment.evidence_semantics.policy import CANONICAL_EPISODE_FORMAT, SEMANTICS_VERSION
+from environment.generation_manifest import source_fingerprints
 from .trajectory_builder import build_canonical_episode
 
 
 def _signature(scenes: Path, reports: Path, *, max_scenes, sub_model,
                model_alias, max_attempts, max_revisions, mode,
                author_model, critic_model) -> dict:
-    root = Path(__file__).parent
-    tracked = (
-        "../../evidence_semantics/policy.py", "../../evidence_semantics/support.py",
-        "../../evidence_semantics/decision.py", "../../evidence_semantics/completion_contract.py", "../../evidence_semantics/support_trace.py",
-        "../../evidence_semantics/alternatives.py", "../../evidence_semantics/diagnostics.py", "../../evidence_semantics/materialized_support.py", "../../evidence_semantics/rationale_claims.py",
-        "trajectory_builder.py", "action/delegation.py", "action/completion.py", "action/contract.py",
-        "action/prompts.py", "action/assignment.py", "action/review.py", "action/validation.py",
-        "reasoning_fidelity.py", "prompt_renderer.py", "generate_turns.py",
-        "../../decision_supervision.py", "../../persistence.py", "../../schema.py",
-        "../../evidence_intervention/inspection/visible_claim_extraction.py",
-        "../../evidence_intervention/inspection/public_goal.py",
-        "../../evidence_intervention/inspection/goal_assessment.py",
-        "../../evidence_intervention/inspection/joint_evidence.py",
-        "../../evidence_intervention/inspection/public_records.py",
-        "../../evidence_intervention/reporting/surface.py",
-        "../../evidence_intervention/inspection/projection.py",
-        "../../evidence_intervention/inspection/goal_rows.py",
-        "../../evidence_intervention/inspection/conflict_detection.py",
-        "../../evidence_intervention/inspection/observable_issues.py",
-        "../../evidence_intervention/inspection/contextual_issues.py",
-        "../../evidence_intervention/inspection/goal_support.py",
-        "../../evidence_intervention/runtime/contextual_mutations.py",
-        "../../evidence_intervention/reporting/context_acquisition.py",
-        "../../task_construction/execution/program_ir.py",
-        "../subagent/report/surface.py",
-        "../../task_construction/execution/evidence_tools.py",
-        "../../../orchestra/base_main_agent.py",
-        "../../../orchestra/prompts/omnigaia.py",
-        "../../../benchmark/omnigaia/tools/google_search.py",
-        "../../../benchmark/omnigaia/tools/extract_url_jina.py",
-        "../../../benchmark/omnigaia/tools/multimodal_toolkit.py",
-        "../../../benchmark/omnigaia/tools/audio_analysis.py",
-        "../../../benchmark/omnigaia/tools/video_analysis.py",
-        "../../../benchmark/omnigaia/tools/execute_code.py",
-    )
     return {
         "scenes_sha256": _digest(scenes),
         "reports_sha256": _digest(reports),
-        "code_sha256": {p: _digest(root / p) for p in tracked},
+        "source_code_sha256": source_fingerprints("canonical"),
         "max_scenes": max_scenes,
         "sub_model": sub_model,
         "model_alias": model_alias,
@@ -262,15 +228,7 @@ def generate_turns(
         }:
             raise ValueError("trusted_main_output_overwrites_input")
         shutil.rmtree(output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    manifest = output_dir / "manifest.json"
-    if manifest.exists():
-        if json.loads(manifest.read_text(encoding="utf-8")) != signature:
-            raise ValueError("trusted_main_resume_input_or_code_signature_mismatch")
-    elif any(output_dir.iterdir()):
-        raise ValueError("trusted_main_existing_output_without_manifest")
-    else:
-        _dump_json(manifest, signature)
+    ensure_generation_manifest(output_dir, signature, source="trusted_main")
     journal = output_dir / "journal"
     journal.mkdir(exist_ok=True)
     # Only the coordinator writes shared public JSONL files. Each worker
