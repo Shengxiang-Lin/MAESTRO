@@ -58,7 +58,7 @@ class TaskContractTests(unittest.TestCase):
     def test_critic_repair_reaches_next_author_with_prior_draft(self):
         a, c = Author(), Critic()
         action, status = author_delegate_action(assignments=[assignment()], prompt='Find the eligible event for project PRJ-ABC123.',
-            author=a, critic=c, max_revisions=1, freeze_assignment_prose=True,
+            author=a, critic=c, max_revisions=1, 
             trusted_reasoning_only=True, naturalize_assignment_prose=True)
         self.assertEqual(status['mode'], 'llm_reviewed_contract_frozen')
         self.assertTrue(a.requests[1]['previous_draft'])
@@ -72,7 +72,7 @@ class TaskContractTests(unittest.TestCase):
             assignments=[assignment()],
             prompt='Find the eligible event for project PRJ-ABC123.',
             author=Author(bad=True), critic=Critic(), max_revisions=0,
-            freeze_assignment_prose=True, trusted_reasoning_only=True,
+            trusted_reasoning_only=True,
             naturalize_assignment_prose=True,
         )
         self.assertIsNone(action)
@@ -154,7 +154,7 @@ class TaskContractTests(unittest.TestCase):
                 raise RuntimeError("HTTP 400: This model's maximum context length is 32768 tokens.")
         author = Overflow()
         action, status = author_delegate_action(assignments=[assignment()], prompt="Known project PRJ-ABC123",
-            author=author, critic=Critic(), max_revisions=2, freeze_assignment_prose=True,
+            author=author, critic=Critic(), max_revisions=2, 
             trusted_reasoning_only=True, naturalize_assignment_prose=True)
         self.assertIsNone(action)
         self.assertEqual(author.calls, 1)

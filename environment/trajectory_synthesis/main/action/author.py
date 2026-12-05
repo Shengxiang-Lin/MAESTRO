@@ -12,12 +12,14 @@ from environment.evidence_semantics.completion_contract import completion_reason
 
 from .contract import contract_prose_issues
 from .prompts import (
-    _AUTHOR_SYSTEM, _CRITIC_SYSTEM, _COMPLETE_AUTHOR_SYSTEM, _COMPLETE_CRITIC_SYSTEM, TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM, TRUSTED_MAIN_TASK_PROSE_CRITIC_SYSTEM,
+    _CRITIC_SYSTEM, _COMPLETE_AUTHOR_SYSTEM, _COMPLETE_CRITIC_SYSTEM,
+    TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM, TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM,
+    TRUSTED_MAIN_TASK_PROSE_CRITIC_SYSTEM,
 )
 from .assignment import proposed_template_action
 from .review import (
     critic_repair_guidance, complete_prose_review, complete_main_request,
-    _critic_dispatch_rewrite_request, _critic_future_plan_objection, _critic_completion_answer_objection, _critic_review_passes, _review_only_frozen_tool_objection, _tool_neutral_review_payload, context_limit_error, compact_public_round_contract, compact_completion_evidence, compact_task_semantics, compact_trusted_review_payload,
+    _critic_dispatch_rewrite_request, _critic_future_plan_objection, _critic_completion_answer_objection, _critic_review_passes, context_limit_error, compact_public_round_contract, compact_completion_evidence, compact_task_semantics, compact_trusted_review_payload,
 )
 from .validation import (
     _FORBIDDEN, _GENERATION_META, _TRUSTED_MAIN_IDENTIFIER, _trusted_main_task_prose_issues, _trusted_main_task_prose_repair_guidance, _trusted_main_compile_task_prose, action_issues, completion_issues, _complete_reasoning_prose,
@@ -248,7 +250,6 @@ def author_delegate_action(
     max_revisions: int = 2,
     author_system: str | None = None,
     critic_system: str | None = None,
-    freeze_assignment_prose: bool = False,
     trusted_reasoning_only: bool = False,
     naturalize_assignment_prose: bool = False,
     round_evidence_contract: dict | None = None,
@@ -264,11 +265,11 @@ def author_delegate_action(
     # rewrite if naturalization fails. Both reasoning and compiled prose
     # must pass independent review. No template-positive or extra budget.
     if (recover_compiled_prose and author is not None and max_revisions > 0
-            and freeze_assignment_prose and trusted_reasoning_only
+            and trusted_reasoning_only
             and naturalize_assignment_prose
             and all(item.get("semantic_contract") for item in assignments)):
         common = dict(assignments=assignments, prompt=prompt, author=author,
-                      critic=critic, freeze_assignment_prose=True,
+                      critic=critic,
                       trusted_reasoning_only=True,
                       round_evidence_contract=round_evidence_contract,
                       reasoning_goals=reasoning_goals,
@@ -308,12 +309,15 @@ def author_delegate_action(
         return result, last
     # Separate runtime-specific prose instructions from the shared O1
     # deterministic structure/Guard. Existing Base callers are unchanged.
-    author_system = author_system or _AUTHOR_SYSTEM
+    author_system = author_system or (
+        TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM if naturalize_assignment_prose
+        else TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM
+    )
     critic_system = critic_system or _CRITIC_SYSTEM
     # Trusted Main can author/review against a compact evidence-only prompt while
     # validating identifier reuse against the original exact O1 prompt.
     validation_prompt = prompt if validation_prompt is None else validation_prompt
-    compact_trusted = (freeze_assignment_prose and trusted_reasoning_only
+    compact_trusted = (trusted_reasoning_only
                        and decision_contract is None
                        and all(item.get("semantic_contract") for item in assignments))
     public_round = (compact_public_round_contract(round_evidence_contract, prompt, assignments)
@@ -360,7 +364,7 @@ def author_delegate_action(
             "reference_action_for_structure_only": template,
             "previous_feedback": failures[-2:],
         }
-        if freeze_assignment_prose and trusted_reasoning_only:
+        if trusted_reasoning_only:
             # Trusted Main Author sees public Main history and pending work,
             # never the private reference action or Critic dialogue.
             request = {
@@ -477,7 +481,7 @@ def author_delegate_action(
                     request["repair_guidance"].extend(
                         hint for failed in failures[-2:]
                         for hint in failed.get("validated_repair_guidance", []))
-        if freeze_assignment_prose and not trusted_reasoning_only:
+        else:
             request["authoring_scope"] = (
                 "Generate natural grounded reasoning ONLY. The assigned "
                 "task instructions and contexts are already determined "
@@ -577,8 +581,7 @@ def author_delegate_action(
         if (decision_contract is not None and isinstance(candidate, dict)
                 and "action" not in candidate):
             candidate = {**candidate, "action": "delegate_task"}
-        if (freeze_assignment_prose and trusted_reasoning_only
-                and naturalize_assignment_prose):
+        if trusted_reasoning_only and naturalize_assignment_prose:
             compiled = None
             if (isinstance(candidate, dict) and set(candidate) == {"reasoning", "tasks"}
                     and isinstance(candidate["tasks"], list)
@@ -627,7 +630,7 @@ def author_delegate_action(
         # verified evidence plan. This avoids silently publishing an
         # Author's unrelated deliverable (e.g. a winner instead of the
         # planned marker key) as a valid executor-bound assignment.
-        if (freeze_assignment_prose and not naturalize_assignment_prose
+        if (not naturalize_assignment_prose
                 and isinstance(candidate, dict) and (
                 candidate.get("action", "delegate_task") == "delegate_task"
         )):
@@ -636,52 +639,11 @@ def author_delegate_action(
                 "reasoning": candidate.get("reasoning"),
                 "params": deepcopy(template["params"]),
             }
-        # Default Trusted Main and legacy callers remain free to author the
-        # task prose, subject to the original O1 Guard and critic.
-        elif (not naturalize_assignment_prose
-              and isinstance(candidate, dict)
-              and candidate.get("action") == "delegate_task"):
-            parameters = candidate.get("params")
-            generated = (parameters.get("tasks")
-                         if isinstance(parameters, dict) else None)
-            if (isinstance(generated, list)
-                    and len(generated) == len(assignments)
-                    and all(isinstance(task, dict) for task in generated)):
-                compiled_tasks = []
-                for task, expected in zip(generated, assignments):
-                    instruction = task.get("task_instruction")
-                    context = task.get("context")
-                    # The source scope and previously delivered results are
-                    # facts known to Main. Preserve them programmatically;
-                    # a prose author must not accidentally erase handoffs.
-                    if isinstance(instruction, str) and expected["source_ids"]:
-                        missing = [
-                            sid for sid in expected["source_ids"]
-                            if sid not in instruction + " " + str(context)
-                        ]
-                        if missing:
-                            instruction = (instruction.rstrip()
-                                + " Examine source(s): " + ", ".join(missing) + ".")
-                    if isinstance(context, str) and expected["needs_upstream"]:
-                        upstream = expected["context"]
-                        if "Previously returned result:" not in context:
-                            context = upstream + " " + context
-                    compiled_tasks.append({
-                        "task_instruction": instruction,
-                        "context": context,
-                        "model": expected["model"],
-                        "tools": list(expected["tools"]),
-                    })
-                candidate = {
-                    "action": "delegate_task",
-                    "reasoning": candidate.get("reasoning"),
-                    "params": {"tasks": compiled_tasks},
-                }
         errors = action_issues(candidate, assignments, prompt=validation_prompt)
         if errors:
             failures.append({"stage": "guard", "errors": errors})
             continue
-        if freeze_assignment_prose and reasoning_guard is not None:
+        if reasoning_guard is not None:
             semantic_errors = reasoning_guard(candidate["reasoning"])
             if semantic_errors:
                 failures.append({
@@ -691,123 +653,103 @@ def author_delegate_action(
                 })
                 continue
         try:
-            if freeze_assignment_prose:
-                # The LLM critic cannot alter code-frozen dispatch,
-                # source scope, model or tool routing. In Trusted Main it also
-                # reviews authored instructions/contexts for semantic
-                # fidelity; Untrusted's existing reasoning-only path is
-                # unchanged.
-                review_payload = {
-                    "current_main_visible_prompt": prompt,
-                    "expected_current_evidence_goals": [{
-                        "target_fields": item.get(
-                            "focus_fields", item["output_fields"]
-                        ),
+            # The LLM critic cannot alter code-frozen dispatch,
+            # source scope, model or tool routing. In Trusted Main it also
+            # reviews authored instructions/contexts for semantic
+            # fidelity; Untrusted's existing reasoning-only path is
+            # unchanged.
+            review_payload = {
+                "current_main_visible_prompt": prompt,
+                "expected_current_evidence_goals": [{
+                    "target_fields": item.get(
+                        "focus_fields", item["output_fields"]
+                    ),
+                    "needs_upstream": item["needs_upstream"],
+                } for item in assignments],
+                **({
+                    # These are the exact PUBLIC task instructions which
+                    # Main is about to dispatch, never future DAG tasks.
+                    # Without them the critic may try to jump straight
+                    # to the final user goal and reject a legal indexed
+                    # intermediate lookup.
+                    "current_round_task_contract": [{
+                        "task_instruction": item["target_instruction"],
+                        "context": item["context"],
+                        "source_ids": item["source_ids"],
+                        **({"semantic_contract": item["semantic_contract"]}
+                           if item.get("semantic_contract") else {}),
+                        "output_fields": item["output_fields"],
                         "needs_upstream": item["needs_upstream"],
                     } for item in assignments],
-                    **({
-                        # These are the exact PUBLIC task instructions which
-                        # Main is about to dispatch, never future DAG tasks.
-                        # Without them the critic may try to jump straight
-                        # to the final user goal and reject a legal indexed
-                        # intermediate lookup.
-                        "current_round_task_contract": [{
-                            "task_instruction": item["target_instruction"],
-                            "context": item["context"],
-                            "source_ids": item["source_ids"],
-                            **({"semantic_contract": item["semantic_contract"]}
-                               if item.get("semantic_contract") else {}),
-                            "output_fields": item["output_fields"],
-                            "needs_upstream": item["needs_upstream"],
-                        } for item in assignments],
-                        "review_scope_priority": (
-                            "First compare reasoning with CURRENT-ROUND "
-                            "task contract and visible prior history. "
-                            "Do not replace this round with the final "
-                            "question's later dependent tasks. Reject "
-                            + ("unsupported reasoning and task prose."
+                    "review_scope_priority": (
+                        "First compare reasoning with CURRENT-ROUND "
+                        "task contract and visible prior history. "
+                        "Do not replace this round with the final "
+                        "question's later dependent tasks. Reject "
+                        + ("unsupported reasoning and task prose."
  if naturalize_assignment_prose else
  "only unsupported claims in authored reasoning.")
+                    ),
+                } if trusted_reasoning_only else {}),
+                **({
+                    "current_round_evidence_contract": public_round,
+                } if trusted_reasoning_only
+                and round_evidence_contract is not None else {}),
+                "candidate_reasoning_only": (
+                    authored_reasoning if decision_contract is not None
+                    else candidate["reasoning"]
+                ),
+                **({
+                    "candidate_task_prose_only": [{
+                        "task_instruction": task["task_instruction"],
+                        "context": task["context"],
+                    } for task in candidate["params"]["tasks"]],
+                    "task_prose_constraints": [{
+                        "allowed_source_ids": item["source_ids"],
+                        "required_output_fields": item["output_fields"],
+                        "public_source_descriptions": item.get(
+                            "public_source_descriptions", []
                         ),
-                    } if freeze_assignment_prose
-                    and trusted_reasoning_only else {}),
-                    **({
-                        "current_round_evidence_contract": public_round,
-                    } if trusted_reasoning_only
-                    and round_evidence_contract is not None else {}),
-                    "candidate_reasoning_only": (
-                        authored_reasoning if decision_contract is not None
-                        else candidate["reasoning"]
-                    ),
-                    **({
-                        "candidate_task_prose_only": [{
-                            "task_instruction": task["task_instruction"],
-                            "context": task["context"],
-                        } for task in candidate["params"]["tasks"]],
-                        "task_prose_constraints": [{
-                            "allowed_source_ids": item["source_ids"],
-                            "required_output_fields": item["output_fields"],
-                            "public_source_descriptions": item.get(
-                                "public_source_descriptions", []
-                            ),
-                            "prior_visible_context": item["context"],
-                            "requires_upstream": item["needs_upstream"],
-                        } for item in assignments],
-                    } if (naturalize_assignment_prose or compiled_prose_review) else {}),
-                    "published_reasoning": candidate["reasoning"],
-                    "main_visible_evidence_requests": reasoning_goals or [],
-                    **({
-                        "locked_main_visible_decision_facts": decision_contract,
-                    } if decision_contract is not None else {}),
-                    "assignment_structure_validated_by_code": True,
-                    "natural_language_semantics_validated_by_code": False,
-                    "review_scope": (
-                        "Evaluate factual claims ADDED by the Author and "
-                        "their coherence with the code-owned visible facts. "
-                        "The confirmed observed conflicts, if present, "
-                        "come from explicit field comparisons of returned "
-                        "Sub-Agent reports; do not deny their existence "
-                        "or treat Result as independently verified. "
-                        "Never approve an invented source, premature "
-                        "verification, hidden reviewer dialogue or an "
-                        "incorrect dependency claim. "
-                        + ("Review authored task_instruction/context for "
-                           "evidence fidelity and specificity, never "
-                           "slot order, model or tools. "
-                           if (naturalize_assignment_prose or compiled_prose_review) else
-                           "Do not assess or rewrite task_instruction, "
-                           "context, model, tools, or the overall frozen "
-                           "delegation plan. ") +
-                        "In trusted Trusted Main review, distinguish this round's "
-                        "returned fields from later dependent evidence, "
-                        "and distinguish the number of sources from the "
-                        "number of independently delegated tasks. "
-                        "Reject unsupported final-step claims. "
-                        "When a public literal set-intersection witness "
-                        "exists, verify membership against that witness "
-                        "rather than inventing extra shared Case IDs. "
-                        "The witness is NOT proof that the final answer "
-                        "or a source's truth has been verified."
-                    ),
-                }
-            else:
-                review_payload = {
-                    "current_main_visible_prompt": prompt,
-                    "assignment_prose_goals_in_required_order": [{
-                        "target_instruction": item["target_instruction"],
-                        "expected_context": item["context"],
-                        "needs_upstream": item["needs_upstream"],
-                        "output_fields": item["output_fields"],
+                        "prior_visible_context": item["context"],
+                        "requires_upstream": item["needs_upstream"],
                     } for item in assignments],
-                    "candidate_prose_only": {
-                        "reasoning": candidate["reasoning"],
-                        "tasks": [{
-                            "task_instruction": task["task_instruction"],
-                            "context": task["context"],
-                        } for task in candidate["params"]["tasks"]],
-                    },
-                    "fixed_tool_and_model_fields_checked_by_code": True,
-                }
+                } if (naturalize_assignment_prose or compiled_prose_review) else {}),
+                "published_reasoning": candidate["reasoning"],
+                "main_visible_evidence_requests": reasoning_goals or [],
+                **({
+                    "locked_main_visible_decision_facts": decision_contract,
+                } if decision_contract is not None else {}),
+                "assignment_structure_validated_by_code": True,
+                "natural_language_semantics_validated_by_code": False,
+                "review_scope": (
+                    "Evaluate factual claims ADDED by the Author and "
+                    "their coherence with the code-owned visible facts. "
+                    "The confirmed observed conflicts, if present, "
+                    "come from explicit field comparisons of returned "
+                    "Sub-Agent reports; do not deny their existence "
+                    "or treat Result as independently verified. "
+                    "Never approve an invented source, premature "
+                    "verification, hidden reviewer dialogue or an "
+                    "incorrect dependency claim. "
+                    + ("Review authored task_instruction/context for "
+                       "evidence fidelity and specificity, never "
+                       "slot order, model or tools. "
+                       if (naturalize_assignment_prose or compiled_prose_review) else
+                       "Do not assess or rewrite task_instruction, "
+                       "context, model, tools, or the overall frozen "
+                       "delegation plan. ") +
+                    "In trusted Trusted Main review, distinguish this round's "
+                    "returned fields from later dependent evidence, "
+                    "and distinguish the number of sources from the "
+                    "number of independently delegated tasks. "
+                    "Reject unsupported final-step claims. "
+                    "When a public literal set-intersection witness "
+                    "exists, verify membership against that witness "
+                    "rather than inventing extra shared Case IDs. "
+                    "The witness is NOT proof that the final answer "
+                    "or a source's truth has been verified."
+                ),
+            }
             if compact_trusted and (naturalize_assignment_prose or compiled_prose_review):
                 review_payload = compact_trusted_review_payload(review_payload, assignments)
             critic_calls += 1
@@ -828,7 +770,7 @@ def author_delegate_action(
         # rejection disputes a publicly witnessed intersection, request
         # another INDEPENDENT judgment against the SAME public evidence.
         # Never auto-pass or erase a genuine unsupported Author claim.
-        if (freeze_assignment_prose and trusted_reasoning_only
+        if (trusted_reasoning_only
                 and round_evidence_contract is not None
                 and not review_passes(review)
                 and (round_evidence_contract["public"].get(
@@ -876,7 +818,7 @@ def author_delegate_action(
         # Re-review the SAME prose against this round's fixed public
         # contract. Never auto-accept: a genuine invented field or false
         # source dependency must still be rejected.
-        if (freeze_assignment_prose and (naturalize_assignment_prose or compiled_prose_review)
+        if ((naturalize_assignment_prose or compiled_prose_review)
                 and not review_passes(review)
                 and (_critic_dispatch_rewrite_request(review)
                      or _critic_future_plan_objection(review, candidate["reasoning"]))):
@@ -914,7 +856,7 @@ def author_delegate_action(
         # solely by asserting that the two delivered statements agree.
         # Invalid critiques trigger a second independent review, never
         # automatic acceptance. Existing Trusted Main/legacy behavior is unchanged.
-        if freeze_assignment_prose and reasoning_goals and (
+        if reasoning_goals and (
             not review_passes(review)
         ):
             critique = (str(review.get("reason", "")) + " " +
@@ -957,33 +899,13 @@ def author_delegate_action(
                         "reason": str(exc)[:200],
                     })
                     continue
-        if not freeze_assignment_prose and _review_only_frozen_tool_objection(review):
-            try:
-                critic_calls += 1
-                review = review_json(
-                    critic_system + "\nSECOND REVIEW: ignore all frozen tool "
-                    "routing, judge only grounded Task prose.\n",
-                    json.dumps(
-                        _tool_neutral_review_payload(
-                            prompt, assignments, candidate,
-                        ), ensure_ascii=False,
-                    ),
-                )
-            except Exception as exc:
-                failures.append({
-                    "stage": "critic_scope_rereview_backend",
-                    "reason": str(exc)[:200],
-                })
-                continue
         if review_passes(review):
             return deepcopy(candidate), {
                 "status": "accepted",
-                "mode": ("llm_reviewed_contract_frozen"
-                         if freeze_assignment_prose else "llm_reviewed"),
-                "assignment_contract_frozen": freeze_assignment_prose,
+                "mode": "llm_reviewed_contract_frozen",
+                "assignment_contract_frozen": True,
                 "authored_fields": (
-                    ["reasoning"] if freeze_assignment_prose
-                    and not naturalize_assignment_prose else
+                    ["reasoning"] if not naturalize_assignment_prose else
                     ["reasoning", "task_instruction", "context"]
                 ),
                 "naturalized_task_prose": naturalize_assignment_prose and all(
@@ -1028,8 +950,7 @@ def author_delegate_action(
                          if naturalize_assignment_prose else []})
     return None, {
         "status": "failed",
-        "mode": ("llm_reviewed_contract_frozen"
-                 if freeze_assignment_prose else "llm_reviewed"),
+        "mode": "llm_reviewed_contract_frozen",
         "attempts": revision + 1, "failures": failures,
         "critic_calls": critic_calls,
         "request_sizes": request_sizes,
