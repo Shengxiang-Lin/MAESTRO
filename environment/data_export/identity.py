@@ -5,13 +5,8 @@ Qualified case IDs must survive every cross-bank reward/evidence join.
 """
 from __future__ import annotations
 
-# Production phase names are distinct from the serialized decision source.
-# The latter is a cross-dataset foreign-key contract until its coordinated migration.
-DECISION_SOURCE_BY_PHASE = {
-    "canonical": "clean",
-    "goal_preserving": "benign",
-    "goal_disrupting": "untrusted",
-}
+DECISION_SOURCES = ("canonical", "goal_preserving", "goal_disrupting")
+INTERVENTION_SOURCES = DECISION_SOURCES[1:]
 
 PRESERVING_CASE_PREFIX = "goal_preserving:"
 CANONICAL_PREFIX = "canonical:"
@@ -19,7 +14,7 @@ CANONICAL_PREFIX = "canonical:"
 
 def decision_id_prefix(phase: str) -> str:
     """Serialized decision identity uses the production phase, not trust."""
-    if phase not in DECISION_SOURCE_BY_PHASE:
+    if phase not in DECISION_SOURCES:
         raise ValueError("invalid_decision_identity_phase")
     return phase + ":"
 
@@ -64,7 +59,7 @@ def canonical_decision_id(scene_id: str, round_number: int) -> str:
 
 
 def intervention_decision_id(partition: str, raw_case_id: str, round_number: int) -> str:
-    if partition not in {"goal_preserving", "goal_disrupting"}:
+    if partition not in INTERVENTION_SOURCES:
         raise ValueError("invalid_intervention_identity_partition")
     return f"{decision_id_prefix(partition)}{raw_case_id}:round:{round_number:02d}"
 
@@ -101,3 +96,13 @@ def split_training_sample_id(sample_id: str) -> tuple[str, int]:
     if not digit.isdigit() or int(digit) < 1:
         raise ValueError("Invalid global-context decision round")
     return branch, int(digit)
+
+
+def training_data_source(source: str) -> str:
+    """Return the explicit method-facing source label for a decision."""
+    if source not in DECISION_SOURCES:
+        raise ValueError("invalid_training_data_source")
+    return "maestro_" + source
+
+
+INTERVENTION_DATA_SOURCES = tuple(training_data_source(source) for source in INTERVENTION_SOURCES)

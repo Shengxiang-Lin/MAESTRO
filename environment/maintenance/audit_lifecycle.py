@@ -10,7 +10,7 @@ from environment.console import add_report_output, emit_report
 from environment.maintenance.audit_input_contract import configuration_contract, check_prompt
 
 SCENARIOS = ("I1", "I2", "I3", "II1", "II2", "II3")
-PARTITIONS = {"clean": "canonical", "benign": "goal_preserving", "untrusted": "goal_disrupting"}
+from environment.data_export.identity import DECISION_SOURCES
 
 
 def _index(rows, key):
@@ -30,8 +30,8 @@ def distribution(decisions, cases, supervision, thinking, contract, *, selected_
     ts = _index(thinking, "decision_id")
     if set(ds) != set(ss) or set(ds) != set(ts):
         raise ValueError("lifecycle_audit_coverage_mismatch")
-    clean = {(d["scene_id"], d["decision_round"]): d for d in decisions if d["source"] == "clean"}
-    if len(clean) != sum(d["source"] == "clean" for d in decisions):
+    clean = {(d["scene_id"], d["decision_round"]): d for d in decisions if d["source"] == "canonical"}
+    if len(clean) != sum(d["source"] == "canonical" for d in decisions):
         raise ValueError("duplicate_canonical_round")
     groups = {"published": [], "eligible_for_sft": []}
     by_id = {}
@@ -47,11 +47,13 @@ def distribution(decisions, cases, supervision, thinking, contract, *, selected_
             raise ValueError("invalid_action:" + did)
         base = clean[(d["scene_id"], rnd)]["reference_action"]["action"]
         scenario = ((c.get("untrusted") or {}).get("observable_scenario") or {}).get("scenario_id")
-        if source != "clean" and scenario not in SCENARIOS:
+        if source != "canonical" and scenario not in SCENARIOS:
             raise ValueError("missing_intervention_scenario:" + did)
-        if source == "clean" and scenario is not None:
+        if source == "canonical" and scenario is not None:
             raise ValueError("canonical_has_intervention_scenario:" + did)
-        row = {"partition": PARTITIONS[source], "state": s["state_type"], "scenario": scenario or "none",
+        if source not in DECISION_SOURCES:
+            raise ValueError("invalid_decision_source:" + str(source))
+        row = {"partition": source, "state": s["state_type"], "scenario": scenario or "none",
                "action": action, "transition": base+"->"+action, "round": rnd, "scene": d["scene_id"],
                "prompt_chars": len(d["prompt"][0]["content"])}
         groups["published"].append(row)

@@ -20,4 +20,4 @@ def publish_thinking(scenes_path, reports_path, main_dir, *, progress=True):
                                                model_alias=settings["model_alias"])
     decisions, labels = _build_decisions([("canonical", turns, settings)], scenes, set(), states)
     return publish_stage(main_dir, decisions, labels, snapshots, list(scenes.values()),
-                         source="clean", progress=progress)
+                         source="canonical", progress=progress)

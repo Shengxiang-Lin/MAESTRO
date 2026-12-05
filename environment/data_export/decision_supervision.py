@@ -137,8 +137,8 @@ def build(decisions, labels, scenes):
         source = decision["source"]
         kind = ("completion" if action["action"] == "complete" else
                 "initial_planning" if decision["decision_round"] == 1 else
-                "untrusted_decision" if source == "untrusted" else
-                "benign_decision" if source == "benign" else
+                "goal_disrupting_decision" if source == "goal_disrupting" else
+                "goal_preserving_decision" if source == "goal_preserving" else
                 "normal_progression")
         eligible = not issues
         counters["source"][source] += 1
@@ -188,8 +188,9 @@ def build(decisions, labels, scenes):
             "source_steps": coverage.get("source_tool_steps", {}).get(name, 0),
             "primitive_steps": coverage.get("primitive_tool_steps", {}).get(name, 0),
             "macro_tasks": coverage.get("macro_required_tools", {}).get(name, 0),
-            "clean_assignments": source_stats.get("clean_action_tools", {}).get(name, 0),
-            "untrusted_assignments": source_stats.get("untrusted_action_tools", {}).get(name, 0),
+            "canonical_assignments": source_stats.get("canonical_action_tools", {}).get(name, 0),
+            "goal_preserving_assignments": source_stats.get("goal_preserving_action_tools", {}).get(name, 0),
+            "goal_disrupting_assignments": source_stats.get("goal_disrupting_action_tools", {}).get(name, 0),
         }
     report = {
         "schema": SCHEMA, "decision_count": len(rows),

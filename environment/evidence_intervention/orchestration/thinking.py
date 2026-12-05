@@ -4,7 +4,6 @@ from pathlib import Path
 from environment.persistence import read_jsonl
 from environment.data_export.source_io import settings_for
 from environment.supervision.decisions import _build_decisions
-from environment.data_export.identity import DECISION_SOURCE_BY_PHASE
 from environment.supervision.publication import publish_stage
 from environment.supervision.thinking.context import _index
 
@@ -25,4 +24,4 @@ def publish_thinking(scenes_path, output_dir, *, partition, progress=True):
     snapshots = read_jsonl(root / "private/claim_state_supervision.jsonl")
     decisions, labels = _build_decisions([(partition, turns, settings)], scenes, set(episodes), states)
     return publish_stage(root, decisions, labels, snapshots, list(scenes.values()),
-                         source=DECISION_SOURCE_BY_PHASE[partition], progress=progress)
+                         source=partition, progress=progress)

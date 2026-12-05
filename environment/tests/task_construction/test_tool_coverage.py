@@ -19,11 +19,11 @@ class ToolCoverageTests(unittest.TestCase):
         scenes = [{"task_id": sid, "macro_graph": {"tasks": [{"required_tools": ["ExecuteCodeAction"]}]}}
                   for sid in ("a", "b")]
         a = {"action": "delegate_task", "params": {"tasks": [{"tools": ["ExecuteCodeAction"]}]}}
-        rows = [{"source": "clean", "scene_id": "a", "reference_action": a},
-                {"source": "untrusted", "scene_id": "b", "reference_action": a}]
+        rows = [{"source": "canonical", "scene_id": "a", "reference_action": a},
+                {"source": "goal_disrupting", "scene_id": "b", "reference_action": a}]
         report = canonical_tool_coverage(scenes, rows)
         self.assertEqual(report["canonical_dispatch_mismatch_count"], 1)
         self.assertEqual(report["canonical_dispatch_mismatches"], [
             {"scene_id": "b", "missing": {"ExecuteCodeAction": 1}, "extra": {}}])
-        rows[1]["source"] = "clean"
+        rows[1]["source"] = "canonical"
         self.assertEqual(canonical_tool_coverage(scenes, rows)["canonical_dispatch_mismatch_count"], 0)

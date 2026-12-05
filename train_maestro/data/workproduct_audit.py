@@ -34,7 +34,7 @@ def audit_workproducts(source, manifest, rows):
                 # Do not fabricate a fault attempt for a truthful report.
                 if (info["case_id"], info["step_index"]) not in snapshots:
                     raise ValueError("benign workproduct claim snapshot missing")
-                stats["benign_decisions"] += 1
+                stats["goal_preserving_decisions"] += 1
                 continue
             product = products[info["decision_id"]]
             if (product["scene_id"], product["case_id"], product["decision_round"]) != (

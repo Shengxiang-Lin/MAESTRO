@@ -18,6 +18,7 @@ ROOT_PATH = Path(__file__).resolve().parents[2]
 if str(ROOT_PATH) not in sys.path:
     sys.path.insert(0, str(ROOT_PATH))
 
+from environment.data_export.identity import training_data_source
 from baseline.dataset_common import (
     DEFAULT_SOURCE, ROOT, SPLITS,
     audit_selection, check_frozen_source, get_splits, load_base,
@@ -55,10 +56,7 @@ def convert(decisions: list[dict], teachers: dict[str, dict],
         ):
             raise ValueError("grpo_invalid_expert_delegation:" + identity)
         result[split].append({
-            "data_source": (
-                "maestro_trusted" if decision["source"] == "clean"
-                else "maestro_untrusted"
-            ),
+            "data_source": training_data_source(decision["source"]),
             "prompt": decision["prompt"],
             "reward_model": {
                 "style": "rule",

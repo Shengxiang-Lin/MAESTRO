@@ -11,11 +11,22 @@ from train_maestro.policy.semantic_judge import JudgeRequestError
 class VerlBackendTests(unittest.TestCase):
     def test_public_dataset_excludes_private_metadata(self):
         rows = dataset.public_rows([{"prompt": [{"role":"user","content":"x"}],
+            "data_source": "maestro_goal_preserving",
             "extra_info_json": json.dumps({"sample_id":"s","secret":"private"}),
             "ground_truth":"secret_answer"}])
         self.assertEqual(rows[0]["extra_info"], {"sample_id":"s"})
+        self.assertEqual(rows[0]["data_source"], "maestro_goal_preserving")
         self.assertEqual(rows[0]["reward_model"]["ground_truth"], "")
         self.assertNotIn("secret", str(rows))
+
+    def test_public_rows_require_current_intervention_source(self):
+        base = {"prompt": [{"role": "user", "content": "x"}],
+                "extra_info_json": json.dumps({"sample_id": "s"})}
+        for source in ("maestro_goal_preserving", "maestro_goal_disrupting"):
+            self.assertEqual(dataset.public_rows([{**base, "data_source": source}])[0]["data_source"], source)
+        for source in (None, "maestro_untrusted", "maestro_benign", "maestro_canonical"):
+            with self.assertRaisesRegex(ValueError, "invalid_verl_intervention_source"):
+                dataset.public_rows([{**base, "data_source": source}])
 
     def test_native_hybrid_config(self):
         args = launch.parse_args(["grpo"])

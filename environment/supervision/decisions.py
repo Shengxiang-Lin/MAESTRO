@@ -22,9 +22,9 @@ def _build_decisions(
     identities = set()
     case_rounds = set()
     for phase, turns, settings in sources:
-        if phase not in identity.DECISION_SOURCE_BY_PHASE:
+        if phase not in identity.DECISION_SOURCES:
             raise ValueError("unknown_decision_phase")
-        source = identity.DECISION_SOURCE_BY_PHASE[phase]
+        source = phase
         actions = Counter()
         partition_name = {"canonical": "Canonical", "goal_preserving": "Goal-preserving",
                           "goal_disrupting": "Goal-disrupting"}[phase]

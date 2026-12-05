@@ -166,6 +166,7 @@ class AsyncContracts(unittest.TestCase):
             path = Path(root) / "reward_diagnostics.jsonl"
             scorer = AsyncGlobalReward(
                 prompts={SAMPLE: VISIBLE}, contexts={SAMPLE: {"schema": SCHEMA}},
+                sources={SAMPLE: "goal_preserving"},
                 judge_kwargs={}, num_generations=2, diagnostics_path=path,
             )
             prompts = [public[0]["prompt"]] * 2
@@ -183,6 +184,23 @@ class AsyncContracts(unittest.TestCase):
             self.assertEqual(report["valid_actions"], 1)
             self.assertEqual(report["zero_variance_groups"], 0)
 
+    def test_reward_route_is_bound_to_sample_source(self):
+        from unittest.mock import Mock
+        with TemporaryDirectory() as root:
+            prompts = {"a": VISIBLE, "b": VISIBLE}
+            scorer = AsyncGlobalReward(prompts=prompts, contexts={"a": {}, "b": {}},
+                sources={"a": "goal_preserving", "b": "goal_disrupting"},
+                judge_kwargs={}, num_generations=2, diagnostics_path=Path(root) / "diagnostics.jsonl")
+            scorer._reward = Mock(return_value=[0.0, 0.0])
+            messages = [[{"role": "user", "content": VISIBLE}]] * 2
+            for sid, source in (("a", "maestro_goal_preserving"), ("b", "maestro_goal_disrupting")):
+                scorer(messages, ["bad", "bad"], [sid] * 2)
+                self.assertEqual(scorer._reward.call_args.kwargs["data_source"], [source] * 2)
+            with self.assertRaisesRegex(ValueError, "Invalid async intervention source"):
+                AsyncGlobalReward(prompts=prompts, contexts={"a": {}, "b": {}},
+                    sources={"a": "benign", "b": "untrusted"}, judge_kwargs={},
+                    num_generations=2, diagnostics_path=Path(root) / "invalid.jsonl")
+
     def test_spawn_reward_identity_and_parity(self):
         class FakeJudge:
             def score_many(self, prompt, candidates):
@@ -194,6 +212,7 @@ class AsyncContracts(unittest.TestCase):
             path = Path(root) / "diagnostics.jsonl"
             scorer = AsyncGlobalReward(
                 prompts={SAMPLE: VISIBLE}, contexts={SAMPLE: {"schema": SCHEMA}},
+                sources={SAMPLE: "goal_preserving"},
                 judge_kwargs={}, num_generations=2, diagnostics_path=path,
             )
             scorer = pickle.loads(pickle.dumps(scorer))

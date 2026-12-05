@@ -115,10 +115,10 @@ def build_rows(decisions, thinking, supervision, labels, cases, mapping, *, incl
                 or not matching_reference_label(d, l)
                 or cs[cid].get("scene_id") != sid):
             raise ValueError("sft_decision_identity_mismatch:" + did)
-        if d["source"] == "clean" and not include_canonical:
+        if d["source"] == "canonical" and not include_canonical:
             rejected.append({"decision_id": did, "scene_id": sid, "reason": "canonical_reference_only"})
             continue
-        if d["source"] not in (*SOURCES, "clean"):
+        if d["source"] not in (*SOURCES, "canonical"):
             raise ValueError("unknown_sft_decision_source:" + str(d["source"]))
         state = l.get("reward_state") or {}
         reason = None

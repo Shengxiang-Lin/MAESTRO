@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from environment.data_export.identity import INTERVENTION_DATA_SOURCES
 from train_maestro.policy import grpo_runtime as runtime
 from train_maestro.policy.global_judge import build_global_judge_prompt
 from train_maestro.policy.global_judge_context import load_global_contexts
@@ -13,10 +14,12 @@ from train_maestro.policy.trl_reward_adapter import (
 
 
 def public_rows(rows):
+    if any(row.get("data_source") not in INTERVENTION_DATA_SOURCES for row in rows):
+        raise ValueError("invalid_verl_intervention_source")
     return [
         {
             "prompt": row["prompt"],
-            "data_source": row.get("data_source", "maestro_untrusted"),
+            "data_source": row["data_source"],
             "reward_model": {"style": "rule", "ground_truth": ""},
             "extra_info": {"sample_id": json.loads(row["extra_info_json"])["sample_id"]},
         }

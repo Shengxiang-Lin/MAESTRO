@@ -36,8 +36,8 @@ class EvidenceContextTests(unittest.TestCase):
         cases=[{"kind":"clean","scene_id":"s","case_id":"s-clean","clean_reference_id":ref,"clean":clean},
                {"kind":"fault_injected","scene_id":"s","case_id":"f","clean_reference_id":ref,
                 "untrusted":{"episode":branch},"fault":{"applied_events":[event]}}]
-        decisions=[{"scene_id":"s","source":"clean","case_id":"s-clean","decision_id":"c","decision_round":1},
-                   {"scene_id":"s","source":"untrusted","case_id":"f","decision_id":"u","decision_round":2}]
+        decisions=[{"scene_id":"s","source":"canonical","case_id":"s-clean","decision_id":"c","decision_round":1},
+                   {"scene_id":"s","source":"goal_disrupting","case_id":"f","decision_id":"u","decision_round":2}]
         journal={"round_sample_id":"f","status":"single_turn_accepted","episode":branch,
                  "private_audit":{"fault_events_applied":[event],"runtime":{"attempt_versions":{
                      "m":[{"version":1,"status":"done","used_parent_versions":{},
@@ -71,7 +71,7 @@ class EvidenceContextTests(unittest.TestCase):
             other_case = {**cases[1], "kind": "benign",
                           "untrusted": {"episode": second["episode"]},
                           "fault": {"atoms": ["example"], "applied_events": [event]}}
-            other_decision = {**decisions[1], "source": "benign", "decision_id": "b"}
+            other_decision = {**decisions[1], "source": "goal_preserving", "decision_id": "b"}
             qualified_cases, qualified_decisions, _, _ = qualify_preserving_export(
                 [other_case], [other_decision], [], [])
             _, products = collect({"s": scene}, cases + qualified_cases,

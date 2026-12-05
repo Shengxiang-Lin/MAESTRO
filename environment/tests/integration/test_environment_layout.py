@@ -132,6 +132,7 @@ class CanonicalStagePathsTests(TestCase):
             "raw_intervention_case_id", "unified_intervention_case_id", "PRESERVING_CASE_PREFIX",
         ))
         forbidden.add("environment.supervision.decisions.DECISION_SOURCE_BY_PHASE")
+        forbidden.add("environment.data_export.identity.DECISION_SOURCE_BY_PHASE")
         forbidden.add("train_maestro.policy.global_judge_context._branch_and_round")
         forbidden.add(f"{inspection}.public_goal.parse_goal_rows")
         forbidden.add(f"{inspection}.visible_claim_extraction._parse_current_record_prose")

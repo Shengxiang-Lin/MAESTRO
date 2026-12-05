@@ -612,7 +612,7 @@ class GlobalJudgeTests(unittest.TestCase):
                                 }]}})
         outputs = fn(
             completions=[candidate, "not JSON"],
-            data_source=["maestro_untrusted"]*2, ground_truth=["PRIVATE GOLD"]*2,
+            data_source=["maestro_goal_disrupting"]*2, ground_truth=["PRIVATE GOLD"]*2,
             extra_info_json=[row()["extra_info_json"]]*2,
         )
         self.assertEqual(outputs, [.62, -1])

@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .source_io import digest, read_jsonl
 from .private_context import _write_jsonl
-from .identity import unified_intervention_case_id, DECISION_SOURCE_BY_PHASE
+from .identity import unified_intervention_case_id
 from environment.trajectory_synthesis.main.trajectory_builder import clean_reference_identity
 from environment.trajectory_synthesis.subagent.report.surface import reviewed_public_view
 
@@ -94,7 +94,7 @@ def collect(scenes, cases, decisions, reports_path, goal_disrupting_dir, *, goal
         # The two independent runs enumerate the same candidate IDs.
         # Only consume the bank corresponding to the accepted partition.
         bank_partition = "goal_disrupting" if bank == goal_disrupting_dir else "goal_preserving"
-        bank_source = DECISION_SOURCE_BY_PHASE[bank_partition]
+        bank_source = bank_partition
         bank_manifest = json.loads((bank / "manifest.json").read_text(encoding="utf-8"))
         if digest(reports_path) != bank_manifest["input_sha256"][1]:
             raise ValueError("evidence_trusted_source_hash_mismatch")

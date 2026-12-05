@@ -19,27 +19,27 @@ def fixture():
     for i, split in enumerate(("train", "val", "test")):
         sid = f"scene-{i}"
         mapping[sid] = split
-        for source in ("clean", "benign", "untrusted"):
+        for source in ("canonical", "goal_preserving", "goal_disrupting"):
             did, cid = f"{source}-{i}", f"case-{source}-{i}"
             ref = {"action":"delegate_task", "reasoning":"Check the evidence",
                    "params":{"tasks":[{"task_instruction":"Return record", "context":"Known source",
                                        "model":"model_1", "tools":["GoogleSearchAction"]}]}}
-            if source in ("clean", "benign"):
+            if source in ("canonical", "goal_preserving"):
                 ref = {"action":"complete", "reasoning":"Evidence is sufficient", "params":{"answer":"record"}}
             common = {"decision_id":did, "scene_id":sid, "source":source}
-            mode = "llm_reviewed_completion" if source == "clean" else "llm_reviewed_contract_frozen"
+            mode = "llm_reviewed_completion" if source == "canonical" else "llm_reviewed_contract_frozen"
             decisions.append({**common, "case_id":cid, "decision_round":2, "generation_mode":mode,
                               "prompt":[{"role":"user","content":f"Original visible history {did}"}],
                               "reference_action":ref})
-            state = "completion" if source == "clean" else "untrusted_decision"
+            state = "completion" if source == "canonical" else "goal_disrupting_decision"
             thinking.append({**common, "state_type":state, "status":"constructed",
                              "thinking":"Evidence reasoning:\nVisible result.\nTask progress:\nCheck requirements.\nOrchestration plan:\nSelect valid action."})
             supervision.append({**common, "case_id":cid, "decision_round":2, "generation_mode":mode,
                                 "state_type":state, "eligible_by_deterministic_checks":True})
             labels.append({"decision_id":did, "scene_id":sid, "case_id":cid, "reference_action":ref,
                            "reward_state":{"scorable":True, "decision_round":2}, "ground_truth":"SECRET"})
-            cases.append({"case_id":cid, "scene_id":sid, "kind":"clean" if source=="clean" else "fault_injected",
-                          "untrusted": None if source=="clean" else {"observable_scenario":{"scenario_id":"II1"}}})
+            cases.append({"case_id":cid, "scene_id":sid, "kind":"clean" if source=="canonical" else "fault_injected",
+                          "untrusted": None if source=="canonical" else {"observable_scenario":{"scenario_id":"II1"}}})
     return decisions, thinking, supervision, labels, cases, mapping
 
 
@@ -83,7 +83,7 @@ class OrchestrationSFTTests(unittest.TestCase):
         rows, rejected = build_rows(*fixture(), include_canonical=True)
         self.assertEqual(rejected, [])
         self.assertEqual({k: len(v) for k, v in rows.items()}, {"train": 3, "val": 3, "test": 3})
-        self.assertEqual({r["source"] for r in rows["train"]}, {"clean", "benign", "untrusted"})
+        self.assertEqual({r["source"] for r in rows["train"]}, {"canonical", "goal_preserving", "goal_disrupting"})
         self.assertNotIn("SECRET", json.dumps(rows))
 
     def test_verified_completion_projection_changes_only_reasoning(self):
@@ -148,7 +148,7 @@ class OrchestrationSFTTests(unittest.TestCase):
                 self.assertEqual(info["retained_samples"], 1)
                 self.assertEqual(info["excluded"][0]["decision_id"], long["decision_id"])
                 self.assertEqual(info["excluded"][0]["tokens"], len(items[1]["ids"]))
-                self.assertEqual(info["missing_groups"]["source"], ["untrusted"])
+                self.assertEqual(info["missing_groups"]["source"], ["goal_disrupting"])
                 self.assertEqual(ds.statistics()["samples"], 1)
                 restored = OrchestrationDataset(path, tok, len(items[1]["ids"]), split="train",
                                                 mapping=mapping, skip_overlong=True)
@@ -197,9 +197,9 @@ class OrchestrationSFTTests(unittest.TestCase):
                 report=prepare_dataset(source,output)
                 self.assertEqual(sum(report["counts"].values()),6)
                 self.assertEqual(report["rejections"]["canonical_reference_only"],3)
-                self.assertTrue(all("clean" not in counts for counts in report["sampling"]["selected_by_split_and_source"].values()))
+                self.assertTrue(all("canonical" not in counts for counts in report["sampling"]["selected_by_split_and_source"].values()))
                 for split in ("train","val","test"):
-                    self.assertEqual({json.loads(line)["source"] for line in (output/(split+".jsonl")).read_text().splitlines()}, {"benign","untrusted"})
+                    self.assertEqual({json.loads(line)["source"] for line in (output/(split+".jsonl")).read_text().splitlines()}, {"goal_preserving","goal_disrupting"})
                 self.assertEqual(verify_dataset(output),report)
                 self.assertEqual(prepare_dataset(source,output),report)
                 self.assertTrue(all(call.kwargs["require_production"] for call in audit.call_args_list))

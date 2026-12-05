@@ -5,6 +5,7 @@ import json
 from threading import Lock
 
 from train_maestro.policy.trl_reward_adapter import make_stage2_reward_function
+from environment.data_export.identity import training_data_source
 
 
 def policy_rows(rows):
@@ -24,12 +25,16 @@ class AsyncGlobalReward:
 
     __name__ = "maestro_stage2_reward"
 
-    def __init__(self, *, prompts, contexts, judge_kwargs, num_generations, diagnostics_path,
+    def __init__(self, *, prompts, contexts, sources, judge_kwargs, num_generations, diagnostics_path,
                  skip_failed_groups=True):
-        if set(prompts) != set(contexts):
+        if set(prompts) != set(contexts) or set(prompts) != set(sources):
             raise ValueError("Async reward context identity mismatch")
         self.prompts = prompts
         self.contexts = contexts
+        from environment.data_export.identity import INTERVENTION_SOURCES
+        if any(source not in INTERVENTION_SOURCES for source in sources.values()):
+            raise ValueError("Invalid async intervention source")
+        self.sources = dict(sources)
         self.judge_kwargs = judge_kwargs
         self.num_generations = num_generations
         self.diagnostics_path = str(diagnostics_path)
@@ -67,7 +72,7 @@ class AsyncGlobalReward:
                     skip_failed_groups=self.skip_failed_groups,
                 )
             return self._reward(
-                completions=completions, data_source=["maestro_untrusted"] * n,
+                completions=completions, data_source=[training_data_source(self.sources[sid])] * n,
                 ground_truth=[""] * n,
                 extra_info_json=[json.dumps({"sample_id": sid})] * n,
             )

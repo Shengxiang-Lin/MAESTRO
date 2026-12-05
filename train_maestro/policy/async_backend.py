@@ -148,8 +148,10 @@ def prepare(cfg, args, *, skip_failed_groups=False):
         private_states=states, rows=rows,
     )
     j = cfg["judge"]
+    sources = {json.loads(row["extra_info_json"])["sample_id"]:
+               json.loads(row["extra_info_json"])["source"] for row in rows}
     reward = AsyncGlobalReward(
-        prompts=prompts, contexts=contexts, num_generations=cfg["rollout"]["num_generations"],
+        prompts=prompts, contexts=contexts, sources=sources, num_generations=cfg["rollout"]["num_generations"],
         diagnostics_path=paths["output_dir"] / "reward_diagnostics.jsonl",
         skip_failed_groups=skip_failed_groups,
         judge_kwargs=dict(registry_path=str(j["registry"]), model=j["model"],

@@ -303,7 +303,7 @@ def probe_judge(cfg: dict, key: str) -> None:
 
 
 def load_dataset_rows(path: Path) -> list[dict]:
-    from environment.data_export.identity import decision_id_prefix
+    from environment.data_export.identity import INTERVENTION_SOURCES, training_data_source, decision_id_prefix
 
     path = Path(path)
     if path.suffix != ".parquet":
@@ -318,11 +318,12 @@ def load_dataset_rows(path: Path) -> list[dict]:
         info = row.get("extra_info")
         reward_data = row.get("reward_model")
         source = row.get("data_source")
-        phase = {"maestro_untrusted": "goal_disrupting", "maestro_benign": "goal_preserving"}.get(source)
+        phase = next((p for p in INTERVENTION_SOURCES if training_data_source(p) == source), None)
         prefix = decision_id_prefix(phase) if phase is not None else None
         if (prefix is None or not isinstance(info, dict)
+                or info.get("source") != phase
                 or not str(info.get("decision_id", "")).startswith(prefix)):
-            raise ValueError(f"Stage2 requires Untrusted decisions or verified Benign decisions; re-export GRPO data (row {i})")
+            raise ValueError(f"Stage2 requires goal-preserving or goal-disrupting decisions; re-export GRPO data (row {i})")
         if (not isinstance(messages, list) or len(messages) != 1 or
             messages[0].get("role") != "user" or
             not isinstance(messages[0].get("content"), str) or
@@ -353,10 +354,12 @@ def verify_prepared_global_context(train_parquet: Path) -> dict:
     if summary.get("reward_mode") != "global":
         raise ValueError("Prepared GRPO reward mode is not global")
     selected = set(summary.get("quality", {}).get("selected_by_source", {}))
-    expected = {"untrusted": {"untrusted"}, "benign_and_untrusted": {"benign", "untrusted"}}.get(summary.get("decision_source"))
+    from environment.data_export.identity import INTERVENTION_SOURCES
+    declared = summary.get("decision_sources")
     if (summary.get("schema") != "maestro.stage2_grpo_prepared.v3"
-            or expected is None or selected != expected):
-        raise ValueError("Prepared GRPO must be Untrusted-only v3 or verified Benign and Untrusted; re-export with --overwrite")
+            or not selected or not selected <= set(INTERVENTION_SOURCES)
+            or declared != sorted(selected)):
+        raise ValueError("Prepared GRPO must declare current intervention sources; re-export with --overwrite")
     expected = summary.get("private_context_file_sha256")
     if not isinstance(expected, dict) or set(expected) != {
         "private/scenes.jsonl", "private/claim_state_supervision.jsonl"
@@ -375,7 +378,7 @@ def verify_workproduct_audit(train_parquet: Path) -> dict:
     audit = summary.get("workproduct_audit")
     from environment.data_export.evidence_context import FILES
     if (not isinstance(audit, dict) or set(audit.get("source_file_sha256", {})) != set(FILES)
-            or (audit.get("counts", {}).get("selected_attempts", 0) + audit.get("counts", {}).get("benign_decisions", 0)) != sum(summary["counts"].values())):
+            or (audit.get("counts", {}).get("selected_attempts", 0) + audit.get("counts", {}).get("goal_preserving_decisions", 0)) != sum(summary["counts"].values())):
         raise ValueError("Missing new WorkProduct audit; rebuild Stage2 data from Unified")
     return audit
 

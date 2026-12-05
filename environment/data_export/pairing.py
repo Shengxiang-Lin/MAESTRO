@@ -36,11 +36,11 @@ def annotate_and_pair(cases: list[dict], decisions: list[dict]) -> list[dict]:
     clean_by_round = {}
     for row in decisions:
         source = row.get("source")
-        _require(source in {"clean", "benign", "untrusted"}, "unexpected_source")
+        _require(source in {"canonical", "goal_preserving", "goal_disrupting"}, "unexpected_source")
         # Reliability and decision impact are orthogonal. An irrelevant
         # erroneous claim remains untrusted evidence, even in a Benign sample.
-        trust = ("untrusted" if source == "untrusted" or
-                 (source == "benign" and (case_index[row["case_id"]].get("fault") or {}).get("atoms"))
+        trust = ("untrusted" if source == "goal_disrupting" or
+                 (source == "goal_preserving" and (case_index[row["case_id"]].get("fault") or {}).get("atoms"))
                  else "trusted")
         _require(not ({"stage", "sample_type"} & row.keys()), "retired_decision_metadata")
         for field, expected in (
@@ -50,7 +50,7 @@ def annotate_and_pair(cases: list[dict], decisions: list[dict]) -> list[dict]:
             _require(field not in row or row[field] == expected,
                      "conflicting_" + field)
             row[field] = expected
-        if source == "clean":
+        if source == "canonical":
             key = (row["scene_id"], row["decision_round"])
             _require(key not in clean_by_round, "duplicate_clean_decision_round")
             _require(row["case_id"] == canonical_case_id(row["scene_id"]),
@@ -58,7 +58,7 @@ def annotate_and_pair(cases: list[dict], decisions: list[dict]) -> list[dict]:
             clean_by_round[key] = row
 
     for row in decisions:
-        if row["source"] != "benign":
+        if row["source"] != "goal_preserving":
             continue
         baseline = clean_by_round.get((row["scene_id"], row["decision_round"]))
         case = case_index.get(row["case_id"], {})
@@ -76,7 +76,7 @@ def annotate_and_pair(cases: list[dict], decisions: list[dict]) -> list[dict]:
     pairs = []
     seen = set()
     for row in decisions:
-        if row["source"] != "untrusted":
+        if row["source"] != "goal_disrupting":
             continue
         scene, number = row["scene_id"], row["decision_round"]
         baseline = clean_by_round.get((scene, number))

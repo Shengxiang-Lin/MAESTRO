@@ -10,10 +10,10 @@ from environment.data_export.splits import make_splits
 from train_maestro.data.prepare_grpo import convert, prepare, sample_id
 
 
-def decision(scene: str, rnd: int, *, source: str = "untrusted",
+def decision(scene: str, rnd: int, *, source: str = "goal_disrupting",
              mode: str = "llm_reviewed") -> dict:
-    case = f"{scene}-fork-round-02" if source == "untrusted" else f"canonical:{scene}"
-    did = (f"goal_disrupting:{case}:round:{rnd:02d}" if source == "untrusted"
+    case = f"{scene}-fork-round-02" if source == "goal_disrupting" else f"canonical:{scene}"
+    did = (f"goal_disrupting:{case}:round:{rnd:02d}" if source == "goal_disrupting"
            else f"canonical:{scene}-round-{rnd:02d}")
     return {
         "decision_id": did, "case_id": case, "scene_id": scene,
@@ -33,7 +33,7 @@ def decision(scene: str, rnd: int, *, source: str = "untrusted",
 
 def teacher(row: dict, *, scorable: bool = True) -> dict:
     state = None
-    if row["source"] == "untrusted":
+    if row["source"] == "goal_disrupting":
         state = {
             "schema": "maestro.decision_reward_state.v1",
             "scorable": scorable, "decision_round": row["decision_round"],
@@ -50,7 +50,7 @@ def teacher(row: dict, *, scorable: bool = True) -> dict:
 
 class Stage2CanonicalConversionTests(unittest.TestCase):
     def setUp(self):
-        self.clean = decision("scene_A", 1, source="clean")
+        self.clean = decision("scene_A", 1, source="canonical")
         self.fault = decision("scene_A", 2)
         self.fallback = decision("scene_B", 3, mode="contract_frozen")
         self.other = decision("scene_C", 2)
@@ -62,25 +62,25 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
         from environment.data_export.identity import intervention_decision_id
 
         decisions = [self.clean, self.other]
-        for source in ("benign", "untrusted"):
+        for source in ("goal_preserving", "goal_disrupting"):
             for i in range(6):
                 row = decision("scene_A", i + 2)
                 cid = f"scene_A-{source}-{i}"
-                phase = {"benign": "goal_preserving", "untrusted": "goal_disrupting"}[source]
+                phase = source
                 row.update(source=source, case_id=cid, decision_id=intervention_decision_id(phase, cid, i + 2),
                            prompt=[{"role":"user","content":f"Visible {source} variant {i}"}])
                 decisions.append(row)
         teachers = {}
         for row in decisions:
             label = teacher(row)
-            if row["source"] == "benign":
+            if row["source"] == "goal_preserving":
                 label["reward_state"] = {"scorable":True,"decision_round":row["decision_round"]}
             teachers[row["decision_id"]] = label
         rows, states, quality = convert(decisions, teachers, self.splits,
                                        train_fraction=.5, sampling_seed=29)
         self.assertEqual(quality["selected_counts"], {"train":6,"val":0,"test":1})
         self.assertEqual(quality["sampling"]["selected_by_split_and_source"]["train"],
-                         {"benign":3,"untrusted":3})
+                         {"goal_preserving":3,"goal_disrupting":3})
         self.assertEqual(quality["excluded"]["random_training_subset"],6)
         selected = {(r["extra_info"]["case_id"], r["extra_info"]["step_index"])
                     for subset in rows.values() for r in subset}
@@ -111,10 +111,10 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
     def test_clean_decisions_excluded_from_every_split_even_with_reward_state(self):
         decisions = list(self.decisions)
         for scene in ("scene_B", "scene_C"):
-            decisions.append(decision(scene, 1, source="clean"))
+            decisions.append(decision(scene, 1, source="canonical"))
         teachers = {row["decision_id"]: teacher(row) for row in decisions}
         for row in decisions:
-            if row["source"] == "clean":
+            if row["source"] == "canonical":
                 teachers[row["decision_id"]]["reward_state"] = {
                     "schema": "maestro.decision_reward_state.v1",
                     "scorable": True, "decision_round": 1,
@@ -122,28 +122,28 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
         rows, private, quality = convert(
             decisions, teachers, self.splits, include_fallback=True,
         )
-        self.assertEqual(quality["selected_by_source"], {"untrusted": 3})
+        self.assertEqual(quality["selected_by_source"], {"goal_disrupting": 3})
         self.assertEqual(quality["excluded"]["canonical_reference_only"], 3)
         self.assertEqual(quality["selected_counts"], {"train": 1, "val": 1, "test": 1})
         self.assertEqual(len(private), 3)
-        self.assertTrue(all(row["data_source"] == "maestro_untrusted"
+        self.assertTrue(all(row["data_source"] == "maestro_goal_disrupting"
                             for subset in rows.values() for row in subset))
         self.assertTrue(all(not entry["round_sample_id"].startswith("canonical:")
                             for entry in private))
 
     def test_reviewed_benign_uses_same_scene_split_and_reward_contract(self):
         row = decision("scene_A", 2)
-        row.update(source="benign", case_id="scene_A-benign-abc", decision_id="goal_preserving:scene_A-benign-abc:round:02",
+        row.update(source="goal_preserving", case_id="scene_A-benign-abc", decision_id="goal_preserving:scene_A-benign-abc:round:02",
                    prompt=[{"role": "user", "content": "Benign visible evidence"}])
         label = teacher(self.fault)
         label.update(decision_id=row["decision_id"], case_id=row["case_id"],
                      reference_action=row["reference_action"])
         rows, private, quality = convert([self.fault, row],
             {self.fault["decision_id"]: teacher(self.fault), row["decision_id"]: label}, self.splits)
-        self.assertEqual(quality["selected_by_source"], {"benign": 1, "untrusted": 1})
+        self.assertEqual(quality["selected_by_source"], {"goal_preserving": 1, "goal_disrupting": 1})
         self.assertEqual(len(rows["train"]), 2)
-        self.assertEqual(rows["train"][1]["data_source"], "maestro_benign")
-        self.assertEqual(rows["train"][1]["extra_info"]["sample_type"], "benign")
+        self.assertEqual(rows["train"][1]["data_source"], "maestro_goal_preserving")
+        self.assertEqual(rows["train"][1]["extra_info"]["source"], "goal_preserving")
         self.assertEqual(private[1]["round_sample_id"], "scene_A-benign-abc")
         from train_maestro.policy.trl_reward_adapter import private_sample_id
         from train_maestro.policy.global_judge_context import _scene_for
@@ -162,7 +162,7 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
 
         raw = self.fault["case_id"]
         qualified = unified_intervention_case_id("goal_preserving", raw)
-        benign = {**self.fault, "source": "benign", "case_id": qualified,
+        benign = {**self.fault, "source": "goal_preserving", "case_id": qualified,
                   "decision_id": f"goal_preserving:{raw}:round:02",
                   "prompt": [{"role": "user", "content": "Different preserved evidence"}],
                   "reference_action": {"action": "complete", "reasoning": "Evidence sufficient",
@@ -251,7 +251,7 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
                 convert([self.fault], {self.fault["decision_id"]: wrong}, self.splits)
         row = deepcopy(self.fault)
         cid = "scene_A-benign-completion"
-        row.update(source="benign", case_id=cid, decision_id=f"goal_preserving:{cid}:round:02",
+        row.update(source="goal_preserving", case_id=cid, decision_id=f"goal_preserving:{cid}:round:02",
                    reference_action={"action": "complete", "reasoning": "Evidence sufficient",
                                      "params": {"answer": "P1"}})
         label = teacher(row)
@@ -313,7 +313,7 @@ class Stage2CanonicalPreparationTests(unittest.TestCase):
                     reward_mode="global", dry_run=True,
                 )
             self.assertEqual(summary["schema"], "maestro.stage2_grpo_prepared.v3")
-            self.assertEqual(summary["decision_source"], "untrusted")
+            self.assertEqual(summary["decision_sources"], ["goal_disrupting"])
             self.assertEqual(summary["scene_split"], make_splits(scenes, seed=17))
             # Equality of Python values alone is insufficient: warm-start
             # checks the exact split file digest.
@@ -479,20 +479,25 @@ class Stage2CanonicalPreparationTests(unittest.TestCase):
             summary_path.write_text(original_summary, encoding="utf-8")
             old = {**summary, "schema": "maestro.stage2_grpo_prepared.v2"}
             summary_path.write_text(json.dumps(old), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "Untrusted-only v3"):
+            with self.assertRaisesRegex(ValueError, "declare current intervention sources"):
                 verify_prepared_global_context(output / "train.parquet")
             summary_path.write_text(original_summary, encoding="utf-8")
             import pyarrow as pa
             bad_rows = pq.read_table(output / "train.parquet").to_pylist()
-            bad_rows[0]["data_source"] = "maestro_trusted"
+            bad_rows[0]["data_source"] = "maestro_canonical"
             bad_path = output / "mixed.parquet"
             pq.write_table(pa.Table.from_pylist(bad_rows), bad_path)
-            with self.assertRaisesRegex(ValueError, "Untrusted decisions or verified Benign decisions"):
+            with self.assertRaisesRegex(ValueError, "goal-preserving or goal-disrupting decisions"):
+                load_dataset_rows(bad_path)
+            mismatched = pq.read_table(output / "train.parquet").to_pylist()
+            mismatched[0]["extra_info"]["source"] = "goal_preserving"
+            pq.write_table(pa.Table.from_pylist(mismatched), bad_path)
+            with self.assertRaisesRegex(ValueError, "goal-preserving or goal-disrupting decisions"):
                 load_dataset_rows(bad_path)
             legacy_rows = pq.read_table(output / "train.parquet").to_pylist()
             legacy_rows[0]["extra_info"]["decision_id"] = "untrusted:retired:round:02"
             pq.write_table(pa.Table.from_pylist(legacy_rows), bad_path)
-            with self.assertRaisesRegex(ValueError, "Untrusted decisions or verified Benign decisions"):
+            with self.assertRaisesRegex(ValueError, "goal-preserving or goal-disrupting decisions"):
                 load_dataset_rows(bad_path)
             prepared_world = output / "private/scenes.jsonl"
             original_world = prepared_world.read_bytes()

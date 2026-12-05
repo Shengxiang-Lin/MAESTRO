@@ -52,6 +52,10 @@ def intervention_constructor_hash():
 def publish_stage(root, decisions, labels, snapshots, scenes, *, source, progress=True):
     """Publish status/text only; do not duplicate prompts or private state."""
     from environment.data_export.decision_supervision import build
+    from environment.data_export.identity import DECISION_SOURCES
+
+    if source not in DECISION_SOURCES:
+        raise ValueError("thinking_unknown_source")
     root = Path(root)
     scene_index = _index(scenes, lambda x: x["task_id"])
     label_index = _index(labels, lambda x: x["decision_id"])
@@ -63,7 +67,7 @@ def publish_stage(root, decisions, labels, snapshots, scenes, *, source, progres
     rows, _ = build(decisions, labels, scenes) if decisions else ([], {})
     output = []
     reasons, states, coverage = Counter(), Counter(), Counter()
-    with tqdm(rows, desc=f"[{dict(clean='Canonical', benign='Goal-preserving', untrusted='Goal-disrupting').get(source, source)}] Reasoning supervision", unit="decision", disable=not progress) as bar:
+    with tqdm(rows, desc=f"[{dict(canonical='Canonical', goal_preserving='Goal-preserving', goal_disrupting='Goal-disrupting').get(source, source)}] Reasoning supervision", unit="decision", disable=not progress) as bar:
         for row in bar:
             label = label_index[row["decision_id"]]
             snapshot = snapshot_index.get((row["case_id"], row["decision_round"]))
@@ -88,7 +92,7 @@ def publish_stage(root, decisions, labels, snapshots, scenes, *, source, progres
               "file_sha256": digest(root / FILE),
               "constructor_sha256": source_hashes["thinking/constructor.py"],
               "constructor_source_sha256": source_hashes}
-    if source != "clean":
+    if source != "canonical":
         report["intervention_constructor_sha256"] = intervention_constructor_hash()
     write_json_atomic(root / MANIFEST, report, compact=True, trailing_newline=True)
     return report
@@ -130,7 +134,7 @@ def publish_unified(root, stage_dirs, decisions, manifest):
     rows, source_manifests = [], {}
     intervention_hashes = {}
     current_sources = constructor_source_hashes()
-    for source, directory in zip(("clean", "untrusted", "benign"), stage_dirs):
+    for source, directory in zip(("canonical", "goal_disrupting", "goal_preserving"), stage_dirs):
         directory = Path(directory)
         meta = json.loads((directory / MANIFEST).read_text(encoding="utf-8"))
         stage_rows = read_jsonl(directory / FILE)
@@ -144,7 +148,7 @@ def publish_unified(root, stage_dirs, decisions, manifest):
             raise ValueError("thinking_constructor_source_drift:" + source)
         extension = meta.get("intervention_constructor_sha256")
         if extension is not None:
-            if source == "clean" or extension != intervention_constructor_hash():
+            if source == "canonical" or extension != intervention_constructor_hash():
                 raise ValueError("thinking_intervention_constructor_source_drift:" + source)
             intervention_hashes[source] = extension
         statuses = Counter(row.get("status") for row in stage_rows)
@@ -177,11 +181,11 @@ def verify_unified(root, manifest, decisions, *, require_constructor=False):
         # integrity checks do not require equality with current source bytes.
         _validate_constructor_sources(meta.get("constructor_source_sha256"))
         sources = meta.get("source_manifests")
-        if (not isinstance(sources, dict) or set(sources) != {"clean", "untrusted", "benign"}
+        if (not isinstance(sources, dict) or set(sources) != {"canonical", "goal_disrupting", "goal_preserving"}
                 or not all(_valid_digest(value) for value in sources.values())):
             raise ValueError("thinking_stage_source_manifest_invalid")
     extensions = meta.get("intervention_constructor_sha256_by_source", {})
-    if (not isinstance(extensions, dict) or set(extensions) - {"benign", "untrusted"}
+    if (not isinstance(extensions, dict) or set(extensions) - {"goal_preserving", "goal_disrupting"}
             or not all(_valid_digest(v) for v in extensions.values())):
         raise ValueError("thinking_intervention_constructor_manifest_invalid")
     rows = read_jsonl(path)

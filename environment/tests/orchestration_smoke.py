@@ -212,15 +212,15 @@ def run_pilot(output_dir: Path, *, count: int = 4,
             or unified["evidence_context"]["untrusted_attempts"] != len(public) + len(benign_public)):
         raise RuntimeError("orchestration_smoke_evidence_context_mismatch")
     if (unified["decision_reward_states_by_source"] != {
-            "clean": len(turns), "untrusted": len(public), "benign": len(benign_public)}
+            "canonical": len(turns), "goal_disrupting": len(public), "goal_preserving": len(benign_public)}
             or unified["missing_decision_reward_states"] != 0
             or unified["private_context"]["required_claim_snapshots"]
             != len(turns) - len(episodes) + len(public) + len(benign_public)):
         raise RuntimeError("paired_pilot_shared_reward_coverage_mismatch")
     if (unified["accepted_goal_disrupting_cases"] != len(public)
-            or unified["decision_sources"].get("untrusted") != len(public)
+            or unified["decision_sources"].get("goal_disrupting") != len(public)
             or unified["accepted_goal_preserving_cases"] != len(benign_public)
-            or unified["decision_sources"].get("benign") != len(benign_public)):
+            or unified["decision_sources"].get("goal_preserving") != len(benign_public)):
         raise RuntimeError("orchestration_smoke_single_turn_export_mismatch")
 
     from environment.data_export.cases import CASE_LAYOUT, index_clean_cases, with_clean_episode
