@@ -94,16 +94,27 @@ class RendererProvenanceTests(unittest.TestCase):
                 ("trusted", {"episode_format": CANONICAL_EPISODE_FORMAT,
                              "evidence_semantics_version": SEMANTICS_VERSION,
                              "scenes_sha256": digest(scenes),
-                             "code_sha256": {"prompt_renderer.py": renderer_hash}, **settings},
+                             "source_code_sha256": {"environment/trajectory_synthesis/main/prompt_renderer.py": renderer_hash}, **settings},
                  ("episode_format", "evidence_semantics_version")),
                 ("untrusted", {"decision_semantics_version": SEMANTICS_VERSION,
                                "input_sha256": [digest(scenes)], "settings": settings,
                                "source_code_sha256": {
-                                   "../trajectory_synthesis/main/prompt_renderer.py": renderer_hash}},
+                                   "environment/trajectory_synthesis/main/prompt_renderer.py": renderer_hash}},
                  ("decision_semantics_version",)),
             ):
                 manifest.write_text(json.dumps(good), encoding="utf-8")
                 self.assertEqual(settings_for(turns, scenes, stage), settings)
+                retired = dict(good)
+                retired.pop("source_code_sha256")
+                if stage == "trusted":
+                    retired["code_sha256"] = {"prompt_renderer.py": renderer_hash}
+                else:
+                    retired["source_code_sha256"] = {
+                        "../trajectory_synthesis/main/prompt_renderer.py": renderer_hash,
+                    }
+                manifest.write_text(json.dumps(retired), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "renderer_hash_missing"):
+                    settings_for(turns, scenes, stage)
                 for field in required:
                     for value in (None, "retired"):
                         invalid = dict(good)

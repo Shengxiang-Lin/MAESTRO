@@ -9,8 +9,7 @@ from pathlib import Path
 
 from environment.persistence import file_digest as digest, read_jsonl
 from environment.evidence_semantics.policy import CANONICAL_EPISODE_FORMAT, SEMANTICS_VERSION
-
-ROOT = Path(__file__).resolve().parents[2]
+from environment.generation_manifest import ROOT, PROMPT_RENDERER
 
 
 def verify_renderer_hash(expected_sha256: str | None,
@@ -33,24 +32,19 @@ def settings_for(turns_path: Path, scenes_path: Path, stage: str) -> dict:
             raise ValueError("trusted_generation_contract_mismatch")
         expected = manifest.get("scenes_sha256")
         cfg = manifest
-        code_hash = (manifest.get("code_sha256") or {}).get("prompt_renderer.py")
     elif stage == "untrusted":
         if manifest.get("decision_semantics_version") != SEMANTICS_VERSION:
             raise ValueError("untrusted_generation_contract_mismatch")
         recorded = manifest.get("input_sha256") or []
         expected = recorded[0] if recorded else None
         cfg = manifest.get("settings") or {}
-        code_hash = (manifest.get("source_code_sha256") or {}).get(
-            "../trajectory_synthesis/main/prompt_renderer.py"
-        )
     else:
         raise ValueError("unknown_generation_stage")
     if not expected or digest(scenes_path) != expected:
         raise ValueError(f"{stage}_scene_manifest_hash_mismatch")
     verify_renderer_hash(
-        code_hash,
-        ROOT / "environment/trajectory_synthesis/main/prompt_renderer.py",
-        stage,
+        (manifest.get("source_code_sha256") or {}).get(PROMPT_RENDERER),
+        ROOT / PROMPT_RENDERER, stage,
     )
     max_attempts = cfg.get("max_attempts", cfg.get("max_rounds"))
     if type(max_attempts) is not int or max_attempts < 1:

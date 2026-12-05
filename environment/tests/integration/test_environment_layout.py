@@ -41,9 +41,36 @@ class CanonicalStagePathsTests(TestCase):
                          "runtime/contextual_mutations.py", "reporting/context_acquisition.py",
                          "inspection/public_records.py", "../task_construction/execution/program_ir.py",
                          "../evidence_semantics/support.py"):
-                self.assertEqual(signature["source_code_sha256"][name], file_digest(root / name))
+                key = (root / name).resolve().relative_to(root.parents[1]).as_posix()
+                self.assertEqual(signature["source_code_sha256"][key], file_digest(root / name))
             inputs[0].write_text("changed", encoding="utf-8")
             self.assertNotEqual(signature, generation_signature(inputs, settings))
+
+    def test_generation_fingerprints_share_repository_paths(self):
+        from environment.generation_manifest import (
+            ROOT, PROMPT_RENDERER, SHARED_SOURCES, CANONICAL_SOURCES,
+            INTERVENTION_SOURCES, source_fingerprints,
+        )
+        from environment.persistence import file_digest
+
+        canonical = source_fingerprints("canonical")
+        intervention = source_fingerprints("intervention")
+        self.assertEqual(set(canonical) & set(intervention), set(SHARED_SOURCES))
+        self.assertEqual(set(canonical), set(SHARED_SOURCES + CANONICAL_SOURCES))
+        self.assertEqual(set(intervention), set(SHARED_SOURCES + INTERVENTION_SOURCES))
+        for name in set(canonical) | set(intervention):
+            self.assertFalse(Path(name).is_absolute())
+            self.assertNotIn("..", Path(name).parts)
+            for bank in (canonical, intervention):
+                if name in bank:
+                    self.assertEqual(bank[name], file_digest(ROOT / name))
+        self.assertEqual(canonical[PROMPT_RENDERER], intervention[PROMPT_RENDERER])
+        self.assertIn("environment/generation_manifest.py", SHARED_SOURCES)
+        with self.assertRaisesRegex(ValueError, "unknown_generation_phase"):
+            source_fingerprints("retired")
+        with TemporaryDirectory() as directory, patch("environment.generation_manifest.ROOT", Path(directory)):
+            with self.assertRaises(FileNotFoundError):
+                source_fingerprints("canonical")
 
     def test_moved_packages_have_no_remaining_imports(self):
         """Resolve relative imports statically, including imports inside functions."""

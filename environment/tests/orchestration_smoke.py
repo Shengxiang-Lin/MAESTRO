@@ -93,8 +93,8 @@ def run_pilot(output_dir: Path, *, count: int = 4,
             "scenes_sha256": digest(output_dir / "scenes.jsonl"),
             "episode_format": CANONICAL_EPISODE_FORMAT,
             "evidence_semantics_version": SEMANTICS_VERSION,
-            "code_sha256": {
-                "prompt_renderer.py": digest(Path(__file__).resolve().parents[1]
+            "source_code_sha256": {
+                "environment/trajectory_synthesis/main/prompt_renderer.py": digest(Path(__file__).resolve().parents[1]
                                        / "trajectory_synthesis/main/prompt_renderer.py"),
             },
             "max_attempts": 16,

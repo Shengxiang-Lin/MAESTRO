@@ -213,7 +213,12 @@ training. See [Maintenance](maintenance/README.md).
 Publication requires matching source fingerprints and the current data contract.
 After refactoring, generate a fresh complete batch with the final revision;
 do not migrate obsolete source manifests or resume older journals. The complete
-constructor digest map remains part of the manifest.
+constructor digest map remains part of the manifest. Canonical and Intervention
+use `generation_manifest.py` as the single owner of shared and phase-specific
+source dependencies, and both record `source_code_sha256` keyed by
+repository-relative source paths. Manifest initialization and exact resume
+validation use the same persistence helper; existing outputs without a valid
+current manifest are rejected.
 
 ## Tests
 
