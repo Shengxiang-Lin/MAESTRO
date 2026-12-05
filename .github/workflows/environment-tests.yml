@@ -120,6 +120,10 @@ jobs:
             environment/generation_manifest.py \
             environment/persistence.py \
             environment/data_export/source_io.py \
+            environment/data_export/identity.py \
+            train_maestro/data/prepare_grpo.py \
+            train_maestro/policy/trl_reward_adapter.py \
+            train_maestro/policy/global_judge_context.py \
             environment/supervision/decisions.py \
             environment/evidence_intervention/orchestration/thinking.py \
             environment/data_export/goal_partition.py \

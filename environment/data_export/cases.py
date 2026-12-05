@@ -13,38 +13,10 @@ from pathlib import Path
 from tqdm.auto import tqdm
 
 from .source_io import index_rows, read_jsonl
+from . import identity
 
 CASE_SCHEMA = "maestro.orchestration_case"
 CASE_LAYOUT = "clean_reference_links"
-PRESERVING_CASE_PREFIX = "goal_preserving:"
-
-
-def raw_intervention_case_id(case_id: str) -> str:
-    """Recover the bank-local slot for Scene/decision identity checks only.
-
-    Never use this projection as a reward or evidence join key.
-    """
-    if not isinstance(case_id, str) or not case_id:
-        raise ValueError("invalid_intervention_round_identity")
-    return case_id.removeprefix(PRESERVING_CASE_PREFIX)
-
-
-def unified_intervention_case_id(source, round_sample_id):
-    """Qualify a bank-local candidate slot at the unified merge boundary.
-
-    Preserve existing disrupting IDs and stage-local decision IDs. The two
-    banks may assign the same slot to different fault variants; the raw slot
-    remains the identifier for journal replay, never a cross-bank identity.
-    """
-    if not isinstance(round_sample_id, str) or not round_sample_id:
-        raise ValueError("invalid_intervention_round_identity")
-    if source == "benign":
-        return PRESERVING_CASE_PREFIX + round_sample_id
-    if source == "untrusted":
-        return round_sample_id
-    raise ValueError("invalid_intervention_identity_source")
-
-
 def index_clean_cases(cases):
     result = {}
     for case in cases:
@@ -68,7 +40,7 @@ def resolve_clean_episode(case, clean_cases):
         return episode
     cid = case["clean_case_id"]
     if (case.get("kind") not in {"fault_injected", "benign"} or "clean" in case
-            or cid != "clean:" + case["scene_id"]):
+            or cid != identity.canonical_case_id(case["scene_id"])):
         raise ValueError("case_reference:invalid_clean_link")
     owner = clean_cases.get(cid)
     if owner is None:
@@ -129,7 +101,7 @@ def with_clean_episode(case, clean_cases):
 
 def clean_case(scene: dict, episode: dict):
     return {
-        "schema": CASE_SCHEMA, "case_id": "clean:" + scene["task_id"],
+        "schema": CASE_SCHEMA, "case_id": identity.canonical_case_id(scene["task_id"]),
         "scene_id": scene["task_id"],
         "question": scene["question"],
         "clean_reference_id": episode["clean_reference_id"],
@@ -186,7 +158,7 @@ def intervention_case(
         "question": scene["question"],
         "clean_reference_id": clean["clean_reference_id"],
         "kind": "fault_injected",
-        "clean_case_id": "clean:" + scene["task_id"],
+        "clean_case_id": identity.canonical_case_id(scene["task_id"]),
         "untrusted": {
             "episode": deepcopy(ep),
             "fork_round": entry["main_decision_round"],

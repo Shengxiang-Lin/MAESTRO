@@ -47,7 +47,10 @@ history to its clean reference using `clean_case_id`; the clean Case owns
 the episode once. Every decision records the exact native O1 prompt and
 reference Action. Its role is `trusted` or `untrusted`; `source` is
 `clean`, `benign` or `untrusted`. Decision IDs retain their serialized
-source-specific prefixes (`trusted:`, `benign:`, `untrusted:`). Pair fields are
+source-specific prefixes (`trusted:`, `benign:`, `untrusted:`). The shared
+`identity.py` module owns generation, qualification and training sample parsing;
+only bank-local replay and identity validation may project a qualified
+identity to its raw slot, never cross-bank reward or evidence joins. Pair fields are
 `trusted_case_id`, `trusted_decision_id`, `untrusted_case_id` and
 `untrusted_decision_id`. Pairs link the same Scene, decision round and
 clean reference; they are counterfactual contexts, not preference pairs.

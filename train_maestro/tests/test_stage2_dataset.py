@@ -143,20 +143,22 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
         self.assertEqual(rows["train"][1]["extra_info"]["sample_type"], "benign")
         self.assertEqual(private[1]["round_sample_id"], "scene_A-benign-abc")
         from train_maestro.policy.trl_reward_adapter import private_sample_id
-        from train_maestro.policy.global_judge_context import _branch_and_round, _scene_for
+        from train_maestro.policy.global_judge_context import _scene_for
+        from environment.data_export.identity import split_training_sample_id
         key = rows["train"][1]["extra_info"]["sample_id"]
         self.assertEqual(key, private_sample_id(private[1]))
-        self.assertEqual(_branch_and_round(key), ("scene_A-benign-abc", 2))
+        self.assertEqual(split_training_sample_id(key), ("scene_A-benign-abc", 2))
         self.assertEqual(_scene_for("scene_A-benign-abc", {"scene_A": {"task_id": "scene_A"}})["task_id"], "scene_A")
         self.assertEqual(rows["train"][1]["prompt"], row["prompt"])
 
     def test_qualified_preserving_and_disrupting_same_slot_join_separately(self):
-        from environment.data_export.cases import unified_intervention_case_id
+        from environment.data_export.identity import unified_intervention_case_id
         from train_maestro.policy.trl_reward_adapter import private_sample_id
-        from train_maestro.policy.global_judge_context import _branch_and_round, _scene_for
+        from train_maestro.policy.global_judge_context import _scene_for
+        from environment.data_export.identity import split_training_sample_id
 
         raw = self.fault["case_id"]
-        qualified = unified_intervention_case_id("benign", raw)
+        qualified = unified_intervention_case_id("goal_preserving", raw)
         benign = {**self.fault, "source": "benign", "case_id": qualified,
                   "decision_id": f"benign:{raw}:round:02",
                   "prompt": [{"role": "user", "content": "Different preserved evidence"}],
@@ -175,7 +177,7 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
         self.assertEqual({s["round_sample_id"] for s in states}, {raw, qualified})
         for row in rows["train"]:
             info = row["extra_info"]
-            branch, rnd = _branch_and_round(info["sample_id"])
+            branch, rnd = split_training_sample_id(info["sample_id"])
             self.assertEqual((branch, rnd), (info["case_id"], 2))
             self.assertEqual(_scene_for(branch, {"scene_A": {"task_id": "scene_A"}})["task_id"], "scene_A")
         self.assertEqual(rows["train"][1]["prompt"], benign["prompt"])

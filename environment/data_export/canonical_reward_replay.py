@@ -13,6 +13,7 @@ from pathlib import Path
 
 from environment.trajectory_synthesis.main.prompt_renderer import o1_history, source_catalog
 from environment.evidence_semantics.support import answer_text
+from .identity import canonical_case_id
 from environment.trajectory_synthesis.main.trajectory_builder import (
     _strict_reports, _history_item, _main_report,
     clean_reference_identity,
@@ -31,7 +32,7 @@ from environment.evidence_intervention.inspection.visible_claim_state import aud
 def replay_canonical_decisions(scene, episode, turns, reports, *, model_alias):
     """Return private pre-action reward states and claim snapshots for one Scene."""
     sid = scene["task_id"]
-    case = "clean:" + sid
+    case = canonical_case_id(sid)
     if not has_current_canonical_semantics(scene, episode):
         raise ValueError("trusted_reward_current_typed_goal_required:" + sid)
     reviewed = {

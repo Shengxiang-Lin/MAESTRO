@@ -6,17 +6,10 @@ from tqdm.auto import tqdm
 from environment.trajectory_synthesis.main.prompt_renderer import o1_prompt_from_turn
 from environment.evidence_semantics.support import answer_text
 from .action_contract import reference_action_issue
+from environment.data_export import identity
 
 DECISION_SCHEMA = "maestro.orchestration_decision"
 LABEL_SCHEMA = "maestro.decision_teacher"
-
-# Production phase names are distinct from the serialized decision source.
-# The latter is a cross-dataset foreign-key contract until its coordinated migration.
-DECISION_SOURCE_BY_PHASE = {
-    "canonical": "clean",
-    "goal_preserving": "benign",
-    "goal_disrupting": "untrusted",
-}
 
 def _build_decisions(
     sources: list[tuple[str, list[dict], dict]],
@@ -29,9 +22,9 @@ def _build_decisions(
     identities = set()
     case_rounds = set()
     for phase, turns, settings in sources:
-        if phase not in DECISION_SOURCE_BY_PHASE:
+        if phase not in identity.DECISION_SOURCE_BY_PHASE:
             raise ValueError("unknown_decision_phase")
-        source = DECISION_SOURCE_BY_PHASE[phase]
+        source = identity.DECISION_SOURCE_BY_PHASE[phase]
         actions = Counter()
         partition_name = {"canonical": "Canonical", "goal_preserving": "Goal-preserving",
                           "goal_disrupting": "Goal-disrupting"}[phase]
@@ -46,15 +39,15 @@ def _build_decisions(
                 raise ValueError("decision_invalid_round")
             if phase == "canonical":
                 sample_id = turn.get("sample_id")
-                if sample_id != f"{scene_id}-round-{number:02d}":
+                if sample_id != identity.canonical_sample_id(scene_id, number):
                     raise ValueError("trusted_sample_id_round_mismatch")
-                case_id = "clean:" + scene_id
-                decision_id = "trusted:" + sample_id
+                case_id = identity.canonical_case_id(scene_id)
+                decision_id = identity.canonical_decision_id(scene_id, number)
             else:
                 case_id = turn.get("round_sample_id")
                 if not isinstance(case_id, str) or case_id not in published_cases:
                     raise ValueError("untrusted_turn_without_published_case")
-                decision_id = f"{source}:{case_id}:round:{number:02d}"
+                decision_id = identity.intervention_decision_id(phase, case_id, number)
             if decision_id in identities or (case_id, number) in case_rounds:
                 raise ValueError("duplicate_case_decision:" + decision_id)
             identities.add(decision_id)

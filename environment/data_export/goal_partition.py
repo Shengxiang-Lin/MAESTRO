@@ -10,7 +10,8 @@ from environment.evidence_intervention.inspection.decision_impact import decisio
 from environment.evidence_intervention.scenario.single_turn_selection import current_public_witness
 from environment.evidence_intervention.scenario.observable_scenarios import classify_observable_scenario
 from .source_io import digest, read_jsonl, settings_for, read_reward_snapshots
-from .cases import unified_intervention_case_id, collect_intervention_cases
+from .cases import collect_intervention_cases
+from .identity import unified_intervention_case_id
 
 
 def verify_partition(directory, scenes, clean, cases, states, partition,
@@ -86,7 +87,7 @@ def qualify_preserving_export(cases, decisions, labels, claims):
     verifiable. Claim snapshots must follow the same case mapping.
     """
     def qualify(raw):
-        return unified_intervention_case_id("benign", raw)
+        return unified_intervention_case_id("goal_preserving", raw)
     return (
         [{**c, "case_id": qualify(c["case_id"])} for c in cases],
         [{**d, "case_id": qualify(d["case_id"])} for d in decisions],
