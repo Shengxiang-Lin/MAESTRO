@@ -17,7 +17,8 @@ from tqdm.auto import tqdm
 from environment.persistence import write_json_atomic, write_jsonl_atomic
 
 from environment.supervision.decisions import _build_decisions, DECISION_SCHEMA, LABEL_SCHEMA
-from .source_io import digest, read_jsonl, settings_for, index_rows, read_reward_snapshots
+from .source_io import (digest, read_jsonl, settings_for, index_rows, read_reward_snapshots,
+                        source_paths, source_hashes, verify_source_hashes)
 from .audit import audit_dataset, audit_output, require_reward_coverage
 from .private_context import publish_private_context
 from .canonical_reward_replay import collect_canonical_rewards
@@ -98,7 +99,7 @@ def export_dataset(
     if json.loads((goal_preserving_dir / "manifest.json").read_text(encoding="utf-8"))["settings"].get("capacity_only"):
         raise ValueError("capacity_only_bank_not_publishable")
     source_settings = {
-        "canonical": settings_for(paths[2], paths[0], "canonical"),
+        "canonical": settings_for(paths[2], paths[0], "canonical", reports_path=canonical_reports_path),
     }
     scenes = index_rows(read_jsonl(paths[0], progress=progress,
                                desc="Read Scenes"), "task_id", "scene")
@@ -114,6 +115,10 @@ def export_dataset(
     untrusted_scenes_path = _accepted_scene_input_path(
         paths[2], scenes, clean,
     )
+    provenance_paths = source_paths(scenes=paths[0], accepted_scenes=untrusted_scenes_path,
+                                   episodes=paths[1], turns=paths[2], reports=canonical_reports_path,
+                                   preserving=goal_preserving_dir, disrupting=goal_disrupting_dir)
+    provenance = source_hashes(provenance_paths)
     source_settings["goal_disrupting"] = settings_for(
         goal_disrupting_dir / "main_turns.jsonl", untrusted_scenes_path, "goal_disrupting",
     )
@@ -208,22 +213,7 @@ def export_dataset(
     result = {
         "schema": DATASET_SCHEMA,
         "case_layout": CASE_LAYOUT,
-        "source_sha256": {
-            "scenes": digest(paths[0]),
-            "canonical_accepted_scenes": digest(untrusted_scenes_path),
-            "canonical_episodes": digest(paths[1]),
-            "canonical_turns": digest(paths[2]),
-            "canonical_reports": digest(canonical_reports_path),
-            **{f"{partition}_{name}": digest(directory / relative_path)
-               for partition, directory in (("goal_preserving", goal_preserving_dir),
-                                            ("goal_disrupting", goal_disrupting_dir))
-               for name, relative_path in (
-                   ("manifest", "manifest.json"),
-                   ("published_episodes", "episodes.jsonl"),
-                   ("main_turns", "main_turns.jsonl"),
-                   ("reward_states", "private/decision_reward_states.jsonl"),
-               )},
-        },
+        "source_sha256": provenance,
         "base_file_sha256": {
             "cases.jsonl": digest(output_dir / "cases.jsonl"),
             "decisions.jsonl": digest(output_dir / "decisions.jsonl"),
@@ -276,6 +266,7 @@ def export_dataset(
     from environment.supervision.publication import publish_unified
     stage_dirs = (paths[2].parent, goal_disrupting_dir, goal_preserving_dir)
     publish_unified(output_dir, stage_dirs, decisions, result)
+    verify_source_hashes(provenance, provenance_paths)
     _write_json(output_dir / "manifest.json", result)
     # Verify persisted private context together with immutable base files.
     audit_output(output_dir, verify_manifest=True, require_production=True, progress=False)

@@ -208,7 +208,9 @@ class BaseAuditTests(unittest.TestCase):
         from environment.data_export.audit import _require_production_manifest
         from environment.data_export.cases import CASE_LAYOUT
         from environment.data_export.pairing import PAIR_SCHEMA, PAIR_VIEW
+        from environment.data_export.source_io import SOURCE_NAMES
         manifest = {
+            "source_sha256": {name: "a" * 64 for name in SOURCE_NAMES},
             "schema": "maestro.orchestration_dataset",
             "case_layout": CASE_LAYOUT, "pair_schema": PAIR_SCHEMA,
             "base_file_sha256": {"cases.jsonl": "fixture"},
@@ -218,6 +220,10 @@ class BaseAuditTests(unittest.TestCase):
             "decision_sources": {"canonical": 2, "goal_disrupting": 1, "goal_preserving": 1},
         }
         _require_production_manifest(manifest, {"cases.jsonl"})
+        missing = deepcopy(manifest)
+        missing["source_sha256"].pop("goal_preserving_claim_snapshots")
+        with self.assertRaisesRegex(ValueError, "production_source_fingerprint_set"):
+            _require_production_manifest(missing, {"cases.jsonl"})
         with self.assertRaisesRegex(ValueError, "retired_sample_type_summary"):
             _require_production_manifest({**manifest, "sample_types": {}}, {"cases.jsonl"})
         for key in ("missing_decision_reward_states", "decision_reward_states_by_source"):
@@ -230,6 +236,20 @@ class BaseAuditTests(unittest.TestCase):
                 ValueError, "production_requires_three_nonempty_sources",
             ):
                 _require_production_manifest({**manifest, "decision_sources": sources}, {"cases.jsonl"})
+
+    def test_batch_input_fingerprints_cover_both_banks(self):
+        from environment.data_export.source_io import batch_source_paths, source_hashes, verify_source_hashes
+        with TemporaryDirectory() as tmp:
+            paths = batch_source_paths(Path(tmp))
+            for name, path in paths.items():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(name)
+            expected = source_hashes(paths)
+            self.assertEqual(len(expected), 18)
+            verify_source_hashes(expected, paths)
+            paths["goal_preserving_claim_snapshots"].write_text("modified")
+            with self.assertRaisesRegex(ValueError, "unified_source_file_hash_mismatch"):
+                verify_source_hashes(expected, paths)
 
     def test_persisted_source_manifest_hash(self):
         cases, decisions, labels = example()

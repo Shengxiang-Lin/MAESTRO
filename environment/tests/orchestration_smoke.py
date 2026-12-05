@@ -15,7 +15,8 @@ from environment.tests.task_fixtures import canonical_fixture, canonical_reviewe
 from environment.trajectory_synthesis.main.trajectory_builder import build_canonical_episode
 from environment.evidence_intervention.generate_interventions import generate_interventions
 from environment.data_export.export import export_dataset
-from environment.data_export.source_io import digest
+from environment.data_export.source_io import digest, source_paths, verify_source_hashes
+from environment.generation_manifest import source_fingerprints
 from environment.evidence_semantics.policy import CANONICAL_EPISODE_FORMAT, SEMANTICS_VERSION
 
 
@@ -93,10 +94,8 @@ def run_pilot(output_dir: Path, *, count: int = 4,
             "scenes_sha256": digest(output_dir / "scenes.jsonl"),
             "episode_format": CANONICAL_EPISODE_FORMAT,
             "evidence_semantics_version": SEMANTICS_VERSION,
-            "source_code_sha256": {
-                "environment/trajectory_synthesis/main/prompt_renderer.py": digest(Path(__file__).resolve().parents[1]
-                                       / "trajectory_synthesis/main/prompt_renderer.py"),
-            },
+            "source_code_sha256": source_fingerprints("canonical"),
+            "reports_sha256": digest(output_dir / "canonical/subagent/subtasks.jsonl"),
             "max_attempts": 16,
             "sub_model": "qwen3-8b",
             "model_alias": "model_1",
@@ -223,13 +222,14 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         overwrite=True,
         canonical_reports_path=output_dir / "canonical" / "subagent" / "subtasks.jsonl",
     )
-    for partition in ("goal_preserving", "goal_disrupting"):
-        for name, relative in (("manifest", "manifest.json"),
-                               ("published_episodes", "episodes.jsonl"),
-                               ("main_turns", "main_turns.jsonl"),
-                               ("reward_states", "private/decision_reward_states.jsonl")):
-            if unified["source_sha256"][f"{partition}_{name}"] != digest(output_dir / partition / relative):
-                raise RuntimeError("orchestration_smoke_intervention_source_hash_mismatch")
+    verify_source_hashes(unified["source_sha256"], source_paths(
+        scenes=output_dir / "scenes.jsonl",
+        accepted_scenes=output_dir / "canonical/main/accepted_scenes.jsonl",
+        episodes=output_dir / "canonical/main/episodes.jsonl",
+        turns=output_dir / "canonical/main/main_turns.jsonl",
+        reports=output_dir / "canonical/subagent/subtasks.jsonl",
+        preserving=output_dir / "goal_preserving", disrupting=output_dir / "goal_disrupting",
+    ))
     if "sample_types" in unified:
         raise RuntimeError("orchestration_smoke_retired_sample_types")
     if (unified["evidence_context"]["trusted_reports"] != len(reports)

@@ -9,7 +9,51 @@ from pathlib import Path
 
 from environment.persistence import file_digest as digest, read_jsonl
 from environment.evidence_semantics.policy import CANONICAL_EPISODE_FORMAT, SEMANTICS_VERSION
-from environment.generation_manifest import ROOT, PROMPT_RENDERER
+from environment.generation_manifest import ROOT, PROMPT_RENDERER, source_fingerprints
+
+CANONICAL_SOURCE_NAMES = (
+    "scenes", "canonical_accepted_scenes", "canonical_episodes", "canonical_turns",
+    "canonical_reports", "canonical_manifest",
+)
+INTERVENTION_SOURCE_FILES = {
+    "manifest": "manifest.json", "published_episodes": "episodes.jsonl",
+    "main_turns": "main_turns.jsonl", "reward_states": "private/decision_reward_states.jsonl",
+    "round_index": "round_index.jsonl", "claim_snapshots": "private/claim_state_supervision.jsonl",
+}
+SOURCE_NAMES = frozenset(CANONICAL_SOURCE_NAMES) | frozenset(
+    f"{partition}_{name}" for partition in ("goal_preserving", "goal_disrupting")
+    for name in INTERVENTION_SOURCE_FILES
+)
+
+
+def source_paths(*, scenes, accepted_scenes, episodes, turns, reports, preserving, disrupting):
+    """One explicit input-file inventory for export and batch acceptance."""
+    return {**dict(zip(CANONICAL_SOURCE_NAMES, map(Path, (
+        scenes, accepted_scenes, episodes, turns, reports, Path(turns).parent / "manifest.json",
+    )))), **{f"{partition}_{name}": Path(directory) / relative
+            for partition, directory in (("goal_preserving", preserving), ("goal_disrupting", disrupting))
+            for name, relative in INTERVENTION_SOURCE_FILES.items()}}
+
+
+def batch_source_paths(root):
+    root = Path(root)
+    main = root / "canonical/main"
+    return source_paths(scenes=root / "tasks/questions/scenes.jsonl",
+                        accepted_scenes=main / "accepted_scenes.jsonl",
+                        episodes=main / "episodes.jsonl", turns=main / "main_turns.jsonl",
+                        reports=root / "canonical/subagent/subtasks.jsonl",
+                        preserving=root / "goal_preserving", disrupting=root / "goal_disrupting")
+
+
+def source_hashes(paths):
+    if set(paths) != SOURCE_NAMES:
+        raise ValueError("unified_source_file_set_mismatch")
+    return {name: digest(path) for name, path in sorted(paths.items())}
+
+
+def verify_source_hashes(expected, paths):
+    if expected != source_hashes(paths):
+        raise ValueError("unified_source_file_hash_mismatch")
 
 
 def verify_renderer_hash(expected_sha256: str | None,
@@ -21,7 +65,7 @@ def verify_renderer_hash(expected_sha256: str | None,
     raise ValueError(f"{source}_o1_prompt_renderer_drift")
 
 
-def settings_for(turns_path: Path, scenes_path: Path, phase: str) -> dict:
+def settings_for(turns_path: Path, scenes_path: Path, phase: str, *, reports_path: Path | None = None) -> dict:
     """Read prompt settings from the explicitly named production bank."""
     path = Path(turns_path).parent / "manifest.json"
     if not path.is_file():
@@ -33,6 +77,8 @@ def settings_for(turns_path: Path, scenes_path: Path, phase: str) -> dict:
             raise ValueError("canonical_generation_contract_mismatch")
         expected = manifest.get("scenes_sha256")
         cfg = manifest
+        if reports_path is not None and manifest.get("reports_sha256") != digest(reports_path):
+            raise ValueError("canonical_report_manifest_hash_mismatch")
     elif phase in {"goal_preserving", "goal_disrupting"}:
         if manifest.get("decision_semantics_version") != SEMANTICS_VERSION:
             raise ValueError(f"{phase}_generation_contract_mismatch")
@@ -49,6 +95,13 @@ def settings_for(turns_path: Path, scenes_path: Path, phase: str) -> dict:
         (manifest.get("source_code_sha256") or {}).get(PROMPT_RENDERER),
         ROOT / PROMPT_RENDERER, phase,
     )
+    recorded_sources = manifest.get("source_code_sha256")
+    current_sources = source_fingerprints("canonical" if phase == "canonical" else "intervention")
+    if set(recorded_sources) != set(current_sources):
+        raise ValueError(f"{phase}_generation_source_set_mismatch")
+    drift = [name for name in current_sources if recorded_sources[name] != current_sources[name]]
+    if drift:
+        raise ValueError(f"{phase}_generation_source_drift:" + ",".join(drift))
     max_attempts = cfg.get("max_attempts", cfg.get("max_rounds"))
     if type(max_attempts) is not int or max_attempts < 1:
         raise ValueError(f"{phase}_invalid_max_attempts")

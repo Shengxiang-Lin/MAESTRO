@@ -113,6 +113,7 @@ class PartitionIdentityTests(unittest.TestCase):
 class RendererProvenanceTests(unittest.TestCase):
     def test_generation_manifest_requires_current_contracts(self):
         from environment.data_export.source_io import settings_for, ROOT
+        from environment.generation_manifest import source_fingerprints
         from environment.evidence_semantics.policy import CANONICAL_EPISODE_FORMAT, SEMANTICS_VERSION
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -138,8 +139,29 @@ class RendererProvenanceTests(unittest.TestCase):
                                    "environment/trajectory_synthesis/main/prompt_renderer.py": renderer_hash}},
                  ("decision_semantics_version",)),
             ):
+                good["source_code_sha256"] = source_fingerprints("canonical" if phase == "canonical" else "intervention")
                 manifest.write_text(json.dumps(good), encoding="utf-8")
                 self.assertEqual(settings_for(turns, scenes, phase), settings)
+                other_source = next(name for name in good["source_code_sha256"] if not name.endswith("prompt_renderer.py"))
+                incomplete = {**good, "source_code_sha256": dict(good["source_code_sha256"])}
+                incomplete["source_code_sha256"].pop(other_source)
+                manifest.write_text(json.dumps(incomplete), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "generation_source_set_mismatch"):
+                    settings_for(turns, scenes, phase)
+                incomplete["source_code_sha256"][other_source] = "0" * 64
+                manifest.write_text(json.dumps(incomplete), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "generation_source_drift"):
+                    settings_for(turns, scenes, phase)
+                manifest.write_text(json.dumps(good), encoding="utf-8")
+                if phase == "canonical":
+                    reports = root / "reports.jsonl"
+                    reports.write_text("reports")
+                    good["reports_sha256"] = digest(reports)
+                    manifest.write_text(json.dumps(good), encoding="utf-8")
+                    self.assertEqual(settings_for(turns, scenes, phase, reports_path=reports), settings)
+                    reports.write_text("changed")
+                    with self.assertRaisesRegex(ValueError, "canonical_report_manifest_hash_mismatch"):
+                        settings_for(turns, scenes, phase, reports_path=reports)
                 if phase != "canonical":
                     other = "goal_preserving" if phase == "goal_disrupting" else "goal_disrupting"
                     with self.assertRaisesRegex(ValueError, "generation_partition_mismatch"):
