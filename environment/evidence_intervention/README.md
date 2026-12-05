@@ -107,6 +107,9 @@ Canonical decision point.
 | `state_machine.py` | Own execution attempts, reports, versions and invalidations |
 | `inspection/conflict_detection.py`, `state_conflicts.py` | Discover public disagreements; maintain active conflict and repair scope |
 | `inspection/observable_issues.py` | Project current six-class issue diagnostics |
+| `inspection/contextual_issues.py`, `goal_support.py` | Inspect contextual anomalies and assess public goal support |
+| `runtime/contextual_mutations.py` | Enumerate and apply atomic contextual report mutations |
+| `reporting/context_acquisition.py` | Private source-provenance veto, separate from public inspection |
 | `inspection/visible_claim_extraction.py`, `visible_claim_state.py` | Extract received claims and track source/dependency lineage |
 | `inspection/joint_evidence.py`, `projection.py`, `joint_constraints.py` | Scalar/joint relations, identity-aligned row-set replay and candidate constraints |
 | `inspection/goal_rows.py`, `public_goal.py` | Parse closed public operands and replay goal/comparison contracts |

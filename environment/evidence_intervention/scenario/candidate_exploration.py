@@ -280,9 +280,12 @@ def _enumerate_scenario_first(
     terminal_anchor = bool(base_episode and any(
         step.get('attempt') == round_plan['branch_round'] and step.get('action') == 'complete'
         for step in base_episode['trajectory']))
-    from ..inspection.contextual_issues import KERNEL_SCENARIOS, kernel_mutations, apply_contextual_mutation, contextual_issues
+    from environment.evidence_intervention.runtime.contextual_mutations import (
+        KERNEL_SCENARIOS, kernel_mutations, apply_contextual_mutation,
+    )
+    from ..inspection.contextual_issues import contextual_issues
     from environment.task_construction.execution.field_contract import contextual_issue_role, prior_constraint_support
-    from ..inspection.contextual_issues import public_prior_constraint_support
+    from environment.evidence_intervention.inspection.goal_support import public_prior_constraint_support
     from environment.typed_evidence import NATIVE_TYPES
     field_contracts = {}
     for target, tid, kind in targets:

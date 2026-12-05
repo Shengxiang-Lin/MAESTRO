@@ -114,5 +114,10 @@ jobs:
           done
       - name: Compile environment
         run: python -m compileall -q environment
+      - name: Check moved module imports and ownership
+        run: |
+          python -m unittest \
+            environment.tests.integration.test_environment_layout.CanonicalStagePathsTests.test_moved_packages_have_no_remaining_imports \
+            environment.tests.integration.test_environment_layout.CanonicalStagePathsTests.test_contextual_mutation_and_acquisition_ownership
       - name: Run environment tests
         run: python -m environment.tests

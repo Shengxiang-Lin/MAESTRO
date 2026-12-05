@@ -25,7 +25,7 @@ def native_event_substitution(base, claim):
     from environment.trajectory_synthesis.subagent.catalog_context import (
         HEADER, PREFIX, TYPED_HEADER, TYPED_RECORD, parse_catalog,
     )
-    from ..inspection.contextual_issues import (
+    from environment.evidence_intervention.runtime.contextual_mutations import (
         _rewrite_event_clauses, event_claim_record, kernel_mutations, apply_contextual_mutation,
     )
     report = deepcopy(base)
@@ -77,7 +77,9 @@ def native_event_substitution(base, claim):
 
 def render_report_fault(base: dict, attempt) -> tuple[dict, dict]:
     kind = attempt.runtime.get("report_fault_kind")
-    from ..inspection.contextual_issues import KERNEL_SCENARIOS, apply_contextual_mutation
+    from environment.evidence_intervention.runtime.contextual_mutations import (
+        KERNEL_SCENARIOS, apply_contextual_mutation,
+    )
     if kind in KERNEL_SCENARIOS:
         altered = apply_contextual_mutation(base, attempt.runtime["report_fault_payload"])
         altered.pop("_report_mode", None)

@@ -91,7 +91,7 @@ def _catalog(proof, reports):
 def _prior_support(proof, reports, scene):
     """Reuse the same public support validator on the serialized history."""
     from environment.task_construction.execution.field_contract import prior_constraint_support
-    from environment.evidence_intervention.inspection.contextual_issues import public_prior_constraint_support
+    from environment.evidence_intervention.inspection.goal_support import public_prior_constraint_support
     if scene is None:
         return None
     found=_visible_catalog_witness(reports,proof.get("contextual_issue") or {})

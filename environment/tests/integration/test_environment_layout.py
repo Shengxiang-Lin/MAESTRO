@@ -36,7 +36,9 @@ class CanonicalStagePathsTests(TestCase):
                          "../streaming.py", "perturbation.py", "reporting/review.py",
                          "decision_reward_replay.py", "review_pipeline.py",
                          "inspection/projection.py", "inspection/goal_rows.py",
-                         "inspection/conflict_detection.py", "inspection/observable_issues.py"):
+                         "inspection/conflict_detection.py", "inspection/observable_issues.py",
+                         "inspection/contextual_issues.py", "inspection/goal_support.py",
+                         "runtime/contextual_mutations.py", "reporting/context_acquisition.py"):
                 self.assertEqual(signature["source_code_sha256"][name], file_digest(root / name))
             inputs[0].write_text("changed", encoding="utf-8")
             self.assertNotEqual(signature, generation_signature(inputs, settings))
@@ -88,6 +90,21 @@ class CanonicalStagePathsTests(TestCase):
             "public_projection_expected", "public_projection_witness", "_projection_alignment",
         ))
         forbidden.add(f"{inspection}.public_goal.parse_goal_rows")
+        forbidden.update(f"{inspection}.contextual_issues.{name}" for name in (
+            "contextual_mutations",
+            "event_claim_record",
+            "_rewrite_event_clauses",
+            "apply_contextual_mutation",
+            "KERNEL_SCENARIOS",
+            "kernel_mutations",
+            "_typed_mutations",
+            "validate_context_acquisition",
+            "_validate_context_records",
+            "public_filter_clause",
+            "public_filter_evaluation",
+            "public_filter_boundary",
+            "public_prior_constraint_support",
+        ))
         for prefix, names in ((package, retired), (main_package, retired_actions), (supervision, retired_thinking | {"thinking"})):
             for name in names:
                 self.assertFalse((root / Path(*prefix.split(".")) / (name + ".py")).exists())
@@ -131,6 +148,24 @@ class CanonicalStagePathsTests(TestCase):
                       state_conflicts.PublicConflictInspection.active_public_conflicts)
         self.assertIs(ExecutionState.observable_issues,
                       observable_issues.PublicIssueInspection.observable_issues)
+
+    def test_contextual_mutation_and_acquisition_ownership(self):
+        from environment.evidence_intervention.inspection import contextual_issues
+        from environment.evidence_intervention.runtime import contextual_mutations
+        from environment.evidence_intervention.reporting import context_acquisition
+
+        for name in ("contextual_mutations",
+                     "event_claim_record",
+                     "_rewrite_event_clauses",
+                     "apply_contextual_mutation",
+                     "kernel_mutations",
+                     "_typed_mutations"):
+            self.assertFalse(hasattr(contextual_issues, name), name)
+            self.assertEqual(getattr(contextual_mutations, name).__module__, contextual_mutations.__name__)
+        self.assertFalse(hasattr(contextual_issues, "KERNEL_SCENARIOS"))
+        for name in ("validate_context_acquisition", "_validate_context_records"):
+            self.assertFalse(hasattr(contextual_issues, name), name)
+            self.assertEqual(getattr(context_acquisition, name).__module__, context_acquisition.__name__)
 
     def test_action_review_helpers_have_single_owner(self):
         from environment.trajectory_synthesis.main.action import contract, review

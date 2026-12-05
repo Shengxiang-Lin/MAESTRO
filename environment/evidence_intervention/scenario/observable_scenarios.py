@@ -219,7 +219,10 @@ def feasible_fault_targets(
     comparable = comparable_incoming_tasks(scene, base_episode, round_plan, reports=reports)
     from ..inspection.joint_constraints import candidate_sets
     closed_sets = candidate_sets(scene, tasks, reports)
-    from ..inspection.contextual_issues import KERNEL_SCENARIOS, kernel_mutations, apply_contextual_mutation, contextual_issues
+    from environment.evidence_intervention.runtime.contextual_mutations import (
+        KERNEL_SCENARIOS, kernel_mutations, apply_contextual_mutation,
+    )
+    from ..inspection.contextual_issues import contextual_issues
     targets = []
     # Context variants share the same operation ontology and target labels.
     # Gate them using actual clean deliveries, not private World metadata.

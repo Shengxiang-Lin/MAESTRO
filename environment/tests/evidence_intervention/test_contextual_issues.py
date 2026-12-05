@@ -10,8 +10,9 @@ from environment.tests.intervention_fixtures import (
 from environment.trajectory_synthesis.subagent.catalog_context import (
     render_catalog, parse_catalog, validate_catalog_publication,
 )
-from environment.evidence_intervention.inspection.contextual_issues import (
-    contextual_issues, contextual_mutations, apply_contextual_mutation,
+from environment.evidence_intervention.inspection.contextual_issues import contextual_issues
+from environment.evidence_intervention.runtime.contextual_mutations import (
+    contextual_mutations, apply_contextual_mutation,
 )
 
 
@@ -256,7 +257,9 @@ class ContextualWitnessTests(unittest.TestCase):
         from environment.evidence_intervention.inspection.decision_impact import decision_impact
         from environment.evidence_intervention.decision_reward_replay import replay_reward_states
         from environment.evidence_intervention.scenario.observable_scenarios import feasible_fault_targets
-        from environment.evidence_intervention.inspection.contextual_issues import KERNEL_SCENARIOS, kernel_mutations
+        from environment.evidence_intervention.runtime.contextual_mutations import (
+            KERNEL_SCENARIOS, kernel_mutations,
+        )
         from environment.evidence_intervention.reporting.review import author_branch_reports
         from environment.evidence_intervention.review_pipeline import author_branch_main
 
@@ -375,10 +378,10 @@ class ContextualWitnessTests(unittest.TestCase):
 
 
     def test_public_filter_boundary_requires_explicit_operator_and_opposite_outcomes(self):
-        from environment.evidence_intervention.inspection.contextual_issues import public_filter_boundary
+        from environment.evidence_intervention.inspection.goal_support import public_filter_boundary
         step={"op":"filter_gte","field":"event_year","value":2025}
         self.assertEqual(public_filter_boundary("Find records with event year at least 2025.",step,[2024,2025])["satisfies_constraint"],[False,True])
-        from environment.evidence_intervention.inspection.contextual_issues import public_filter_evaluation
+        from environment.evidence_intervention.inspection.goal_support import public_filter_evaluation
         for wording in ("event_year is at least 2025", "event_year must be at least 2025",
                         "event_year is greater than or equal to 2025"):
             instruction = f"Filter the retrieved records to keep only those where {wording}."
@@ -415,7 +418,8 @@ class ContextualWitnessTests(unittest.TestCase):
         from environment.evidence_intervention.runtime.faults import Fault
         from environment.evidence_intervention.inspection.decision_impact import decision_impact
         from environment.evidence_intervention.decision_reward_replay import replay_reward_states
-        from environment.evidence_intervention.inspection.contextual_issues import kernel_mutations, public_filter_boundary
+        from environment.evidence_intervention.runtime.contextual_mutations import kernel_mutations
+        from environment.evidence_intervention.inspection.goal_support import public_filter_boundary
 
         rejected = Counter()
         for i in range(24):
@@ -476,7 +480,8 @@ class ContextualWitnessTests(unittest.TestCase):
         from environment.evidence_intervention.runtime.faults import Fault
         from environment.evidence_intervention.inspection.decision_impact import decision_impact
         from environment.evidence_intervention.decision_reward_replay import replay_reward_states
-        from environment.evidence_intervention.inspection.contextual_issues import kernel_mutations, public_prior_constraint_support
+        from environment.evidence_intervention.runtime.contextual_mutations import kernel_mutations
+        from environment.evidence_intervention.inspection.goal_support import public_prior_constraint_support
 
         rejected = Counter()
         for ordinal in range(40):
@@ -578,7 +583,7 @@ class ContextualWitnessTests(unittest.TestCase):
     def test_cross_report_predicate_evaluation_preserves_disagreement(self):
         from environment.typed_evidence import materialize_values, reference_record
         from environment.evidence_intervention.reporting.surface import render_records
-        from environment.evidence_intervention.inspection.contextual_issues import public_prior_constraint_support
+        from environment.evidence_intervention.inspection.goal_support import public_prior_constraint_support
         from environment.trajectory_synthesis.subagent.catalog_context import render_catalog
         p={"subject_field":"event_id","subject":"E1","source_fact_ref":"event_ledger:F1",
            "profile":"timeline","values":materialize_values("timeline",0,1,{"event_year":2025}),
@@ -613,7 +618,7 @@ class ContextualWitnessTests(unittest.TestCase):
     def test_compact_duplicate_is_not_independent_missing_evidence(self):
         from environment.typed_evidence import materialize_values, reference_record
         from environment.trajectory_synthesis.subagent.visible_evidence import compact_event_clause,visible_event_claims
-        from environment.evidence_intervention.inspection.contextual_issues import kernel_mutations
+        from environment.evidence_intervention.runtime.contextual_mutations import kernel_mutations
         p={"subject_field":"event_id","subject":"E1","source_fact_ref":"event_ledger:F1",
            "profile":"timeline","values":materialize_values("timeline",0,1,{"event_year":2025}),
            "reference_relations":[]}
@@ -676,8 +681,9 @@ class NativePriorConstraintSupportTests(unittest.TestCase):
         ):
             self.assertIsNone(public_prior_constraint_support(contract, parent, bad, issue_type="II1"))
         self.assertIsNone(public_prior_constraint_support(contract, parent, child))
-        from environment.evidence_intervention.inspection.contextual_issues import (
-            contextual_issues, kernel_mutations, apply_contextual_mutation,
+        from environment.evidence_intervention.inspection.contextual_issues import contextual_issues
+        from environment.evidence_intervention.runtime.contextual_mutations import (
+            kernel_mutations, apply_contextual_mutation,
         )
         variants = kernel_mutations(child, "contextual_omission")
         self.assertEqual(len(variants), 1)
@@ -809,8 +815,9 @@ class NativePriorConstraintSupportTests(unittest.TestCase):
             self.assertEqual(state.current[tid].status, "done")
             # The existing I1 kernel can use the same acquired prior without
             # the second assertion. Test actual simulation and scheduling.
-            from environment.evidence_intervention.inspection.contextual_issues import (
-                contextual_report_impact, kernel_mutations, apply_contextual_mutation,
+            from environment.evidence_intervention.inspection.contextual_issues import contextual_report_impact
+            from environment.evidence_intervention.runtime.contextual_mutations import (
+                kernel_mutations, apply_contextual_mutation,
             )
             clean = deepcopy(original[tid])
             clean["finish_result"]["summary"] = compact_event_clause(records[tid]["compact_event_claim"])

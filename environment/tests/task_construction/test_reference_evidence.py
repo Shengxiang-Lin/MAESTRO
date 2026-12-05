@@ -64,9 +64,8 @@ class ReferenceEvidenceTests(unittest.TestCase):
             selected_public_context, render_catalog, parse_catalog,
         )
         from environment.task_construction.execution.field_contract import macro_field_contract
-        from environment.evidence_intervention.inspection.contextual_issues import (
-            contextual_issues, _typed_mutations,
-        )
+        from environment.evidence_intervention.inspection.contextual_issues import contextual_issues
+        from environment.evidence_intervention.runtime.contextual_mutations import _typed_mutations
         execution = evaluate_program(program, sources=world)
         tid = producer["task_id"]
         records = selected_public_context(scene, execution)[tid]
