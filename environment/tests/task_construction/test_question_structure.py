@@ -72,12 +72,16 @@ class StructuralStage1Tests(unittest.TestCase):
 
     def test_compact_event_claims_are_source_local_and_cross_wave(self):
         from copy import deepcopy
-        from environment.tests.task_fixtures import question_graph as fixture
+        from collections import Counter
+        from environment.tests.task_fixtures import question_graph as fixture, canonical_reviewed_rows
+        from environment.trajectory_synthesis.subagent.visible_evidence import compact_event_clause
+        from environment.trajectory_synthesis.main.trajectory_builder import build_canonical_episode
         from environment.task_construction.planning.task_plan import make_spec
         from environment.task_construction.authoring.question import reference_question
         from environment.task_construction.auditing.quality import compile_and_validate, validate_replay
         from environment.task_construction.auditing.evidence_relations import audit_realized_relations, observation_claims
         from environment.trajectory_synthesis.subagent.realize import realize_scene
+        rejected = Counter()
         for ordinal in range(40):
             try:
                 spec = make_spec(fixture(), seed=17, ordinal=ordinal)
@@ -89,9 +93,29 @@ class StructuralStage1Tests(unittest.TestCase):
                 scene = compile_and_validate(spec, reference_question(spec))
             except ValueError:
                 continue
+            reports = canonical_reviewed_rows(scene)
+            for row in reports:
+                claim = row.get("compact_event_claim")
+                if claim:
+                    row["finish_result"]["summary"] = compact_event_clause(claim)
+            episode, _, canonical_audits, status = build_canonical_episode(scene, reports)
+            if status["status"] != "accepted":
+                rejected[status.get("cause", "canonical_rejected")] += 1
+                continue
+            target = next(t for t in scene["macro_graph"]["tasks"]
+                          if t["source_ids"] == ["event_ref"])
+            parent = next(t for t in scene["macro_graph"]["tasks"]
+                          if t["source_ids"] == ["event_ledger"])
+            wave_by_task = {tid: a["round"] for a in canonical_audits
+                            for tid in a["newly_delivered_macro_ids"]}
+            if (parent["task_id"] not in wave_by_task
+                    or target["task_id"] not in wave_by_task
+                    or wave_by_task[parent["task_id"]] >= wave_by_task[target["task_id"]]):
+                rejected["no_delivered_cross_wave_pair"] += 1
+                continue
             break
         else:
-            self.fail("No compact event Scene compiled")
+            self.fail(f"No admitted compact event Scene: {dict(rejected)}")
         plan = spec["macro_plan"]
         field = plan["condition"]["field"]
         audit = scene["difficulty_audit"]["realized_evidence_relations"]
@@ -133,32 +157,11 @@ class StructuralStage1Tests(unittest.TestCase):
         self.assertEqual(validate_replay(changed)["status"], "invalid")
 
 
-        # Publish exactly the current cited source fact; no extra output
-        # column or historical report rewriting is required for a fault.
-        import json
-        from environment.trajectory_synthesis.subagent.visible_evidence import compact_event_clause
-        from environment.trajectory_synthesis.main.trajectory_builder import build_episode
+        # Perturb the already delivered source-local compact claim, never
+        # a planned but unexecuted reference wave.
         from environment.evidence_intervention.trajectory_builder import build_faulted_decision
         from environment.evidence_intervention.runtime.faults import Fault
-        reports = []
-        for record in trusted["macro_tasks"]:
-            claim = record.get("compact_event_claim")
-            reports.append({
-                **deepcopy(record),
-                "finish_result": {"status": "done",
-                    "result": "Observed: " + json.dumps(record["answer"]),
-                    "summary": (compact_event_clause(claim) if claim else
-                                "Grounded observations " + json.dumps(record["answer"]))},
-                "report_authoring": {"status": "accepted"},
-            })
-        episode, _, _, status = build_episode(scene, reports)
-        self.assertEqual(status["status"], "accepted")
-        target = next(t for t in scene["macro_graph"]["tasks"]
-                      if t["source_ids"] == ["event_ref"])
-        parent = next(t for t in scene["macro_graph"]["tasks"]
-                      if t["source_ids"] == ["event_ledger"])
-        waves = scene["macro_graph"]["reference_waves"]
-        fork = next(i + 2 for i, wave in enumerate(waves) if target["task_id"] in wave)
+        fork = wave_by_task[target["task_id"]] + 1
         branch, turns, audit = build_faulted_decision(
             scene, reports, episode, branch_round=fork,
             faults=[Fault(target["task_id"], "report", atom_kind="fabricated_claim")])
