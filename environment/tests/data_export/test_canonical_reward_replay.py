@@ -148,6 +148,9 @@ class TrustedRewardReplayTests(unittest.TestCase):
         self.assertTrue(final["scorable"])
         self.assertEqual(final["actionable"], [])
         self.assertEqual(final["decision_context"]["schema"], "maestro.evidence_semantics.v2")
+        from environment.evidence_intervention.rewards.decision_reward_state import completion_proof_digest
+        self.assertNotIn("completion", final["decision_context"])
+        self.assertEqual(final["decision_context"]["completion_sha256"], completion_proof_digest(final["goal_assessment"]))
         self.assertNotIn(terminal, final["completed_task_ids"])
         self.assertEqual(score_decision(turns[-1]["output"], final)["reward"], 1.0)
         self.assertEqual(len(claims), len(turns) - 1)

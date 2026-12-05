@@ -21,6 +21,7 @@ from train_maestro.data.contracts import REVIEWED_MODES, matching_reference_labe
 from train_maestro.data.sampling import SOURCES, SPLITS, select_training_rows
 from train_maestro.data.workproduct_audit import audit_workproducts
 from environment.data_export.audit import audit_output
+from environment.evidence_intervention.rewards.decision_reward_state import completion_context_matches
 from environment.data_export import identity
 from environment.data_export.source_io import digest, read_jsonl
 from environment.data_export.splits import load_splits, make_splits
@@ -151,6 +152,8 @@ def convert(decisions: list[dict], teachers: dict[str, dict],
         if not isinstance(state, dict):
             skipped["missing_private_reward_state"] += 1
             continue
+        if not completion_context_matches(state):
+            raise ValueError("Private completion context mismatch: " + did)
         if state.get("scorable") is not True:
             skipped["unscorable_private_reward_state"] += 1
             continue

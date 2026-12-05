@@ -5,6 +5,7 @@ import unittest
 from environment.tests.evidence_intervention import test_goal_assessment
 from environment.evidence_intervention.inspection.goal_assessment import ancillary_conflict_impact
 from environment.evidence_intervention.inspection.decision_impact import decision_impact
+from environment.evidence_intervention.rewards.decision_reward_state import completion_proof_digest
 from environment.evidence_semantics.report_surface import render_records
 from environment.task_construction.execution.program_ir import Relation
 
@@ -248,11 +249,13 @@ class GoalPartitionTests(unittest.TestCase):
             "public_operands": {"a": [{"value": 209}], "b": [{"value": 76}]},
             "derived_answer": "2.75", "bypassed_repairs": ["p"]}
         self.assertEqual(decision_impact(clean, branch, audit), "goal_preserving")
-        # A v2 decision context can retain an independently checked legacy
-        # proof; the new typed-proof binder must not discard that adapter.
+        # The captured context binds the independently checked proof by digest.
         state["decision_context"] = {"schema": "maestro.evidence_semantics.v2",
-                                     "completion": deepcopy(state["goal_assessment"])}
+                                     "completion_sha256": completion_proof_digest(state["goal_assessment"])}
         self.assertEqual(decision_impact(clean, branch, audit), "goal_preserving")
+        changed = deepcopy(audit)
+        changed["decision_reward_states"][0]["decision_context"]["completion_sha256"] = "0" * 64
+        self.assertEqual(decision_impact(clean, branch, changed), "unclassified")
         for key in ("public_operands", "bypassed_repairs", "completion_supported"):
             bad = deepcopy(audit)
             bad["decision_reward_states"][0]["goal_assessment"].pop(key)

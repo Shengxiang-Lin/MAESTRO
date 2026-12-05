@@ -267,6 +267,28 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Private completion contract mismatch"):
                 convert([row], {row["decision_id"]: bad}, self.splits)
 
+    def test_grpo_rejects_drifted_completion_proof_binding(self):
+        from copy import deepcopy
+        from environment.evidence_intervention.rewards.decision_reward_state import completion_proof_digest
+        from environment.evidence_semantics.policy import SEMANTICS_VERSION
+        row = deepcopy(self.fault)
+        row["reference_action"] = {"action": "complete", "reasoning": "Evidence sufficient",
+                                   "params": {"answer": "P1"}}
+        label = teacher(row)
+        proof = {"derived_answer": "P1", "completion_supported": True}
+        label["reward_state"] = {
+            "scorable": True, "decision_round": row["decision_round"],
+            "can_complete": True, "expected_completion_answer": "P1",
+            "goal_assessment": proof,
+            "decision_context": {"schema": SEMANTICS_VERSION,
+                                 "completion_sha256": completion_proof_digest(proof)},
+        }
+        _, states, _ = convert([row], {row["decision_id"]: label}, self.splits)
+        self.assertEqual(states[0]["state"], label["reward_state"])
+        proof["derived_answer"] = "P2"
+        with self.assertRaisesRegex(ValueError, "Private completion context mismatch"):
+            convert([row], {row["decision_id"]: label}, self.splits)
+
     def test_invalid_canonical_id_does_not_join_private_reward(self):
         broken = dict(self.fault, decision_id="goal_disrupting:wrong-case:round:02")
         with self.assertRaisesRegex(ValueError, "identity mismatch"):

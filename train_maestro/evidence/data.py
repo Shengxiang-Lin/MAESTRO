@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from environment.data_export.audit import audit_output
+from environment.evidence_intervention.rewards.decision_reward_state import completion_context_matches
 from environment.data_export.splits import make_splits, load_splits
 from environment.persistence import read_jsonl, file_digest, write_json_atomic, write_jsonl_atomic
 from train_maestro.data.contracts import REVIEWED_MODES, matching_reference_label, require_separate_output
@@ -121,6 +122,8 @@ def build_rows(decisions, thinking, supervision, labels, cases, mapping, *, incl
         if d["source"] not in (*SOURCES, "canonical"):
             raise ValueError("unknown_sft_decision_source:" + str(d["source"]))
         state = l.get("reward_state") or {}
+        if not completion_context_matches(state):
+            raise ValueError("sft_completion_context_mismatch:" + did)
         reason = None
         if t["status"] != "constructed":
             reason = "thinking_requires_review"

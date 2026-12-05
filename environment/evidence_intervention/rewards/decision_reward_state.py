@@ -10,12 +10,43 @@ authored or its Sub-Agent results become available.
 from __future__ import annotations
 
 import json
+from hashlib import sha256
 
 from environment.evidence_semantics.policy import SEMANTICS_VERSION
 
 from environment.evidence_intervention.runtime.evidence_planning import evidence_assignment, evidence_request
 
 SCHEMA = "maestro.decision_reward_state.v1"
+
+
+def completion_proof_digest(proof: dict | None) -> str | None:
+    """Bind the complete JSON-native proof without storing a second copy."""
+    if proof is None:
+        return None
+    if not isinstance(proof, dict) or not proof:
+        raise ValueError("invalid_completion_proof")
+    native = json.loads(json.dumps(proof, ensure_ascii=False, allow_nan=False))
+    canonical = json.dumps(native, ensure_ascii=False, sort_keys=True,
+                           separators=(",", ":"), allow_nan=False)
+    return sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def completion_context_matches(state: dict) -> bool:
+    """Validate a captured context; primitive scoring states need no context."""
+    if "decision_context" not in state:
+        return True
+    context = state["decision_context"]
+    if (not isinstance(context, dict) or context.get("schema") != SEMANTICS_VERSION
+            or "completion" in context or "completion_sha256" not in context):
+        return False
+    proof = state.get("goal_assessment")
+    try:
+        expected = completion_proof_digest(proof)
+    except (TypeError, ValueError):
+        return False
+    return (context["completion_sha256"] == expected
+            and state.get("can_complete") is (proof is not None)
+            and state.get("expected_completion_answer") == (proof.get("derived_answer") if proof else None))
 
 
 def has_reward_state_schema(state: object) -> bool:
@@ -25,7 +56,8 @@ def has_reward_state_schema(state: object) -> bool:
 
 def is_private_reward_snapshot(state: object, decision_round: int) -> bool:
     """Bind a persisted private snapshot to its exact pre-action round."""
-    return (has_reward_state_schema(state) and state.get("private_only") is True
+    return (has_reward_state_schema(state) and completion_context_matches(state)
+            and state.get("private_only") is True
             and type(state.get("decision_round")) is int
             and state["decision_round"] == decision_round)
 
@@ -200,7 +232,11 @@ def capture_context(state, context, *, round_number, max_parallel_tasks,
         blocked=context.blocked, max_parallel_tasks=max_parallel_tasks, catalog=catalog,
         model_alias=model_alias, event_pending=False, can_complete=context.completion is not None,
         goal_assessment=context.completion)
-    snapshot['decision_context'] = context.as_dict()
+    context_record = context.as_dict()
+    context_record['completion_sha256'] = completion_proof_digest(context_record.pop('completion'))
+    snapshot['decision_context'] = context_record
+    if not completion_context_matches(snapshot):
+        raise ValueError('decision_context_completion_mismatch')
     snapshot['decision_semantics_version'] = SEMANTICS_VERSION
     # Reward snapshots cross an actual JSON persistence boundary. Internal
     # conflict keys may be tuples (including nested tuples); publish their

@@ -6,7 +6,9 @@ from environment.tests.evidence_intervention.test_public_goal import fixture
 from environment.evidence_semantics.policy import MainCapabilityPolicy
 from environment.evidence_semantics.support import solve_public_goal, validate_public_goal, assess_typed_completion
 from environment.evidence_semantics.decision import analyze_decision
-from environment.evidence_intervention.rewards.decision_reward_state import capture_context
+from environment.evidence_intervention.rewards.decision_reward_state import (
+    capture_context, completion_proof_digest, completion_context_matches, is_private_reward_snapshot,
+)
 from environment.evidence_intervention.state_machine import ExecutionState, Attempt
 from environment.task_construction.execution.program_ir import Relation
 from environment.evidence_semantics.public_records import parse_goal_rows
@@ -120,6 +122,38 @@ class DecisionContextTests(unittest.TestCase):
                                         snapshot)['reward'], 1.0)
         self.assertFalse(score_decision({'action': 'complete', 'params': {'answer': 'first'}},
                                          snapshot)['valid'])
+
+    def test_reward_completion_proof_is_stored_once_and_bound(self):
+        state = received_state()
+        context = analyze_decision(state)
+        snapshot = capture_context(state, context, round_number=2,
+                                   max_parallel_tasks=4, catalog={}, model_alias="model_1")
+        self.assertTrue(snapshot["can_complete"])
+        self.assertNotIn("completion", snapshot["decision_context"])
+        self.assertEqual(snapshot["decision_context"]["completion_sha256"],
+                         completion_proof_digest(snapshot["goal_assessment"]))
+        self.assertTrue(completion_context_matches(snapshot))
+        self.assertTrue(is_private_reward_snapshot(snapshot, 2))
+        # The digest is invariant to JSON object key ordering, not array order.
+        reordered = dict(reversed(list(snapshot["goal_assessment"].items())))
+        self.assertEqual(completion_proof_digest(reordered),
+                         snapshot["decision_context"]["completion_sha256"])
+        changed = deepcopy(snapshot)
+        changed["goal_assessment"]["derived_answer"] = "first"
+        self.assertFalse(completion_context_matches(changed))
+        self.assertFalse(is_private_reward_snapshot(changed, 2))
+        with self.assertRaisesRegex(ValueError, "completion"):
+            score_decision({"action": "complete", "params": {"answer": "second"}}, changed)
+        changed_answer = deepcopy(snapshot)
+        changed_answer["expected_completion_answer"] = "first"
+        self.assertFalse(completion_context_matches(changed_answer))
+        self.assertFalse(is_private_reward_snapshot(changed_answer, 2))
+        legacy = deepcopy(snapshot)
+        legacy["decision_context"]["completion"] = legacy["goal_assessment"]
+        self.assertFalse(completion_context_matches(legacy))
+        missing = deepcopy(snapshot)
+        missing["decision_context"].pop("completion_sha256")
+        self.assertFalse(is_private_reward_snapshot(missing, 2))
 
     def test_reward_snapshot_is_json_native_without_changing_runtime_conflicts(self):
         state = received_state()
@@ -266,7 +300,7 @@ class DecisionContextTests(unittest.TestCase):
         clean, branch, audit = test_goal_partition.GoalPartitionTests().fixture()
         snapshot = audit['decision_reward_states'][0]
         snapshot['actionable'][0].update(kind='repair', operation='verify_conflicting_evidence')
-        snapshot['decision_context'] = {'schema': 'maestro.evidence_semantics.v2', 'completion': None}
+        snapshot['decision_context'] = {'schema': 'maestro.evidence_semantics.v2', 'completion_sha256': None}
         self.assertEqual(decision_impact(clean, branch, audit), 'unclassified')
 
     def test_completion_proof_cannot_be_copied_to_an_unrelated_anomaly(self):

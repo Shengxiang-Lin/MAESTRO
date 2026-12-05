@@ -19,7 +19,9 @@ from itertools import combinations
 import json
 
 from environment.evidence_intervention.orchestration.action_binding import bind_tasks
-from environment.evidence_intervention.rewards.decision_reward_state import has_reward_state_schema
+from environment.evidence_intervention.rewards.decision_reward_state import (
+    has_reward_state_schema, completion_context_matches,
+)
 
 
 def _parse_action(candidate):
@@ -112,6 +114,8 @@ def score_decision(candidate, state) -> dict:
     """
     if not has_reward_state_schema(state):
         raise ValueError("missing/incompatible private decision reward state")
+    if not completion_context_matches(state):
+        raise ValueError("decision context completion proof mismatch")
     if not state.get("scorable", False):
         raise ValueError("unobservable/private-only repair; exclude state from GRPO")
     options = state.get("actionable")

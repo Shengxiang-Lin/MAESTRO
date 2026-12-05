@@ -8,6 +8,7 @@ dispatch obligations; never serialize private evaluator state or Gold.
 from __future__ import annotations
 
 from environment.identifiers import unknown_public_identifiers
+from environment.evidence_intervention.rewards.decision_reward_state import completion_context_matches
 from environment.evidence_intervention.orchestration.action_binding import bind_tasks, _mentions, mentions_field
 
 from .context import (
@@ -214,11 +215,8 @@ def construct(row, label, snapshot, *, scene=None):
         return rejected("unsupported_action")
 
     context = state.get("decision_context")
-    if context is not None:
-        if context.get("completion") != state.get("goal_assessment"):
-            return rejected("decision_context_completion_mismatch")
-        if bool(context.get("completion")) != state.get("can_complete"):
-            return rejected("decision_context_action_mismatch")
+    if not completion_context_matches(state):
+        return rejected("decision_context_completion_mismatch")
     anchored = anchor_claims(snapshot, reports, rnd)
     relevant_ids = {opt["task_id"] for opt in selected}
     relevant_ids.update(parent for opt in selected for parent in opt.get("required_parent_fields", {}))
