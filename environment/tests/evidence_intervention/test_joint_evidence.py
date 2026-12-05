@@ -2,8 +2,9 @@ import unittest
 from copy import deepcopy
 
 from environment.evidence_intervention.inspection.joint_evidence import (
-    public_rows, joint_expected, joint_witness, result_only_surface,
+    joint_expected, joint_witness, result_only_surface,
 )
+from environment.evidence_intervention.inspection.public_records import public_rows
 from environment.evidence_intervention.runtime.faults import run_attempt, Fault, Relation
 from environment.evidence_intervention.state_machine import Attempt
 from environment.evidence_intervention.reporting.joint_delivery import render_joint_delivery

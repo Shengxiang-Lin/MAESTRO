@@ -1,7 +1,8 @@
 """Preserve a reviewed closed candidate surface under one member replacement."""
 from copy import deepcopy
 import json
-from ..runtime.faults import FaultUnsupported, relation_rows
+from ..runtime.faults import FaultUnsupported
+from environment.task_construction.execution import program_ir
 from ..inspection.joint_evidence import _literal_pattern
 from .surface import copy_reviewed_delivery, delivered_records, parse_records, render_records
 
@@ -12,7 +13,7 @@ def render_constraint_delivery(base, task, attempt, reviewed):
     result = copy_reviewed_delivery(base, reviewed)
     finish = result["finish_result"]
     before = delivered_records(finish["result"])
-    after = relation_rows(attempt.product)
+    after = program_ir.relation_rows(attempt.product)
     if not before or len(before) != len(after):
         raise FaultUnsupported("candidate_delivery_not_closed")
     changes = [i for i, (a, b) in enumerate(zip(before, after))

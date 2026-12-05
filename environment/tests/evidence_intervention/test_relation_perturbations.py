@@ -3,7 +3,8 @@ import unittest
 from copy import deepcopy
 
 from environment.evidence_intervention.perturbation import OPERATIONS, VARIANTS, variants_for
-from environment.evidence_intervention.runtime.faults import _wrong_lookup, _wrong_filter, relation_rows
+from environment.evidence_intervention.runtime.faults import _wrong_lookup, _wrong_filter
+from environment.task_construction.execution.program_ir import relation_rows
 from environment.task_construction.execution.program_ir import Relation
 from environment.evidence_intervention.reporting.work_evidence import (
     observed_work_checks, public_work_clauses, public_lookup_keys,

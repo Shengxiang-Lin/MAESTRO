@@ -78,13 +78,19 @@ def validate_public_goal(scene, proof):
     except (KeyError, TypeError, ValueError):
         return False
 
-def answer_text(rows):
-    from environment.trajectory_synthesis.main.trajectory_builder import _answer_text
-    return _answer_text({'gold_answer': rows})
+def answer_text(rows) -> str:
+    if len(rows) == 1 and len(rows[0]) == 1:
+        field, value = next(iter(rows[0].items()))
+        if field == "completion_rate_percent":
+            return str(value) + "%"
+        return str(value)
+    return json.dumps(rows, ensure_ascii=False, separators=(",", ":"))
 
 def terminal_rows(scene, report):
-    from environment.evidence_intervention.inspection.joint_evidence import (
-        joint_result_rows, structured_binding_fields, public_rows, _subject_name)
+    from environment.evidence_intervention.inspection.joint_evidence import structured_binding_fields
+    from environment.evidence_intervention.inspection.public_records import (
+        joint_result_rows, public_rows, _subject_name,
+    )
     graph = scene['macro_graph']
     task = next(t for t in graph['tasks'] if t['task_id'] == graph['terminal_task_id'])
     fields = task['outputs']['typed_relation']

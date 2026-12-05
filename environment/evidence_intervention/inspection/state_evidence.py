@@ -138,7 +138,7 @@ class PublicEvidenceInspection:
     def _public_rows_for(self, task_id):
         """Read complete explicit Result rows; private values never fill gaps."""
         report = self.public_reports.get(task_id) or {}
-        from .joint_evidence import public_rows
+        from .public_records import public_rows
         rows = public_rows(report, self.tasks[task_id]["outputs"]["typed_relation"])
         if rows is not None:
             return rows

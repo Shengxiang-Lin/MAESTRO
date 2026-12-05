@@ -273,7 +273,7 @@ class CurrentStagePipelineTests(unittest.TestCase):
         from environment.evidence_intervention.reporting.contract import (
             build_report_contract, render_delivered_result,
         )
-        from environment.evidence_intervention.runtime.faults import relation_rows
+        from environment.task_construction.execution.program_ir import relation_rows
         scene = current_scene(7, "medium")
         rows = accepted_reports(scene)
         reviewed = {r["macro_task_id"]: r for r in rows}

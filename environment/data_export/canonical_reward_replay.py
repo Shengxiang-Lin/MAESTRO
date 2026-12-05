@@ -12,8 +12,9 @@ import json
 from pathlib import Path
 
 from environment.trajectory_synthesis.main.prompt_renderer import o1_history, source_catalog
+from environment.evidence_semantics.support import answer_text
 from environment.trajectory_synthesis.main.trajectory_builder import (
-    _strict_reports, _history_item, _main_report, _answer_text,
+    _strict_reports, _history_item, _main_report,
     clean_reference_identity,
 )
 from environment.trajectory_synthesis.subagent.report.surface import reviewed_public_view
@@ -78,7 +79,7 @@ def replay_canonical_decisions(scene, episode, turns, reports, *, model_alias):
         states[(case, rnd)] = snapshot
         if action["action"] == "complete":
             if (rnd != len(steps) or not can_complete
-                    or action["params"]["answer"] != _answer_text(scene)):
+                    or action["params"]["answer"] != answer_text(scene["gold_answer"])):
                 raise ValueError("trusted_reward_invalid_completion:" + sid)
             continue
         if action["action"] != "delegate_task" or can_complete or rnd > len(waves):

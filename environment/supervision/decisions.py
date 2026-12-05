@@ -4,7 +4,7 @@ from collections import Counter
 from copy import deepcopy
 from tqdm.auto import tqdm
 from environment.trajectory_synthesis.main.prompt_renderer import o1_prompt_from_turn
-from environment.trajectory_synthesis.main.trajectory_builder import _answer_text
+from environment.evidence_semantics.support import answer_text
 from .action_contract import reference_action_issue
 
 DECISION_SCHEMA = "maestro.orchestration_decision"
@@ -97,7 +97,7 @@ def _build_decisions(
                 "decision_id": decision_id,
                 "scene_id": scene_id,
                 "case_id": case_id,
-                "ground_truth": _answer_text(scene),
+                "ground_truth": answer_text(scene["gold_answer"]),
                 "reference_action": deepcopy(ref),
                 "reward_state": deepcopy(
                     private_states.get((case_id, number))

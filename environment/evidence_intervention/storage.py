@@ -29,6 +29,7 @@ def generation_signature(inputs: tuple[Path, ...], settings: dict) -> dict:
         "inspection/history_reports.py", "inspection/visible_history.py", "inspection/visible_claim_state.py",
         "inspection/visible_claim_extraction.py",
         "inspection/joint_evidence.py", "inspection/joint_constraints.py",
+        "inspection/public_records.py",
         "inspection/projection.py", "inspection/goal_rows.py",
         "reporting/constraint_delivery.py",
         "inspection/cardinality.py",

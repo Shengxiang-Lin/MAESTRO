@@ -6,6 +6,7 @@ results, never a complete Teacher World or rehydrated source observations.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from copy import deepcopy
 import json
 
 
@@ -21,6 +22,15 @@ class MissingSourceError(ProgramError):
 class Relation:
     columns: tuple[str, ...]
     rows: tuple[dict, ...]
+
+
+def relation_rows(product: Relation | None) -> list[dict]:
+    if product is None:
+        return []
+    return [{
+        "values": deepcopy(row["values"]),
+        "source_fact_refs": list(row["support"]),
+    } for row in product.rows]
 
 
 _ARITY = {

@@ -7,7 +7,7 @@ import json
 import math
 import re
 
-from .joint_evidence import public_rows
+from .public_records import public_rows
 
 _NUM = r"-?\d+(?:\.\d+)?"
 _DATE = r"\d{4}-\d{2}-\d{2}"

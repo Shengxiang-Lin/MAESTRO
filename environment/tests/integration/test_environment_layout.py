@@ -38,7 +38,9 @@ class CanonicalStagePathsTests(TestCase):
                          "inspection/projection.py", "inspection/goal_rows.py",
                          "inspection/conflict_detection.py", "inspection/observable_issues.py",
                          "inspection/contextual_issues.py", "inspection/goal_support.py",
-                         "runtime/contextual_mutations.py", "reporting/context_acquisition.py"):
+                         "runtime/contextual_mutations.py", "reporting/context_acquisition.py",
+                         "inspection/public_records.py", "../task_construction/execution/program_ir.py",
+                         "../evidence_semantics/support.py"):
                 self.assertEqual(signature["source_code_sha256"][name], file_digest(root / name))
             inputs[0].write_text("changed", encoding="utf-8")
             self.assertNotEqual(signature, generation_signature(inputs, settings))
@@ -89,6 +91,15 @@ class CanonicalStagePathsTests(TestCase):
         forbidden.update(f"{inspection}.joint_evidence.{name}" for name in (
             "public_projection_expected", "public_projection_witness", "_projection_alignment",
         ))
+        forbidden.update(f"{inspection}.joint_evidence.{name}" for name in (
+            "_subject_name", "_split_list", "_enumerated_body", "_entity_metric_rows",
+            "scalar", "_label", "public_rows", "joint_result_rows",
+        ))
+        forbidden.update({
+            "environment.evidence_intervention.runtime.faults.relation_rows",
+            "environment.evidence_intervention.state_machine.relation_rows",
+            f"{main_package}.trajectory_builder._answer_text",
+        })
         forbidden.add(f"{inspection}.public_goal.parse_goal_rows")
         forbidden.update(f"{inspection}.contextual_issues.{name}" for name in (
             "contextual_mutations",
@@ -166,6 +177,33 @@ class CanonicalStagePathsTests(TestCase):
         for name in ("validate_context_acquisition", "_validate_context_records"):
             self.assertFalse(hasattr(contextual_issues, name), name)
             self.assertEqual(getattr(context_acquisition, name).__module__, context_acquisition.__name__)
+
+    def test_public_records_and_shared_execution_ownership(self):
+        from environment.evidence_intervention.inspection import joint_evidence, public_records
+        from environment.evidence_intervention.runtime import faults
+        from environment.evidence_intervention import state_machine
+        from environment.task_construction.execution import program_ir
+        from environment.evidence_semantics import support
+        from environment.trajectory_synthesis.main import trajectory_builder
+
+        for name in ("_subject_name", "_split_list", "_enumerated_body", "_entity_metric_rows",
+                     "scalar", "_label", "public_rows", "joint_result_rows"):
+            self.assertFalse(hasattr(joint_evidence, name), name)
+            self.assertEqual(getattr(public_records, name).__module__, public_records.__name__)
+        self.assertFalse(hasattr(faults, "relation_rows"))
+        self.assertFalse(hasattr(state_machine, "relation_rows"))
+        self.assertFalse(hasattr(trajectory_builder, "_answer_text"))
+        self.assertEqual(program_ir.relation_rows.__module__, program_ir.__name__)
+        self.assertEqual(support.answer_text.__module__, support.__name__)
+        relation = program_ir.Relation(("value",), ({"values": {"value": 1}, "support": ["src:F1"]},))
+        rows = program_ir.relation_rows(relation)
+        self.assertEqual(rows, [{"values": {"value": 1}, "source_fact_refs": ["src:F1"]}])
+        rows[0]["values"]["value"] = 2
+        self.assertEqual(relation.rows[0]["values"]["value"], 1)
+        self.assertEqual(program_ir.relation_rows(None), [])
+        self.assertEqual(support.answer_text([{"completion_rate_percent": 25}]), "25%")
+        self.assertEqual(support.answer_text([{"answer": 7}]), "7")
+        self.assertEqual(support.answer_text([{"a": 1, "b": 2}]), '[{"a":1,"b":2}]')
 
     def test_action_review_helpers_have_single_owner(self):
         from environment.trajectory_synthesis.main.action import contract, review

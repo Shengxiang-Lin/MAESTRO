@@ -14,6 +14,7 @@ from copy import deepcopy
 import random
 
 from environment.task_construction.execution.compiler import execute_task
+from environment.task_construction.execution import program_ir
 from environment.task_construction.execution.program_ir import (
     Relation, ProgramError, _scan, _lookup_by_key, _apply,
 )
@@ -54,15 +55,6 @@ class Fault:
             raise ValueError("fault_mode_atom_kind_mismatch")
 
 
-def relation_rows(product: Relation | None) -> list[dict]:
-    if product is None:
-        return []
-    return [{
-        "values": deepcopy(row["values"]),
-        "source_fact_refs": list(row["support"]),
-    } for row in product.rows]
-
-
 def _primitive(step: dict, products: dict, sources: dict) -> Relation:
     if step["op"] == "scan":
         return _scan(step["source_id"], sources[step["source_id"]])
@@ -74,7 +66,7 @@ def _primitive(step: dict, products: dict, sources: dict) -> Relation:
 
 
 def _different(a: Relation, b: Relation) -> bool:
-    return (a.columns != b.columns or relation_rows(a) != relation_rows(b))
+    return (a.columns != b.columns or program_ir.relation_rows(a) != program_ir.relation_rows(b))
 
 
 def _wrong_join(step: dict, products: dict, clean: Relation, *,
@@ -529,7 +521,7 @@ def _observed_step(step: dict, product: Relation, *,
             } if step["op"] == "lookup_by_key" else None),
         }
     observed["execution_status"] = "done"
-    observed["sampled_result_rows"] = relation_rows(product)[:4]
+    observed["sampled_result_rows"] = program_ir.relation_rows(product)[:4]
     observed["remaining_rows_omitted"] = max(0, len(product.rows) - 4)
     return observed
 
@@ -617,7 +609,7 @@ def run_attempt(
             variants = kernel_mutations(contextual_report or {}, kind)
             observed = trace(clean_steps, prefix)
             if (fault.variant_index >= len(variants) or not validate_context_acquisition(
-                    task, contextual_report or {}, relation_rows(correct), observed, sources)):
+                    task, contextual_report or {}, program_ir.relation_rows(correct), observed, sources)):
                 raise FaultUnsupported("contextual_fault_requires_acquired_cited_catalog")
             return correct, {
                 "status": "done", "available_fields": list(correct.columns), "primitive": None,
@@ -677,7 +669,7 @@ def run_attempt(
         # communicated relation separately from the executor result.
         communicated = None
         if kind == "fabricated_claim" and not payload.get("compact_event_claim"):
-            communicated = relation_rows(correct)
+            communicated = program_ir.relation_rows(correct)
             row_index = payload.get("row_index", 0)
             communicated[row_index]["values"][payload["field"]] = payload["replacement"]
             communicated[row_index]["source_fact_refs"] = list(
