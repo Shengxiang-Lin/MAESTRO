@@ -126,6 +126,13 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         )
     untrusted = generate_bank("goal_disrupting")
     preserving = generate_bank("goal_preserving")
+    from environment.evidence_intervention.output_layout import RETIRED_SUMMARY_FIELDS
+    preserving_capacity = json.loads((output_dir / "goal_preserving/capacity.json").read_text())
+    disrupting_capacity = json.loads((output_dir / "goal_disrupting/capacity.json").read_text())
+    for summary, capacity in ((preserving, preserving_capacity), (untrusted, disrupting_capacity)):
+        if (RETIRED_SUMMARY_FIELDS & summary.keys() or capacity["phase"] != "after_review"
+                or capacity["accepted"] != summary["main_training_turns"]):
+            raise RuntimeError("orchestration_smoke_capacity_summary_mismatch")
     for bank, summary in (("goal_disrupting", untrusted), ("goal_preserving", preserving)):
         root = output_dir / bank
         audit_path = root / "private/diagnostics/fault_alignment.jsonl"
@@ -164,7 +171,7 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         raise RuntimeError("orchestration_smoke_public_episode_reference_mismatch")
     if (untrusted["decision_unit"] != "single_turn"
             or not public
-            or len(public) != untrusted["single_turn_accepted"]
+            or len(public) != untrusted["main_training_turns"]
             or any(e.get("format") != "maestro_untrusted_single_turn.v1"
                    for e in public)
             or untrusted["published_single_turn_trusted_prior_history"].get(
@@ -193,14 +200,14 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         output_dir / "canonical" / "main" / "accepted_scenes.jsonl",
         output_dir / "goal_preserving", progress=False, partition="goal_preserving",
     )
-    if (not benign_public or preserving["single_turn_accepted"] != len(benign_public)
+    if (not benign_public or preserving["main_training_turns"] != len(benign_public)
             or benign_thinking["decisions"] != len(benign_public)):
         raise RuntimeError("orchestration_smoke_preserving_coverage_mismatch:" + repr({
             "published": len(benign_public),
-            "accepted": preserving["single_turn_accepted"],
+            "accepted": preserving["main_training_turns"],
             "thinking": benign_thinking["decisions"],
             "feedback_rounds": preserving["rounds_extracted_from_base"],
-            "capacity": preserving["capacity"],
+            "capacity": preserving_capacity,
             "simulated_goal_partitions": preserving["simulated_goal_partitions"],
         }))
     if trusted_thinking["decisions"] != len(turns) or untrusted_thinking["decisions"] != len(public):
@@ -292,7 +299,7 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         ),
         "fault_feedback_rounds": untrusted["rounds_extracted_from_base"],
         "preserving_feedback_rounds": preserving["rounds_extracted_from_base"],
-        "preserving_capacity": preserving["capacity"],
+        "preserving_capacity": preserving_capacity,
         "paired_index_rows": len(pairs),
         "fault_kinds_planned": untrusted.get("atomic_fault_kinds_planned", {}),
         "execution_outcomes": untrusted.get("execution_outcomes", {}),

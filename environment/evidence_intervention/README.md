@@ -147,9 +147,15 @@ fallback responses cannot count as reviewed production positives.
 
 ## Capacity and publication
 
-Inspect `capacity.json` and `summary.json` for eligible unique candidates,
-capped capacity, review attempts, accepted decisions, scenario coverage,
-lifecycle coverage and target gaps. Raw candidate trials are not independent
+`capacity.json` is the sole owner of target, capacity, review attempts and
+target gaps (including the completion-round diagnostics); it identifies
+whether it was written before or after review. `summary.json` owns publication
+counts and scenario/lifecycle coverage, with `main_training_turns` as the
+single accepted-decision count. Publication checks one Episode, one reviewed
+turn and one claim snapshot per accepted candidate before writing artifacts.
+Batch acceptance compares the independent capacity and summary records for
+both partitions. Neither capacity-only nor diagnostic mode duplicates the
+capacity report in the summary. Raw candidate trials are not independent
 training samples. Capped capacity is a pre-review upper bound. Capacity-only
 runs do not initialize intervention review models and never publish a
 training bank.

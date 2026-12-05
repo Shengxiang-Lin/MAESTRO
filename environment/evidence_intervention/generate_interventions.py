@@ -679,7 +679,7 @@ def generate_interventions(
             question_digests=question_digests,
         )
     )
-    pre_review_capacity = selection_stats["capacity"]
+    pre_review_capacity = selection_stats.pop("capacity")
     _atomic_json(output / "capacity.json", {"phase": "before_review", **pre_review_capacity})
     if not no_progress:
         tqdm.write(f"[Intervention] Eligible capacity: {pre_review_capacity['capped_capacity']} | "
@@ -714,7 +714,6 @@ def generate_interventions(
             "goal_hint_outcomes": {k: dict(v) for k, v in sorted(hint_outcomes.items())},
             "candidate_screening_outcomes": dict(screening),
             "eligible_visible_attributes_by_scenario": {k: dict(v) for k,v in sorted(eligible_attributes.items())},
-            "capacity": pre_review_capacity,
             "execution_coverage": selection_stats["execution_coverage"],
             "would_select_for_review": len(selected_indices),
             "would_select_by_action_transition": selection_stats["selected_action_transitions"],
@@ -1017,11 +1016,11 @@ def generate_interventions(
     accepted_indices = {i for i in attempted if published_decision(i)}
     if len(accepted_indices) != counts_summary["main_training_turns"]:
         raise ValueError("capacity_publication_count_mismatch")
-    selection_stats["capacity"] = capacity_report(
+    post_review_capacity = capacity_report(
         selection_rows, target=target_main_turns, per_round_cap=max_selected_per_round,
         attempted=attempted, accepted=accepted_indices,
     )
-    _atomic_json(output / "capacity.json", {"phase": "after_review", **selection_stats["capacity"]})
+    _atomic_json(output / "capacity.json", {"phase": "after_review", **post_review_capacity})
     published_rows = [
         row for row in selection_rows
         if row.get("candidate_index") in attempted
@@ -1056,10 +1055,6 @@ def generate_interventions(
         Counter(row.get("atom_kind") or "unknown"
                 for row in published_rows).items()
     ))
-    selection_stats["unfilled_main_turn_budget"] = (
-        max(0, target_main_turns - counts_summary["main_training_turns"])
-        if target_main_turns is not None else None
-    )
     processed_actions = sum(
         len(((saved(journal, by_index[i]) or {}).get("private_audit")
              or {}).get("main_action_reviews", []))
@@ -1131,11 +1126,6 @@ def generate_interventions(
         "subagent_report_mode": report_mode,
         "main_action_mode": main_mode,
         "main_actions_planned": total_actions,
-        "global_target_main_turns": target_main_turns,
-        "global_published_main_turn_gap": (
-            max(0, target_main_turns - counts_summary["main_training_turns"])
-            if target_main_turns is not None else None
-        ),
         "main_actions_processed": processed_actions,
         "main_actions_skipped_downstream": max(
             0, total_actions - processed_actions
@@ -1204,7 +1194,7 @@ def generate_interventions(
             f"| feedback rounds={summary['rounds_extracted_from_base']} "
             f"| selected={summary['candidates_selected_for_language_review']} "
             f"| actionable plans={summary['single_turn_actionable']} "
-            f"| accepted decisions={summary['single_turn_accepted']} "
-            f"| reviewed turns={summary['main_training_turns']}"
+            f"| published decisions={summary['main_training_turns']} "
+            f"| target gap={post_review_capacity['target_gap']}"
         )
     return summary

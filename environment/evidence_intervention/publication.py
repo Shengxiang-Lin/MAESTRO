@@ -509,6 +509,10 @@ def _publish(output: Path, planned: list[dict],
                         local_qualified.append(info)
                     else:
                         local_rejections.append(info)
+    accepted_count = counters["single_turn_accepted"]
+    if not (accepted_count == len(episodes) == len(positive_turns) == len(claim_state_supervision)
+            == len(decision_reward_states) + decision_reward_missing):
+        raise ValueError("single_turn_publication_count_mismatch")
     _atomic_jsonl(output / "episodes.jsonl", episodes)
     _atomic_jsonl(output / "main_turns.jsonl", positive_turns)
     _atomic_jsonl(output / "failed.jsonl", failures)
@@ -530,12 +534,10 @@ def _publish(output: Path, planned: list[dict],
             _atomic_jsonl(directory / (name + ".jsonl"), rows)
     return {
         "completed_branches": sum(counters.values()),
-        "single_turn_accepted": counters["single_turn_accepted"],
         "skipped_or_rejected": (
             counters["skipped_unsupported"] +
             counters["rejected_validation"]
         ),
-        "published_episodes": len(episodes),
         "published_single_turn_evidence_relations": dict(
             published_single_turn_relations
         ),
