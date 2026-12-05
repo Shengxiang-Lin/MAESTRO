@@ -6,7 +6,7 @@ from environment.trajectory_synthesis.main.action.validation import (
     _trusted_main_compile_task_prose, _trusted_main_task_prose_issues, _TRUSTED_MAIN_IDENTIFIER,
 )
 from environment.trajectory_synthesis.main.action.assignment import proposed_template_action
-from environment.trajectory_synthesis.main.action.author import author_delegate_action
+from environment.trajectory_synthesis.main.action.delegation import author_delegate_action
 from environment.trajectory_synthesis.main.action.contract import public_identifier_join
 from environment.trajectory_synthesis.main.action.review import complete_main_request, critic_repair_guidance
 from environment.trajectory_synthesis.main.reasoning_fidelity import check_reasoning_fidelity

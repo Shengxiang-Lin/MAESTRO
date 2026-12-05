@@ -32,7 +32,8 @@ from .action.assignment import _assignment
 from .action.validation import (
     action_issues, completion_issues, trusted_main_reasoning_issues,
 )
-from .action.author import author_delegate_action, author_complete_action
+from .action.delegation import author_delegate_action
+from .action.completion import author_complete_action
 from .action.prompts import (
     TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM, TRUSTED_MAIN_TASK_PROSE_CRITIC_SYSTEM,
 )

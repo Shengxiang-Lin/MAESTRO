@@ -2,7 +2,7 @@
 import json
 import unittest
 
-from environment.trajectory_synthesis.main.action.author import author_delegate_action
+from environment.trajectory_synthesis.main.action.delegation import author_delegate_action
 from environment.trajectory_synthesis.main.action.review import _critic_future_plan_objection
 from environment.trajectory_synthesis.main.action.assignment import _prior_context
 from environment.trajectory_synthesis.main.action.contract import compile_task_contract

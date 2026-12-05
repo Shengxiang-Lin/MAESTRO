@@ -139,7 +139,7 @@ class CompletionContractTests(unittest.TestCase):
         import json
         from environment.evidence_semantics.completion_contract import public_completion_contract
         from environment.evidence_intervention.inspection.goal_assessment import completion_template
-        from environment.trajectory_synthesis.main.action.author import author_complete_action
+        from environment.trajectory_synthesis.main.action.completion import author_complete_action
         scene, reports = threshold_fixture()
         proof = prove_public_invariance(scene, reports, {'source'})
         template = completion_template(proof, reports)
