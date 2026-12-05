@@ -42,6 +42,7 @@ def annotate_and_pair(cases: list[dict], decisions: list[dict]) -> list[dict]:
         trust = ("untrusted" if source == "goal_disrupting" or
                  (source == "goal_preserving" and (case_index[row["case_id"]].get("fault") or {}).get("atoms"))
                  else "trusted")
+        _require(case_index.get(row["case_id"], {}).get("source") == source, "decision_case_source_mismatch")
         _require(not ({"stage", "sample_type"} & row.keys()), "retired_decision_metadata")
         for field, expected in (
             ("trust_label", trust),

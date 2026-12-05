@@ -17,7 +17,6 @@ from . import identity
 
 CASE_SCHEMA = "maestro.orchestration_case"
 CASE_LAYOUT = "source_conditioned_clean_reference_links"
-INTERVENTION_SOURCES = frozenset({"goal_preserving", "goal_disrupting"})
 def index_clean_cases(cases):
     result = {}
     for case in cases:
@@ -40,7 +39,7 @@ def resolve_clean_episode(case, clean_cases):
             raise ValueError("case_reference:missing_inline_episode")
         return episode
     cid = case["clean_case_id"]
-    if (case.get("source") not in INTERVENTION_SOURCES or "clean" in case
+    if (case.get("source") not in identity.INTERVENTION_SOURCES or "clean" in case
             or cid != identity.canonical_case_id(case["scene_id"])):
         raise ValueError("case_reference:invalid_clean_link")
     owner = clean_cases.get(cid)
@@ -71,7 +70,9 @@ def validate_case_references(cases, *, layout=None):
     clean_cases = index_clean_cases(cases)
     for case in cases:
         if (case.get("source") not in identity.DECISION_SOURCES
-                or {"kind", "benign", "untrusted"} & case.keys()):
+                or {"kind", "benign", "untrusted"} & case.keys()
+                or "globally_recovered" in (case.get("recovery") or {})
+                or {"fork_round", "publication_status"} & (case.get("intervention") or {}).keys()):
             raise ValueError("case_reference:invalid_source_contract")
         linked = "clean_case_id" in case
         if case.get("source") == "canonical":
@@ -87,7 +88,7 @@ def validate_case_references(cases, *, layout=None):
                         or not isinstance(episode.get("trajectory"), list)
                         or not episode["trajectory"]):
                     raise ValueError("case_reference:invalid_clean_owner:" + case["case_id"])
-        if case.get("source") in INTERVENTION_SOURCES:
+        if case.get("source") in identity.INTERVENTION_SOURCES:
             if layout == CASE_LAYOUT and not linked:
                 raise ValueError("case_reference:missing_clean_link")
             if linked:
@@ -127,7 +128,7 @@ def intervention_case(
     scene: dict, clean: dict, entry: dict, journal: dict, *,
     published: bool, source: str,
 ):
-    if source not in INTERVENTION_SOURCES:
+    if source not in identity.INTERVENTION_SOURCES:
         raise ValueError("case_reference:invalid_intervention_source")
     scenario_id = entry["round_sample_id"]
     audit = journal.get("private_audit") or {}
@@ -203,7 +204,7 @@ def intervention_case(
 def collect_intervention_cases(bank_dir: Path, scenes: dict, clean: dict,
                   *, source: str, progress: bool = False):
     """Read reviewed and diagnostic cases from either intervention partition."""
-    if source not in INTERVENTION_SOURCES:
+    if source not in identity.INTERVENTION_SOURCES:
         raise ValueError("case_reference:invalid_intervention_source")
     index_path = bank_dir / "round_index.jsonl"
     if not index_path.is_file():

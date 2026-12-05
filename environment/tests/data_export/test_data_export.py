@@ -456,6 +456,12 @@ class CompactCaseReferenceTests(unittest.TestCase):
                  "clean_case_id": "canonical:s", "intervention": {"episode": {}}}
         cases = [owner, fault]
         validate_case_references(cases, layout=CASE_LAYOUT)
+        for retired in ({"kind": "fault_injected"}, {"benign": {}}, {"untrusted": {}},
+                        {"recovery": {"globally_recovered": None}},
+                        {"intervention": {"fork_round": 2}},
+                        {"intervention": {"publication_status": "accepted"}}):
+            with self.assertRaisesRegex(ValueError, "invalid_source_contract"):
+                validate_case_references([owner, {**fault, **retired}], layout=CASE_LAYOUT)
         index = index_clean_cases(cases)
         resolved = with_clean_episode(fault, index)
         self.assertIs(resolved["clean"], owner["clean"])

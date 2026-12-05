@@ -12,7 +12,7 @@ class LifecycleAuditTests(unittest.TestCase):
             decisions.append({"decision_id":cid,"case_id":cid,"scene_id":"s","source":source,
                               "decision_round":2,"reference_action":{"action":action},
                               "prompt":[{"role":"user","content":"==== Progress ====\n[Attempt 2/10] Remaining 8 attempts"}]})
-            cases.append({"case_id":cid,"scene_id":"s", **({"untrusted":{"observable_scenario":{"scenario_id":"II1"}}} if source!="canonical" else {})})
+            cases.append({"case_id":cid,"scene_id":"s","source":source, **({"intervention":{"observable_scenario":{"scenario_id":"II1"}}} if source!="canonical" else {})})
             state = "completion" if action=="complete" else "goal_disrupting_decision"
             supervision.append({"decision_id":cid,"state_type":state,"eligible_by_deterministic_checks":eligible})
             thinking.append({"decision_id":cid,"state_type":state,"status":"constructed"})
