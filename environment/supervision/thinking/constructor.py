@@ -214,6 +214,7 @@ def construct(row, label, snapshot, *, scene=None):
     else:
         return rejected("unsupported_action")
 
+    context = state.get("decision_context")
     if not completion_context_matches(state):
         return rejected("decision_context_completion_mismatch")
     anchored = anchor_claims(snapshot, reports, rnd)

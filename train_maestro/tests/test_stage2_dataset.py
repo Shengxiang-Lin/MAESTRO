@@ -268,6 +268,7 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
                 convert([row], {row["decision_id"]: bad}, self.splits)
 
     def test_grpo_rejects_drifted_completion_proof_binding(self):
+        from copy import deepcopy
         from environment.evidence_intervention.rewards.decision_reward_state import completion_proof_digest
         from environment.evidence_semantics.policy import SEMANTICS_VERSION
         row = deepcopy(self.fault)
