@@ -38,7 +38,6 @@ def _signature(scenes: Path, reports: Path, *, max_scenes, sub_model,
         "../../evidence_intervention/inspection/visible_claim_extraction.py",
         "../../evidence_intervention/inspection/public_goal.py",
         "../../evidence_intervention/inspection/goal_assessment.py",
-        "../../evidence_intervention/inspection/historical_completion.py",
         "../../evidence_intervention/inspection/joint_evidence.py",
         "../../task_construction/execution/program_ir.py",
         "../subagent/report/surface.py",
@@ -439,10 +438,6 @@ def generate_turns(
         row.get("authoring", {}).get("mode", "unknown")
         for row in private if row.get("action") == "complete"
     )
-    shortcut_count = sum(
-        bool(row.get("visible_answer_shortcut"))
-        for row in private if row.get("action") == "complete"
-    )
     delegate_modes = Counter(row.get("authoring", {}).get("mode", "unknown")
                              for row in private if row.get("action") == "delegate_task")
     delegate_attempt_stages = Counter(failed.get("stage", "unknown")
@@ -478,7 +473,6 @@ def generate_turns(
             row.get("authoring", {}).get("prose_generation_mode", "original_reviewed")
             for row in private if row.get("action") == "delegate_task")),
         "fully_llm_reviewed_scenes": len(episodes) - len(nonreviewed_scene_ids),
-        "visible_answer_shortcuts": shortcut_count,
         "reasoning_fidelity_checked_delegate_turns": len(fidelity_rows),
         "reasoning_fidelity_guard_rejections": dict(fidelity_issues),
         "reasoning_fidelity_revised_delegate_turns": sum(
