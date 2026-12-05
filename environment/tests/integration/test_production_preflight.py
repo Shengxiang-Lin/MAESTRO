@@ -47,14 +47,25 @@ class ProductionPreflightTests(TestCase):
             source.write_text("test", encoding="utf-8")
             self.assertEqual(preflight.check_yago(directory), 1)
 
-    def test_json_probe_policies_include_each_configured_thinking_mode(self):
+    def test_all_production_review_policies_explicitly_disable_thinking(self):
         tasks = preflight.args_from_config(preflight.load_tasks(), target=50)
         canonical = preflight.load_canonical()
         banks = [preflight.load_intervention(path) for path in
                  (preflight.PRESERVING_CONFIG, preflight.DEFAULT_CONFIG)]
         policies = preflight.generation_requirements(tasks, canonical, banks)
         self.assertTrue(any(key[3:5] == (False, 2048) for key in policies))
-        self.assertTrue(any(key[3:5] == (True, 8192) for key in policies))
+        self.assertTrue(all(key[3] is False for key in policies))
+        self.assertTrue(all(key[4] in (2048, 4096) for key in policies))
+        self.assertEqual({role for roles in policies.values() for role in roles}, {
+            "tasks/question/author", "tasks/question/critic",
+            "canonical/subagent/author", "canonical/subagent/critic",
+            "canonical/main/author", "canonical/main/critic",
+            *(f"{bank}/{role}/{reviewer}"
+              for bank in ("goal_preserving", "goal_disrupting")
+              for role in ("main", "subagent") for reviewer in ("author", "critic")),
+        })
+        self.assertIs(tasks.scenario_author_enable_thinking, False)
+        self.assertIs(tasks.scenario_critic_enable_thinking, False)
         self.assertTrue(any(key[3:5] == (False, 4096) for key in policies))
         self.assertEqual(preflight.check_generation(policies, probe=lambda *_: {"status": "ok"}), [])
         self.assertEqual(len(preflight.check_generation(policies, probe=lambda *_: {})), len(policies))

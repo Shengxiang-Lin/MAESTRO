@@ -256,8 +256,11 @@ not supported. Regenerate the complete dataset with the final code revision.
 New publication rejects mismatched constructor hashes; incomplete journals
 from an older revision must not be resumed using the new code.
 
-Production review settings explicitly select Author/Critic Thinking and output
-budgets in the four YAML files. Preflight sends a real JSON completion for each
+All production Environment Author/Critic requests explicitly disable model-native
+Thinking (`enable_thinking: false`) in the four YAML files. Question/Scenario
+use 2048 output tokens; Sub-Agent/Main use 4096. This is independent of the
+structured Thinking supervision constructed for accepted decisions. Do not enable
+model-native Thinking during Environment production. Preflight sends a real JSON completion for each
 unique endpoint/model/Thinking/budget/timeout policy after checking the inventory.
 The probe consumes a small model request; it does not publish training data.
 Question review aborts on three consecutive backend-only rejected questions;

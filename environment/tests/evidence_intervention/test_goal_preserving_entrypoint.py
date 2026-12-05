@@ -78,8 +78,8 @@ class BenignInterventionEntrypointTests(unittest.TestCase):
                                          capacity_only=False, expected_partition=partition)
                     kwargs = shared.call_args.kwargs
                     for role in ("author", "critic"):
-                        self.assertIs(kwargs[role].enable_thinking, True)
-                        self.assertEqual(kwargs[role].max_tokens, 8192)
+                        self.assertIs(kwargs[role].enable_thinking, False)
+                        self.assertEqual(kwargs[role].max_tokens, 4096)
                         self.assertEqual(kwargs[role].timeout, 600)
                         self.assertIs(kwargs["report_" + role].enable_thinking, False)
                         self.assertEqual(kwargs["report_" + role].max_tokens, 4096)
