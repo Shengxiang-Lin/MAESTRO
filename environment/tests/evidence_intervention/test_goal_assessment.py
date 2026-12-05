@@ -234,7 +234,7 @@ class FieldOmissionImpactTests(unittest.TestCase):
 
 class CrossReportCompletionTests(unittest.TestCase):
     def test_completion_requires_current_two_endpoint_proof(self):
-        from environment.evidence_intervention.inspection.goal_assessment import bind_nonblocking_witnesses
+        from environment.evidence_semantics.support import bind_nonblocking_witnesses
         claim = {"subject": "E1", "attribute": "event_year", "valid_scope": "event_eligibility"}
         impact = {"basis": "public_prior_constraint_invariant_conflict",
                   "impact_level": "none", "decision_effect": "invariance_allowed",
@@ -252,7 +252,7 @@ class CrossReportCompletionTests(unittest.TestCase):
 
 class SharedWitnessAdmissionTests(unittest.TestCase):
     def test_local_proof_must_identify_actual_anomaly(self):
-        from environment.evidence_intervention.inspection.goal_assessment import bind_nonblocking_witnesses
+        from environment.evidence_semantics.support import bind_nonblocking_witnesses
         base = {"task_id": "p", "basis": "public_unused_display_claim_conflict",
                 "impact_level": "none", "decision_effect": "invariance_allowed",
                 "disputed_field": "event_year"}

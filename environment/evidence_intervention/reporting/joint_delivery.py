@@ -4,7 +4,8 @@ No new boilerplate or removed evidence: reuse the reviewed report's
 wording and replace only the delivered output literal. Unsupported surfaces
 fail closed rather than manufacturing a cross-report witness.
 """
-from ..inspection.joint_evidence import _literal_pattern, structured_binding_fields
+from ..inspection.joint_evidence import _literal_pattern
+from environment.evidence_semantics.public_records import structured_binding_fields
 from environment.evidence_semantics.public_records import public_rows, joint_result_rows
 from ..runtime.faults import FaultUnsupported
 from environment.task_construction.execution import program_ir

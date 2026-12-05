@@ -544,3 +544,66 @@ def parse_goal_rows(report, fields, *, allow_ambiguous=False):
         return rows
     except (ValueError, TypeError, KeyError, IndexError, OverflowError):
         return None
+
+
+DERIVATION_OPERATORS = {"derive_arithmetic", "derive_percentage", "derive_date_gap",
+           "derive_comparison", "derive_great_circle", "goal_compute", "count"}
+
+
+def structured_binding_fields(task):
+    """Supported structured outputs: computed numbers/dates, entity and winner.
+
+    A compare+verify result returning both original counts is deliberately
+    excluded: those operands make the comparison locally checkable.
+    """
+    chain = task.get("operator_chain", [])
+    if not chain or chain[-1].get("op") != "goal_format":
+        return None
+    fmt = chain[-1]
+    if fmt.get("output_kind") != "structured_multi_field":
+        return None
+    binds = fmt.get("bindings", {})
+    types = fmt.get("field_types", {})
+    if not 2 <= len(binds) <= 3 or set(binds) != set(types):
+        return None
+    nodes = [s for s in chain if s["op"] in DERIVATION_OPERATORS]
+    if not 1 <= len(nodes) <= 3 or any(s["op"] != "goal_compute" for s in nodes):
+        return None
+    supported = {"absolute_difference", "ratio", "temporal_difference",
+                 "temporal_midpoint", "compare_select"}
+    kinds = {}
+    mutable = {}
+    for node in nodes:
+        spec = node.get("goal_operation", {})
+        kind = spec.get("function") if spec.get("op") == "arithmetic" else spec.get("op")
+        if kind not in supported or len(node.get("input_fields", [])) != 2:
+            return None
+        column = node.get("output_field")
+        keys = [key for key, val in binds.items() if val == column]
+        if len(keys) != 1:
+            return None
+        key = keys[0]
+        allowed = {
+            "absolute_difference": {"difference"},
+            "ratio": {"ratio"},
+            "temporal_difference": {"duration_days", "date_gap", "days"},
+            "temporal_midpoint": {"midpoint_date"},
+            "compare_select": {"higher_source"},
+        }[kind]
+        if key not in allowed or (kind == "compare_select" and spec.get("direction", "higher") != "higher"):
+            return None
+        kinds[column] = kind
+        if kind != "compare_select":
+            mutable[key] = column
+    if not mutable:
+        return None
+    for key, column in binds.items():
+        if column not in kinds and (key != "entity" or column != "entity_final"):
+            return None
+    # The audited pattern has two independent source tables plus an entity
+    # selection, and all derived fields consume the same two raw operands.
+    if len({tuple(n["input_fields"]) for n in nodes}) != 1:
+        return None
+    if any(field in kinds for node in nodes for field in node["input_fields"]):
+        return None
+    return {"bindings": binds, "types": types, "mutable": mutable, "kinds": kinds}

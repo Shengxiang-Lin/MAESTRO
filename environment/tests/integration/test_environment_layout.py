@@ -143,6 +143,10 @@ class CanonicalStagePathsTests(TestCase):
                           "environment.evidence_semantics.goal_rows",
                           "environment.evidence_semantics.rationale_claims",
                           f"{inspection}.conflict_detection",
+                          f"{inspection}.joint_evidence.structured_binding_fields",
+                          f"{inspection}.goal_assessment.bind_nonblocking_witnesses",
+                          f"{inspection}.goal_assessment.bound_nonblocking_conflict",
+                          f"{inspection}.goal_assessment._observed_nonblocking_proofs",
                           "environment.evidence_semantics.decision.capture_context"})
         forbidden.add(f"{inspection}.visible_claim_extraction._parse_current_record_prose")
         forbidden.update({f"{inspection}.public_records", f"{inspection}.goal_rows",
@@ -217,6 +221,11 @@ class CanonicalStagePathsTests(TestCase):
         from environment.evidence_semantics import completion_contract, public_records
         from environment.evidence_intervention.inspection import state_conflicts
         self.assertFalse((Path(state_conflicts.__file__).parent / "conflict_detection.py").exists())
+        from environment.evidence_intervention.inspection import joint_evidence, goal_assessment
+        self.assertFalse(hasattr(joint_evidence, "structured_binding_fields"))
+        self.assertFalse(hasattr(goal_assessment, "bind_nonblocking_witnesses"))
+        self.assertEqual(public_records.structured_binding_fields.__module__, public_records.__name__)
+        self.assertEqual(support.bind_nonblocking_witnesses.__module__, support.__name__)
         self.assertEqual(completion_contract.claim_issues.__module__, completion_contract.__name__)
         self.assertEqual(public_records.parse_goal_rows.__module__, public_records.__name__)
         self.assertEqual(decision.evidence_effect.__module__, decision.__name__)

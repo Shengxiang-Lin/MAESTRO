@@ -109,6 +109,9 @@ jobs:
           python -m ruff check --select F821,F823 --no-cache \
             environment/evidence_intervention/inspection/joint_evidence.py \
             environment/evidence_semantics/public_records.py \
+            environment/evidence_semantics/completion_contract.py \
+            environment/evidence_intervention/inspection/state_conflicts.py \
+            environment/evidence_intervention/inspection/goal_assessment.py \
             environment/evidence_intervention/inspection/state_evidence.py \
             environment/evidence_semantics/claim_comparison.py \
             environment/trajectory_synthesis/subagent/report/surface.py \

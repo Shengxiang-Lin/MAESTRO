@@ -806,7 +806,7 @@ def run_attempt(
         # For a structured result only corrupt one bound numeric/date
         # derivation. Preserve winner labels and all passthrough operands.
         if not cardinality and isinstance(correct.rows[0]["values"][correct.columns[0]], dict):
-            from ..inspection.joint_evidence import structured_binding_fields
+            from environment.evidence_semantics.public_records import structured_binding_fields
             spec = structured_binding_fields(task)
             if not spec:
                 raise FaultUnsupported("joint_derivation_unsupported_structured_schema")

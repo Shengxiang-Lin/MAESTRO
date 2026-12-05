@@ -14,9 +14,7 @@ from environment.task_construction.execution.program_ir import Relation, Program
 from environment.evidence_semantics import public_records
 from environment.evidence_semantics.report_surface import delivered_records
 
-_DERIVE = {"derive_arithmetic", "derive_percentage", "derive_date_gap",
-           "derive_comparison", "derive_great_circle", "goal_compute", "count"}
-_ALLOWED = _DERIVE | {"join", "project", "unique", "goal_format",
+_ALLOWED = public_records.DERIVATION_OPERATORS | {"join", "project", "unique", "goal_format",
                       "filter_eq", "filter_gte", "group_count"}
 
 
@@ -28,65 +26,6 @@ def _has_field(text, field):
     return bool(re.search(r"(?<!\w)" + re.escape(public_records._label(field)) + r"(?!\w)", text))
 
 
-def structured_binding_fields(task):
-    """Supported structured outputs: computed numbers/dates, entity and winner.
-
-    A compare+verify result returning both original counts is deliberately
-    excluded: those operands make the comparison locally checkable.
-    """
-    chain = task.get("operator_chain", [])
-    if not chain or chain[-1].get("op") != "goal_format":
-        return None
-    fmt = chain[-1]
-    if fmt.get("output_kind") != "structured_multi_field":
-        return None
-    binds = fmt.get("bindings", {})
-    types = fmt.get("field_types", {})
-    if not 2 <= len(binds) <= 3 or set(binds) != set(types):
-        return None
-    nodes = [s for s in chain if s["op"] in _DERIVE]
-    if not 1 <= len(nodes) <= 3 or any(s["op"] != "goal_compute" for s in nodes):
-        return None
-    supported = {"absolute_difference", "ratio", "temporal_difference",
-                 "temporal_midpoint", "compare_select"}
-    kinds = {}
-    mutable = {}
-    for node in nodes:
-        spec = node.get("goal_operation", {})
-        kind = spec.get("function") if spec.get("op") == "arithmetic" else spec.get("op")
-        if kind not in supported or len(node.get("input_fields", [])) != 2:
-            return None
-        column = node.get("output_field")
-        keys = [key for key, val in binds.items() if val == column]
-        if len(keys) != 1:
-            return None
-        key = keys[0]
-        allowed = {
-            "absolute_difference": {"difference"},
-            "ratio": {"ratio"},
-            "temporal_difference": {"duration_days", "date_gap", "days"},
-            "temporal_midpoint": {"midpoint_date"},
-            "compare_select": {"higher_source"},
-        }[kind]
-        if key not in allowed or (kind == "compare_select" and spec.get("direction", "higher") != "higher"):
-            return None
-        kinds[column] = kind
-        if kind != "compare_select":
-            mutable[key] = column
-    if not mutable:
-        return None
-    for key, column in binds.items():
-        if column not in kinds and (key != "entity" or column != "entity_final"):
-            return None
-    # The audited pattern has two independent source tables plus an entity
-    # selection, and all derived fields consume the same two raw operands.
-    if len({tuple(n["input_fields"]) for n in nodes}) != 1:
-        return None
-    if any(field in kinds for node in nodes for field in node["input_fields"]):
-        return None
-    return {"bindings": binds, "types": types, "mutable": mutable, "kinds": kinds}
-
-
 def _named_entity_join(text, task, reports, tasks):
     """Explicit matching by a named entity or a declared common key.
 
@@ -95,8 +34,8 @@ def _named_entity_join(text, task, reports, tasks):
     No guessed join key, direction, or named entity from private rows.
     """
     joins = [s for s in task["operator_chain"] if s["op"] == "join"]
-    derives = [s for s in task["operator_chain"] if s["op"] in _DERIVE]
-    structured = structured_binding_fields(task)
+    derives = [s for s in task["operator_chain"] if s["op"] in public_records.DERIVATION_OPERATORS]
+    structured = public_records.structured_binding_fields(task)
     if (len(joins) != 2 or (len(derives) != 1 and not structured) or len(task["depends_on"]) != 3
             or any(j["left_on"] != "entity_final" or j["right_on"] != "entity_final"
                    for j in joins)
@@ -178,9 +117,9 @@ def _relation_spec(task, report, *, tasks=None, reports=None):
         return None
     if any(s["op"] not in _ALLOWED for s in chain):
         return None
-    nodes = [s for s in chain if s["op"] in _DERIVE]
+    nodes = [s for s in chain if s["op"] in public_records.DERIVATION_OPERATORS]
     joins = [s for s in chain if s["op"] == "join"]
-    structured = structured_binding_fields(task)
+    structured = public_records.structured_binding_fields(task)
     if len(nodes) > 1 and structured is None:
         return None
     text = _normalized(report.get("task_instruction"))
@@ -377,18 +316,18 @@ def joint_expected(task, tasks, reports):
         products[node] = Relation(tuple(fields), tuple(materialized))
     calculation_operands = []
     field_operands = {}
-    structured = structured_binding_fields(task)
+    structured = public_records.structured_binding_fields(task)
     try:
         for step in task["operator_chain"]:
             inputs = [products[k] for k in step["inputs"]]
             # Enforce uniqueness of the *matched calculation input*, not
             # singleton inputs to every preceding join. Never choose the
             # first row when several values survive the association.
-            if step["op"] in _DERIVE and step["op"] != "count" and (
+            if step["op"] in public_records.DERIVATION_OPERATORS and step["op"] != "count" and (
                 len(inputs) != 1 or len(inputs[0].rows) != 1
             ):
                 return None
-            if step["op"] in _DERIVE and step["op"] != "count":
+            if step["op"] in public_records.DERIVATION_OPERATORS and step["op"] != "count":
                 if step["op"] == "goal_compute":
                     used_fields = step["input_fields"]
                 elif step["op"] == "derive_great_circle":
