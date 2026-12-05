@@ -93,7 +93,7 @@ def _parent_projection_candidate(task, tasks, reports, product, runtime, target)
     from types import SimpleNamespace
     from ..reporting.surface import delivered_records
     from ..reporting.faults import render_report_fault
-    from ..inspection.joint_evidence import public_projection_witness
+    from ..inspection.projection import public_projection_witness
     payload = runtime.get("report_fault_payload") or {}
     field, value = payload.get("field"), payload.get("replacement")
     refs = set(payload.get("source_fact_refs", []))

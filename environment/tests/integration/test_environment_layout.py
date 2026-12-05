@@ -34,7 +34,9 @@ class CanonicalStagePathsTests(TestCase):
             root = Path(__file__).resolve().parents[2] / "evidence_intervention"
             for name in ("generate_interventions.py", "storage.py", "scenario/round_sampling.py",
                          "../streaming.py", "perturbation.py", "reporting/review.py",
-                         "decision_reward_replay.py", "review_pipeline.py"):
+                         "decision_reward_replay.py", "review_pipeline.py",
+                         "inspection/projection.py", "inspection/goal_rows.py",
+                         "inspection/conflict_detection.py", "inspection/observable_issues.py"):
                 self.assertEqual(signature["source_code_sha256"][name], file_digest(root / name))
             inputs[0].write_text("changed", encoding="utf-8")
             self.assertNotEqual(signature, generation_signature(inputs, settings))
@@ -81,6 +83,11 @@ class CanonicalStagePathsTests(TestCase):
         forbidden.update(f"{main_package}.action.contract.{name}" for name in (
             "critic_repair_guidance", "complete_prose_review", "complete_main_request",
         ))
+        inspection = "environment.evidence_intervention.inspection"
+        forbidden.update(f"{inspection}.joint_evidence.{name}" for name in (
+            "public_projection_expected", "public_projection_witness", "_projection_alignment",
+        ))
+        forbidden.add(f"{inspection}.public_goal.parse_goal_rows")
         for prefix, names in ((package, retired), (main_package, retired_actions), (supervision, retired_thinking | {"thinking"})):
             for name in names:
                 self.assertFalse((root / Path(*prefix.split(".")) / (name + ".py")).exists())
@@ -105,6 +112,25 @@ class CanonicalStagePathsTests(TestCase):
                        for name in candidates for old in forbidden):
                     errors.append(f"{file.relative_to(root)}:{node.lineno}: {candidates}")
         self.assertFalse(errors, "\n".join(errors))
+
+    def test_inspection_responsibilities_have_single_owner(self):
+        from environment.evidence_intervention.inspection import (
+            conflict_detection, goal_rows, joint_evidence, observable_issues,
+            projection, public_goal, state_conflicts,
+        )
+        from environment.evidence_intervention.state_machine import ExecutionState
+
+        for name in ("public_projection_expected", "public_projection_witness"):
+            self.assertFalse(hasattr(joint_evidence, name), name)
+            self.assertEqual(getattr(projection, name).__module__, projection.__name__)
+        self.assertFalse(hasattr(public_goal, "parse_goal_rows"))
+        self.assertEqual(goal_rows.parse_goal_rows.__module__, goal_rows.__name__)
+        self.assertIs(ExecutionState._detect_explicit_cross_report_disagreements,
+                      conflict_detection.PublicConflictDetection._detect_explicit_cross_report_disagreements)
+        self.assertIs(ExecutionState.active_public_conflicts,
+                      state_conflicts.PublicConflictInspection.active_public_conflicts)
+        self.assertIs(ExecutionState.observable_issues,
+                      observable_issues.PublicIssueInspection.observable_issues)
 
     def test_action_review_helpers_have_single_owner(self):
         from environment.trajectory_synthesis.main.action import contract, review

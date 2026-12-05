@@ -8,7 +8,7 @@ from environment.evidence_semantics.support import solve_public_goal, validate_p
 from environment.evidence_semantics.decision import analyze_decision, capture_context
 from environment.evidence_intervention.state_machine import ExecutionState, Attempt
 from environment.task_construction.execution.program_ir import Relation
-from environment.evidence_intervention.inspection.public_goal import parse_goal_rows
+from environment.evidence_intervention.inspection.goal_rows import parse_goal_rows
 from environment.evidence_intervention.reporting.surface import render_records
 from environment.evidence_intervention.rewards.orchestration_reward import score_decision, _legal_optima
 

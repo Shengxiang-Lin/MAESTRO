@@ -427,7 +427,8 @@ def projection_impact(state, task_id, witness=None):
     I3, II2 and II3 share the same proof; their witness describes which
     relation failed, not which recovery policy must be used.
     """
-    from .joint_evidence import public_projection_witness, _bag
+    from .joint_evidence import _bag
+    from .projection import public_projection_witness
     from .contextual_issues import contextual_issues
     from ..reporting.work_evidence import visible_work_discrepancy
     task = state.tasks[task_id]

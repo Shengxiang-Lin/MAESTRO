@@ -401,7 +401,7 @@ class PublicJointTests(unittest.TestCase):
 
 class NativeRelationalProjectionTests(unittest.TestCase):
     def test_complete_multirow_projection_uses_identity_not_order(self):
-        from environment.evidence_intervention.inspection.joint_evidence import public_projection_witness
+        from environment.evidence_intervention.inspection.projection import public_projection_witness
         from environment.evidence_intervention.reporting.surface import render_records
         from copy import deepcopy
         fields = ["project_id", "event_year"]
@@ -430,7 +430,7 @@ class NativeRelationalProjectionTests(unittest.TestCase):
                                                    "Return project_id and event_year.")}))
 
     def test_native_filter_and_join_share_row_set_witness(self):
-        from environment.evidence_intervention.inspection.joint_evidence import public_projection_witness
+        from environment.evidence_intervention.inspection.projection import public_projection_witness
         from environment.evidence_intervention.reporting.surface import render_records
         fields = ["project_id", "event_year"]
         p = task("p", fields)

@@ -15,6 +15,7 @@ from environment.task_construction.execution.program_ir import Relation
 from environment.evidence_intervention.runtime.faults import Fault, relation_rows, run_attempt
 from .inspection.state_evidence import PublicEvidenceInspection
 from .inspection.state_conflicts import PublicConflictInspection
+from .inspection.observable_issues import PublicIssueInspection
 from environment.trajectory_synthesis.subagent.realize import _fact_index
 
 
@@ -30,7 +31,7 @@ class Attempt:
     cost: int = 0
 
 
-class ExecutionState(PublicEvidenceInspection, PublicConflictInspection):
+class ExecutionState(PublicEvidenceInspection, PublicConflictInspection, PublicIssueInspection):
     def __init__(self, scene: dict, reviewed_reports: dict[str, dict]):
         self.scene = scene
         self.fact_index = _fact_index(scene["world"])
