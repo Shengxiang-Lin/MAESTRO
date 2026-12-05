@@ -44,14 +44,14 @@ class DecisionSupervisionTests(unittest.TestCase):
     def test_progress_is_teacher_only_and_no_gold(self):
         scene, decision, label = fixture()
         first = task_progress(scene, {}, ["a"])
-        self.assertEqual(first["version"], "maestro.decision_progress.v1")
+        self.assertNotIn("version", first)
         self.assertFalse(first["has_prior_feedback"])
         self.assertEqual(first["original_output_requirements"], ["midpoint_date"])
         self.assertNotIn("PRIVATE_ANSWER", author_context("Original", first))
         later = task_progress(scene, {"a": {
             "finish_result": {"status": "done", "result": "Reported date."}}},
             ["b"])
-        self.assertEqual(later["version"], first["version"])
+        self.assertNotIn("version", later)
         self.assertEqual(later["current_investigations"][0]["prerequisite_fields"],
                          [["date_a"]])
         self.assertTrue(later["received_handoffs"][0]["nonempty_result"])

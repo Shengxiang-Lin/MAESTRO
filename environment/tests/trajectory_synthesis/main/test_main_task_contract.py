@@ -49,7 +49,7 @@ class Critic:
 class TaskContractTests(unittest.TestCase):
     def test_contract_preserves_filter_scope_and_excludes_executable_ids(self):
         c = assignment()['semantic_contract']; text = json.dumps(c)
-        self.assertEqual(c['version'], 'maestro.local_task_contract.v1')
+        self.assertNotIn('version', c)
         self.assertNotIn('private_a', text); self.assertNotIn('upstream_private_node', text)
         self.assertEqual(c['filters'][0]['scope'], 'event_ledger records')
         self.assertIn('event_year at least 2025', c['reference_instruction'])
