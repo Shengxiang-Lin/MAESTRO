@@ -143,6 +143,7 @@ class CanonicalStagePathsTests(TestCase):
                           "environment.evidence_semantics.goal_rows",
                           "environment.evidence_semantics.rationale_claims",
                           "environment.data_export.goal_partition",
+                          "environment.data_export.supervision_quality",
                           f"{inspection}.conflict_detection",
                           f"{inspection}.joint_evidence.structured_binding_fields",
                           f"{inspection}.goal_assessment.bind_nonblocking_witnesses",
@@ -231,6 +232,9 @@ class CanonicalStagePathsTests(TestCase):
         self.assertEqual(support.bind_nonblocking_witnesses.__module__, support.__name__)
         self.assertEqual(completion_contract.claim_issues.__module__, completion_contract.__name__)
         self.assertEqual(completion_contract.completion_template.__module__, completion_contract.__name__)
+        from environment.data_export import decision_supervision
+        self.assertFalse((Path(decision_supervision.__file__).parent / "supervision_quality.py").exists())
+        self.assertEqual(decision_supervision.maximum_legal_width.__module__, decision_supervision.__name__)
         self.assertFalse(hasattr(goal_assessment, "completion_template"))
         self.assertFalse(hasattr(goal_assessment, "nonblocking_report_impact"))
         from environment.evidence_intervention.inspection.state_evidence import PublicEvidenceInspection
