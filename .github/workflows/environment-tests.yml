@@ -60,7 +60,7 @@ jobs:
           if git grep -nE '\b(terminal_derivation|terminal_nonblocking_completion|assess_historical_completion|_local_final_operands)\b' -- '*.py'; then
             exit 1
           fi
-          if git grep -nE 'historical_completion|legacy_local_terminal|legacy_local_answer_supported|legacy_visible_answer_supported|legacy_completion_reasoning|\bbuild_episode[[:space:]]*\(' -- '*.py'; then
+          if git grep -nE 'historical_completion|legacy_local_terminal|legacy_local_answer_supported|legacy_visible_answer_supported|legacy_completion_reasoning|\bbuild_episode[[:space:]]*\(|\bimport[[:space:]].*\bbuild_episode\b|\bbuild_episode[[:space:]]*(,|$)|\btrajectory_builder\.build_episode\b' -- '*.py'; then
             exit 1
           fi
       - name: Check canonical identity names
