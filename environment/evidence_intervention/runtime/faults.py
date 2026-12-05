@@ -609,7 +609,10 @@ def run_attempt(
         kind = fault.atom_kind
         if kind is None:
             raise FaultUnsupported("report_atom_requires_kind")
-        from ..inspection.contextual_issues import KERNEL_SCENARIOS, kernel_mutations, validate_context_acquisition
+        from environment.evidence_intervention.runtime.contextual_mutations import (
+            KERNEL_SCENARIOS, kernel_mutations,
+        )
+        from environment.evidence_intervention.reporting.context_acquisition import validate_context_acquisition
         if kind in KERNEL_SCENARIOS:
             variants = kernel_mutations(contextual_report or {}, kind)
             observed = trace(clean_steps, prefix)
