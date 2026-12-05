@@ -23,11 +23,13 @@ SECTIONS = {
         "api_base", "model", "critic_api_base", "critic_model",
         "api_key_env", "critic_api_key_env", "workers",
         "max_revisions", "timeout",
+        "author_enable_thinking", "critic_enable_thinking", "author_max_tokens", "critic_max_tokens",
     },
     "question": {
         "registry", "api_base", "model", "critic_api_base", "critic_model",
         "api_key_env", "critic_api_key_env", "workers",
         "max_revisions", "timeout",
+        "author_enable_thinking", "critic_enable_thinking", "author_max_tokens", "critic_max_tokens",
     },
 }
 
@@ -102,6 +104,8 @@ def _resolve_question_registry(data: dict) -> tuple[dict, dict, dict]:
 
 
 def _client_settings(name: str, data: dict, *, required: bool):
+    from environment.authoring.clients import validate_generation_options
+    validate_generation_options(data)
     if bool(data.get("api_base")) != bool(data.get("model")):
         raise ValueError(name + "_api_base_and_model_must_be_paired")
     if required and not data.get("model"):
@@ -185,6 +189,10 @@ def args_from_config(config: dict, *, output_dir=None,
         scenario_workers=scenario["workers"],
         scenario_max_revisions=scenario["max_revisions"],
         scenario_timeout=scenario["timeout"],
+        scenario_author_enable_thinking=scenario.get("author_enable_thinking"),
+        scenario_critic_enable_thinking=scenario.get("critic_enable_thinking"),
+        scenario_author_max_tokens=scenario.get("author_max_tokens", 1500),
+        scenario_critic_max_tokens=scenario.get("critic_max_tokens", 1000),
         question_api_base=question.get("api_base"),
         question_model=question.get("model"),
         question_critic_api_base=question.get("critic_api_base"),
@@ -198,4 +206,8 @@ def args_from_config(config: dict, *, output_dir=None,
         question_workers=question["workers"],
         max_revisions=question["max_revisions"],
         question_timeout=question["timeout"],
+        question_author_enable_thinking=question.get("author_enable_thinking"),
+        question_critic_enable_thinking=question.get("critic_enable_thinking"),
+        question_author_max_tokens=question.get("author_max_tokens", 1800),
+        question_critic_max_tokens=question.get("critic_max_tokens", 1400),
     )

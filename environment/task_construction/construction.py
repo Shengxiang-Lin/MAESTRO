@@ -125,6 +125,8 @@ def _construction_identity(args) -> str:
         "scenario_critic_model": args.scenario_critic_model,
         "scenario_critic_api_base": args.scenario_critic_api_base,
         "scenario_max_revisions": args.scenario_max_revisions,
+        "scenario_generation": {key: getattr(args, "scenario_" + key, None) for key in (
+            "author_enable_thinking", "critic_enable_thinking", "author_max_tokens", "critic_max_tokens", "timeout")},
     })
 
 
@@ -143,6 +145,8 @@ def _question_signature(args, rows: list[dict]) -> str:
         "critic_temperature": getattr(args, "question_critic_temperature", None),
         "critic_top_p": getattr(args, "question_critic_top_p", None),
         "max_revisions": args.max_revisions,
+        "question_generation": {key: getattr(args, "question_" + key, None) for key in (
+            "author_enable_thinking", "critic_enable_thinking", "author_max_tokens", "critic_max_tokens", "timeout")},
         "question_code": file_digest(Path(__file__).parent / "authoring/question.py"),
         "question_checks_code": file_digest(
             Path(__file__).with_name("authoring") / "question_checks.py"),
@@ -287,6 +291,8 @@ def construct_scenes(args) -> dict:
             "critic_model": args.scenario_critic_model,
             "critic_api_base": args.scenario_critic_api_base,
             "max_revisions": args.scenario_max_revisions,
+            "generation": {key: getattr(args, "scenario_" + key, None) for key in (
+                "author_enable_thinking", "critic_enable_thinking", "author_max_tokens", "critic_max_tokens", "timeout")},
             "scenario_code": file_digest(Path(__file__).parent / "authoring/scenario.py"),
             "scenario_contracts_code": file_digest(
                 Path(__file__).with_name("authoring") / "scenario_contracts.py"),
@@ -469,8 +475,12 @@ def _scenario_clients(args):
         critic_api_base=args.scenario_critic_api_base,
         api_key_env=args.scenario_api_key_env,
         critic_api_key_env=args.scenario_critic_api_key_env,
-        temperature=0.55, author_max_tokens=1500,
-        critic_max_tokens=1000, timeout=args.scenario_timeout,
+        temperature=0.55,
+        author_max_tokens=getattr(args, "scenario_author_max_tokens", 1500),
+        critic_max_tokens=getattr(args, "scenario_critic_max_tokens", 1000),
+        author_enable_thinking=getattr(args, "scenario_author_enable_thinking", None),
+        critic_enable_thinking=getattr(args, "scenario_critic_enable_thinking", None),
+        timeout=args.scenario_timeout,
     )
 
 
@@ -509,7 +519,10 @@ def _llm_clients(args):
                             if critic_temperature is not None else 0.0),
         author_top_p=getattr(args, "question_author_top_p", None),
         critic_top_p=getattr(args, "question_critic_top_p", None),
-        author_max_tokens=1800, critic_max_tokens=1400,
+        author_max_tokens=getattr(args, "question_author_max_tokens", 1800),
+        critic_max_tokens=getattr(args, "question_critic_max_tokens", 1400),
+        author_enable_thinking=getattr(args, "question_author_enable_thinking", None),
+        critic_enable_thinking=getattr(args, "question_critic_enable_thinking", None),
         timeout=args.question_timeout,
     )
 

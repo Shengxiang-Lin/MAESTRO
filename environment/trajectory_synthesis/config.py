@@ -17,11 +17,11 @@ _SECTIONS = {
     "model": {"api_base", "author", "critic", "api_key_env", "timeout"},
     "subagent": {
         "workers", "max_revisions", "temperature",
-        "author_max_tokens", "critic_max_tokens", "flush_every",
+        "author_max_tokens", "critic_max_tokens", "author_enable_thinking", "critic_enable_thinking", "flush_every",
     },
     "main": {
         "workers", "max_revisions", "temperature",
-        "author_max_tokens", "critic_max_tokens",
+        "author_max_tokens", "critic_max_tokens", "author_enable_thinking", "critic_enable_thinking",
     },
 }
 
@@ -70,15 +70,22 @@ def load_config(path: str | Path = DEFAULT_CONFIG) -> dict:
         "subagent_workers": sub.get("workers", 16),
         "subagent_max_revisions": sub.get("max_revisions", 2),
         "subagent_temperature": sub.get("temperature", 0.55),
+        "subagent_author_enable_thinking": sub.get("author_enable_thinking"),
+        "subagent_critic_enable_thinking": sub.get("critic_enable_thinking"),
         "subagent_author_max_tokens": sub.get("author_max_tokens", 1100),
         "subagent_critic_max_tokens": sub.get("critic_max_tokens", 800),
         "flush_every": sub.get("flush_every", 1),
         "main_workers": main.get("workers", 16),
         "main_max_revisions": main.get("max_revisions", 2),
         "main_temperature": main.get("temperature", 0.1),
+        "main_author_enable_thinking": main.get("author_enable_thinking"),
+        "main_critic_enable_thinking": main.get("critic_enable_thinking"),
         "main_author_max_tokens": main.get("author_max_tokens", 2800),
         "main_critic_max_tokens": main.get("critic_max_tokens", 1200),
     }
+    from environment.authoring.clients import validate_generation_options
+    for prefix in ("subagent_", "main_"):
+        validate_generation_options(result, prefix=prefix)
     if type(result["diagnostics"]) is not bool:
         raise ValueError("trusted_invalid_diagnostics")
     for name in (

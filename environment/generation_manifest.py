@@ -14,6 +14,8 @@ PROMPT_RENDERER = "environment/trajectory_synthesis/main/prompt_renderer.py"
 
 
 SHARED_SOURCES = (
+    "environment/authoring/clients.py",
+    "environment/task_construction/authoring/backend.py",
     "environment/data_export/identity.py",
     "environment/supervision/task_progress.py",
     "environment/supervision/action_contract.py",
@@ -69,7 +71,6 @@ CANONICAL_SOURCES = (
 )
 
 INTERVENTION_SOURCES = (
-    "environment/authoring/clients.py",
     "environment/evidence_intervention/canonical_prefix.py",
     "environment/evidence_intervention/config.py",
     "environment/evidence_intervention/decision_reward_replay.py",
@@ -118,7 +119,6 @@ INTERVENTION_SOURCES = (
     "environment/input_validation.py",
     "environment/streaming.py",
     "environment/supervision/thinking/intervention.py",
-    "environment/task_construction/authoring/backend.py",
     "environment/task_construction/execution/compiler.py",
     "environment/task_construction/execution/contextual_evidence.py",
     "environment/task_construction/execution/field_contract.py",
