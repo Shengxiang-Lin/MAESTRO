@@ -388,16 +388,25 @@ class Stage3MandatoryTests(unittest.TestCase):
         )
         self.assertEqual(checks[0]["status"], "accepted")
         self.assertEqual(accepted[scene["task_id"]], clean)
-        for field in ("public_goal_resolution", "evidence_semantics_version"):
-            stale = deepcopy(clean)
-            stale.pop(field)
-            rejected, reasons = compile_canonical_prefixes(
-                [scene], reports, max_rounds=16,
-                sub_model="qwen3-8b", model_alias="model_1",
-                clean_episodes={scene["task_id"]: stale},
-            )
-            self.assertFalse(rejected)
-            self.assertEqual(reasons[0]["cause"], "untrusted_current_typed_goal_required")
+        for field, retired_version in (
+            ("format", "orchestra_o1_main_trajectory.v3"),
+            ("evidence_semantics_version", "maestro.evidence_semantics.v1"),
+        ):
+            for value in (None, retired_version):
+                with self.subTest(field=field, value=value):
+                    stale = deepcopy(clean)
+                    if value is None:
+                        stale.pop(field)
+                    else:
+                        stale[field] = value
+                    rejected, reasons = compile_canonical_prefixes(
+                        [scene], reports, max_rounds=16,
+                        sub_model="qwen3-8b", model_alias="model_1",
+                        clean_episodes={scene["task_id"]: stale},
+                    )
+                    self.assertFalse(rejected)
+                    self.assertEqual(reasons[0]["cause"],
+                                     "untrusted_current_typed_goal_required")
 
 
 if __name__ == "__main__":
