@@ -176,13 +176,13 @@ class DeterministicRewardTests(unittest.TestCase):
         self.assertEqual(r1,r2)
 
     def test_logged_attempt_replay_matches_live_stage4_snapshots(self):
-        # Real deterministic Stage4 branch, without any LLM calls.
-        from environment.tests.intervention_fixtures import sample
+        # Replay a real Canonical Intervention decision, without LLM calls.
+        from environment.tests.task_fixtures import canonical_sample
         from environment.evidence_intervention.runtime.faults import Fault
         from environment.evidence_intervention.trajectory_builder import build_faulted_decision
         from train_maestro.data.backfill_rewards import replay_reward_states
 
-        scene, reports, base = sample(0)
+        scene, reports, base = canonical_sample(0)
         target = scene["macro_graph"]["reference_waves"][0][0]
         episode, turns, audit = build_faulted_decision(
             scene, reports, base, branch_round=2,

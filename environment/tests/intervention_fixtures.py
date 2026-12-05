@@ -1,30 +1,53 @@
-"""Frozen Question/2/3 fixtures for current single-turn Untrusted tests."""
+"""Source-scoped evidence fixtures for current Intervention tests."""
 from __future__ import annotations
 
 from copy import deepcopy
-import json
 
-from environment.tests.task_fixtures import current_scene
-from environment.trajectory_synthesis.subagent.realize import realize_scene
-from environment.trajectory_synthesis.main.trajectory_builder import build_episode
+from environment.tests.task_fixtures import current_scene, canonical_reviewed_rows
 
 
-def sample(i=0):
-    scene = current_scene(i)
-    reports = [{
-        **deepcopy(row),
-        "finish_result": {
-            "status": "done",
-            "result": "Observed: " + json.dumps(row["answer"]),
-            "summary": "Grounded observations " + json.dumps(row["answer"]),
-        },
-        "report_authoring": {"status": "accepted"},
-    } for row in realize_scene(scene)["macro_tasks"]]
-    episode, _, _, status = build_episode(scene, reports)
-    if status["status"] != "accepted":
-        raise AssertionError("invalid_clean_fixture:" + str(status))
-    return scene, reports, episode
+def expanded_context_scene(i=0):
+    """Compile a typed contextual catalog without modifying executable handoffs."""
+    from environment.schema import digest
+    from environment.task_construction.planning.task_plan import SALT
+    from environment.task_construction.planning.contextual_evidence import typed_contextual_evidence_plan
+    from environment.task_construction.auditing.quality import compile_and_validate
 
+    old = current_scene(i)
+    spec = deepcopy(old["problem_spec"])
+    spec["macro_plan"]["contextual_evidence_plan"] = typed_contextual_evidence_plan(
+        spec["macro_plan"], spec["seed"], spec["ordinal"])
+    spec["knowledge_contract_hash"] = digest(
+        spec["macro_plan"], spec["knowledge_witness"], spec["seed"], spec["ordinal"], SALT)
+    return compile_and_validate(spec, old["question"])
+
+
+def contextual_reviewed_rows(scene, *, event_field=None):
+    """Preserve cited result rows and publish the selected public context."""
+    from environment.trajectory_synthesis.subagent.catalog_context import render_catalog
+    from environment.trajectory_synthesis.subagent.visible_evidence import compact_event_clause
+
+    rows = canonical_reviewed_rows(scene)
+    for row in rows:
+        records = row.get("catalog_records", [])
+        summary = "Returned the requested source records."
+        if records:
+            if event_field is not None:
+                for record in records:
+                    ref = record["source_fact_ref"]
+                    if (record["subject_field"] == "event_id"
+                            and event_field in record["values"]
+                            and ref.split(":")[0] in {"event_ledger", "event_ref"}):
+                        summary += "\n" + compact_event_clause({
+                            "subject": record["subject"],
+                            "attribute": event_field,
+                            "value": record["values"][event_field],
+                            "fact_refs": [ref],
+                        })
+            summary += "\n" + render_catalog(records)
+            row["report_authoring"]["catalog_records_published"] = len(records)
+        row["finish_result"]["summary"] = summary
+    return rows
 
 
 def source_pair_scene():

@@ -1,6 +1,11 @@
 """Exact public contextual records and single-attribute witness regressions."""
 import unittest
 from copy import deepcopy
+from collections import Counter
+
+from environment.tests.intervention_fixtures import (
+    expanded_context_scene, contextual_reviewed_rows,
+)
 
 from environment.trajectory_synthesis.subagent.catalog_context import (
     render_catalog, parse_catalog, validate_catalog_publication,
@@ -245,14 +250,7 @@ class ContextualWitnessTests(unittest.TestCase):
 
 
     def test_generated_typed_scene_contextual_fault_replays_through_shared_decision(self):
-        from environment.tests.task_fixtures import current_scene
-        from environment.schema import digest
-        from environment.task_construction.planning.task_plan import SALT
-        from environment.task_construction.planning.contextual_evidence import typed_contextual_evidence_plan
-        from environment.task_construction.auditing.quality import compile_and_validate
-        from environment.trajectory_synthesis.subagent.realize import realize_scene
-        from environment.trajectory_synthesis.subagent.report.rendering import code_owned_result
-        from environment.trajectory_synthesis.main.trajectory_builder import build_episode
+        from environment.trajectory_synthesis.main.trajectory_builder import build_canonical_episode
         from environment.evidence_intervention.trajectory_builder import build_faulted_decision
         from environment.evidence_intervention.runtime.faults import Fault
         from environment.evidence_intervention.inspection.decision_impact import decision_impact
@@ -262,54 +260,50 @@ class ContextualWitnessTests(unittest.TestCase):
         from environment.evidence_intervention.reporting.review import author_branch_reports
         from environment.evidence_intervention.review_pipeline import author_branch_main
 
-        old = current_scene(0)
-        spec = deepcopy(old["problem_spec"])
-        spec["macro_plan"]["contextual_evidence_plan"] = (
-            typed_contextual_evidence_plan(spec["macro_plan"], spec["seed"], spec["ordinal"]))
-        spec["knowledge_contract_hash"] = digest(spec["macro_plan"], spec["knowledge_witness"],
-                                                 spec["seed"], spec["ordinal"], SALT)
-        scene = compile_and_validate(spec, old["question"])
-        reports = []
-        for row in realize_scene(scene)["macro_tasks"]:
-            catalog = row.get("catalog_records", [])
-            finish = {"status": "done", "result": code_owned_result(row),
-                      "summary": "Returned the requested source records."}
-            if catalog:
-                finish["summary"] += "\n" + render_catalog(catalog)
-            reports.append({**row, "finish_result": finish, "report_authoring": {
-                "status": "accepted", **({"catalog_records_published": len(catalog)} if catalog else {})}})
-        clean, _, _, status = build_episode(scene, reports)
-        self.assertEqual(status["status"], "accepted", status)
-        waves = scene["macro_graph"]["reference_waves"]
-        paired = [r for r in reports if any(c["reference_relations"] for c in r.get("catalog_records", []))]
-        self.assertTrue(paired)
-        # Choose a single observable violation on a real acquired pair.
-        # A shared-field mutation can now violate several independently
-        # cited relations at once; the single-witness test must not silently
-        # assume the first mutation is a singleton. Selection is based on
-        # the public witness only, never the resulting goal-impact label.
-        tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
-        report_map = {r["macro_task_id"]: r for r in reports}
-        for kind, scenario in KERNEL_SCENARIOS.items():
-            with self.subTest(scenario=scenario):
-                selected = None
+        # A Canonical teacher may complete locally. Only actually
+        # dispatched tasks are eligible to supply a mutated report.
+        # Choose a fixture using public witnesses, never impact outcomes.
+        rejected = Counter()
+        for ordinal in range(24):
+            scene = expanded_context_scene(ordinal)
+            reports = contextual_reviewed_rows(scene)
+            clean, _, audits, status = build_canonical_episode(scene, reports)
+            if status["status"] != "accepted":
+                rejected[status.get("cause", "canonical_rejected")] += 1
+                continue
+            waves = [a["newly_delivered_macro_ids"] for a in audits
+                     if a["action"] == "delegate_task"]
+            tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
+            report_map = {r["macro_task_id"]: r for r in reports}
+            paired = [r for r in reports
+                      if any(r["macro_task_id"] in w for w in waves)
+                      and any(c["reference_relations"] for c in r.get("catalog_records", []))]
+            selected = {}
+            for kind, scenario in KERNEL_SCENARIOS.items():
                 for report in paired:
                     tid = report["macro_task_id"]
                     wave = next(i for i, w in enumerate(waves) if tid in w)
                     branch_round = wave + 2
                     prefix = {k: report_map[k] for w in waves[:wave + 1] for k in w}
                     for index, mutation in enumerate(kernel_mutations(report, kind)):
-                        if mutation["path"][-1] in {"event_year","event_status","project_name","event_name"}:
+                        if mutation["path"][-1] in {"event_year", "event_status", "project_name", "event_name"}:
                             continue
                         changed = apply_contextual_mutation(report, mutation)
                         witnesses = contextual_issues({**prefix, tid: changed}, tasks, tid)
                         if len(witnesses) == 1 and witnesses[0]["issue_type"] == scenario:
-                            selected = (tid, wave, branch_round, index)
+                            selected[kind] = (tid, wave, branch_round, index)
                             break
-                    if selected is not None:
+                    if kind in selected:
                         break
-                self.assertIsNotNone(selected, "no singleton public witness for " + scenario)
-                tid, wave, branch_round, index = selected
+            if len(selected) == len(KERNEL_SCENARIOS):
+                break
+            rejected["missing_singleton_witness"] += 1
+        else:
+            self.fail(f"No accepted contextual fixture covers all six witnesses: {dict(rejected)}")
+
+        for kind, scenario in KERNEL_SCENARIOS.items():
+            with self.subTest(scenario=scenario):
+                tid, wave, branch_round, index = selected[kind]
                 feasible = feasible_fault_targets(scene, {"branch_round": branch_round,
                      "incoming_task_ids": waves[wave]}, kinds=list(KERNEL_SCENARIOS), base_episode=clean)
                 self.assertTrue(any(s == scenario and t == tid for s, t, _ in feasible))
@@ -416,37 +410,22 @@ class ContextualWitnessTests(unittest.TestCase):
 
     def test_generated_native_filter_conflict_requires_focused_repair(self):
         from environment.tests.task_fixtures import current_scene
-        from environment.schema import digest
-        from environment.task_construction.planning.task_plan import SALT
-        from environment.task_construction.planning.contextual_evidence import typed_contextual_evidence_plan
-        from environment.task_construction.auditing.quality import compile_and_validate
-        from environment.trajectory_synthesis.subagent.realize import realize_scene
-        from environment.trajectory_synthesis.subagent.report.rendering import code_owned_result
-        from environment.trajectory_synthesis.main.trajectory_builder import build_episode
+        from environment.trajectory_synthesis.main.trajectory_builder import build_canonical_episode
         from environment.evidence_intervention.trajectory_builder import build_faulted_decision
         from environment.evidence_intervention.runtime.faults import Fault
         from environment.evidence_intervention.inspection.decision_impact import decision_impact
         from environment.evidence_intervention.decision_reward_replay import replay_reward_states
         from environment.evidence_intervention.inspection.contextual_issues import kernel_mutations, public_filter_boundary
 
+        rejected = Counter()
         for i in range(24):
             old=current_scene(i)
             candidate=next((t for t in old["macro_graph"]["tasks"] if t["source_ids"]==["event_ledger"]
                             and t["outputs"]["typed_relation"]==["event_id"]),None)
             if candidate is None:
                 continue
-            spec=deepcopy(old["problem_spec"])
-            spec["macro_plan"]["contextual_evidence_plan"]=typed_contextual_evidence_plan(spec["macro_plan"],spec["seed"],spec["ordinal"])
-            spec["knowledge_contract_hash"]=digest(spec["macro_plan"],spec["knowledge_witness"],spec["seed"],spec["ordinal"],SALT)
-            scene=compile_and_validate(spec,old["question"])
-            reports=[]
-            for row in realize_scene(scene)["macro_tasks"]:
-                records=row.get("catalog_records",[])
-                finish={"status":"done","result":code_owned_result(row),"summary":"Returned the requested source records."}
-                if records:
-                    finish["summary"]+="\n"+render_catalog(records)
-                reports.append({**row,"finish_result":finish,"report_authoring":{
-                    "status":"accepted",**({"catalog_records_published":len(records)} if records else {})}})
+            scene = expanded_context_scene(i)
+            reports = contextual_reviewed_rows(scene)
             tid=candidate["task_id"]
             report=next(r for r in reports if r["macro_task_id"]==tid)
             condition=next(s for s in candidate["operator_chain"] if s["op"] in {"filter_eq","filter_gte"})
@@ -463,9 +442,15 @@ class ContextualWitnessTests(unittest.TestCase):
                     choices.append(ix)
             if not choices:
                 continue
-            clean,_,_,status=build_episode(scene,reports,freeze_dispatch=True)
-            self.assertEqual(status["status"],"accepted",status)
-            wave=next(i for i,w in enumerate(scene["macro_graph"]["reference_waves"]) if tid in w)
+            clean, _, audits, status = build_canonical_episode(scene, reports)
+            if status["status"] != "accepted":
+                rejected[status.get("cause", "canonical_rejected")] += 1
+                continue
+            wave = next((a["round"] - 1 for a in audits
+                         if tid in a["newly_delivered_macro_ids"]), None)
+            if wave is None:
+                rejected["target_not_delivered"] += 1
+                continue
             episode,_,audit=build_faulted_decision(scene,reports,clean,branch_round=wave+2,
                 faults=[Fault(tid,"report",atom_kind="contextual_internal_conflict",variant_index=choices[0])])
             self.assertEqual(audit["outcome"],"single_turn_planned",audit.get("stopped_reason"))
@@ -477,7 +462,7 @@ class ContextualWitnessTests(unittest.TestCase):
                                 for i in audit["observable_issue_snapshots"][0]["issues"]))
             self.assertEqual(replay_reward_states(scene,episode,audit),audit["decision_reward_states"])
             return
-        self.fail("No generated fixture provided a native event-filter boundary conflict")
+        self.fail(f"No accepted native event-filter boundary fixture: {dict(rejected)}")
 
 
     def test_existing_event_support_preserves_redundant_omission_and_invariant_conflict(self):
@@ -486,15 +471,14 @@ class ContextualWitnessTests(unittest.TestCase):
         from environment.task_construction.authoring.question import reference_question
         from environment.task_construction.auditing.quality import compile_and_validate
         from environment.task_construction.execution.field_contract import prior_constraint_support
-        from environment.trajectory_synthesis.subagent.realize import realize_scene
-        from environment.trajectory_synthesis.subagent.report.rendering import code_owned_result
-        from environment.trajectory_synthesis.main.trajectory_builder import build_episode
+        from environment.trajectory_synthesis.main.trajectory_builder import build_canonical_episode
         from environment.evidence_intervention.trajectory_builder import build_faulted_decision
         from environment.evidence_intervention.runtime.faults import Fault
         from environment.evidence_intervention.inspection.decision_impact import decision_impact
         from environment.evidence_intervention.decision_reward_replay import replay_reward_states
         from environment.evidence_intervention.inspection.contextual_issues import kernel_mutations, public_prior_constraint_support
 
+        rejected = Counter()
         for ordinal in range(40):
             try:
                 spec=make_spec(fixture(),seed=17,ordinal=ordinal)
@@ -514,21 +498,8 @@ class ContextualWitnessTests(unittest.TestCase):
             contract=prior_constraint_support(scene,tid,field)
             if not contract:
                 continue
-            from environment.trajectory_synthesis.subagent.visible_evidence import compact_event_clause, visible_event_claims
-            reports=[]
-            for row in realize_scene(scene)["macro_tasks"]:
-                records=row.get("catalog_records",[])
-                finish={"status":"done","result":code_owned_result(row),"summary":"Returned the requested source records."}
-                if records:
-                    for record in records:
-                        ref=record["source_fact_ref"]
-                        if (record["subject_field"]=="event_id" and field in record["values"]
-                                and ref.split(":")[0] in {"event_ledger","event_ref"}):
-                            finish["summary"]+="\n"+compact_event_clause({"subject":record["subject"],
-                                "attribute":field,"value":record["values"][field],"fact_refs":[ref]})
-                    finish["summary"]+="\n"+render_catalog(records)
-                reports.append({**row,"finish_result":finish,"report_authoring":{
-                    "status":"accepted",**({"catalog_records_published":len(records)} if records else {})}})
+            from environment.trajectory_synthesis.subagent.visible_evidence import visible_event_claims
+            reports = contextual_reviewed_rows(scene, event_field=field)
             report=next(r for r in reports if r["macro_task_id"]==tid)
             # Ensure this integration fixture really exercises both public representations.
             claims=visible_event_claims(report["finish_result"]["summary"],"event_ref")
@@ -538,9 +509,15 @@ class ContextualWitnessTests(unittest.TestCase):
                      and report["catalog_records"][m["record_index"]]["subject_field"]=="event_id"]
             if not indices:
                 continue
-            clean,_,_,status=build_episode(scene,reports,freeze_dispatch=True)
-            self.assertEqual(status["status"],"accepted",status)
-            wave=next(i for i,w in enumerate(scene["macro_graph"]["reference_waves"]) if tid in w)
+            clean, _, audits, status = build_canonical_episode(scene, reports)
+            if status["status"] != "accepted":
+                rejected[status.get("cause", "canonical_rejected")] += 1
+                continue
+            wave = next((a["round"] - 1 for a in audits
+                         if tid in a["newly_delivered_macro_ids"]), None)
+            if wave is None:
+                rejected["target_not_delivered"] += 1
+                continue
             episode,_,audit=build_faulted_decision(scene,reports,clean,branch_round=wave+2,
                 faults=[Fault(tid,"report",atom_kind="contextual_omission",variant_index=indices[0])])
             self.assertEqual(audit["outcome"],"single_turn_planned",audit.get("stopped_reason"))
@@ -596,7 +573,7 @@ class ContextualWitnessTests(unittest.TestCase):
             self.assertEqual(disruptive[0]["contextual_issue"]["issue_type"],"II1")
             self.assertEqual(replay_reward_states(scene,episode,audit),audit["decision_reward_states"])
             return
-        self.fail("No generated compact event fixture with acquired redundant criterion")
+        self.fail(f"No accepted compact event fixture with acquired redundant criterion: {dict(rejected)}")
 
     def test_cross_report_predicate_evaluation_preserves_disagreement(self):
         from environment.typed_evidence import materialize_values, reference_record
