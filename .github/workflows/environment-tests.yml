@@ -83,7 +83,7 @@ jobs:
           fi
       - name: Check retired canonical policy fields
         run: |
-          if git grep -nE '["\x27](freeze_dispatch|public_goal_resolution)["\x27][[:space:]]*[:=]' -- '*.py' ':!environment/tests/**'; then
+          if git grep -nE "[\"'](freeze_dispatch|public_goal_resolution)[\"'][[:space:]]*[:=]" -- '*.py' ':!environment/tests/**'; then
             exit 1
           fi
       - name: Check canonical identity names
