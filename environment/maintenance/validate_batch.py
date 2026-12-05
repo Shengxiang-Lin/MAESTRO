@@ -2,7 +2,7 @@
 
 A successful generator exit is not evidence that the requested positive
 decision budget was reached. This checks counts and integrity, not semantic
-correctness of every natural-language disrupting_target.
+correctness of every natural-language target.
 """
 from __future__ import annotations
 

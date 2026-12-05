@@ -725,7 +725,7 @@ class FrozenTaskProseTests(unittest.TestCase):
             self.assertLess(len(base_context), len(full_prompt))
             guidance_marker = "\n\n==== TEACHER-ONLY TASK PROGRESS GUIDANCE ====\n"
             self.assertNotIn(guidance_marker, full_prompt)
-            from environment.decision_supervision import output_requirements
+            from environment.supervision.task_progress import output_requirements
             from environment.task_construction.execution.evidence_tools import (
                 EXECUTION_TOOL_CONTRACT_VERSION,
             )

@@ -53,7 +53,7 @@ def intervention_constructor_hash():
 
 def publish_stage(root, decisions, labels, snapshots, scenes, *, source, progress=True):
     """Publish status/text only; do not duplicate prompts or private state."""
-    from environment.data_export.decision_supervision import build
+    from environment.data_export.supervision_view import build
     from environment.data_export.identity import DECISION_SOURCES
 
     if source not in DECISION_SOURCES:
