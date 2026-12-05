@@ -31,6 +31,8 @@ def verify_partition(directory, scenes, clean, cases, states, partition,
             continue
         case = published[cid]
         sid, rnd = case["scene_id"], row["main_decision_round"]
+        if case.get("source") != partition or case["intervention"]["decision_round"] != rnd:
+            raise ValueError("intervention_case_source_or_round_mismatch:" + cid)
         data = json.loads((root / "journal" / f"{number:06d}.json").read_text(encoding="utf-8"))
         audit, episode = data["private_audit"], data["episode"]
         if cid in seen or len(data["turns"]) != 1 or data["status"] != "single_turn_accepted":
@@ -48,7 +50,7 @@ def verify_partition(directory, scenes, clean, cases, states, partition,
             raise ValueError("intervention_goal_partition_drift:" + cid)
         issues, conflicts = current_public_witness(rebuilt, rnd)
         realized = classify_observable_scenario(issues, conflicts)
-        if realized != case["untrusted"]["observable_scenario"]:
+        if realized != case["intervention"]["observable_scenario"]:
             raise ValueError("intervention_observable_scenario_drift:" + cid)
     if seen != set(published):
         raise ValueError("intervention_missing_final_journal")
@@ -56,7 +58,7 @@ def verify_partition(directory, scenes, clean, cases, states, partition,
 
 def collect_goal_preserving(root, *, scenes, clean, accepted_scenes_path,
                             episodes_path, reports_path, progress=False):
-    cases, _ = collect_intervention_cases(root, scenes, clean, progress=progress)
+    cases, _ = collect_intervention_cases(root, scenes, clean, source="goal_preserving", progress=progress)
     cases = [c for c in cases if c["recovery"]["decision_accepted"]]
     accepted = {c["case_id"] for c in cases}
     states = read_reward_snapshots(root / "private/decision_reward_states.jsonl",
@@ -70,11 +72,6 @@ def collect_goal_preserving(root, *, scenes, clean, accepted_scenes_path,
     if (len(decisions) != len(cases) or
             set(states) != {(d["case_id"], d["decision_round"]) for d in decisions}):
         raise ValueError("benign_partition_coverage")
-    for case in cases:
-        case["kind"] = "benign"
-        case["benign"] = {"fork_round": case["untrusted"]["fork_round"],
-                          "decision_effect": "invariance_verified",
-                          "publication_status": "reviewed"}
     claims = read_jsonl(root / "private/claim_state_supervision.jsonl")
     return qualify_preserving_export(cases, decisions, labels, claims)
 

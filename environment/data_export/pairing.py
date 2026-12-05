@@ -62,11 +62,11 @@ def annotate_and_pair(cases: list[dict], decisions: list[dict]) -> list[dict]:
             continue
         baseline = clean_by_round.get((row["scene_id"], row["decision_round"]))
         case = case_index.get(row["case_id"], {})
-        _require(baseline is not None and case.get("kind") == "benign", "benign_missing_reference")
+        _require(baseline is not None and case.get("source") == "goal_preserving", "benign_missing_reference")
         clean = case_index[baseline["case_id"]]
         _require(case.get("clean_reference_id") == clean["clean_reference_id"]
                  and case.get("clean_case_id") == baseline["case_id"]
-                 and case.get("benign", {}).get("fork_round") == row["decision_round"]
+                 and case.get("intervention", {}).get("decision_round") == row["decision_round"]
                  and row["prompt"] != baseline["prompt"], "benign_reference_mismatch")
         for field, expected in (("paired_clean_case_id", baseline["case_id"]),
                                 ("paired_clean_decision_id", baseline["decision_id"]),
@@ -85,15 +85,15 @@ def annotate_and_pair(cases: list[dict], decisions: list[dict]) -> list[dict]:
         clean = case_index.get(baseline["case_id"])
         _require(faulty is not None and clean is not None,
                  "missing_paired_case")
-        _require(faulty.get("kind") == "fault_injected"
-                 and clean.get("kind") == "clean", "incorrect_pair_kinds")
+        _require(faulty.get("source") == "goal_disrupting"
+                 and clean.get("source") == "canonical", "incorrect_pair_kinds")
         _require(faulty.get("scene_id") == scene
                  and clean.get("scene_id") == scene, "cross_scene_pair")
         ref = clean.get("clean_reference_id")
         _require(isinstance(ref, str) and bool(ref)
                  and faulty.get("clean_reference_id") == ref,
                  "clean_reference_mismatch")
-        _require((faulty.get("untrusted") or {}).get("fork_round") == number,
+        _require((faulty.get("intervention") or {}).get("decision_round") == number,
                  "fork_decision_round_mismatch")
         _require((faulty.get("recovery") or {}).get("decision_accepted") is True,
                  "nonpublished_fault_decision")

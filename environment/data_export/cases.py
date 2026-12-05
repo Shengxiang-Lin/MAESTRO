@@ -16,11 +16,12 @@ from .source_io import index_rows, read_jsonl
 from . import identity
 
 CASE_SCHEMA = "maestro.orchestration_case"
-CASE_LAYOUT = "clean_reference_links"
+CASE_LAYOUT = "source_conditioned_clean_reference_links"
+INTERVENTION_SOURCES = frozenset({"goal_preserving", "goal_disrupting"})
 def index_clean_cases(cases):
     result = {}
     for case in cases:
-        if case.get("kind") != "clean":
+        if case.get("source") != "canonical":
             continue
         cid = case["case_id"]
         if cid in result:
@@ -32,14 +33,14 @@ def index_clean_cases(cases):
 def resolve_clean_episode(case, clean_cases):
     """Resolve the trusted episode owned by a clean Case or referenced by a fault Case."""
     if "clean_case_id" not in case:
-        if case.get("kind") != "clean":
+        if case.get("source") != "canonical":
             raise ValueError("case_reference:missing_clean_link")
         episode = case.get("clean")
         if not isinstance(episode, dict):
             raise ValueError("case_reference:missing_inline_episode")
         return episode
     cid = case["clean_case_id"]
-    if (case.get("kind") not in {"fault_injected", "benign"} or "clean" in case
+    if (case.get("source") not in INTERVENTION_SOURCES or "clean" in case
             or cid != identity.canonical_case_id(case["scene_id"])):
         raise ValueError("case_reference:invalid_clean_link")
     owner = clean_cases.get(cid)
@@ -47,7 +48,7 @@ def resolve_clean_episode(case, clean_cases):
         raise ValueError("case_reference:missing_clean_case:" + cid)
     episode = owner.get("clean")
     reference = case.get("clean_reference_id")
-    if (owner.get("case_id") != cid or owner.get("kind") != "clean"
+    if (owner.get("case_id") != cid or owner.get("source") != "canonical"
             or owner.get("scene_id") != case["scene_id"]
             or owner.get("question") != case.get("question")
             or "clean_case_id" in owner
@@ -69,8 +70,11 @@ def validate_case_references(cases, *, layout=None):
         raise ValueError("case_reference:unknown_layout")
     clean_cases = index_clean_cases(cases)
     for case in cases:
+        if (case.get("source") not in identity.DECISION_SOURCES
+                or {"kind", "benign", "untrusted"} & case.keys()):
+            raise ValueError("case_reference:invalid_source_contract")
         linked = "clean_case_id" in case
-        if case.get("kind") == "clean":
+        if case.get("source") == "canonical":
             if linked:
                 raise ValueError("case_reference:linked_clean_owner")
             if layout == CASE_LAYOUT:
@@ -83,7 +87,7 @@ def validate_case_references(cases, *, layout=None):
                         or not isinstance(episode.get("trajectory"), list)
                         or not episode["trajectory"]):
                     raise ValueError("case_reference:invalid_clean_owner:" + case["case_id"])
-        if case.get("kind") in {"fault_injected", "benign"}:
+        if case.get("source") in INTERVENTION_SOURCES:
             if layout == CASE_LAYOUT and not linked:
                 raise ValueError("case_reference:missing_clean_link")
             if linked:
@@ -105,14 +109,12 @@ def clean_case(scene: dict, episode: dict):
         "scene_id": scene["task_id"],
         "question": scene["question"],
         "clean_reference_id": episode["clean_reference_id"],
-        "kind": "clean",
+        "source": "canonical",
         "clean": deepcopy(episode),
-        "untrusted": None,
         "fault": {"atoms": [], "applied_events": []},
         "recovery": {
             "publication_status": "accepted",
             "execution_outcome": "clean_completed",
-            "globally_recovered": None,
             "observable_issues": [],
             "main_decisions": [],
             "invalidations": [],
@@ -123,8 +125,10 @@ def clean_case(scene: dict, episode: dict):
 
 def intervention_case(
     scene: dict, clean: dict, entry: dict, journal: dict, *,
-    published: bool,
+    published: bool, source: str,
 ):
+    if source not in INTERVENTION_SOURCES:
+        raise ValueError("case_reference:invalid_intervention_source")
     scenario_id = entry["round_sample_id"]
     audit = journal.get("private_audit") or {}
     ep = journal.get("episode")
@@ -157,14 +161,13 @@ def intervention_case(
         "scene_id": scene["task_id"],
         "question": scene["question"],
         "clean_reference_id": clean["clean_reference_id"],
-        "kind": "fault_injected",
+        "source": source,
         "clean_case_id": identity.canonical_case_id(scene["task_id"]),
-        "untrusted": {
+        "intervention": {
             "episode": deepcopy(ep),
-            "fork_round": entry["main_decision_round"],
+            "decision_round": entry["main_decision_round"],
             "scenario_blueprint": entry.get("scenario_blueprint"),
             "observable_scenario": observable_scenario,
-            "publication_status": journal.get("status"),
         },
         # All of this belongs in the private paired Case, not in prompts.
         "fault": {
@@ -179,9 +182,7 @@ def intervention_case(
             "publication_status": journal.get("status"),
             "execution_outcome": audit.get("execution_outcome"),
             "decision_accepted": published,
-            # Single-turn publication validates the next decision only; it
-            # never executes the pending Sub-Agent batch or proves recovery.
-            "globally_recovered": None,
+            # Publication validates only the reviewed next decision.
             "observable_issues": deepcopy(
                 audit.get("observable_issue_snapshots") or []
             ),
@@ -200,8 +201,10 @@ def intervention_case(
 
 
 def collect_intervention_cases(bank_dir: Path, scenes: dict, clean: dict,
-                  *, progress: bool = False):
+                  *, source: str, progress: bool = False):
     """Read reviewed and diagnostic cases from either intervention partition."""
+    if source not in INTERVENTION_SOURCES:
+        raise ValueError("case_reference:invalid_intervention_source")
     index_path = bank_dir / "round_index.jsonl"
     if not index_path.is_file():
         raise FileNotFoundError("untrusted_round_index_missing:" + str(index_path))
@@ -248,7 +251,7 @@ def collect_intervention_cases(bank_dir: Path, scenes: dict, clean: dict,
             raise ValueError("untrusted_scene_without_clean_pair:" + scene_id)
         case = intervention_case(
             scenes[scene_id], clean[scene_id], item, data,
-            published=case_id in published,
+            published=case_id in published, source=source,
         )
         if case is not None:
             cases.append(case)

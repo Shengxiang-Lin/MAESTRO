@@ -33,9 +33,9 @@ class EvidenceContextTests(unittest.TestCase):
                 "result":{"subtask_results":[{"finish_result":reviewed["finish_result"]}]}}]}
         branch={"trajectory":[]}
         event={"task_id":"m","actual_execution_round":1,"kind":"wrong_value"}
-        cases=[{"kind":"clean","scene_id":"s","case_id":"s-clean","clean_reference_id":ref,"clean":clean},
-               {"kind":"fault_injected","scene_id":"s","case_id":"f","clean_reference_id":ref,
-                "untrusted":{"episode":branch},"fault":{"applied_events":[event]}}]
+        cases=[{"source":"canonical","scene_id":"s","case_id":"s-clean","clean_reference_id":ref,"clean":clean},
+               {"source":"goal_disrupting","scene_id":"s","case_id":"f","clean_reference_id":ref,
+                "intervention":{"episode":branch},"fault":{"applied_events":[event]}}]
         decisions=[{"scene_id":"s","source":"canonical","case_id":"s-clean","decision_id":"c","decision_round":1},
                    {"scene_id":"s","source":"goal_disrupting","case_id":"f","decision_id":"u","decision_round":2}]
         journal={"round_sample_id":"f","status":"single_turn_accepted","episode":branch,
@@ -68,8 +68,8 @@ class EvidenceContextTests(unittest.TestCase):
             second_path = preserving / "journal/000000.json"
             second_path.parent.mkdir()
             second_path.write_text(json.dumps(second))
-            other_case = {**cases[1], "kind": "benign",
-                          "untrusted": {"episode": second["episode"]},
+            other_case = {**cases[1], "source": "goal_preserving",
+                          "intervention": {"episode": second["episode"]},
                           "fault": {"atoms": ["example"], "applied_events": [event]}}
             other_decision = {**decisions[1], "source": "goal_preserving", "decision_id": "b"}
             qualified_cases, qualified_decisions, _, _ = qualify_preserving_export(

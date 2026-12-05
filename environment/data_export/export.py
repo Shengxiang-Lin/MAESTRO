@@ -124,7 +124,7 @@ def export_dataset(
                                       leave=False)
     ]
     branches, status_counts = collect_intervention_cases(
-        goal_disrupting_dir, scenes, clean, progress=progress,
+        goal_disrupting_dir, scenes, clean, source="goal_disrupting", progress=progress,
     )
     cases.extend(branches)
     accepted = {

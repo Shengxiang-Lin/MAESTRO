@@ -37,7 +37,7 @@ def fixture(root: Path):
         cases.append({
             "case_id": "canonical:" + scene,
             "scene_id": scene,
-            "kind": "clean",
+            "source": "canonical",
         })
         action = {
             "action": "complete",
@@ -61,11 +61,10 @@ def fixture(root: Path):
         cases.append({
             "case_id": f"fault:scene-00:{i}",
             "scene_id": "scene-00",
-            "kind": "fault_injected",
+            "source": "goal_disrupting",
             "fault": {"atoms": [{"kind": "wrong_retrieval"}]},
             "recovery": {
                 "decision_accepted": True,
-                "globally_recovered": None,
             },
         })
     decisions.append({

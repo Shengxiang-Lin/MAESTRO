@@ -42,7 +42,10 @@ unified/
     untrusted_evidence.jsonl
 ```
 
-The dataset schema is `maestro.orchestration_dataset`. Cases link a faulty
+The dataset schema is `maestro.orchestration_dataset`. Cases use the same `source`
+values as decisions (`canonical`, `goal_preserving`, `goal_disrupting`). Both
+intervention sources share one `intervention` payload with `decision_round`;
+publication status is recorded only in `recovery`. Cases link a faulty
 history to its clean reference using `clean_case_id`; the clean Case owns
 the episode once. Every decision records the exact native O1 prompt and
 reference Action. Its `trust_label` is `trusted` or `untrusted`; `source` is
@@ -62,7 +65,7 @@ clean reference; they are counterfactual contexts, not preference pairs.
 Untrusted publication is a single independently reviewed next decision
 after the latest faulty feedback, not an entire recovery trajectory.
 `recovery.decision_accepted` determines positive decision eligibility;
-`globally_recovered` remains null because future execution is not observed.
+Global recovery is not recorded because future execution is not observed.
 Only a reviewed positive is eligible for production training.
 
 ## Evidence and Thinking

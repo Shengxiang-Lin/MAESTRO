@@ -60,7 +60,7 @@ def load_unified(source_dir: Path, *, progress: bool = False):
     teachers = {row["decision_id"]: row for row in labels}
     if len(teachers) != len(labels):
         raise ValueError("Duplicate private teacher decision_id")
-    scenes = [row["scene_id"] for row in cases if row["kind"] == "clean"]
+    scenes = [row["scene_id"] for row in cases if row["source"] == "canonical"]
     if len(scenes) != len(set(scenes)):
         raise ValueError("Duplicate clean Scene in canonical dataset")
     return decisions, teachers, scenes, manifest

@@ -87,7 +87,7 @@ class PartitionIdentityTests(unittest.TestCase):
         from environment.data_export.goal_partition import qualify_preserving_export
         from environment.data_export.identity import unified_intervention_case_id
         raw = "question-fork-round-02-candidate-003"
-        case = {"case_id": raw, "untrusted": {"episode": {"round_sample_id": raw}}}
+        case = {"case_id": raw, "intervention": {"episode": {"round_sample_id": raw}}}
         decision = {"case_id": raw, "decision_id": "goal_preserving:" + raw + ":round:02",
                     "prompt": [{"role": "user", "content": "received evidence"}],
                     "reference_action": {"action": "complete"}}
@@ -106,7 +106,7 @@ class PartitionIdentityTests(unittest.TestCase):
         self.assertEqual(decisions[0]["prompt"], decision["prompt"])
         self.assertEqual(decisions[0]["reference_action"], decision["reference_action"])
         self.assertEqual(labels[0]["reward_state"], label["reward_state"])
-        self.assertEqual(cases[0]["untrusted"], case["untrusted"])
+        self.assertEqual(cases[0]["intervention"], case["intervention"])
         self.assertEqual((case, decision, label, claim), originals)
 
 
@@ -229,28 +229,34 @@ class SingleTurnCaseSemanticsTests(unittest.TestCase):
             },
             "private_audit": {"parallel_batches_verified": True},
         }
-        case = intervention_case(scene, clean, entry, journal, published=True)
+        case = intervention_case(scene, clean, entry, journal, published=True, source="goal_disrupting")
         self.assertTrue(case["recovery"]["decision_accepted"])
         self.assertEqual(case["clean_case_id"], "canonical:scene-1")
         self.assertNotIn("clean", case)
-        self.assertIsNone(case["recovery"]["globally_recovered"])
-        self.assertEqual(case["untrusted"]["publication_status"],
+        self.assertNotIn("globally_recovered", case["recovery"])
+        self.assertNotIn("publication_status", case["intervention"])
+        self.assertEqual(case["source"], "goal_disrupting")
+        self.assertEqual(case["recovery"]["publication_status"],
                          "single_turn_accepted")
-        # Publication eligibility is independent of global recovery.
-        self.assertTrue(case["recovery"]["decision_accepted"])
+        preserving = intervention_case(scene, clean, entry, journal, published=True,
+                                       source="goal_preserving")
+        self.assertEqual(preserving, {**case, "source": "goal_preserving"})
+        self.assertNotIn("benign", preserving)
+        with self.assertRaisesRegex(ValueError, "invalid_intervention_source"):
+            intervention_case(scene, clean, entry, journal, published=True, source="canonical")
 
 
 # Same-round Stage-3/4 view and counterfactual alignment contracts.
 def _fixtures():
     clean = {
         "case_id": "canonical:scene-1", "scene_id": "scene-1",
-        "kind": "clean", "clean_reference_id": "clean-ref-1",
+        "source": "canonical", "clean_reference_id": "clean-ref-1",
     }
     faulty = {
         "case_id": "scene-1-fork-round-02-candidate-001",
-        "scene_id": "scene-1", "kind": "fault_injected",
+        "scene_id": "scene-1", "source": "goal_disrupting",
         "clean_reference_id": "clean-ref-1",
-        "untrusted": {"fork_round": 2},
+        "intervention": {"decision_round": 2},
         "recovery": {"decision_accepted": True},
     }
     stage3 = {
@@ -334,7 +340,7 @@ class PairingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "clean_reference_mismatch"):
             annotate_and_pair(broken, deepcopy(rows))
         broken = deepcopy(cases)
-        broken[1]["untrusted"]["fork_round"] = 4
+        broken[1]["intervention"]["decision_round"] = 4
         with self.assertRaisesRegex(ValueError, "fork_decision_round_mismatch"):
             annotate_and_pair(broken, deepcopy(rows))
         broken = deepcopy(cases)
@@ -441,13 +447,13 @@ class CompactCaseReferenceTests(unittest.TestCase):
             CASE_LAYOUT, index_clean_cases, resolve_clean_episode,
             validate_case_references, with_clean_episode,
         )
-        owner = {"case_id": "canonical:s", "scene_id": "s", "kind": "clean",
+        owner = {"case_id": "canonical:s", "scene_id": "s", "source": "canonical",
                  "question": "Q", "clean_reference_id": "r",
                  "clean": {"task_id": "s", "question": "Q",
                            "clean_reference_id": "r", "trajectory": [{"attempt": 1}]}}
-        fault = {"case_id": "f", "kind": "fault_injected", "scene_id": "s",
+        fault = {"case_id": "f", "source": "goal_disrupting", "scene_id": "s",
                  "question": "Q", "clean_reference_id": "r",
-                 "clean_case_id": "canonical:s", "untrusted": {"episode": {}}}
+                 "clean_case_id": "canonical:s", "intervention": {"episode": {}}}
         cases = [owner, fault]
         validate_case_references(cases, layout=CASE_LAYOUT)
         index = index_clean_cases(cases)

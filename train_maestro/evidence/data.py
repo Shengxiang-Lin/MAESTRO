@@ -142,7 +142,7 @@ def build_rows(decisions, thinking, supervision, labels, cases, mapping, *, incl
         if content in prompts:
             raise ValueError("duplicate_sft_prompt:" + did)
         prompts.add(content)
-        scenario = ((cs[cid].get("untrusted") or {}).get("observable_scenario") or {}).get("scenario_id")
+        scenario = ((cs[cid].get("intervention") or {}).get("observable_scenario") or {}).get("scenario_id")
         rows[mapping[sid]].append({
             "schema": SCHEMA, "decision_id": did, "scene_id": sid,
             "source": d["source"],
@@ -161,7 +161,7 @@ def export_dataset(source, output, *, seed=17, split_map=None, train_fraction=1.
     source_hash = file_digest(source / "manifest.json")
     audit_output(source, verify_manifest=True, require_production=True)
     cases = read_jsonl(source / "cases.jsonl")
-    scenes = [c["scene_id"] for c in cases if c["kind"] == "clean"]
+    scenes = [c["scene_id"] for c in cases if c["source"] == "canonical"]
     split = load_splits(Path(split_map), scenes) if split_map else make_splits(scenes, seed=seed)
     labels = read_jsonl(source / "private/decision_labels.jsonl")
     rows, rejected = build_rows(read_jsonl(source / "decisions.jsonl"),

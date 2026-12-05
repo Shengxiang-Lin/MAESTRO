@@ -29,9 +29,8 @@ def collect(scenes, cases, decisions, reports_path, goal_disrupting_dir, *, goal
     if len(hashes)<2 or digest(reports_path)!=hashes[1]:
         raise ValueError("evidence_trusted_source_hash_mismatch")
     selected = {d["scene_id"] for d in decisions}
-    clean = {c["scene_id"]: c for c in cases if c["kind"] == "clean"}
-    branches = {c["case_id"]: c for c in cases if c["kind"] == "fault_injected" or
-                (c["kind"] == "benign" and (c.get("fault") or {}).get("atoms"))}
+    clean = {c["scene_id"]: c for c in cases if c["source"] == "canonical"}
+    branches = {c["case_id"]: c for c in cases if c["source"] in {"goal_disrupting", "goal_preserving"}}
     reports = defaultdict(dict)
     # Stream large reviewed records instead of retaining every execution trace.
     with Path(reports_path).open(encoding="utf-8") as handle:
@@ -107,7 +106,7 @@ def collect(scenes, cases, decisions, reports_path, goal_disrupting_dir, *, goal
             journal = json.loads((bank / "journal" / f"{number:06d}.json").read_text(encoding="utf-8"))
             if (cid in seen or journal["round_sample_id"] != raw_id
                     or journal["status"] != "single_turn_accepted"
-                    or journal["episode"] != case["untrusted"]["episode"]):
+                    or journal["episode"] != case["intervention"]["episode"]):
                 raise ValueError("evidence_untrusted_publication_mismatch:" + cid)
             audit = journal["private_audit"]
             events = audit["fault_events_applied"]
@@ -170,8 +169,7 @@ def verify(root, manifest=None):
             or not all(r.get("private_only") is True for r in trusted+faulty)):
         raise ValueError("unified_evidence_identity_or_count_mismatch")
     fault_cases = {c["case_id"] for c in read_jsonl(root/"cases.jsonl")
-                   if c["kind"] == "fault_injected" or
-                   (c["kind"] == "benign" and (c.get("fault") or {}).get("atoms"))}
+                   if c["source"] in {"goal_disrupting", "goal_preserving"}}
     expected = {d["decision_id"]:(d["scene_id"],d["case_id"],d["decision_round"])
                 for d in read_jsonl(root/"decisions.jsonl") if d["case_id"] in fault_cases}
     actual = {r["decision_id"]:(r["scene_id"],r["case_id"],r["decision_round"]) for r in faulty}

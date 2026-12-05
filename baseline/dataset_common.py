@@ -48,7 +48,7 @@ def load_base(source_dir: Path, *, progress: bool = False) -> tuple[list[dict], 
                         desc="Load base labels")
     cases = read_jsonl(root / "cases.jsonl", progress=progress,
                        desc="Load base Cases")
-    ids = [row["scene_id"] for row in cases if row["kind"] == "clean"]
+    ids = [row["scene_id"] for row in cases if row["source"] == "canonical"]
     teacher = {row["decision_id"]: row for row in labels}
     if len(teacher) != len(labels):
         raise ValueError("duplicate_unified_teacher")
