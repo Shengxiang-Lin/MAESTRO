@@ -1179,9 +1179,8 @@ def generate_interventions(
         "reviewed_feedback": str(output / "feedback" / "journal"),
         "public_turns": str(output / "main_turns.jsonl"),
         "public_episodes": str(output / "episodes.jsonl"),
-        "private_fault_alignment": str(
-            output / "private" / "fault_alignment.jsonl"
-        ),
+        **({"private_fault_alignment": str(output / "private" / "diagnostics" / "fault_alignment.jsonl")}
+           if diagnostics else {}),
     }
     hint_outcomes = {}
     for row in selection_rows:
