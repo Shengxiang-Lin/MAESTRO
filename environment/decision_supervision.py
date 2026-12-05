@@ -12,7 +12,7 @@ from environment.task_construction.execution.evidence_tools import (
     registered_o1_tool_names,
 )
 
-VERSION = "maestro.task_aware_decision.v1"
+DECISION_PROGRESS_VERSION = "maestro.decision_progress.v1"
 
 
 def output_requirements(scene: dict) -> list[str]:
@@ -120,7 +120,7 @@ def task_progress(scene: dict, delivered: dict, selected_ids: list[str],
             )),
         })
     return {
-        "version": VERSION,
+        "version": DECISION_PROGRESS_VERSION,
         "original_output_requirements": output_requirements(scene),
         "has_prior_feedback": bool(delivered),
         "received_handoffs": handoffs,

@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import re
 
-VERSION = 'stage3.local_task_contract.v1'
+LOCAL_TASK_CONTRACT_VERSION = 'maestro.local_task_contract.v1'
 
 
 def compile_task_contract(target: dict, catalog: dict) -> dict:
@@ -127,7 +127,7 @@ def compile_task_contract(target: dict, catalog: dict) -> dict:
     if not clauses:
         clauses = ['Collect the available records and preserve their field associations.']
     instruction = intro + ' '.join(clauses) + ' Return only ' + ', '.join(output) + ' with supporting observations.'
-    return {'version': VERSION, 'steps': steps, 'filters': filters,
+    return {'version': LOCAL_TASK_CONTRACT_VERSION, 'steps': steps, 'filters': filters,
             'source_ids': list(target['source_ids']), 'output_fields': output,
             'reference_instruction': instruction, 'operator_supported': supported}
 
