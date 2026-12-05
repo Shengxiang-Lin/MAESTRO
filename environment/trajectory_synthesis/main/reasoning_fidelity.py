@@ -11,8 +11,6 @@ from __future__ import annotations
 import re
 
 
-VERSION = "stage3.evidence_contract.v1"
-
 _NUMBERS = {
     "one": 1, "two": 2, "three": 3, "four": 4,
     "five": 5, "six": 6, "seven": 7, "eight": 8,
@@ -240,7 +238,6 @@ def build_round_evidence_contract(
             "summary": finish["summary"],
         })
     return {
-        "version": VERSION,
         "public": {
             "current_round_task_count": len(current),
             "current_round_tasks": current,

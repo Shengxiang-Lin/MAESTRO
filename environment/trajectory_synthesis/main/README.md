@@ -42,8 +42,9 @@ identifier witnesses are shared with the existing reasoning fidelity guard.
 
 ### Main generation request projection
 
-The exact O1 history and its internal reasoning-fidelity contract remain
-unchanged. Trusted local-contract Author/Critic requests omit exact duplicate
+The exact O1 history and the evidence obligations of its internal reasoning
+contract remain unchanged. Round evidence contracts carry only public evidence
+and private validation limits; no historical stage/version tag is required. Trusted local-contract Author/Critic requests omit exact duplicate
 history rows and duplicate contract aliases. The Critic receives one current
 slot contract plus authored additions; the code-owned context suffix is
 available in the contract and is not transmitted again in candidate context.

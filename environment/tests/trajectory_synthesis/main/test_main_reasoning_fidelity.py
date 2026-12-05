@@ -307,6 +307,8 @@ class ReasoningFidelityTests(unittest.TestCase):
         contract = build_round_evidence_contract(
             [pending()], returned(), has_later_delegation=True,
         )
+        self.assertEqual(set(contract), {"public", "private_limits"})
+        self.assertEqual(contract["private_limits"], {"has_later_delegation": True})
         public = contract["public"]
         self.assertEqual(public["current_round_task_count"], 1)
         self.assertEqual(
