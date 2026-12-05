@@ -378,6 +378,10 @@ class SingleTurnBranchTests(unittest.TestCase):
             episodes = [json.loads(line) for line in
                         (output / "episodes.jsonl").read_text().splitlines()]
             self.assertEqual(len(rows), len(episodes))
+            claims = [json.loads(line) for line in (output / "private/claim_state_supervision.jsonl").read_text().splitlines()]
+            self.assertEqual(len(claims), len(rows))
+            self.assertEqual({(c["round_sample_id"], c["main_can_act_from_round"]) for c in claims},
+                             {(r["round_sample_id"], r["round"]) for r in rows})
             self.assertTrue(all(ep["format"] == "maestro_untrusted_single_turn.v1"
                                 and ep["trajectory"][-1]["result"]["pending"]
                                 and ep["trajectory"][-1]["result"]["subtask_results"] == []

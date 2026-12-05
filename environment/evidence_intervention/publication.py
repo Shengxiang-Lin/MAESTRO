@@ -16,6 +16,7 @@ from .scenario.single_turn_selection import (
 )
 from .scenario.observable_scenarios import classify_observable_scenario
 from .storage import _atomic_jsonl
+from environment.schema import decision_claim_snapshots, serialize_claim_snapshot
 
 def _published_result_formats(episodes: list[dict]) -> dict:
     """Audit O1 Result surface by phase, without rewriting clean evidence.
@@ -290,55 +291,36 @@ def _publish(output: Path, planned: list[dict],
             audit = data["private_audit"]
             if status != "not_selected_for_language_review":
                 audits.append(audit)
-            # Keep every observational state in private diagnostics, but
-            # release training-side state labels only after this current
-            # next-decision episode passed contract and language review.
+            # Earlier cumulative snapshots are journal diagnostics, not
+            # additional supervised decisions of the single-turn intervention.
             claim_audit = audit.get("visible_claim_state") or {}
-            for snapshot in (claim_audit.get("rounds", [])
-                             if diagnostics or status == "single_turn_accepted" else []):
-                state_label = {
-                    "round_sample_id": plan["sample_id"],
-                    "task_id": data["task_id"],
-                    "main_can_act_from_round":
-                        snapshot["main_can_act_from_round"],
-                    "schema": claim_audit.get("schema"),
-                    "claim_nodes": snapshot.get("claim_nodes", []),
-                    "claim_states": snapshot.get("claim_states", {}),
-                    "claim_relations": snapshot.get("claim_relations", []),
-                    "claim_dependency_edges":
-                        snapshot.get("claim_dependency_edges", []),
-                    "task_dependency_edges":
-                        snapshot.get("task_dependency_edges", []),
-                    "report_events":
-                        snapshot.get("returned_source_reports", []),
-                    "transitions": snapshot.get("state_changes", []),
-                    "source": "main_visible_received_reports_only",
-                    "private_only": True,
-                }
-                # Nonselected 4A candidates have only deterministic
-                # preview text, not finalized 4B/4C reports. Keep their
-                # exploratory audit elsewhere; never present those state
-                # snapshots as reviewed language diagnostics.
-                if diagnostics and status != "not_selected_for_language_review":
+            accepted_rounds = []
+            if status == "single_turn_accepted":
+                accepted_rounds = [turn["round"] for turn in data["turns"]]
+                if accepted_rounds != [plan["branch_round"]]:
+                    raise ValueError("intervention_claim_decision_round_mismatch")
+                labels = decision_claim_snapshots(
+                    claim_audit, case_id=plan["sample_id"], task_id=data["task_id"],
+                    decision_rounds=accepted_rounds,
+                )
+                claim_state_supervision.extend(labels)
+                for label in labels:
+                    claim_state_statuses.update(node["status"] for node in label["claim_states"].values())
+            if diagnostics and status != "not_selected_for_language_review":
+                for snapshot in claim_audit.get("rounds", []):
+                    state_label = serialize_claim_snapshot(
+                        claim_audit, snapshot, case_id=plan["sample_id"], task_id=data["task_id"],
+                    )
                     claim_state_diagnostics.append({
                         **state_label, "global_publication_status": status,
                     })
-                if diagnostics and (status == "single_turn_accepted" or (
-                    status != "not_selected_for_language_review"
-                    and audit.get("language_review_accepted") is True
-                )):
-                    reviewed_observable_states.append({
-                        **state_label,
-                        "global_outcome_private": status,
-                        "positive_main_action_label": status == "single_turn_accepted",
-                        "label_scope": "observable_claim_state_only",
-                    })
-                if status == "single_turn_accepted":
-                    claim_state_supervision.append(state_label)
-                    claim_state_statuses.update(
-                        node["status"] for node in
-                        state_label["claim_states"].values()
-                    )
+                    if status == "single_turn_accepted" or audit.get("language_review_accepted") is True:
+                        reviewed_observable_states.append({
+                            **state_label,
+                            "global_outcome_private": status,
+                            "positive_main_action_label": state_label["main_can_act_from_round"] in accepted_rounds,
+                            "label_scope": "observable_claim_state_only",
+                        })
             retained_language_exceptions += bool(
                 audit.get("language_exception")
             )

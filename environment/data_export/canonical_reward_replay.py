@@ -27,6 +27,7 @@ from environment.evidence_semantics.decision import (
 from environment.evidence_intervention.rewards.decision_reward_state import capture_context
 from environment.evidence_semantics.support import validate_public_goal
 from environment.evidence_intervention.inspection.visible_claim_state import audit_visible_claim_states
+from environment.schema import decision_claim_snapshots
 
 
 
@@ -118,20 +119,11 @@ def replay_canonical_decisions(scene, episode, turns, reports, *, model_alias):
         scene, [s for s in steps if s["action"] == "delegate_task"],
         task_ids_by_round=bindings,
     )
-    claims = [{
-        "round_sample_id": case, "task_id": sid,
-        "main_can_act_from_round": snap["main_can_act_from_round"],
-        "schema": audit["schema"],
-        **{key: snap[key] for key in (
-            "claim_nodes", "claim_states", "claim_relations",
-            "claim_dependency_edges", "task_dependency_edges",
-        )},
-        "report_events": snap["returned_source_reports"],
-        "transitions": snap["state_changes"],
-        "source": "main_visible_received_reports_only", "private_only": True,
-    } for snap in audit["rounds"]]
-    if {row["main_can_act_from_round"] for row in claims} != set(range(2, len(steps) + 1)):
+    if len(audit["rounds"]) != len(steps) - 1:
         raise ValueError("trusted_reward_claim_round_coverage:" + sid)
+    claims = decision_claim_snapshots(
+        audit, case_id=case, task_id=sid, decision_rounds=range(2, len(steps) + 1),
+    )
     return states, claims
 
 

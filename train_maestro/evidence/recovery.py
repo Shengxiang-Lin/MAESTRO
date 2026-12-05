@@ -19,6 +19,7 @@ from environment.trajectory_synthesis.main.action.assignment import proposed_tem
 from environment.trajectory_synthesis.main.action.validation import completion_issues
 from environment.evidence_intervention.decision_reward_replay import replay_decision_context
 from environment.evidence_intervention.inspection.visible_claim_state import audit_visible_claim_states
+from environment.schema import decision_claim_snapshots
 from environment.evidence_intervention.inspection.publication_guard import review_turn_surface
 from environment.evidence_intervention.orchestration.action_binding import bind_tasks
 from environment.evidence_intervention.recovery_continuation import execute_received_batch, alternative_recheck_batches
@@ -159,8 +160,10 @@ def validate_candidate(candidate, scene, parent, journal, parent_label, renderin
     bindings = {step["attempt"]: scene["macro_graph"]["reference_waves"][step["attempt"] - 1]
                 for step in history[:-1]}
     bindings[rnd] = chosen
-    claims = {**audit_visible_claim_states(scene, history, task_ids_by_round=bindings)["rounds"][-1],
-              "task_id": sid, "round_sample_id": new_case}
+    claims, = decision_claim_snapshots(
+        audit_visible_claim_states(scene, history, task_ids_by_round=bindings),
+        case_id=new_case, task_id=sid, decision_rounds=[rnd + 1],
+    )
     _require(claims == candidate["claim_snapshot"], "claim_snapshot_drift")
     thinking = construct(row, label, claims, scene=scene)
     _require(thinking == candidate["thinking"], "thinking_drift")

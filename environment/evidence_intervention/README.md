@@ -25,7 +25,10 @@ operation, fields and public verification focus. Identifier validation uses
 only the actual O1 prompt, not assignment or teacher-only metadata.
 
 Private claim snapshots share one schema and privacy check with export and
-the training evaluator; no redundant numeric schema version is emitted.
+the training evaluator; no redundant numeric schema version is emitted. Each intervention publishes
+only the exact pre-action claim snapshot of its reviewed decision; earlier
+cumulative states remain in the journal and optional diagnostics. Canonical
+retains each supervised post-feedback round.
 Reward snapshots retain their versioned evaluator schema and must match the
 private pre-action round before replay or publication. Intervention manifests
 must declare the current decision semantics at export.
