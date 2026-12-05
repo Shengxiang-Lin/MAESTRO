@@ -339,7 +339,7 @@ class DecisionContextTests(unittest.TestCase):
             self.assertEqual(audit, before)
 
     def test_large_operand_tables_use_a_bounded_public_completion_template(self):
-        from environment.evidence_intervention.inspection.goal_assessment import completion_template
+        from environment.evidence_semantics.completion_contract import completion_template
         from environment.trajectory_synthesis.main.action.validation import completion_issues
         state = received_state()
         rows = [{'values': {'entity_final': 'Ravenfield Province', 'metric_a': 38},

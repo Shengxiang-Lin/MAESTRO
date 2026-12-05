@@ -1,6 +1,6 @@
 import unittest
 
-from environment.data_export.supervision_quality import maximum_legal_width, summarize
+from environment.data_export.decision_supervision import maximum_legal_width, summarize
 from environment.decision_supervision import task_progress
 from environment.tests.supervision.test_decision_supervision import fixture
 

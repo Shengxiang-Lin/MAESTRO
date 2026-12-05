@@ -118,7 +118,8 @@ Canonical decision point.
 | `evidence_semantics/support.py` | Shared goal support and answer rendering |
 | `../evidence_semantics/support.py` | Source-free goal replay, completion support and independent admission veto |
 | `inspection/public_goal.py` | Comparison witnesses and controlled report mutations using shared goal replay |
-| `inspection/goal_assessment.py`, `decision_impact.py` | Assess relevance and effect on the next decision |
+| `inspection/goal_assessment.py`, `decision_impact.py` | Assess relevance and effect on the next decision; state evidence exposes nonblocking report impact |
+| `../evidence_semantics/completion_contract.py` | Shared public completion rendering and reasoning validation |
 | `../evidence_semantics/` | Shared goal support and decision admission |
 | `reporting/` | Preserve actual WorkProduct and public witness through review |
 | `orchestration/`, `review_pipeline.py` | Main action binding and review |

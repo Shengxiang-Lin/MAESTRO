@@ -36,7 +36,7 @@ from environment.evidence_intervention.orchestration.main_decision_contract impo
 from environment.decision_supervision import (
     author_context as task_aware_author_context, task_progress,
 )
-from .inspection.goal_assessment import completion_template
+from environment.evidence_semantics.completion_contract import completion_template
 from environment.trajectory_synthesis.main.action.validation import completion_issues
 from .runtime.evidence_planning import evidence_handoff_context
 from .trajectory_builder import (

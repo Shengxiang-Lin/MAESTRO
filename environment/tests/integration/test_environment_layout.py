@@ -143,11 +143,15 @@ class CanonicalStagePathsTests(TestCase):
                           "environment.evidence_semantics.goal_rows",
                           "environment.evidence_semantics.rationale_claims",
                           "environment.data_export.goal_partition",
+                          "environment.data_export.supervision_quality",
                           f"{inspection}.conflict_detection",
                           f"{inspection}.joint_evidence.structured_binding_fields",
                           f"{inspection}.goal_assessment.bind_nonblocking_witnesses",
                           f"{inspection}.goal_assessment.bound_nonblocking_conflict",
                           f"{inspection}.goal_assessment._observed_nonblocking_proofs",
+                          f"{inspection}.goal_assessment.completion_template",
+                          f"{inspection}.goal_assessment.COMPLETION_BASES",
+                          f"{inspection}.goal_assessment.nonblocking_report_impact",
                           "environment.evidence_semantics.decision.capture_context"})
         forbidden.add(f"{inspection}.visible_claim_extraction._parse_current_record_prose")
         forbidden.update({f"{inspection}.public_records", f"{inspection}.goal_rows",
@@ -228,17 +232,26 @@ class CanonicalStagePathsTests(TestCase):
         self.assertEqual(public_records.structured_binding_fields.__module__, public_records.__name__)
         self.assertEqual(support.bind_nonblocking_witnesses.__module__, support.__name__)
         self.assertEqual(completion_contract.claim_issues.__module__, completion_contract.__name__)
+        self.assertEqual(completion_contract.completion_template.__module__, completion_contract.__name__)
+        from environment.data_export import decision_supervision
+        self.assertFalse((Path(decision_supervision.__file__).parent / "supervision_quality.py").exists())
+        self.assertEqual(decision_supervision.maximum_legal_width.__module__, decision_supervision.__name__)
+        self.assertFalse(hasattr(goal_assessment, "completion_template"))
+        self.assertFalse(hasattr(goal_assessment, "nonblocking_report_impact"))
+        from environment.evidence_intervention.inspection.state_evidence import PublicEvidenceInspection
+        self.assertEqual(PublicEvidenceInspection.nonblocking_report_impact.__module__, PublicEvidenceInspection.__module__)
         self.assertEqual(public_records.parse_goal_rows.__module__, public_records.__name__)
         self.assertEqual(decision.evidence_effect.__module__, decision.__name__)
         from environment.evidence_intervention.rewards import decision_reward_state
         self.assertFalse(hasattr(decision, "capture_context"))
         self.assertEqual(decision_reward_state.capture_context.__module__, decision_reward_state.__name__)
         import ast
-        for node in ast.walk(ast.parse(Path(decision.__file__).read_text(encoding="utf-8"))):
-            if isinstance(node, ast.ImportFrom):
-                self.assertFalse((node.module or "").startswith("environment.evidence_intervention"))
-            elif isinstance(node, ast.Import):
-                self.assertFalse(any(alias.name.startswith("environment.evidence_intervention") for alias in node.names))
+        for module in (decision, support, completion_contract):
+            for node in ast.walk(ast.parse(Path(module.__file__).read_text(encoding="utf-8"))):
+                if isinstance(node, ast.ImportFrom):
+                    self.assertFalse((node.module or "").startswith("environment.evidence_intervention"))
+                elif isinstance(node, ast.Import):
+                    self.assertFalse(any(alias.name.startswith("environment.evidence_intervention") for alias in node.names))
         for name in ("query_signature", "resolve_public_operands", "completion_reports"):
             self.assertEqual(getattr(support_trace, name).__module__, support_trace.__name__)
         self.assertEqual(support.replay_public_goal.__module__, support.__name__)

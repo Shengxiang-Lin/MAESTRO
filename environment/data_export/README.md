@@ -90,7 +90,10 @@ are `accepted_goal_preserving_cases` and `accepted_goal_disrupting_cases`.
 Both banks also record journal outcome counts without copying diagnostic Cases.
 The audit
 validates the current contract, pairing, private context and supervision.
-Run `python -m environment.maintenance.audit_supervision --input-dir "$ROOT/unified"`
+Run `python -m environment.data_export.decision_supervision --output-dir "$ROOT/unified"`
+for read-only scheduling and reasoning-surface diagnostics (no new output file
+unless explicitly requested). Run
+`python -m environment.maintenance.audit_supervision --input-dir "$ROOT/unified"`
 for a read-only replay of the frozen public evidence and Thinking.
 
 ## Training conversion

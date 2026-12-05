@@ -29,7 +29,7 @@ from environment.evidence_intervention.inspection.visible_claim_state import (
     audit_visible_claim_states,
 )
 
-from .inspection.goal_assessment import completion_template
+from environment.evidence_semantics.completion_contract import completion_template
 from .state_machine import ExecutionState, public_history_item
 from .reporting.author import naturalize_report
 

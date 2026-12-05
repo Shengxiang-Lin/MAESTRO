@@ -342,6 +342,13 @@ class PublicEvidenceInspection:
             "against the reported evidence before using it."
         )
 
+    def nonblocking_report_impact(self, task_id: str) -> dict | None:
+        """Return a public nonblocking proof, if the received anomaly has one."""
+        from .goal_assessment import ancillary_conflict_impact, projection_impact
+        from .contextual_issues import contextual_report_impact
+        return (ancillary_conflict_impact(self, task_id) or projection_impact(self, task_id)
+                or contextual_report_impact(self, task_id))
+
     def visible_discrepancy(self, task_id: str) -> str | None:
         primary = self._goal_visible_discrepancy(task_id)
         if primary:
