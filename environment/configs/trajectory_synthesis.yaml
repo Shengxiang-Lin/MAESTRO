@@ -33,7 +33,7 @@ main:
   workers: 16
   max_revisions: 2
   temperature: 0.1
-  author_enable_thinking: true
-  critic_enable_thinking: true
-  author_max_tokens: 8192
-  critic_max_tokens: 8192
+  author_enable_thinking: false
+  critic_enable_thinking: false
+  author_max_tokens: 4096
+  critic_max_tokens: 4096
