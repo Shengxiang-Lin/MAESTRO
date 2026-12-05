@@ -38,8 +38,8 @@ def fixture():
                                 "state_type":state, "eligible_by_deterministic_checks":True})
             labels.append({"decision_id":did, "scene_id":sid, "case_id":cid, "reference_action":ref,
                            "reward_state":{"scorable":True, "decision_round":2}, "ground_truth":"SECRET"})
-            cases.append({"case_id":cid, "scene_id":sid, "kind":"clean" if source=="canonical" else "fault_injected",
-                          "untrusted": None if source=="canonical" else {"observable_scenario":{"scenario_id":"II1"}}})
+            cases.append({"case_id":cid, "scene_id":sid, "source":source,
+                          "intervention": None if source=="canonical" else {"observable_scenario":{"scenario_id":"II1"}}})
     return decisions, thinking, supervision, labels, cases, mapping
 
 

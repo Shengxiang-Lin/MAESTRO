@@ -49,17 +49,17 @@ def audit_dataset(cases: list[dict], decisions: list[dict],
     case_by_id = {}
     scenes = set()
     published = set()
-    cases_by_kind, fault_by_kind = Counter(), Counter()
+    cases_by_source, fault_by_kind = Counter(), Counter()
     for case in tqdm(cases, desc="Audit base Cases", unit="case",
                      disable=not progress, leave=False):
         identity, scene = case.get("case_id"), case.get("scene_id")
         _check(isinstance(identity, str) and identity and
                identity not in case_by_id, "duplicate_case_identity")
         _check(isinstance(scene, str) and scene, "case_missing_scene")
-        kind = case.get("kind")
-        _check(kind in {"clean", "fault_injected", "benign"}, "case_kind:" + identity)
+        case_source = case.get("source")
+        _check(case_source in {"canonical", "goal_preserving", "goal_disrupting"}, "case_source:" + identity)
         _check("split" not in case, "method_specific_split_in_base_case")
-        if kind == "clean":
+        if case_source == "canonical":
             _check(identity == canonical_case_id(scene) and scene not in scenes,
                    "clean_scene_identity")
             scenes.add(scene)
@@ -68,17 +68,15 @@ def audit_dataset(cases: list[dict], decisions: list[dict],
             if recovery.get("decision_accepted") is True:
                 published.add(identity)
             atoms = (case.get("fault") or {}).get("atoms") or []
-            if kind == "benign":
-                _check(recovery.get("decision_accepted") is True and
-                       (not atoms or (len(atoms) == 1 and
-                        case.get("benign", {}).get("decision_effect") == "invariance_verified"
-                        and case.get("untrusted", {}).get("observable_scenario", {}).get("scenario_id"))),
-                       "invalid_benign_case")
+            if case_source == "goal_preserving":
+                _check(recovery.get("decision_accepted") is True and len(atoms) == 1
+                       and bool(case.get("intervention", {}).get("observable_scenario", {}).get("scenario_id")),
+                       "invalid_goal_preserving_case")
             elif atoms and isinstance(atoms[0], dict):
                 fault_by_kind[str(atoms[0].get("kind", "unknown"))] += 1
             else:
                 fault_by_kind["unknown"] += 1
-        cases_by_kind[kind] += 1
+        cases_by_source[case_source] += 1
         case_by_id[identity] = case
     _check(bool(scenes), "no_clean_scenes")
     _check(all(c["scene_id"] in scenes for c in cases),
@@ -114,11 +112,9 @@ def audit_dataset(cases: list[dict], decisions: list[dict],
                case_by_id[cid]["scene_id"] == scene,
                "decision_case_mismatch:" + did)
         _check("split" not in row, "method_specific_split_in_decision")
-        kind = case_by_id[cid]["kind"]
+        case_source = case_by_id[cid]["source"]
         source = row.get("source")
-        _check((source == "canonical" and kind == "clean") or
-               (source == "goal_disrupting" and kind == "fault_injected" and
-                cid in published) or (source == "goal_preserving" and kind == "benign" and cid in published),
+        _check(source == case_source and (source == "canonical" or cid in published),
                "decision_is_not_published_positive:" + did)
         number = row.get("decision_round")
         _check(type(number) is int and number >= 1,
@@ -195,7 +191,7 @@ def audit_dataset(cases: list[dict], decisions: list[dict],
         "schema": SCHEMA,
         "scene_count": len(scenes),
         "case_count": len(cases),
-        "cases_by_kind": dict(sorted(cases_by_kind.items())),
+        "cases_by_source": dict(sorted(cases_by_source.items())),
         "decision_count": len(decisions),
         "source_counts": dict(sorted(sources.items())),
         "source_generation_modes": {

@@ -46,7 +46,7 @@ def distribution(decisions, cases, supervision, thinking, contract, *, selected_
         if action not in ("complete", "delegate_task"):
             raise ValueError("invalid_action:" + did)
         base = clean[(d["scene_id"], rnd)]["reference_action"]["action"]
-        scenario = ((c.get("untrusted") or {}).get("observable_scenario") or {}).get("scenario_id")
+        scenario = ((c.get("intervention") or {}).get("observable_scenario") or {}).get("scenario_id")
         if source != "canonical" and scenario not in SCENARIOS:
             raise ValueError("missing_intervention_scenario:" + did)
         if source == "canonical" and scenario is not None:

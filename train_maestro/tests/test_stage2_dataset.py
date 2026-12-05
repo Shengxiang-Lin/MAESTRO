@@ -341,13 +341,12 @@ class Stage2CanonicalPreparationTests(unittest.TestCase):
         for row in decisions:
             scene = row["scene_id"]
             cases.append({
-                "case_id": "canonical:" + scene, "scene_id": scene, "kind": "clean",
+                "case_id": "canonical:" + scene, "scene_id": scene, "source": "canonical",
             })
             cases.append({
                 "case_id": row["case_id"], "scene_id": scene,
-                "kind": "fault_injected",
-                "recovery": {"decision_accepted": True,
-                             "globally_recovered": None},
+                "source": "goal_disrupting",
+                "recovery": {"decision_accepted": True},
                 "fault": {"atoms": [{"kind": "fabricated_claim"}]},
             })
         with TemporaryDirectory() as tmp:

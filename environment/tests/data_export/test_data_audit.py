@@ -16,14 +16,14 @@ def example():
     cases = [{
         "case_id": "canonical:" + scene,
         "scene_id": scene,
-        "kind": "clean",
+        "source": "canonical",
     } for scene in scenes]
     cases.append({
         "case_id": "fault:a:1",
         "scene_id": "a",
-        "kind": "fault_injected",
+        "source": "goal_disrupting",
         "fault": {"atoms": [{"kind": "wrong_retrieval"}]},
-        "recovery": {"decision_accepted": True, "globally_recovered": None},
+        "recovery": {"decision_accepted": True},
     })
     decisions = []
     for scene in scenes:
@@ -181,7 +181,7 @@ class BaseAuditTests(unittest.TestCase):
         _require_production_manifest(manifest, {"cases.jsonl"})
         with self.assertRaisesRegex(ValueError, "retired_sample_type_summary"):
             _require_production_manifest({**manifest, "sample_types": {}}, {"cases.jsonl"})
-        for sources in ({"clean": 2, "untrusted": 1, "benign": 1},
+        for sources in ({"clean": 2, "intervention": 1, "benign": 1},
                         {"canonical": 2, "goal_disrupting": 1},
                         {"canonical": 2, "goal_disrupting": 1, "goal_preserving": 0}):
             with self.subTest(sources=sources), self.assertRaisesRegex(

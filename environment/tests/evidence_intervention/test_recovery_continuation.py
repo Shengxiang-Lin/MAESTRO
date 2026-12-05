@@ -152,7 +152,8 @@ class RecoveryContinuationTests(unittest.TestCase):
         # The SFT admission must replay the original exact prefix and the
         # new returned batch, not accept the stored Thinking blindly.
         parent = {"case_id": "sample-fork", "scene_id": self.scene["task_id"],
-                  "untrusted": {"episode": episode},
+                  "source": "goal_disrupting",
+                  "intervention": {"episode": episode},
                   "recovery": {"decision_accepted": True}}
         journal = {"status": "single_turn_accepted", "round_sample_id": "sample-fork",
                    "episode": episode, "private_audit": audit}

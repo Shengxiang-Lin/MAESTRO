@@ -45,7 +45,7 @@ def validate_candidate(candidate, scene, parent, journal, parent_label, renderin
     ep, audit = journal["episode"], journal["private_audit"]
     _require(journal["status"] == "single_turn_accepted"
              and journal["round_sample_id"] == cid
-             and ep == parent["untrusted"]["episode"]
+             and ep == parent["intervention"]["episode"]
              and parent["recovery"]["decision_accepted"] is True,
              "parent_journal_mismatch")
     rnd = ep["branch_round"]
@@ -213,7 +213,7 @@ def augment(source, audit_path, batch, rows, mapping, cases, labels, *,
                  and case_index[cid]["scene_id"] == sid, "unknown_parent")
         parent = case_index[cid]
         journal = json.loads((untrusted / "journal" / f"{positions[cid]:06d}.json").read_text())
-        label = parent_labels[(cid, parent["untrusted"]["fork_round"])]
+        label = parent_labels[(cid, parent["intervention"]["decision_round"])]
         row = validate_candidate(candidate, scenes[sid], parent, journal, label, rendering, limits,
                                  project_completion_reasoning=project_completion_reasoning)
         did = candidate["decision_id"]
