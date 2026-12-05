@@ -212,15 +212,19 @@ def export_dataset(
         "case_layout": CASE_LAYOUT,
         "source_sha256": {
             "scenes": digest(paths[0]),
-            "benign_augmentation": digest(goal_preserving_dir / "manifest.json"),
-            "untrusted_scenes": digest(untrusted_scenes_path),
-            "clean_episodes": digest(paths[1]),
-            "clean_turns": digest(paths[2]),
-            "trusted_reports": digest(canonical_reports_path),
-            "untrusted_reward_states": digest(path),
-            "untrusted_manifest": digest(goal_disrupting_dir / "manifest.json"),
-            "untrusted_published_episodes": digest(goal_disrupting_dir / "episodes.jsonl"),
-            "untrusted_main_turns": digest(goal_disrupting_dir / "main_turns.jsonl"),
+            "canonical_accepted_scenes": digest(untrusted_scenes_path),
+            "canonical_episodes": digest(paths[1]),
+            "canonical_turns": digest(paths[2]),
+            "canonical_reports": digest(canonical_reports_path),
+            **{f"{partition}_{name}": digest(directory / relative_path)
+               for partition, directory in (("goal_preserving", goal_preserving_dir),
+                                            ("goal_disrupting", goal_disrupting_dir))
+               for name, relative_path in (
+                   ("manifest", "manifest.json"),
+                   ("published_episodes", "episodes.jsonl"),
+                   ("main_turns", "main_turns.jsonl"),
+                   ("reward_states", "private/decision_reward_states.jsonl"),
+               )},
         },
         "base_file_sha256": {
             "cases.jsonl": digest(output_dir / "cases.jsonl"),
@@ -243,10 +247,9 @@ def export_dataset(
         ),
         "decision_count": len(decisions),
         "decision_sources": dict(sorted(counts.items())),
-        "sample_types": dict(Counter(d["sample_type"] for d in decisions)),
-        "accepted_benign_cases": counts["benign"],
-        "untrusted_journal_outcomes": dict(sorted(status_counts.items())),
-        "accepted_fault_cases": len(accepted),
+        "accepted_goal_preserving_cases": counts["benign"],
+        "goal_disrupting_journal_outcomes": dict(sorted(status_counts.items())),
+        "accepted_goal_disrupting_cases": len(accepted),
         "missing_decision_reward_states": sum(
             labels[i]["reward_state"] is None
             for i in range(len(decisions))

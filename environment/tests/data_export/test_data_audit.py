@@ -179,6 +179,8 @@ class BaseAuditTests(unittest.TestCase):
             "decision_sources": {"clean": 2, "untrusted": 1, "benign": 1},
         }
         _require_production_manifest(manifest, {"cases.jsonl"})
+        with self.assertRaisesRegex(ValueError, "retired_sample_type_summary"):
+            _require_production_manifest({**manifest, "sample_types": {}}, {"cases.jsonl"})
         for sources in ({"clean": 2, "untrusted": 1},
                         {"clean": 2, "untrusted": 1, "benign": 0}):
             with self.subTest(sources=sources), self.assertRaisesRegex(

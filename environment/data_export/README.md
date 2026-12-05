@@ -45,14 +45,16 @@ unified/
 The dataset schema is `maestro.orchestration_dataset`. Cases link a faulty
 history to its clean reference using `clean_case_id`; the clean Case owns
 the episode once. Every decision records the exact native O1 prompt and
-reference Action. Its role is `trusted` or `untrusted`; `source` is
-`clean`, `benign` or `untrusted`. Decision IDs retain their serialized
+reference Action. Its `trust_label` is `trusted` or `untrusted`; `source` is
+`clean`, `benign` or `untrusted`. Unified decisions do not duplicate source
+metadata in `stage` or `sample_type`; `decision_sources` is the single source
+count in the manifest. Decision IDs retain their serialized
 source-specific prefixes (`trusted:`, `benign:`, `untrusted:`). The shared
 `identity.py` module owns generation, qualification and training sample parsing;
 only bank-local replay and identity validation may project a qualified
 identity to its raw slot, never cross-bank reward or evidence joins. Pair fields are
-`trusted_case_id`, `trusted_decision_id`, `untrusted_case_id` and
-`untrusted_decision_id`. Pairs link the same Scene, decision round and
+`canonical_case_id`, `canonical_decision_id`, `intervention_case_id` and
+`intervention_decision_id`. Pairs link the same Scene, decision round and
 clean reference; they are counterfactual contexts, not preference pairs.
 
 Untrusted publication is a single independently reviewed next decision
@@ -72,7 +74,11 @@ all participating Thinking publications and verifies prompt/action identity. Thi
 uses public evidence reasoning, task progress and orchestration plan;
 requires_review rows are not valid positive Thinking targets.
 
-All output hashes and counts are recorded in the manifest. The audit
+All output hashes and counts are recorded in the manifest. Source fingerprints
+record both intervention banks symmetrically (manifest, episodes, turns and
+private reward states), alongside canonical sources. The accepted-case counts
+are `accepted_goal_preserving_cases` and `accepted_goal_disrupting_cases`.
+The audit
 validates the current contract, pairing, private context and supervision.
 Run `python -m environment.maintenance.audit_supervision --input-dir "$ROOT/unified"`
 for a read-only replay of the frozen public evidence and Thinking.

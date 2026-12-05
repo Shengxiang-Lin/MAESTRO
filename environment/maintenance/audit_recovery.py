@@ -113,7 +113,7 @@ def _review_settings(root, config_path, max_rounds):
     from environment.data_export.source_io import settings_for
     cfg = load_config(config_path)
     frozen = settings_for(root / "goal_disrupting/main_turns.jsonl",
-                          root / "canonical/main/accepted_scenes.jsonl", "untrusted")
+                          root / "canonical/main/accepted_scenes.jsonl", "goal_disrupting")
     if max_rounds != frozen["max_attempts"]:
         raise ValueError("review_recovery_prompt_budget_mismatch")
     # The client constructor calls its author endpoint api_base.

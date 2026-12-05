@@ -74,7 +74,7 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
                 "decision_reward_replay_failures", "publication_generation_process_leaks"):
         require(fault.get(key) == 0, key)
     require(manifest.get("scene_count") == t, "unified_scene_count")
-    require(manifest.get("accepted_fault_cases") == n
+    require(manifest.get("accepted_goal_disrupting_cases") == n
             and manifest.get("paired_decisions") == n
             and manifest.get("decision_sources", {}).get("untrusted") == n,
             "unified_untrusted_count")
@@ -114,11 +114,13 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
     for key in ("decision_reward_missing", "decision_reward_unscorable",
                 "decision_reward_replay_failures", "publication_generation_process_leaks"):
         require(benign.get(key) == 0, "benign_" + key)
-    require(manifest.get("accepted_benign_cases") == b
+    require(manifest.get("accepted_goal_preserving_cases") == b
             and manifest.get("decision_sources", {}).get("benign") == b, "benign_unified_count")
     modes = quality.get("source_generation_modes", {}).get("benign", {})
     require(bool(modes) and all(k.startswith("llm_reviewed_") for k in modes), "benign_nonreviewed_actions")
-    require(manifest.get("sample_types") == {"canonical": manifest.get("decision_sources", {}).get("clean", 0), "benign": b, "untrusted": n}, "unified_sample_types")
+    require("sample_types" not in manifest, "retired_sample_type_summary")
+    require(manifest.get("decision_count") == sum(manifest.get("decision_sources", {}).values()),
+            "unified_decision_count")
     thinking = manifest.get("thinking_supervision", {}).get("status_counts", {})
     require(set(thinking) <= {"constructed", "requires_review"}
             and sum(thinking.values()) == manifest.get("decision_count")
