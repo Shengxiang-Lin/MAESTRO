@@ -448,7 +448,7 @@ class PublicEvidenceInspection:
         arithmetic_issue = self._visible_arithmetic_issue(task_id)
         if arithmetic_issue:
             return arithmetic_issue
-        from .joint_evidence import public_projection_witness
+        from .projection import public_projection_witness
         projection = public_projection_witness(task, self.tasks, self.public_reports)
         if projection:
             return projection["evidence"]

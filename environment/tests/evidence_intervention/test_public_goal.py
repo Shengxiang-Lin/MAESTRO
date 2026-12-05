@@ -2,7 +2,8 @@
 import unittest
 from copy import deepcopy
 
-from environment.evidence_intervention.inspection.public_goal import parse_goal_rows, replay_public_goal
+from environment.evidence_intervention.inspection.goal_rows import parse_goal_rows
+from environment.evidence_intervention.inspection.public_goal import replay_public_goal
 
 
 def fixture():

@@ -104,7 +104,13 @@ Canonical decision point.
 | `canonical_prefix.py` | Validate and reconstruct reviewed reference prefix |
 | `runtime/` | Atomic mutations, execution and evidence requests |
 | `scenario/` | Candidate feasibility, sampling, selection and contrast |
-| `state_machine.py`, `inspection/` | Received evidence, claim lineage, constraints and public issues |
+| `state_machine.py` | Own execution attempts, reports, versions and invalidations |
+| `inspection/conflict_detection.py`, `state_conflicts.py` | Discover public disagreements; maintain active conflict and repair scope |
+| `inspection/observable_issues.py` | Project current six-class issue diagnostics |
+| `inspection/visible_claim_extraction.py`, `visible_claim_state.py` | Extract received claims and track source/dependency lineage |
+| `inspection/joint_evidence.py`, `projection.py`, `joint_constraints.py` | Scalar/joint relations, identity-aligned row-set replay and candidate constraints |
+| `inspection/goal_rows.py`, `public_goal.py` | Parse closed public operands and replay goal/comparison contracts |
+| `inspection/goal_assessment.py`, `decision_impact.py` | Assess relevance and effect on the next decision |
 | `../evidence_semantics/` | Shared goal support and decision admission |
 | `reporting/` | Preserve actual WorkProduct and public witness through review |
 | `orchestration/`, `review_pipeline.py` | Main action binding and review |

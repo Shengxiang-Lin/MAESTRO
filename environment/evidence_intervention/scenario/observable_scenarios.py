@@ -212,7 +212,8 @@ def feasible_fault_targets(
     tasks = {task["task_id"]: task for task in scene["macro_graph"]["tasks"]}
     # Use one bounded view for comparable claims, explicit relations and
     # candidate-set constraints. No later feedback can enter preflight.
-    from ..inspection.joint_evidence import joint_expected, result_only_surface, public_projection_expected, _bag
+    from ..inspection.joint_evidence import joint_expected, result_only_surface, _bag
+    from ..inspection.projection import public_projection_expected
     if reports is None:
         reports = delivered_prefix(scene, base_episode, before_round=round_plan["branch_round"])
     comparable = comparable_incoming_tasks(scene, base_episode, round_plan, reports=reports)
