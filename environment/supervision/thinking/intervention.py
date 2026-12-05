@@ -4,12 +4,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from .context import (_report_name, _safe,
                                _literal, _by_task, REPAIR)
-from environment.evidence_intervention.reporting.surface import delivered_records, COMPLETE_ROW_PARTIAL_FIELDS
-from environment.evidence_intervention.inspection.claim_comparison import public_report_conflicts
+from environment.evidence_semantics.report_surface import delivered_records, COMPLETE_ROW_PARTIAL_FIELDS
+from environment.evidence_semantics.claim_comparison import public_report_conflicts
 from environment.evidence_intervention.inspection.projection import public_projection_witness
 from environment.evidence_intervention.runtime.evidence_operators import align_claims
 from environment.evidence_intervention.inspection.contextual_issues import contextual_issues
-from environment.evidence_intervention.inspection.public_records import public_rows
+from environment.evidence_semantics.public_records import public_rows
 from environment.evidence_intervention.orchestration.action_binding import mentions_field
 
 
@@ -359,7 +359,7 @@ def render_impact(proof, reports, selected, assignments, action, public, *, scen
 
 
 def _bind_support_operands(proof, reports, *, scene, anchored):
-    from environment.evidence_intervention.inspection.goal_rows import parse_goal_rows
+    from environment.evidence_semantics.goal_rows import parse_goal_rows
     if scene is None:
         return None
     task_map = {task['task_id']: task for task in scene['macro_graph']['tasks']}

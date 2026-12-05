@@ -12,7 +12,7 @@ from environment.task_construction.execution.program_ir import Relation
 from environment.evidence_intervention.state_machine import (
     Attempt, ExecutionState,
 )
-from environment.evidence_intervention.reporting.surface import render_records
+from environment.evidence_semantics.report_surface import render_records
 from environment.evidence_intervention.scenario.observable_scenarios import (
     classify_observable_scenario, comparable_incoming_tasks,
 )

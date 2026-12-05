@@ -5,8 +5,8 @@ import unittest
 
 from environment.tests.intervention_fixtures import verification_focus_state
 
-from environment.evidence_intervention.reporting.surface import render_records
-from environment.evidence_intervention.inspection.claim_comparison import (
+from environment.evidence_semantics.report_surface import render_records
+from environment.evidence_semantics.claim_comparison import (
     report_claim_conflicts,
 )
 from environment.evidence_intervention.orchestration.main_decision_contract import (

@@ -4,7 +4,7 @@ from copy import deepcopy
 from environment.evidence_intervention.inspection.joint_evidence import (
     joint_expected, joint_witness, result_only_surface,
 )
-from environment.evidence_intervention.inspection.public_records import public_rows
+from environment.evidence_semantics.public_records import public_rows
 from environment.evidence_intervention.runtime.faults import run_attempt, Fault, Relation
 from environment.evidence_intervention.state_machine import Attempt
 from environment.evidence_intervention.reporting.joint_delivery import render_joint_delivery
@@ -32,9 +32,9 @@ class PublicJointTests(unittest.TestCase):
         self.assertIsNone(public_rows(report("There may be 42 observations"), ["count"]))
 
     def test_delivery_values_and_record_prose_keep_partial_diagnostics_separate(self):
-        from environment.evidence_intervention.inspection.public_records import parse_record_prose
+        from environment.evidence_semantics.public_records import parse_record_prose
         from environment.evidence_intervention.inspection.state_evidence import PublicEvidenceInspection
-        from environment.evidence_intervention.reporting.surface import delivered_values, render_records
+        from environment.evidence_semantics.report_surface import delivered_values, render_records
 
         fields = ["project_id", "metric_a"]
         values = {"project_id": "PRJ-001", "metric_a": 7}
@@ -434,7 +434,7 @@ class PublicJointTests(unittest.TestCase):
 class NativeRelationalProjectionTests(unittest.TestCase):
     def test_complete_multirow_projection_uses_identity_not_order(self):
         from environment.evidence_intervention.inspection.projection import public_projection_witness
-        from environment.evidence_intervention.reporting.surface import render_records
+        from environment.evidence_semantics.report_surface import render_records
         from copy import deepcopy
         fields = ["project_id", "event_year"]
         p = task("p", fields)
@@ -463,7 +463,7 @@ class NativeRelationalProjectionTests(unittest.TestCase):
 
     def test_native_filter_and_join_share_row_set_witness(self):
         from environment.evidence_intervention.inspection.projection import public_projection_witness
-        from environment.evidence_intervention.reporting.surface import render_records
+        from environment.evidence_semantics.report_surface import render_records
         fields = ["project_id", "event_year"]
         p = task("p", fields)
         chain = [{"id": "f", "op": "filter_gte", "inputs": ["p_node"], "field": "event_year", "value": 2025},

@@ -5,10 +5,11 @@ wording and replace only the delivered output literal. Unsupported surfaces
 fail closed rather than manufacturing a cross-report witness.
 """
 from ..inspection.joint_evidence import _literal_pattern, structured_binding_fields
-from ..inspection.public_records import public_rows, joint_result_rows
+from environment.evidence_semantics.public_records import public_rows, joint_result_rows
 from ..runtime.faults import FaultUnsupported
 from environment.task_construction.execution import program_ir
-from .surface import copy_reviewed_delivery, sanitize_public_report
+from environment.evidence_semantics.report_surface import sanitize_public_report
+from environment.trajectory_synthesis.subagent.report.surface import copy_reviewed_delivery
 
 
 def render_joint_delivery(base, task, attempt, reviewed):
@@ -44,7 +45,7 @@ def render_joint_delivery(base, task, attempt, reviewed):
     rows = joint_result_rows(result, fields, spec if structured else None)
     if not rows or len(rows) != 1 or rows[0][field] != old_answer:
         raise FaultUnsupported("joint_delivery_clean_literal_not_aligned")
-    from .surface import delivered_records
+    from environment.evidence_semantics.report_surface import delivered_records
     if not structured and delivered_records(result["finish_result"]["result"]) is not None:
         raise FaultUnsupported("joint_delivery_cited_surface_not_supported")
     visible_old = rows[0][field][key] if structured else rows[0][field]

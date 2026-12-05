@@ -142,7 +142,7 @@ def validates_frozen_support(operands, frozen, certificate):
 
 def scoped_omissions(proof, reports):
     """Bind explicit complete-row field gaps outside the public dependency cone."""
-    from environment.evidence_intervention.reporting.surface import COMPLETE_ROW_PARTIAL_FIELDS
+    from environment.evidence_semantics.report_surface import COMPLETE_ROW_PARTIAL_FIELDS
     cert = proof.get('support_certificate') or {}
     required = {tuple(c) for c in cert.get('required_cells', [])}
     grouped = {}

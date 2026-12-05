@@ -48,7 +48,7 @@ class MacroFieldContractTests(unittest.TestCase):
         from types import SimpleNamespace
         from environment.evidence_intervention.inspection.goal_assessment import unused_display_field
         from environment.evidence_intervention.state_machine import ExecutionState
-        from environment.evidence_intervention.reporting.surface import render_records
+        from environment.evidence_semantics.report_surface import render_records
         scene = fixture()
         tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
         # A native year is delivered by b but neither its own acquisition

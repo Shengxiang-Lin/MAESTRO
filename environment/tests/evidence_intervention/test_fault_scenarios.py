@@ -17,7 +17,7 @@ from environment.evidence_intervention.config import (
 from environment.evidence_intervention.canonical_prefix import (
     compile_canonical_prefixes,
 )
-from environment.evidence_intervention.reporting.surface import render_records
+from environment.evidence_semantics.report_surface import render_records
 from environment.evidence_intervention.scenario.candidate_exploration import (
     enumerate_round_candidates,
 )
@@ -438,7 +438,7 @@ class SharedNativeCandidateTests(unittest.TestCase):
             _parent_report_fault_payload, run_attempt, Fault,
         )
         from environment.evidence_intervention.scenario.candidate_exploration import _parent_projection_candidate
-        from environment.evidence_intervention.reporting.surface import render_records
+        from environment.evidence_semantics.report_surface import render_records
         from environment.task_construction.execution.program_ir import relation_rows
         from environment.tests.evidence_intervention.test_joint_evidence import task, report
         fields = ["project_id", "event_year"]

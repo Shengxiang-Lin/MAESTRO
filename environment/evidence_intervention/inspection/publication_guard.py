@@ -10,7 +10,7 @@ from __future__ import annotations
 from environment.trajectory_synthesis.main.generation_meta import (
     GENERATION_PROCESS_RE,
 )
-from environment.evidence_intervention.reporting.surface import internal_labels_in_text
+from environment.evidence_semantics.report_surface import internal_labels_in_text
 from environment.evidence_intervention.inspection.visible_history import visible_history_reasoning_issues
 
 

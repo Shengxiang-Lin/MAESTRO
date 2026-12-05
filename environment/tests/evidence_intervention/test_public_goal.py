@@ -2,7 +2,7 @@
 import unittest
 from copy import deepcopy
 
-from environment.evidence_intervention.inspection.goal_rows import parse_goal_rows
+from environment.evidence_semantics.goal_rows import parse_goal_rows
 from environment.evidence_intervention.inspection.public_goal import replay_public_goal
 
 
@@ -277,7 +277,7 @@ class CompletionSupplyTests(unittest.TestCase):
 
 class NativeGoalInvarianceTests(unittest.TestCase):
     def example(self, replacement=100):
-        from environment.evidence_intervention.reporting.surface import render_records
+        from environment.evidence_semantics.report_surface import render_records
         scene, reports = fixture()
         scene["question"] = "Which source has the higher observation count (first or second)? Return one label."
         scene["macro_graph"]["tasks"][0]["source_ids"] = ["metric_a"]

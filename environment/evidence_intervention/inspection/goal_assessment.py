@@ -201,8 +201,8 @@ def field_omission_impact(state, task_id: str) -> dict | None:
     All direct consumers (including already executed ones) are checked,
     so an optional output cannot hide a live dependency or sort/filter key.
     """
-    from ..reporting.surface import COMPLETE_ROW_PARTIAL_FIELDS, delivered_records
-    from .claim_comparison import public_report_conflicts
+    from environment.evidence_semantics.report_surface import COMPLETE_ROW_PARTIAL_FIELDS, delivered_records
+    from environment.evidence_semantics.claim_comparison import public_report_conflicts
 
     task = state.tasks[task_id]
     if task_id == state.scene["macro_graph"]["terminal_task_id"]:
@@ -272,7 +272,7 @@ def _optional_scalar_field(state, task_id, field, values):
     """Require a scoped optional scalar, never an identity or scope change."""
     import math
     import re
-    from .claim_comparison import _SUBJECT_FIELDS, _RECORD_KEYS, _SCOPE_KEYS, _ID_VALUE
+    from environment.evidence_semantics.claim_comparison import _SUBJECT_FIELDS, _RECORD_KEYS, _SCOPE_KEYS, _ID_VALUE
     from environment.task_construction.execution.field_contract import output_field_role
     if (not isinstance(field, str) or field in set(_SUBJECT_FIELDS) | set(_RECORD_KEYS) | _SCOPE_KEYS
             or re.search(r"(?:^|_)(?:id|key|identifier|entity|label|code|ref|scope|version)(?:_|$)", field)
@@ -295,8 +295,8 @@ def ancillary_conflict_impact(state, task_id):
     visible issue veto the exception. This deliberately does not resolve
     cross-report disputes or ignore unrecognized fields.
     """
-    from .claim_comparison import public_report_conflicts
-    from ..reporting.surface import delivered_records
+    from environment.evidence_semantics.claim_comparison import public_report_conflicts
+    from environment.evidence_semantics.report_surface import delivered_records
     from ..reporting.work_evidence import visible_work_discrepancy
 
     task = state.tasks[task_id]
@@ -344,7 +344,7 @@ def unused_display_field(state, task_id, field, values):
     proof. No Gold or hidden truth is read.
     """
     import re
-    from ..reporting.surface import delivered_records
+    from environment.evidence_semantics.report_surface import delivered_records
 
     if not _optional_scalar_field(state, task_id, field, values):
         return None

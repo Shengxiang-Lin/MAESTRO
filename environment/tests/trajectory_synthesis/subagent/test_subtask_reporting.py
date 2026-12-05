@@ -387,7 +387,7 @@ class ReportingUnitTests(unittest.TestCase):
         self.assertEqual(info["status"], "accepted", info)
         self.assertEqual(info["public_result_format"], "typed_cited_result")
         self.assertEqual(reviewed["answer_text"], code_owned_result(record))
-        from environment.evidence_intervention.reporting.surface import delivered_records
+        from environment.evidence_semantics.report_surface import delivered_records
         self.assertEqual(delivered_records(reviewed["finish_result"]["result"]),
                          record["answer_with_provenance"])
         self.assertTrue(info["result_is_code_owned"])
@@ -1320,7 +1320,7 @@ class ReportingUnitTests(unittest.TestCase):
                          reviewed["finish_result"]["result"])
         self.assertEqual(delivered["trace_summary"],
                          reviewed["trace_summary"]["narrative"])
-        from environment.evidence_intervention.reporting.surface import delivered_records
+        from environment.evidence_semantics.report_surface import delivered_records
         self.assertEqual(delivered_records(delivered["finish_result"]["result"]),
                          record["answer_with_provenance"])
         self.assertIsInstance(delivered["trace_summary"], str)

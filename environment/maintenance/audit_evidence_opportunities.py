@@ -42,7 +42,7 @@ def _native_selected_pair(contract, parent, child):
 def _native_pair_visible(contract, selected, parent, child):
     """Rebind both proposed assertions to reviewed, actually cited Results."""
     from environment.evidence_intervention.inspection.goal_support import _compact_prior_claims
-    from environment.evidence_intervention.reporting.surface import delivered_records
+    from environment.evidence_semantics.report_surface import delivered_records
     rows, public = [], []
     for report in (parent, child):
         finish = (report or {}).get("finish_result") or {}
@@ -132,7 +132,7 @@ def audit_opportunities(scenes_path, reports_path=None, episodes_path=None):
         # opportunities, not published counterfactual labels.
         from environment.task_construction.execution.field_contract import prior_constraint_support
         from environment.trajectory_synthesis.subagent.catalog_context import parse_catalog
-        from environment.evidence_intervention.reporting.surface import delivered_records
+        from environment.evidence_semantics.report_surface import delivered_records
         record_by_task={r["macro_task_id"]:r for r in teacher["macro_tasks"]}
         condition=scene["problem_spec"]["macro_plan"].get("condition") or {}
         for tid in tasks:

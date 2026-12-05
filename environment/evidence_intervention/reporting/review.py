@@ -13,7 +13,7 @@ from ..decision_reward_replay import refresh_visible_claim_supervision
 from ..state_machine import Attempt
 from ..trajectory_builder import _as_public
 from .author import naturalize_report
-from .surface import sanitize_public_report
+from environment.evidence_semantics.report_surface import sanitize_public_report
 
 
 def _attempt_from_audit(task: dict, entry: dict) -> Attempt:

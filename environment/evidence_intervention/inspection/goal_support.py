@@ -18,7 +18,7 @@ def public_delivery_refs(task, report, actual_rows, steps):
     the selected task's source scope, or None for an unsupported delivery.
     This is a private admission veto, not a source of public claim values.
     """
-    from ..reporting.surface import delivered_records
+    from environment.evidence_semantics.report_surface import delivered_records
     finish = (report or {}).get("finish_result") or {}
     if (finish.get("status") != "done" or not actual_rows
             or delivered_records(finish.get("result", "")) != actual_rows):
@@ -155,7 +155,7 @@ def native_event_assertions(report):
     if any(marker in str(text or "") for text in texts
            for marker in (HEADER, PREFIX, TYPED_HEADER, TYPED_RECORD)):
         return []
-    from ..reporting.surface import delivered_records
+    from environment.evidence_semantics.report_surface import delivered_records
     rows = delivered_records(finish.get("result"))
     if not rows or len(rows) != 1:
         return []
@@ -209,7 +209,7 @@ def public_prior_constraint_support(contract, parent, child, *, issue_type="I1")
     outcomes: the caller must distinguish invariant eligibility from
     a boundary conflict. Never resolve the exact disputed fact here.
     """
-    from ..reporting.surface import delivered_records
+    from environment.evidence_semantics.report_surface import delivered_records
     if not contract or issue_type not in {"I1","II1"}:
         return None
     condition=contract["condition"]

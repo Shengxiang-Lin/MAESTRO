@@ -48,7 +48,7 @@ def _visible_identifiers(state, task: dict) -> list[str]:
         # A complete typed delivery identifies which fields are actual
         # handoff obligations. Incidental identifiers in the Summary (or
         # citation strings) must not erase or replace the required key.
-        from ..reporting.surface import delivered_records
+        from environment.evidence_semantics.report_surface import delivered_records
         rows = delivered_records(finish.get("result"))
         fields = set(state.tasks[parent]["outputs"]["typed_relation"])
         if rows and all(set(row["values"]) == fields for row in rows):

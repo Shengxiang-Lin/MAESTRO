@@ -2,7 +2,7 @@
 from copy import deepcopy
 import unittest
 from environment.evidence_semantics.support import prove_public_invariance
-from environment.evidence_intervention.reporting.surface import render_records
+from environment.evidence_semantics.report_surface import render_records
 from environment.supervision.thinking.intervention import render_invariant_completion
 
 

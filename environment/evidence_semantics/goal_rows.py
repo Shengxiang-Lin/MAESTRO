@@ -7,7 +7,7 @@ import json
 import math
 import re
 
-from . import public_records
+from environment.evidence_semantics import public_records
 
 _NAME = r"[A-Za-z][A-Za-z0-9' -]{0,119}"
 _COUNT_WORDS = dict(zip("one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(), range(1,21)))
@@ -209,7 +209,7 @@ def _paired_entity_ids(report, text, fields):
 
 def parse_goal_rows(report, fields, *, allow_ambiguous=False):
     finish = (report or {}).get("finish_result") or {}
-    from environment.evidence_intervention.reporting.surface import COMPLETE_ROW_PARTIAL_FIELDS
+    from environment.evidence_semantics.report_surface import COMPLETE_ROW_PARTIAL_FIELDS
     complete_partial = allow_ambiguous and COMPLETE_ROW_PARTIAL_FIELDS in (finish.get('summary') or '')
     if (finish.get("status") not in ({'done', 'partial'} if complete_partial else {'done'}) or not fields):
         return None

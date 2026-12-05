@@ -23,6 +23,8 @@ CONSTRUCTOR_FILES = (
     "../evidence_semantics/support.py", "../evidence_semantics/alternatives.py",
     "../evidence_semantics/support_trace.py", "../evidence_semantics/policy.py",
     "../evidence_semantics/materialized_support.py",
+    "../evidence_semantics/public_records.py", "../evidence_semantics/goal_rows.py",
+    "../evidence_semantics/claim_comparison.py", "../evidence_semantics/report_surface.py",
     "../evidence_intervention/inspection/public_goal.py",
 
 )

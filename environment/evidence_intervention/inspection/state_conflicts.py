@@ -165,7 +165,7 @@ class PublicConflictInspection(PublicConflictDetection):
 
         # Use the SAME typed public comparator as the runtime detector and
         # Untrusted Main review critic. An ambiguous multi-row summary gives no focus.
-        from .claim_comparison import public_report_conflicts
+        from environment.evidence_semantics.claim_comparison import public_report_conflicts
         conflicts = public_report_conflicts(self.public_reports.get(task_id) or {})
         if conflicts and issue == self._visible_report_internal_conflict(task_id):
             claim = conflicts[0]

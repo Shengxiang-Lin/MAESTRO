@@ -17,7 +17,7 @@ from environment.trajectory_synthesis.main.action.validation import completion_i
 from environment.trajectory_synthesis.main.prompt_renderer import o1_history, o1_prompt
 from .decision_reward_replay import replay_decision_context
 from .inspection.goal_assessment import completion_template
-from .inspection.public_records import public_rows
+from environment.evidence_semantics.public_records import public_rows
 from .inspection.publication_guard import review_turn_surface
 from .inspection.visible_claim_state import audit_visible_claim_states
 from .inspection.visible_history import visible_history_reasoning_issues
@@ -30,7 +30,7 @@ from .orchestration.reasoning_fidelity import (
 )
 from .recovery_continuation import execute_received_batch, alternative_recheck_batches
 from .reporting.author import naturalize_report
-from .reporting.surface import sanitize_public_report, delivered_records
+from environment.evidence_semantics.report_surface import sanitize_public_report, delivered_records
 from .runtime.evidence_planning import plan_evidence_batch
 from environment.task_construction.execution import program_ir
 from .trajectory_builder import (

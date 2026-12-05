@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import unittest
 
-from environment.evidence_intervention.reporting.surface import delivered_records
+from environment.evidence_semantics.report_surface import delivered_records
 
 from environment.task_construction.execution.program_ir import Relation
 from environment.tests.task_fixtures import current_scene
@@ -490,7 +490,7 @@ class IntraReportFaultTests(unittest.TestCase):
 
 
     def test_cited_prose_preserves_nested_and_null_values(self):
-        from environment.evidence_intervention.reporting.surface import (
+        from environment.evidence_semantics.report_surface import (
             render_records, parse_records,
         )
         rows = [{

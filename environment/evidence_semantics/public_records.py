@@ -9,7 +9,7 @@ import json
 import re
 
 from environment.task_construction.authoring.surface_quality import SCHEMA_LABELS
-from ..reporting.surface import delivered_values
+from environment.evidence_semantics.report_surface import delivered_values
 
 _ID = r"(?:Case|Dossier|PRJ|EVT|OBS|ENT|KEY1|KEY2|MK|Entry|RK)-[A-Za-z0-9-]+"
 _NUM = r"-?\d+(?:\.\d+)?"

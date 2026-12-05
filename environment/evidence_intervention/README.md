@@ -111,11 +111,12 @@ Canonical decision point.
 | `runtime/contextual_mutations.py` | Enumerate and apply atomic contextual report mutations |
 | `reporting/context_acquisition.py` | Private source-provenance veto, separate from public inspection |
 | `inspection/visible_claim_extraction.py`, `visible_claim_state.py` | Extract received claims and track source/dependency lineage |
-| `inspection/public_records.py` | Strict parsing of complete delivered public records and structured results |
+| `../evidence_semantics/public_records.py`, `goal_rows.py` | Strict parsing of complete delivered records and closed public operands |
+| `../evidence_semantics/claim_comparison.py`, `report_surface.py` | Compare visible claims and encode/parse cited public report surfaces |
 | `inspection/joint_evidence.py`, `projection.py`, `joint_constraints.py` | Scalar/joint relations, identity-aligned row-set replay and candidate constraints |
 | `task_construction/execution/program_ir.py` | Shared executable relation representation and serialization |
 | `evidence_semantics/support.py` | Shared goal support and answer rendering |
-| `inspection/goal_rows.py`, `public_goal.py` | Parse closed public operands and replay goal/comparison contracts |
+| `inspection/public_goal.py` | Replay goal/comparison contracts using shared evidence parsers |
 | `inspection/goal_assessment.py`, `decision_impact.py` | Assess relevance and effect on the next decision |
 | `../evidence_semantics/` | Shared goal support and decision admission |
 | `reporting/` | Preserve actual WorkProduct and public witness through review |

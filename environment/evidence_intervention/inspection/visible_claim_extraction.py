@@ -12,12 +12,12 @@ import re
 from collections import Counter
 from hashlib import sha256
 
-from environment.evidence_intervention.inspection.claim_comparison import _SCOPE_KEYS, _RECORD_KEYS
+from environment.evidence_semantics.claim_comparison import _SCOPE_KEYS, _RECORD_KEYS
 
 from environment.trajectory_synthesis.subagent.visible_evidence import (
     visible_year_claims, visible_event_claims,
 )
-from . import public_records
+from environment.evidence_semantics import public_records
 
 SUBJECT_FIELDS = (
     "case_id", "candidate_id", "entry_label", "accession_id",
@@ -213,7 +213,7 @@ def extract_visible_claims(report: dict, *, output_fields: list[str],
 
     scoped_rows, scopes = [], []
     if isinstance(result, str):
-        from environment.evidence_intervention.reporting.surface import delivered_records
+        from environment.evidence_semantics.report_surface import delivered_records
         parsed = delivered_records(result)
         if isinstance(parsed, list):
             modes.add("structured_result")
