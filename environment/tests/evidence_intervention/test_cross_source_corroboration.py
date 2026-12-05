@@ -175,10 +175,8 @@ class PublicCorroborationTests(unittest.TestCase):
     def test_generated_ii1_remains_actionable_without_internal_conflict_detector(self):
         """A generated inter-report conflict alone must support a next decision."""
         from collections import Counter
-        from environment.tests.task_fixtures import current_scene
-        from environment.trajectory_synthesis.subagent.realize import realize_scene
-        from environment.trajectory_synthesis.subagent.report.rendering import code_owned_result
-        from environment.trajectory_synthesis.main.trajectory_builder import build_episode
+        from environment.tests.task_fixtures import canonical_reviewed_rows
+        from environment.trajectory_synthesis.main.trajectory_builder import build_canonical_episode
         from environment.evidence_intervention.runtime.faults import Fault
         from environment.evidence_intervention.trajectory_builder import build_faulted_decision
         from environment.evidence_intervention.scenario.single_turn_selection import current_public_witness
@@ -202,17 +200,8 @@ class PublicCorroborationTests(unittest.TestCase):
                 if len(siblings) != 2:
                     outcomes["no_sibling_macros"] += 1
                     continue
-                reports = []
-                for record in realize_scene(scene)["macro_tasks"]:
-                    row = deepcopy(record)
-                    row["finish_result"] = {
-                        "status": "done",
-                        "result": code_owned_result(record),
-                        "summary": "Completed the assigned source-scoped evidence work.",
-                    }
-                    row["report_authoring"] = {"status": "accepted"}
-                    reports.append(row)
-                base, _, _, status = build_episode(scene, reports, freeze_dispatch=True)
+                reports = canonical_reviewed_rows(scene)
+                base, _, _, status = build_canonical_episode(scene, reports)
                 if status["status"] != "accepted":
                     outcomes["canonical_rejected"] += 1
                     continue

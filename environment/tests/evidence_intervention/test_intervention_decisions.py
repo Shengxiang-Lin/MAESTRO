@@ -17,7 +17,6 @@ from environment.evidence_intervention.review_pipeline import author_branch_main
 from environment.evidence_intervention.scenario.single_turn_selection import (
     select_single_turn_candidates, coordination_pattern, evidence_relation,
 )
-from environment.tests.intervention_fixtures import sample
 from environment.tests.task_fixtures import canonical_sample
 from environment.trajectory_synthesis.main.trajectory_builder import (
     build_episode, build_canonical_episode, clean_reference_identity, _strict_reports,
@@ -54,7 +53,7 @@ class SingleTurnBranchTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.scene, cls.reports, cls.clean = sample(0)
+        cls.scene, cls.reports, cls.clean = canonical_sample(0)
 
     def test_clean_identity_uses_same_public_view_for_direct_and_cached_forks(self):
         reports = deepcopy(self.reports)
@@ -62,7 +61,7 @@ class SingleTurnBranchTests(unittest.TestCase):
             "This macro returned the observed result."
         )
         before = deepcopy(reports)
-        clean, _, _, status = build_episode(self.scene, reports)
+        clean, _, _, status = build_canonical_episode(self.scene, reports)
         self.assertEqual(status["status"], "accepted")
         raw = _strict_reports(self.scene, reports)
         public = {tid: reviewed_public_view(row) for tid, row in raw.items()}
@@ -120,26 +119,43 @@ class SingleTurnBranchTests(unittest.TestCase):
         self.assertNotIn("recovered", episode)
 
     def test_real_discovery_retrieval_fault_has_public_filter_witness(self):
-        # The sampled frozen discovery task executes two full case-id
-        # filters before projecting their intersection to the final Result.
-        # A wrong case delivered after those filters is now publicly
-        # checkable from the attempted filter outputs, not hidden Gold.
-        task = self.scene["macro_graph"]["reference_waves"][0][0]
-        self.assertEqual(
-            next(x for x in self.scene["macro_graph"]["tasks"]
-                 if x["task_id"] == task)["macro_role"], "discovery",
-        )
-        _, _, audit = build_faulted_decision(
-            self.scene, self.reports, self.clean, branch_round=2,
-            faults=[Fault(task, "wrong",
-                          atom_kind="wrong_retrieval", variant_index=0)],
-        )
-        self.assertEqual(audit["outcome"], "single_turn_planned")
-        self.assertTrue(any(
-            issue.get("kind") == "scope_constraint_mismatch"
-            for snapshot in audit.get("observable_issue_snapshots", [])
-            for issue in snapshot.get("issues", [])
-        ))
+        # Select by the actual delivered discovery slot, rather than by the
+        # first task of a historical fixture. The witness must still follow
+        # from the executed filters and public report, not the hidden Gold.
+        from environment.evidence_intervention.scenario.observable_scenarios import feasible_fault_targets
+
+        for ordinal in range(10):
+            scene, reports, clean = canonical_sample(ordinal)
+            tasks = {task["task_id"]: task for task in scene["macro_graph"]["tasks"]}
+            waves = scene["macro_graph"]["reference_waves"]
+            for wave_index, step in enumerate(clean["trajectory"][:-1]):
+                self.assertEqual(step["action"], "delegate_task")
+                incoming = waves[wave_index]
+                branch_round = wave_index + 2
+                eligible = feasible_fault_targets(
+                    scene, {"incoming_task_ids": incoming, "branch_round": branch_round},
+                    kinds=["wrong_retrieval"], base_episode=clean,
+                )
+                discovery = [
+                    tid for _, tid, kind in eligible
+                    if kind == "wrong_retrieval" and tasks[tid]["macro_role"] == "discovery"
+                ]
+                if not discovery:
+                    continue
+                task = discovery[0]
+                _, _, audit = build_faulted_decision(
+                    scene, reports, clean, branch_round=branch_round,
+                    faults=[Fault(task, "wrong",
+                                  atom_kind="wrong_retrieval", variant_index=0)],
+                )
+                self.assertEqual(audit["outcome"], "single_turn_planned")
+                self.assertTrue(any(
+                    issue.get("kind") == "scope_constraint_mismatch"
+                    for snapshot in audit.get("observable_issue_snapshots", [])
+                    for issue in snapshot.get("issues", [])
+                ))
+                return
+        self.fail("No delivered discovery slot supports a native retrieval perturbation")
 
     def test_original_prior_clean_dispatches_and_reports_are_unchanged(self):
         target = self.scene["macro_graph"]["reference_waves"][1][0]
