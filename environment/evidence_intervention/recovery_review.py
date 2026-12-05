@@ -197,7 +197,7 @@ def review_recovery_continuation(scene, episode, audit, *, parent_case_id,
                 return reject("continuation_main_dispatch_drift", report_reviews=reviews)
     else:
         proof = reward["goal_assessment"]
-        from environment.evidence_semantics.materialized_support import completion_reports
+        from environment.evidence_semantics.support_trace import completion_reports
         delivered = completion_reports(proof, received.public_reports)
         template = completion_template(proof, delivered)
         action, status = author_complete_action(

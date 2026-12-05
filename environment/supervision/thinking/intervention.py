@@ -432,7 +432,7 @@ def render_scoped_omissions(proof, reports, public, *, scene, anchored):
 
 
 def render_alternative_support(proof, reports, public, *, scene, anchored):
-    from environment.evidence_semantics.materialized_support import query_signature
+    from environment.evidence_semantics.support_trace import query_signature
     from environment.evidence_semantics.support import solve_public_goal
     bound = _bind_support_operands(proof, reports, scene=scene, anchored=anchored)
     if bound is None: return None

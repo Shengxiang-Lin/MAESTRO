@@ -116,7 +116,8 @@ Canonical decision point.
 | `inspection/joint_evidence.py`, `projection.py`, `joint_constraints.py` | Scalar/joint relations, identity-aligned row-set replay and candidate constraints |
 | `task_construction/execution/program_ir.py` | Shared executable relation representation and serialization |
 | `evidence_semantics/support.py` | Shared goal support and answer rendering |
-| `inspection/public_goal.py` | Replay goal/comparison contracts using shared evidence parsers |
+| `../evidence_semantics/support.py` | Source-free goal replay, completion support and independent admission veto |
+| `inspection/public_goal.py` | Comparison witnesses and controlled report mutations using shared goal replay |
 | `inspection/goal_assessment.py`, `decision_impact.py` | Assess relevance and effect on the next decision |
 | `../evidence_semantics/` | Shared goal support and decision admission |
 | `reporting/` | Preserve actual WorkProduct and public witness through review |

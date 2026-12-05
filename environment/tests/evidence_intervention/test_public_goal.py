@@ -3,7 +3,7 @@ import unittest
 from copy import deepcopy
 
 from environment.evidence_semantics.goal_rows import parse_goal_rows
-from environment.evidence_intervention.inspection.public_goal import replay_public_goal
+from environment.evidence_semantics.support import replay_public_goal
 
 
 def fixture():

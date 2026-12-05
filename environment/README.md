@@ -133,7 +133,7 @@ environment/
     reporting/
     orchestration/
     rewards/
-  evidence_semantics/     # Shared public report/claim parsing and goal-support policy
+  evidence_semantics/     # Shared public parsing, goal replay, support certificates and decision context
   supervision/            # Decision labels and structured Thinking
   data_export/            # Unified Cases, decisions, views and private context
   maintenance/            # Read-only diagnostics and acceptance

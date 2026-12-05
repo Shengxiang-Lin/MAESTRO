@@ -368,7 +368,7 @@ def build_faulted_decision(
         reward_states.append(capture_context(
             state, context, round_number=round_number, max_parallel_tasks=max_parallel_tasks,
             catalog=catalog, model_alias=model_alias))
-        from environment.evidence_semantics.materialized_support import completion_reports
+        from environment.evidence_semantics.support_trace import completion_reports
         delivered = completion_reports(assessment, state.public_reports)
         prompt = o1_prompt(scene, task_entries, attempt=round_number,
                            max_attempts=max_rounds, sub_model=sub_model,
