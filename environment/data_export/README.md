@@ -47,7 +47,11 @@ values as decisions (`canonical`, `goal_preserving`, `goal_disrupting`). Both
 intervention sources share one `intervention` payload with `decision_round`;
 publication status is recorded only in `recovery`. Cases link a faulty
 history to its clean reference using `clean_case_id`; the clean Case owns
-the episode once. Every decision records the exact native O1 prompt and
+the episode once. Both intervention sources contribute only published Cases;
+rejected or unpublished candidate journals stay in their original banks.
+Unified verifies a one-to-one mapping between intervention Cases and reviewed
+decisions, and checks the published episode against its source journal.
+Every decision records the exact native O1 prompt and
 reference Action. Its `trust_label` is `trusted` or `untrusted`; `source` is
 `canonical`, `goal_preserving` or `goal_disrupting`. Unified decisions do not duplicate source
 metadata in `stage` or `sample_type`; `decision_sources` is the single source
@@ -64,7 +68,7 @@ clean reference; they are counterfactual contexts, not preference pairs.
 
 Untrusted publication is a single independently reviewed next decision
 after the latest faulty feedback, not an entire recovery trajectory.
-`recovery.decision_accepted` determines positive decision eligibility;
+`recovery.decision_accepted` must be true for every published intervention Case.
 Global recovery is not recorded because future execution is not observed.
 Only a reviewed positive is eligible for production training.
 
@@ -83,6 +87,7 @@ All output hashes and counts are recorded in the manifest. Source fingerprints
 record both intervention banks symmetrically (manifest, episodes, turns and
 private reward states), alongside canonical sources. The accepted-case counts
 are `accepted_goal_preserving_cases` and `accepted_goal_disrupting_cases`.
+Both banks also record journal outcome counts without copying diagnostic Cases.
 The audit
 validates the current contract, pairing, private context and supervision.
 Run `python -m environment.maintenance.audit_supervision --input-dir "$ROOT/unified"`
