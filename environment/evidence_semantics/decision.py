@@ -1,6 +1,5 @@
 """One action-independent decision context for generation, reward and replay."""
 from copy import deepcopy
-import json
 from dataclasses import dataclass
 from .policy import POLICY, SEMANTICS_VERSION
 from .support import ancestor_tasks, required_process_tasks
@@ -70,23 +69,6 @@ def canonical_dispatch_issue(context, wave):
     if not set(wave) <= set(context.ready):
         return "reference_wave_not_ready"
     return None
-
-
-def capture_context(state, context, *, round_number, max_parallel_tasks,
-                    catalog, model_alias):
-    from environment.evidence_intervention.rewards.decision_reward_state import capture_decision_state
-    snapshot = capture_decision_state(
-        state, round_number=round_number, repairs=context.repairs, ready=context.ready,
-        blocked=context.blocked, max_parallel_tasks=max_parallel_tasks, catalog=catalog,
-        model_alias=model_alias, event_pending=False, can_complete=context.completion is not None,
-        goal_assessment=context.completion)
-    snapshot['decision_context'] = context.as_dict()
-    snapshot['decision_semantics_version'] = SEMANTICS_VERSION
-    # Reward snapshots cross an actual JSON persistence boundary. Internal
-    # conflict keys may be tuples (including nested tuples); publish their
-    # JSON-native representation now, before any strict replay comparison.
-    # Preserve array order and all values; never sort or discard evidence.
-    return json.loads(json.dumps(snapshot, ensure_ascii=False, allow_nan=False))
 
 
 def evidence_effect(state, completion, diagnostics):
