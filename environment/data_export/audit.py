@@ -16,7 +16,7 @@ from tqdm.auto import tqdm
 
 from environment.supervision.action_contract import reference_action_issue
 from environment.evidence_intervention.rewards.decision_reward_state import is_private_reward_snapshot
-from .source_io import digest, read_jsonl, SOURCE_NAMES
+from .source_io import digest, read_jsonl, SOURCE_NAMES, JOURNAL_PARTITIONS
 from .pairing import PAIR_SCHEMA, PAIR_VIEW, verify_paired_views
 from .cases import CASE_LAYOUT, validate_case_references
 from .identity import canonical_case_id
@@ -255,6 +255,31 @@ def audit_dataset(cases: list[dict], decisions: list[dict],
     }
 
 
+def production_files():
+    """Single inventory of the files owned by Unified production."""
+    from .private_context import PRIVATE_FILES
+    from .evidence_context import FILES
+    from .decision_supervision import VIEW, REPORT
+    from environment.supervision.publication import VIEW as THINKING_VIEW
+
+    return frozenset(("manifest.json", "quality_report.json", "cases.jsonl",
+                      "decisions.jsonl", "private/decision_labels.jsonl",
+                      PAIR_VIEW, VIEW, REPORT, THINKING_VIEW, *PRIVATE_FILES, *FILES))
+
+
+def verify_output_layout(root, *, before_manifest=False, exact=False):
+    """Publication is exact; readers allow unrelated top-level reports only."""
+    root = Path(root)
+    required = production_files() - ({"manifest.json"} if before_manifest else set())
+    actual = {path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file()}
+    missing = required - actual
+    extra = actual - required
+    if not exact:
+        extra = {name for name in extra if name.startswith(("private/", "views/"))}
+    _check(not missing, "production_missing_files:" + ",".join(sorted(missing)))
+    _check(not extra, "production_unexpected_files:" + ",".join(sorted(extra)))
+
+
 def _require_production_manifest(manifest, base_files):
     """Require the complete current export contract, not minimal test inputs."""
     _check(isinstance(manifest, dict), "invalid_manifest")
@@ -270,6 +295,17 @@ def _require_production_manifest(manifest, base_files):
            and all(isinstance(value, str) and len(value) == 64
                    and all(c in "0123456789abcdef" for c in value) for value in hashes.values()),
            "production_source_fingerprint_set")
+    journals = manifest.get("final_journal_fingerprints")
+    _check(isinstance(journals, dict) and set(journals) == set(JOURNAL_PARTITIONS),
+           "production_final_journal_fingerprint_set")
+    for partition, record in journals.items():
+        _check(isinstance(record, dict) and set(record) == {"sha256", "indexed", "present", "missing"}
+               and isinstance(record["sha256"], str) and len(record["sha256"]) == 64
+               and all(c in "0123456789abcdef" for c in record["sha256"])
+               and all(type(record[key]) is int and record[key] >= 0
+                       for key in ("indexed", "present", "missing"))
+               and record["indexed"] == record["present"] + record["missing"],
+               "production_final_journal_fingerprint:" + partition)
     _check(set(manifest["base_file_sha256"]) == set(base_files), "base_file_set")
     _check(set(manifest["derived_file_sha256"]) == {PAIR_VIEW}, "current_pair_view_layout")
     _check("sample_types" not in manifest, "retired_sample_type_summary")
@@ -305,6 +341,7 @@ def audit_output(output_dir: Path, *, verify_manifest: bool = False,
         manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
         if require_production:
             _require_production_manifest(manifest, files)
+            verify_output_layout(root)
         for name, path in files.items():
             _check(digest(path) == manifest["base_file_sha256"].get(name),
                    "base_source_checksum_changed:" + name)
@@ -343,6 +380,14 @@ def audit_output(output_dir: Path, *, verify_manifest: bool = False,
                set(intervention_decisions) == intervention_cases and
                all(c["recovery"]["decision_accepted"] is True for c in cases if c["source"] != "canonical"),
                "production_published_case_decision_bijection")
+        for partition in JOURNAL_PARTITIONS:
+            outcomes = manifest.get(f"{partition}_journal_outcomes") or {}
+            record = manifest["final_journal_fingerprints"][partition]
+            _check(all(type(n) is int and n >= 0 for n in outcomes.values())
+                   and sum(outcomes.values()) == record["indexed"]
+                   and outcomes.get("missing_final_journal", 0) == record["missing"]
+                   and outcomes.get("accepted") == quality["source_counts"][partition],
+                   "production_final_journal_outcome_mismatch:" + partition)
         _check(manifest.get("accepted_goal_preserving_cases") == quality["source_counts"]["goal_preserving"]
                and manifest.get("accepted_goal_disrupting_cases") == quality["source_counts"]["goal_disrupting"],
                "production_intervention_count_mismatch")

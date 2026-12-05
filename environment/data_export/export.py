@@ -18,7 +18,8 @@ from environment.persistence import write_json_atomic, write_jsonl_atomic
 
 from environment.supervision.decisions import _build_decisions, DECISION_SCHEMA, LABEL_SCHEMA
 from .source_io import (digest, read_jsonl, settings_for, index_rows, read_reward_snapshots,
-                        source_paths, source_hashes, verify_source_hashes)
+                        source_paths, source_hashes, verify_source_hashes,
+                        journal_fingerprints, verify_journal_fingerprints)
 from .audit import audit_dataset, audit_output, require_reward_coverage
 from .private_context import publish_private_context
 from .canonical_reward_replay import collect_canonical_rewards
@@ -119,6 +120,7 @@ def export_dataset(
                                    episodes=paths[1], turns=paths[2], reports=canonical_reports_path,
                                    preserving=goal_preserving_dir, disrupting=goal_disrupting_dir)
     provenance = source_hashes(provenance_paths)
+    journal_provenance = journal_fingerprints(provenance_paths, progress=progress)
     source_settings["goal_disrupting"] = settings_for(
         goal_disrupting_dir / "main_turns.jsonl", untrusted_scenes_path, "goal_disrupting",
     )
@@ -214,6 +216,7 @@ def export_dataset(
         "schema": DATASET_SCHEMA,
         "case_layout": CASE_LAYOUT,
         "source_sha256": provenance,
+        "final_journal_fingerprints": journal_provenance,
         "base_file_sha256": {
             "cases.jsonl": digest(output_dir / "cases.jsonl"),
             "decisions.jsonl": digest(output_dir / "decisions.jsonl"),
@@ -263,10 +266,14 @@ def export_dataset(
             goal_preserving_dir=goal_preserving_dir)
     from .decision_supervision import publish as publish_decision_supervision
     publish_decision_supervision(output_dir, manifest=result)
-    from environment.supervision.publication import publish_unified
+    from environment.supervision.publication import publish_unified, verify_stage_sources
     stage_dirs = (paths[2].parent, goal_disrupting_dir, goal_preserving_dir)
     publish_unified(output_dir, stage_dirs, decisions, result)
+    verify_stage_sources(result, stage_dirs)
     verify_source_hashes(provenance, provenance_paths)
+    verify_journal_fingerprints(journal_provenance, provenance_paths, progress=progress)
+    from .audit import verify_output_layout
+    verify_output_layout(output_dir, before_manifest=True, exact=True)
     _write_json(output_dir / "manifest.json", result)
     # Verify persisted private context together with immutable base files.
     audit_output(output_dir, verify_manifest=True, require_production=True, progress=False)

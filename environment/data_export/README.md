@@ -94,9 +94,14 @@ round index, private reward states and claim snapshots), alongside canonical
 sources including the generation manifest. Export checks all declared generation
 source-code hashes against the current implementation, and binds the exact
 canonical report input. It checks the 18 input file hashes again before final
-publication. Production audit recomputes the quality report from frozen labels;
-batch acceptance additionally verifies source file hashes against the original
-batch directory. Training only needs the frozen Unified dataset. The accepted-case counts
+publication. Both banks also bind all indexed final journal slots by a single
+aggregate SHA-256 digest per bank, counting present and missing slots; no
+per-file digest list is persisted. Export and batch acceptance recheck final
+journals and the original Thinking manifests and files. Production audit
+recomputes the quality report from frozen labels and checks the 13 required
+output files; obsolete files under `views/` or `private/` are rejected.
+Publication itself requires the exact output inventory. Readers allow
+additional top-level user-generated reports. Training only needs the frozen Unified dataset. The accepted-case counts
 are `accepted_goal_preserving_cases` and `accepted_goal_disrupting_cases`.
 Both banks also record journal outcome counts without copying diagnostic Cases.
 The audit

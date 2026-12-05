@@ -5,6 +5,7 @@ No DA-SFT/DA-GRPO data preparation code is imported here.
 from __future__ import annotations
 
 import json
+from hashlib import sha256
 from pathlib import Path
 
 from environment.persistence import file_digest as digest, read_jsonl
@@ -54,6 +55,45 @@ def source_hashes(paths):
 def verify_source_hashes(expected, paths):
     if expected != source_hashes(paths):
         raise ValueError("unified_source_file_hash_mismatch")
+
+
+JOURNAL_PARTITIONS = ("goal_preserving", "goal_disrupting")
+
+
+def journal_fingerprints(paths, *, progress=False):
+    """Bind final indexed journals by slot and raw bytes, including missing slots.
+
+    Do not copy the per-journal digest map into Unified. Earlier simulation
+    and review checkpoints are not read by the exporter.
+    """
+    from tqdm.auto import tqdm
+
+    result = {}
+    for partition in JOURNAL_PARTITIONS:
+        index = paths[f"{partition}_round_index"]
+        directory = index.parent / "journal"
+        if not directory.is_dir():
+            raise FileNotFoundError(directory)
+        count = len(read_jsonl(index))
+        names = {f"{number:06d}.json" for number in range(count)}
+        actual = {path.name for path in directory.glob("*.json")}
+        if actual - names:
+            raise ValueError("unindexed_final_journal:" + partition)
+        aggregate = sha256()
+        for name in tqdm(sorted(names), desc=f"Fingerprint {partition} journals",
+                         unit="journal", disable=not progress, leave=False):
+            value = digest(directory / name) if name in actual else "missing"
+            aggregate.update(f"{name}:{value}\n".encode("ascii"))
+        result[partition] = {
+            "sha256": aggregate.hexdigest(), "indexed": count,
+            "present": len(actual), "missing": count - len(actual),
+        }
+    return result
+
+
+def verify_journal_fingerprints(expected, paths, *, progress=False):
+    if expected != journal_fingerprints(paths, progress=progress):
+        raise ValueError("unified_final_journal_fingerprint_mismatch")
 
 
 def verify_renderer_hash(expected_sha256: str | None,

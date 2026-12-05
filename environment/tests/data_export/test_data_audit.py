@@ -211,6 +211,8 @@ class BaseAuditTests(unittest.TestCase):
         from environment.data_export.source_io import SOURCE_NAMES
         manifest = {
             "source_sha256": {name: "a" * 64 for name in SOURCE_NAMES},
+            "final_journal_fingerprints": {partition: {"sha256": "b" * 64, "indexed": 2, "present": 1, "missing": 1}
+                                           for partition in ("goal_preserving", "goal_disrupting")},
             "schema": "maestro.orchestration_dataset",
             "case_layout": CASE_LAYOUT, "pair_schema": PAIR_SCHEMA,
             "base_file_sha256": {"cases.jsonl": "fixture"},
@@ -220,6 +222,10 @@ class BaseAuditTests(unittest.TestCase):
             "decision_sources": {"canonical": 2, "goal_disrupting": 1, "goal_preserving": 1},
         }
         _require_production_manifest(manifest, {"cases.jsonl"})
+        invalid_journals = deepcopy(manifest)
+        invalid_journals["final_journal_fingerprints"]["goal_preserving"]["missing"] = 0
+        with self.assertRaisesRegex(ValueError, "production_final_journal_fingerprint"):
+            _require_production_manifest(invalid_journals, {"cases.jsonl"})
         missing = deepcopy(manifest)
         missing["source_sha256"].pop("goal_preserving_claim_snapshots")
         with self.assertRaisesRegex(ValueError, "production_source_fingerprint_set"):
@@ -250,6 +256,53 @@ class BaseAuditTests(unittest.TestCase):
             paths["goal_preserving_claim_snapshots"].write_text("modified")
             with self.assertRaisesRegex(ValueError, "unified_source_file_hash_mismatch"):
                 verify_source_hashes(expected, paths)
+
+    def test_final_journal_fingerprint_binds_slots_and_bytes(self):
+        from environment.data_export.source_io import batch_source_paths, journal_fingerprints, verify_journal_fingerprints
+        with TemporaryDirectory() as tmp:
+            paths = batch_source_paths(Path(tmp))
+            for partition in ("goal_preserving", "goal_disrupting"):
+                index = paths[f"{partition}_round_index"]
+                directory = index.parent / "journal"
+                directory.mkdir(parents=True)
+                index.write_text('{"round_sample_id": "a"}\n{"round_sample_id": "b"}\n')
+                (directory / "000000.json").write_text('{"status": "accepted"}')
+            expected = journal_fingerprints(paths)
+            self.assertEqual(expected["goal_preserving"]["missing"], 1)
+            verify_journal_fingerprints(expected, paths)
+            directory = paths["goal_preserving_round_index"].parent / "journal"
+            (directory / "000001.json").write_text("{}")
+            with self.assertRaisesRegex(ValueError, "unified_final_journal_fingerprint_mismatch"):
+                verify_journal_fingerprints(expected, paths)
+            (directory / "000001.json").unlink()
+            (directory / "000000.json").write_text("changed")
+            with self.assertRaisesRegex(ValueError, "unified_final_journal_fingerprint_mismatch"):
+                verify_journal_fingerprints(expected, paths)
+            (directory / "000002.json").write_text("{}")
+            with self.assertRaisesRegex(ValueError, "unindexed_final_journal"):
+                journal_fingerprints(paths)
+
+    def test_production_output_inventory(self):
+        from environment.data_export.audit import production_files, verify_output_layout
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertEqual(len(production_files()), 13)
+            for name in production_files():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            verify_output_layout(root, exact=True)
+            (root / "audit.json").touch()
+            verify_output_layout(root)
+            with self.assertRaisesRegex(ValueError, "production_unexpected_files"):
+                verify_output_layout(root, exact=True)
+            (root / "private/obsolete.jsonl").touch()
+            with self.assertRaisesRegex(ValueError, "production_unexpected_files"):
+                verify_output_layout(root)
+            (root / "private/obsolete.jsonl").unlink()
+            (root / "views/thinking.jsonl").unlink()
+            with self.assertRaisesRegex(ValueError, "production_missing_files"):
+                verify_output_layout(root)
 
     def test_persisted_source_manifest_hash(self):
         cases, decisions, labels = example()
