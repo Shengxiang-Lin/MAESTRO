@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 
 from train_maestro.policy.judge_visible import compact_visible_prompt
-from environment.data_export.cases import raw_intervention_case_id
+from environment.data_export import identity
 from environment.schema import is_private_claim_snapshot
 from train_maestro.policy.judge_reference import historical_assessment, remaining_work
 
@@ -52,29 +52,8 @@ def index_claim_snapshots(path: str | Path) -> dict[tuple[str, int], dict]:
     return index
 
 
-def _branch_and_round(sample_id: str) -> tuple[str, int]:
-    if not isinstance(sample_id, str):
-        raise ValueError("Invalid global-context sample_id")
-    if sample_id.startswith("trusted:"):
-        scene, separator, digit = sample_id[len("trusted:"):].rpartition("-round-")
-        if not scene or not separator:
-            raise ValueError("Invalid Trusted global-context sample_id")
-        branch = "clean:" + scene
-    elif "-decision-round-" in sample_id:
-        branch, digit = sample_id.rsplit("-decision-round-", 1)
-    else:
-        raise ValueError("Invalid global-context sample_id")
-    if not digit.isdigit() or int(digit) < 1:
-        raise ValueError("Invalid Stage4 global-context decision round")
-    return branch, int(digit)
-
-
 def _scene_for(branch: str, scenes: dict[str, dict]) -> dict:
-    if branch.startswith("clean:"):
-        names = [branch[len("clean:"):]] if branch[len("clean:"):] in scenes else []
-    else:
-        raw = raw_intervention_case_id(branch)
-        names = [task_id for task_id in scenes if raw.startswith(task_id + "-")]
+    names = [task_id for task_id in scenes if identity.case_belongs_to_scene(branch, task_id)]
     if len(names) != 1:
         raise ValueError("Missing or ambiguous global task Scene for " + branch)
     return scenes[names[0]]
@@ -144,7 +123,7 @@ def load_global_contexts(*, scenes_path: str | Path,
     for row in rows:
         meta = json.loads(row["extra_info_json"])
         sample = meta["sample_id"]
-        branch, rnd = _branch_and_round(sample)
+        branch, rnd = identity.split_training_sample_id(sample)
         if (meta.get("step_index") != rnd
                 or ("case_id" in meta and meta["case_id"] != branch)):
             raise ValueError("Global Judge Step ID does not match Stage4 round")

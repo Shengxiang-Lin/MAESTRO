@@ -18,6 +18,7 @@ from environment.supervision.action_contract import reference_action_issue
 from .source_io import digest, read_jsonl
 from .pairing import PAIR_SCHEMA, PAIR_VIEW, verify_paired_views
 from .cases import CASE_LAYOUT, validate_case_references
+from .identity import canonical_case_id
 
 SCHEMA = "maestro.base_quality.v1"
 
@@ -59,7 +60,7 @@ def audit_dataset(cases: list[dict], decisions: list[dict],
         _check(kind in {"clean", "fault_injected", "benign"}, "case_kind:" + identity)
         _check("split" not in case, "method_specific_split_in_base_case")
         if kind == "clean":
-            _check(identity == "clean:" + scene and scene not in scenes,
+            _check(identity == canonical_case_id(scene) and scene not in scenes,
                    "clean_scene_identity")
             scenes.add(scene)
         else:

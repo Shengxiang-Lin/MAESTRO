@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from environment.evidence_semantics.completion_contract import public_completion_contract
 from environment.evidence_semantics.support import answer_text
+from environment.data_export.identity import canonical_sample_id
 from environment.evidence_semantics.policy import CANONICAL_EPISODE_FORMAT, SEMANTICS_VERSION
 
 from copy import deepcopy
@@ -403,7 +404,7 @@ def build_canonical_episode(
             "raw_response": json.dumps(action, ensure_ascii=False),
         }
         example = {
-            "sample_id": scene["task_id"] + f"-round-{wave_number:02d}",
+            "sample_id": canonical_sample_id(scene["task_id"], wave_number),
             "task_id": scene["task_id"], "round": wave_number,
             "input": {"subtask_history": history},
             "output": action,
@@ -536,7 +537,7 @@ def build_canonical_episode(
             "trusted_main_invalid_visible_completion:" + ",".join(completion_errors)
         )
     final_example = {
-        "sample_id": scene["task_id"] + f"-round-{completion_round:02d}",
+        "sample_id": canonical_sample_id(scene["task_id"], completion_round),
         "task_id": scene["task_id"], "round": completion_round,
         "input": {"subtask_history": completion_history},
         "output": final_action,

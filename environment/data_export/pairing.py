@@ -11,6 +11,7 @@ from copy import deepcopy
 from pathlib import Path
 
 from .source_io import digest, read_jsonl
+from .identity import canonical_case_id, pair_group_id
 
 PAIR_SCHEMA = "maestro.counterfactual_decision_pair"
 
@@ -21,10 +22,6 @@ VIEW_FILES = (PAIR_VIEW,)
 def _require(condition: bool, code: str) -> None:
     if not condition:
         raise ValueError("paired_data:" + code)
-
-
-def _identity(scene_id: str, round_number: int) -> str:
-    return f"{scene_id}:decision-round:{round_number:02d}"
 
 
 def annotate_and_pair(cases: list[dict], decisions: list[dict]) -> list[dict]:
@@ -49,7 +46,7 @@ def annotate_and_pair(cases: list[dict], decisions: list[dict]) -> list[dict]:
         for field, expected in (
             ("stage", stage), ("trust_label", trust),
             ("sample_type", "canonical" if source == "clean" else source),
-            ("pair_group_id", _identity(row["scene_id"], row["decision_round"])),
+            ("pair_group_id", pair_group_id(row["scene_id"], row["decision_round"])),
         ):
             _require(field not in row or row[field] == expected,
                      "conflicting_" + field)
@@ -57,7 +54,7 @@ def annotate_and_pair(cases: list[dict], decisions: list[dict]) -> list[dict]:
         if source == "clean":
             key = (row["scene_id"], row["decision_round"])
             _require(key not in clean_by_round, "duplicate_clean_decision_round")
-            _require(row["case_id"] == "clean:" + row["scene_id"],
+            _require(row["case_id"] == canonical_case_id(row["scene_id"]),
                      "clean_case_identity")
             clean_by_round[key] = row
 

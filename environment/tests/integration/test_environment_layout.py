@@ -66,6 +66,7 @@ class CanonicalStagePathsTests(TestCase):
                     self.assertEqual(bank[name], file_digest(ROOT / name))
         self.assertEqual(canonical[PROMPT_RENDERER], intervention[PROMPT_RENDERER])
         self.assertIn("environment/generation_manifest.py", SHARED_SOURCES)
+        self.assertIn("environment/data_export/identity.py", SHARED_SOURCES)
         with self.assertRaisesRegex(ValueError, "unknown_generation_phase"):
             source_fingerprints("retired")
         with TemporaryDirectory() as directory, patch("environment.generation_manifest.ROOT", Path(directory)):
@@ -127,6 +128,11 @@ class CanonicalStagePathsTests(TestCase):
             "environment.evidence_intervention.state_machine.relation_rows",
             f"{main_package}.trajectory_builder._answer_text",
         })
+        forbidden.update(f"environment.data_export.cases.{name}" for name in (
+            "raw_intervention_case_id", "unified_intervention_case_id", "PRESERVING_CASE_PREFIX",
+        ))
+        forbidden.add("environment.supervision.decisions.DECISION_SOURCE_BY_PHASE")
+        forbidden.add("train_maestro.policy.global_judge_context._branch_and_round")
         forbidden.add(f"{inspection}.public_goal.parse_goal_rows")
         forbidden.add(f"{inspection}.visible_claim_extraction._parse_current_record_prose")
         forbidden.add(f"{inspection}.public_records._parse_current_record_prose")

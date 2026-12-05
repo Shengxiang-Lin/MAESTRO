@@ -21,9 +21,31 @@ from environment.data_export.splits import (
 
 
 class PartitionIdentityTests(unittest.TestCase):
+    def test_shared_identity_contract_preserves_distinct_training_joins(self):
+        from environment.data_export import identity
+
+        scene = "scene-A"
+        raw = scene + "-fork-round-02-candidate-001"
+        preserving = identity.unified_intervention_case_id("goal_preserving", raw)
+        disrupting = identity.unified_intervention_case_id("goal_disrupting", raw)
+        self.assertNotEqual(preserving, disrupting)
+        self.assertEqual(identity.raw_intervention_case_id(preserving), raw)
+        for case in (preserving, disrupting):
+            self.assertTrue(identity.case_belongs_to_scene(case, scene))
+            self.assertFalse(identity.case_belongs_to_scene(case, "scene-B"))
+            key = identity.intervention_sample_id(case, 2)
+            self.assertEqual(identity.split_training_sample_id(key), (case, 2))
+        self.assertEqual(identity.split_training_sample_id(identity.canonical_decision_id(scene, 1)),
+                         (identity.canonical_case_id(scene), 1))
+        self.assertEqual(identity.pair_group_id(scene, 2), "scene-A:decision-round:02")
+        with self.assertRaisesRegex(ValueError, "identity_partition"):
+            identity.unified_intervention_case_id("benign", raw)
+        with self.assertRaises(ValueError):
+            identity.split_training_sample_id("unknown")
+
     def test_shared_reward_reader_preserves_bank_local_identity_and_rejects_duplicates(self):
         from environment.data_export.source_io import read_reward_snapshots
-        from environment.data_export.cases import unified_intervention_case_id
+        from environment.data_export.identity import unified_intervention_case_id
         from environment.evidence_intervention.rewards.decision_reward_state import SCHEMA
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -49,12 +71,12 @@ class PartitionIdentityTests(unittest.TestCase):
                     path.write_text(json.dumps(invalid) + "\n", encoding="utf-8")
                     with self.assertRaisesRegex(ValueError, "reward_snapshot_contract"):
                         read_reward_snapshots(path, partition=source)
-            self.assertNotEqual(unified_intervention_case_id("benign", raw),
-                                unified_intervention_case_id("untrusted", raw))
+            self.assertNotEqual(unified_intervention_case_id("goal_preserving", raw),
+                                unified_intervention_case_id("goal_disrupting", raw))
 
     def test_bank_local_slot_collision_does_not_change_stage_supervision(self):
         from environment.data_export.goal_partition import qualify_preserving_export
-        from environment.data_export.cases import unified_intervention_case_id
+        from environment.data_export.identity import unified_intervention_case_id
         raw = "question-fork-round-02-candidate-003"
         case = {"case_id": raw, "untrusted": {"episode": {"round_sample_id": raw}}}
         decision = {"case_id": raw, "decision_id": "benign:" + raw + ":round:02",
@@ -66,8 +88,8 @@ class PartitionIdentityTests(unittest.TestCase):
         originals = deepcopy((case, decision, label, claim))
         cases, decisions, labels, claims = qualify_preserving_export(
             [case], [decision], [label], [claim])
-        qualified = unified_intervention_case_id("benign", raw)
-        self.assertNotEqual(qualified, unified_intervention_case_id("untrusted", raw))
+        qualified = unified_intervention_case_id("goal_preserving", raw)
+        self.assertNotEqual(qualified, unified_intervention_case_id("goal_disrupting", raw))
         self.assertEqual([cases[0]["case_id"], decisions[0]["case_id"],
                           labels[0]["case_id"], claims[0]["round_sample_id"]],
                          [qualified] * 4)

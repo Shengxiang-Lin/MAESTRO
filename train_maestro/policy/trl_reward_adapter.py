@@ -97,12 +97,12 @@ def private_sample_id(entry: dict) -> str:
     if (not isinstance(task, str) or not isinstance(candidate, str)
             or type(decision_round) is not int or decision_round < 1):
         raise ValueError("Invalid private reward-state identity")
-    if candidate == "clean:" + task:
-        return f"trusted:{task}-round-{decision_round:02d}"
-    from environment.data_export.cases import raw_intervention_case_id
-    if not raw_intervention_case_id(candidate).startswith(task + "-"):
+    from environment.data_export import identity
+    if not identity.case_belongs_to_scene(candidate, task):
         raise ValueError("Invalid private reward-state identity")
-    return f"{candidate}-decision-round-{decision_round:02d}"
+    if candidate == identity.canonical_case_id(task):
+        return identity.canonical_decision_id(task, decision_round)
+    return identity.intervention_sample_id(candidate, decision_round)
 
 
 def load_private_states(path: str | Path) -> dict[str, dict]:

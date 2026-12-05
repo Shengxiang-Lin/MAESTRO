@@ -3,7 +3,8 @@ from pathlib import Path
 
 from environment.persistence import read_jsonl
 from environment.data_export.source_io import settings_for
-from environment.supervision.decisions import _build_decisions, DECISION_SOURCE_BY_PHASE
+from environment.supervision.decisions import _build_decisions
+from environment.data_export.identity import DECISION_SOURCE_BY_PHASE
 from environment.supervision.publication import publish_stage
 from environment.supervision.thinking.context import _index
 
