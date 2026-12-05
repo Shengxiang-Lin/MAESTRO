@@ -92,7 +92,7 @@ class BaseAuditTests(unittest.TestCase):
                 turn = {"task_id": "s", "round": 1, "sample_id": "s-round-01",
                         "output": action}
                 with self.assertRaisesRegex(ValueError, builder_error + ":trusted:s-round-01"):
-                    _build_decisions([("trusted", [turn], {"max_attempts": 16})],
+                    _build_decisions([("canonical", [turn], {"max_attempts": 16})],
                                      {"s": {}}, set(), {})
 
 

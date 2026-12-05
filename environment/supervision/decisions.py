@@ -10,6 +10,14 @@ from .action_contract import reference_action_issue
 DECISION_SCHEMA = "maestro.orchestration_decision"
 LABEL_SCHEMA = "maestro.decision_teacher"
 
+# Production phase names are distinct from the serialized decision source.
+# The latter is a cross-dataset foreign-key contract until its coordinated migration.
+DECISION_SOURCE_BY_PHASE = {
+    "canonical": "clean",
+    "goal_preserving": "benign",
+    "goal_disrupting": "untrusted",
+}
+
 def _build_decisions(
     sources: list[tuple[str, list[dict], dict]],
     scenes: dict[str, dict],
@@ -20,10 +28,13 @@ def _build_decisions(
     decisions, teacher = [], []
     identities = set()
     case_rounds = set()
-    for stage, turns, settings in sources:
+    for phase, turns, settings in sources:
+        if phase not in DECISION_SOURCE_BY_PHASE:
+            raise ValueError("unknown_decision_phase")
+        source = DECISION_SOURCE_BY_PHASE[phase]
         actions = Counter()
-        partition_name = {"trusted": "Canonical", "benign": "Goal-preserving",
-                          "untrusted": "Goal-disrupting"}[stage]
+        partition_name = {"canonical": "Canonical", "goal_preserving": "Goal-preserving",
+                          "goal_disrupting": "Goal-disrupting"}[phase]
         bar = tqdm(turns, total=len(turns), desc=f"{partition_name} Main Decisions",
                    unit="decision", disable=not progress)
         for index, turn in enumerate(bar):
@@ -33,21 +44,17 @@ def _build_decisions(
             number = turn.get("round")
             if type(number) is not int or not 1 <= number <= settings["max_attempts"]:
                 raise ValueError("decision_invalid_round")
-            if stage == "trusted":
+            if phase == "canonical":
                 sample_id = turn.get("sample_id")
                 if sample_id != f"{scene_id}-round-{number:02d}":
                     raise ValueError("trusted_sample_id_round_mismatch")
                 case_id = "clean:" + scene_id
                 decision_id = "trusted:" + sample_id
-                source = "clean"
-            elif stage in {"untrusted", "benign"}:
+            else:
                 case_id = turn.get("round_sample_id")
                 if not isinstance(case_id, str) or case_id not in published_cases:
                     raise ValueError("untrusted_turn_without_published_case")
-                decision_id = f"{stage}:{case_id}:round:{number:02d}"
-                source = stage
-            else:
-                raise ValueError("unknown_decision_source")
+                decision_id = f"{source}:{case_id}:round:{number:02d}"
             if decision_id in identities or (case_id, number) in case_rounds:
                 raise ValueError("duplicate_case_decision:" + decision_id)
             identities.add(decision_id)

@@ -98,7 +98,7 @@ def export_dataset(
     if json.loads((goal_preserving_dir / "manifest.json").read_text(encoding="utf-8"))["settings"].get("capacity_only"):
         raise ValueError("capacity_only_bank_not_publishable")
     source_settings = {
-        "trusted": settings_for(paths[2], paths[0], "trusted"),
+        "canonical": settings_for(paths[2], paths[0], "canonical"),
     }
     scenes = index_rows(read_jsonl(paths[0], progress=progress,
                                desc="Read Scenes"), "task_id", "scene")
@@ -114,8 +114,8 @@ def export_dataset(
     untrusted_scenes_path = _accepted_scene_input_path(
         paths[2], scenes, clean,
     )
-    source_settings["untrusted"] = settings_for(
-        goal_disrupting_dir / "main_turns.jsonl", untrusted_scenes_path, "untrusted",
+    source_settings["goal_disrupting"] = settings_for(
+        goal_disrupting_dir / "main_turns.jsonl", untrusted_scenes_path, "goal_disrupting",
     )
     cases = [
         clean_case(scenes[scene_id], episode)
@@ -132,7 +132,7 @@ def export_dataset(
         if item["recovery"]["decision_accepted"]
     }
     path = goal_disrupting_dir / "private" / "decision_reward_states.jsonl"
-    states = read_reward_snapshots(path, source="untrusted", progress=progress)
+    states = read_reward_snapshots(path, partition="goal_disrupting", progress=progress)
     clean_turns = read_jsonl(paths[2], progress=progress,
                             desc="Read Trusted decisions")
     if any(item.get("task_id") not in clean for item in clean_turns):
@@ -143,16 +143,16 @@ def export_dataset(
         raise ValueError("invalid_shared_reward_parallel_cap")
     trusted_states, trusted_claims = collect_canonical_rewards(
         scenes, clean, clean_turns, canonical_reports_path,
-        model_alias=source_settings["trusted"]["model_alias"],
+        model_alias=source_settings["canonical"]["model_alias"],
     )
     if set(states) & set(trusted_states):
         raise ValueError("duplicate_clean_fault_reward_identity")
     states.update(trusted_states)
     decisions, labels = _build_decisions([
-        ("trusted", clean_turns, source_settings["trusted"]),
-        ("untrusted", read_jsonl(goal_disrupting_dir / "main_turns.jsonl",
+        ("canonical", clean_turns, source_settings["canonical"]),
+        ("goal_disrupting", read_jsonl(goal_disrupting_dir / "main_turns.jsonl",
                               progress=progress, desc="Read Untrusted decisions"),
-         source_settings["untrusted"]),
+         source_settings["goal_disrupting"]),
     ], scenes, accepted, states, progress=progress)
     extra_cases, extra_decisions, extra_labels, extra_claims = collect_goal_preserving(
         goal_preserving_dir, scenes=scenes, clean=clean, accepted_scenes_path=untrusted_scenes_path,

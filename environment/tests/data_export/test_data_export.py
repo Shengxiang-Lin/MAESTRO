@@ -28,27 +28,27 @@ class PartitionIdentityTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             raw = "question-fork-round-02-candidate-003"
-            for source, answer in (("benign", "preserved"), ("untrusted", "disrupted")):
+            for source, answer in (("goal_preserving", "preserved"), ("goal_disrupting", "disrupted")):
                 path = root / (source + ".jsonl")
                 row = {"round_sample_id": raw, "decision_round": 2,
                        "state": {"schema": SCHEMA, "private_only": True,
                                  "decision_round": 2, "expected_completion_answer": answer}}
                 line = json.dumps(row) + "\n"
                 path.write_text(line, encoding="utf-8")
-                self.assertEqual(read_reward_snapshots(path, source=source),
+                self.assertEqual(read_reward_snapshots(path, partition=source),
                                  {(raw, 2): row["state"]})
                 path.write_text(line + line, encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "duplicate_" + source + "_reward_snapshot"):
-                    read_reward_snapshots(path, source=source)
+                    read_reward_snapshots(path, partition=source)
                 path.write_text(json.dumps({**row, "decision_round": True}) + "\n", encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "invalid_" + source + "_reward_snapshot_identity"):
-                    read_reward_snapshots(path, source=source)
+                    read_reward_snapshots(path, partition=source)
                 for changes in ({"schema": "wrong"}, {"private_only": False},
                                 {"decision_round": True}, {"decision_round": 3}):
                     invalid = {**row, "state": {**row["state"], **changes}}
                     path.write_text(json.dumps(invalid) + "\n", encoding="utf-8")
                     with self.assertRaisesRegex(ValueError, "reward_snapshot_contract"):
-                        read_reward_snapshots(path, source=source)
+                        read_reward_snapshots(path, partition=source)
             self.assertNotEqual(unified_intervention_case_id("benign", raw),
                                 unified_intervention_case_id("untrusted", raw))
 
@@ -90,23 +90,34 @@ class RendererProvenanceTests(unittest.TestCase):
             renderer_hash = digest(ROOT / "environment/trajectory_synthesis/main/prompt_renderer.py")
             settings = {"max_attempts": 16, "sub_model": "qwen3-8b", "model_alias": "model_1"}
             manifest = root / "manifest.json"
-            for stage, good, required in (
-                ("trusted", {"episode_format": CANONICAL_EPISODE_FORMAT,
+            for phase, good, required in (
+                ("canonical", {"episode_format": CANONICAL_EPISODE_FORMAT,
                              "evidence_semantics_version": SEMANTICS_VERSION,
                              "scenes_sha256": digest(scenes),
                              "source_code_sha256": {"environment/trajectory_synthesis/main/prompt_renderer.py": renderer_hash}, **settings},
                  ("episode_format", "evidence_semantics_version")),
-                ("untrusted", {"decision_semantics_version": SEMANTICS_VERSION,
-                               "input_sha256": [digest(scenes)], "settings": settings,
+                ("goal_disrupting", {"decision_semantics_version": SEMANTICS_VERSION,
+                               "input_sha256": [digest(scenes)], "settings": {**settings, "impact_partition": "goal_disrupting"},
+                               "source_code_sha256": {
+                                   "environment/trajectory_synthesis/main/prompt_renderer.py": renderer_hash}},
+                 ("decision_semantics_version",)),
+                ("goal_preserving", {"decision_semantics_version": SEMANTICS_VERSION,
+                               "input_sha256": [digest(scenes)], "settings": {**settings, "impact_partition": "goal_preserving"},
                                "source_code_sha256": {
                                    "environment/trajectory_synthesis/main/prompt_renderer.py": renderer_hash}},
                  ("decision_semantics_version",)),
             ):
                 manifest.write_text(json.dumps(good), encoding="utf-8")
-                self.assertEqual(settings_for(turns, scenes, stage), settings)
+                self.assertEqual(settings_for(turns, scenes, phase), settings)
+                if phase != "canonical":
+                    other = "goal_preserving" if phase == "goal_disrupting" else "goal_disrupting"
+                    with self.assertRaisesRegex(ValueError, "generation_partition_mismatch"):
+                        settings_for(turns, scenes, other)
+                with self.assertRaisesRegex(ValueError, "unknown_generation_phase"):
+                    settings_for(turns, scenes, "untrusted")
                 retired = dict(good)
                 retired.pop("source_code_sha256")
-                if stage == "trusted":
+                if phase == "canonical":
                     retired["code_sha256"] = {"prompt_renderer.py": renderer_hash}
                 else:
                     retired["source_code_sha256"] = {
@@ -114,7 +125,7 @@ class RendererProvenanceTests(unittest.TestCase):
                     }
                 manifest.write_text(json.dumps(retired), encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "renderer_hash_missing"):
-                    settings_for(turns, scenes, stage)
+                    settings_for(turns, scenes, phase)
                 for field in required:
                     for value in (None, "retired"):
                         invalid = dict(good)
@@ -124,7 +135,7 @@ class RendererProvenanceTests(unittest.TestCase):
                             invalid[field] = value
                         manifest.write_text(json.dumps(invalid), encoding="utf-8")
                         with self.assertRaisesRegex(ValueError, "generation_contract_mismatch"):
-                            settings_for(turns, scenes, stage)
+                            settings_for(turns, scenes, phase)
 
     def test_renderer_hash_is_required_and_exact(self):
         with TemporaryDirectory() as tmp:

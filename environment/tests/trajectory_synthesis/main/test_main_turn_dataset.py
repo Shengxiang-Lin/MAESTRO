@@ -721,7 +721,7 @@ class MainTurnDatasetTests(unittest.TestCase):
                              "cumulative_o1_subtask_history_only")
             compact_path = output / "main_turns.jsonl"
             original_compact = compact_path.read_bytes()
-            settings = settings_for(compact_path, scenes, "trusted")
+            settings = settings_for(compact_path, scenes, "canonical")
             compact = [json.loads(line) for line in
                        original_compact.decode("utf-8").splitlines()]
             reconstructed = [o1_prompt_from_turn(scene, turn, **settings)
@@ -744,7 +744,7 @@ class MainTurnDatasetTests(unittest.TestCase):
             self.assertEqual(compact_path.read_bytes(), original_compact)
             scenes.write_text(scenes.read_text() + "\n", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "scene_manifest_hash_mismatch"):
-                settings_for(compact_path, scenes, "trusted")
+                settings_for(compact_path, scenes, "canonical")
 
     def test_trusted_max_scenes_selects_from_reviewed_subagent_not_question_prefix(self):
         """Stage-2 failures do not consume max_scenes or Stage-3 attempts."""

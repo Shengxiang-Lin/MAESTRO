@@ -59,12 +59,12 @@ def collect_goal_preserving(root, *, scenes, clean, accepted_scenes_path,
     cases = [c for c in cases if c["recovery"]["decision_accepted"]]
     accepted = {c["case_id"] for c in cases}
     states = read_reward_snapshots(root / "private/decision_reward_states.jsonl",
-                                  source="benign", progress=progress)
+                                  partition="goal_preserving", progress=progress)
     verify_partition(root, scenes, clean, cases, states, "goal_preserving",
                      accepted_scenes_path, episodes_path, reports_path)
-    settings = settings_for(root / "main_turns.jsonl", accepted_scenes_path, "untrusted")
+    settings = settings_for(root / "main_turns.jsonl", accepted_scenes_path, "goal_preserving")
     decisions, labels = _build_decisions(
-        [("benign", read_jsonl(root / "main_turns.jsonl"), settings)],
+        [("goal_preserving", read_jsonl(root / "main_turns.jsonl"), settings)],
         scenes, accepted, states, progress=progress)
     if (len(decisions) != len(cases) or
             set(states) != {(d["case_id"], d["decision_round"]) for d in decisions}):
