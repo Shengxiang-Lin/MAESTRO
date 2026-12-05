@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 
 from environment.decision_supervision import (
-    action_surface_issues, output_requirements, uses_task_aware_supervision,
+    action_surface_issues, output_requirements,
 )
 from environment.task_construction.execution.evidence_tools import (
     registered_o1_tool_names, validate_scene_evidence_tools,
@@ -43,12 +43,12 @@ def _coverage(scenes):
     for scene in scenes:
         spec = scene["problem_spec"]
         graph = scene["macro_graph"]
-        modern = uses_task_aware_supervision(scene)
         counters["contract_versions"][spec.get(
             "evidence_tool_contract_version", "legacy_or_missing")] += 1
         counters["output_requirements"].update(output_requirements(scene))
-        if modern:
-            issues.update(validate_scene_evidence_tools(scene))
+        # Coverage audits every scene; missing or retired contracts are
+        # explicitly reported, not exempted from graph validation.
+        issues.update(validate_scene_evidence_tools(scene))
         for role in spec["sources"]:
             counters["modalities"][role["modality"]] += 1
             counters["acquisition_routes"][role.get(

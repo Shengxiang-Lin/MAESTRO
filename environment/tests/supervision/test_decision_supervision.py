@@ -80,6 +80,19 @@ class DecisionSupervisionTests(unittest.TestCase):
             self.assertNotIn("prompt", metadata)
             self.assertNotIn("reference_action", metadata)
 
+    def test_coverage_reports_missing_or_retired_tool_contract(self):
+        for version in (None, "retired.execution_tools"):
+            with self.subTest(version=version):
+                scene, decision, label = fixture()
+                if version is not None:
+                    scene["problem_spec"]["evidence_tool_contract_version"] = version
+                rows, report = build([decision], [label], [scene])
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(report["graph_contract_issues"],
+                                 {"evidence_tool_contract_version_mismatch": 1})
+                self.assertEqual(report["graph_statistics"]["contract_versions"],
+                                 {version or "legacy_or_missing": 1})
+
     def test_invalid_tool_and_extra_keys_flagged(self):
         scene, decision, label = fixture()
         bad = deepcopy(decision["reference_action"])
