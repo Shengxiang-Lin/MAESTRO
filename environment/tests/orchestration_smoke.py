@@ -15,7 +15,8 @@ from environment.tests.task_fixtures import canonical_fixture, canonical_reviewe
 from environment.trajectory_synthesis.main.trajectory_builder import build_canonical_episode
 from environment.evidence_intervention.generate_interventions import generate_interventions
 from environment.data_export.export import export_dataset
-from environment.data_export.source_io import digest, source_paths, verify_source_hashes
+from environment.data_export.source_io import (digest, source_paths, verify_source_hashes,
+                                               verify_journal_fingerprints)
 from environment.generation_manifest import source_fingerprints
 from environment.evidence_semantics.policy import CANONICAL_EPISODE_FORMAT, SEMANTICS_VERSION
 
@@ -222,14 +223,20 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         overwrite=True,
         canonical_reports_path=output_dir / "canonical" / "subagent" / "subtasks.jsonl",
     )
-    verify_source_hashes(unified["source_sha256"], source_paths(
+    provenance_paths = source_paths(
         scenes=output_dir / "scenes.jsonl",
         accepted_scenes=output_dir / "canonical/main/accepted_scenes.jsonl",
         episodes=output_dir / "canonical/main/episodes.jsonl",
         turns=output_dir / "canonical/main/main_turns.jsonl",
         reports=output_dir / "canonical/subagent/subtasks.jsonl",
         preserving=output_dir / "goal_preserving", disrupting=output_dir / "goal_disrupting",
-    ))
+    )
+    verify_source_hashes(unified["source_sha256"], provenance_paths)
+    verify_journal_fingerprints(unified["final_journal_fingerprints"], provenance_paths)
+    from environment.data_export.audit import verify_output_layout
+    verify_output_layout(output_dir / "unified", exact=True)
+    from environment.supervision.publication import verify_stage_sources
+    verify_stage_sources(unified, (output_dir / "canonical/main", output_dir / "goal_disrupting", output_dir / "goal_preserving"))
     if "sample_types" in unified:
         raise RuntimeError("orchestration_smoke_retired_sample_types")
     if (unified["evidence_context"]["trusted_reports"] != len(reports)

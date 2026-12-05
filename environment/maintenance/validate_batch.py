@@ -12,7 +12,8 @@ from pathlib import Path
 
 from environment.console import add_report_output, emit_report
 from environment.data_export.audit import audit_output
-from environment.data_export.source_io import batch_source_paths, verify_source_hashes
+from environment.data_export.source_io import (batch_source_paths, verify_source_hashes,
+                                               verify_journal_fingerprints)
 from environment.data_export.cases import CASE_LAYOUT
 from environment.data_export.export import DATASET_SCHEMA
 from environment.data_export.pairing import PAIR_SCHEMA, PAIR_VIEW
@@ -160,7 +161,11 @@ def run(root, *, questions, target, benign_target):
     quality = audit_output(root / "unified", verify_manifest=True,
                            require_production=True, progress=True)
     manifest = read("unified/manifest.json")
-    verify_source_hashes(manifest["source_sha256"], batch_source_paths(root))
+    paths = batch_source_paths(root)
+    verify_source_hashes(manifest["source_sha256"], paths)
+    verify_journal_fingerprints(manifest["final_journal_fingerprints"], paths, progress=True)
+    from environment.supervision.publication import verify_stage_sources
+    verify_stage_sources(manifest, (root / "canonical/main", root / "goal_disrupting", root / "goal_preserving"))
     shared = read("goal_preserving/summary.json")
     if shared.get("impact_partition") != "goal_preserving":
         raise ValueError("benign_summary_missing_goal_preserving_partition")

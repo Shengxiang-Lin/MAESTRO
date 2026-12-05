@@ -173,6 +173,22 @@ def publish_unified(root, stage_dirs, decisions, manifest):
     }
 
 
+def verify_stage_sources(manifest, stage_dirs):
+    """Original-bank audit only; frozen training never needs stage directories."""
+    stage_dirs = tuple(stage_dirs)
+    if len(stage_dirs) != 3:
+        raise ValueError("thinking_incomplete_stage_publication")
+    expected = manifest["thinking_supervision"]["source_manifests"]
+    for source, directory in zip(("canonical", "goal_disrupting", "goal_preserving"), stage_dirs):
+        directory = Path(directory)
+        path = directory / MANIFEST
+        if digest(path) != expected[source]:
+            raise ValueError("thinking_stage_source_manifest_drift:" + source)
+        meta = json.loads(path.read_text(encoding="utf-8"))
+        if meta.get("source") != source or digest(directory / FILE) != meta.get("file_sha256"):
+            raise ValueError("thinking_stage_source_file_drift:" + source)
+
+
 def verify_unified(root, manifest, decisions, *, require_constructor=False):
     meta = manifest["thinking_supervision"]
     path = Path(root) / VIEW
