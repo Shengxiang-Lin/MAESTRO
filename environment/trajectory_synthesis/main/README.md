@@ -72,7 +72,10 @@ contract obligations and generation behavior are unchanged. Local task
 contracts and teacher-only task progress are constructed and consumed within
 the same production pipeline. They carry their actual obligations and evidence
 without redundant version tags. Persisted episode formats, evidence semantics,
-tool contracts and source fingerprints retain their admission checks.
+tool contracts and source fingerprints retain their admission checks. Clean
+reference identity contains only its ID and the three evidence fingerprints;
+capability policy records its actual limits rather than a version label. Export
+requires current Canonical format and evidence semantics in the manifest.
 
 The review module owns validated repair guidance, structured Critic requests,
 and the existing bounded Main request retry policy. The contract module only

@@ -19,7 +19,7 @@ from itertools import combinations
 import json
 
 from environment.evidence_intervention.orchestration.action_binding import bind_tasks
-from environment.evidence_intervention.rewards.decision_reward_state import SCHEMA
+from environment.evidence_intervention.rewards.decision_reward_state import has_reward_state_schema
 
 
 def _parse_action(candidate):
@@ -110,7 +110,7 @@ def score_decision(candidate, state) -> dict:
 
     Invalid or unsupported states never silently become imitation rewards.
     """
-    if not isinstance(state, dict) or state.get("schema") != SCHEMA:
+    if not has_reward_state_schema(state):
         raise ValueError("missing/incompatible private decision reward state")
     if not state.get("scorable", False):
         raise ValueError("unobservable/private-only repair; exclude state from GRPO")

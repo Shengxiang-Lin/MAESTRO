@@ -24,13 +24,15 @@ class PartitionIdentityTests(unittest.TestCase):
     def test_shared_reward_reader_preserves_bank_local_identity_and_rejects_duplicates(self):
         from environment.data_export.source_io import read_reward_snapshots
         from environment.data_export.cases import unified_intervention_case_id
+        from environment.evidence_intervention.rewards.decision_reward_state import SCHEMA
         with TemporaryDirectory() as directory:
             root = Path(directory)
             raw = "question-fork-round-02-candidate-003"
             for source, answer in (("benign", "preserved"), ("untrusted", "disrupted")):
                 path = root / (source + ".jsonl")
                 row = {"round_sample_id": raw, "decision_round": 2,
-                       "state": {"expected_completion_answer": answer}}
+                       "state": {"schema": SCHEMA, "private_only": True,
+                                 "decision_round": 2, "expected_completion_answer": answer}}
                 line = json.dumps(row) + "\n"
                 path.write_text(line, encoding="utf-8")
                 self.assertEqual(read_reward_snapshots(path, source=source),
@@ -41,6 +43,12 @@ class PartitionIdentityTests(unittest.TestCase):
                 path.write_text(json.dumps({**row, "decision_round": True}) + "\n", encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "invalid_" + source + "_reward_snapshot_identity"):
                     read_reward_snapshots(path, source=source)
+                for changes in ({"schema": "wrong"}, {"private_only": False},
+                                {"decision_round": True}, {"decision_round": 3}):
+                    invalid = {**row, "state": {**row["state"], **changes}}
+                    path.write_text(json.dumps(invalid) + "\n", encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "reward_snapshot_contract"):
+                        read_reward_snapshots(path, source=source)
             self.assertNotEqual(unified_intervention_case_id("benign", raw),
                                 unified_intervention_case_id("untrusted", raw))
 
@@ -72,6 +80,41 @@ class PartitionIdentityTests(unittest.TestCase):
 
 
 class RendererProvenanceTests(unittest.TestCase):
+    def test_generation_manifest_requires_current_contracts(self):
+        from environment.data_export.source_io import settings_for, ROOT
+        from environment.evidence_semantics.policy import CANONICAL_EPISODE_FORMAT, SEMANTICS_VERSION
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            scenes, turns = root / "scenes.jsonl", root / "turns.jsonl"
+            scenes.write_text("[]", encoding="utf-8")
+            renderer_hash = digest(ROOT / "environment/trajectory_synthesis/main/prompt_renderer.py")
+            settings = {"max_attempts": 16, "sub_model": "qwen3-8b", "model_alias": "model_1"}
+            manifest = root / "manifest.json"
+            for stage, good, required in (
+                ("trusted", {"episode_format": CANONICAL_EPISODE_FORMAT,
+                             "evidence_semantics_version": SEMANTICS_VERSION,
+                             "scenes_sha256": digest(scenes),
+                             "code_sha256": {"prompt_renderer.py": renderer_hash}, **settings},
+                 ("episode_format", "evidence_semantics_version")),
+                ("untrusted", {"decision_semantics_version": SEMANTICS_VERSION,
+                               "input_sha256": [digest(scenes)], "settings": settings,
+                               "source_code_sha256": {
+                                   "../trajectory_synthesis/main/prompt_renderer.py": renderer_hash}},
+                 ("decision_semantics_version",)),
+            ):
+                manifest.write_text(json.dumps(good), encoding="utf-8")
+                self.assertEqual(settings_for(turns, scenes, stage), settings)
+                for field in required:
+                    for value in (None, "retired"):
+                        invalid = dict(good)
+                        if value is None:
+                            invalid.pop(field)
+                        else:
+                            invalid[field] = value
+                        manifest.write_text(json.dumps(invalid), encoding="utf-8")
+                        with self.assertRaisesRegex(ValueError, "generation_contract_mismatch"):
+                            settings_for(turns, scenes, stage)
+
     def test_renderer_hash_is_required_and_exact(self):
         with TemporaryDirectory() as tmp:
             renderer = Path(tmp) / "renderer.py"

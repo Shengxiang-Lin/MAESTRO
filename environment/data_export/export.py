@@ -21,7 +21,7 @@ from .source_io import digest, read_jsonl, settings_for, index_rows, read_reward
 from .audit import audit_dataset, audit_output
 from .private_context import publish_private_context
 from .canonical_reward_replay import collect_canonical_rewards
-from environment.evidence_intervention.rewards.decision_reward_state import SCHEMA as REWARD_SCHEMA
+from environment.evidence_intervention.rewards.decision_reward_state import is_private_reward_snapshot
 from .pairing import annotate_and_pair, VIEW_FILES, PAIR_VIEW, PAIR_SCHEMA
 from .cases import CASE_LAYOUT, clean_case, collect_intervention_cases
 from .goal_partition import collect_goal_preserving, verify_partition
@@ -180,10 +180,8 @@ def export_dataset(
         raise ValueError("unified_reward_state_identity_mismatch")
     for decision, label in zip(decisions, labels):
         state = label["reward_state"]
-        if (not isinstance(state, dict) or state.get("schema") != REWARD_SCHEMA
-                or state.get("private_only") is not True
-                or state.get("scorable") is not True
-                or state.get("decision_round") != decision["decision_round"]):
+        if (not is_private_reward_snapshot(state, decision["decision_round"])
+                or state.get("scorable") is not True):
             raise ValueError("unified_invalid_reward_state:" + decision["decision_id"])
     # Metadata only: never modify policy prompts or expert reference actions.
     pairs = annotate_and_pair(cases, decisions)
