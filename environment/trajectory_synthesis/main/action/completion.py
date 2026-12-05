@@ -88,7 +88,7 @@ def author_complete_action(*, template: dict, prompt: str,
                 failures.append({'stage': 'completion_public_derivation_guard', 'errors': issues})
                 continue
         if public_derivation is not None and public_derivation.get('requires_output_claim_validation'):
-            from environment.evidence_semantics.rationale_claims import EXTRACT_SYSTEM, extraction_request, claim_issues, reasoning_units, MAX_CLAIM_UNITS
+            from environment.evidence_semantics.completion_contract import EXTRACT_SYSTEM, extraction_request, claim_issues, reasoning_units, MAX_CLAIM_UNITS
             extracted_units = []
             claim_errors = []
             source_quotes = [r['finish_result']['result'].strip().replace('\n', ' ')[:360].rstrip()

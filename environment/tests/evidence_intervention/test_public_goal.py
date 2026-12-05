@@ -2,7 +2,7 @@
 import unittest
 from copy import deepcopy
 
-from environment.evidence_semantics.goal_rows import parse_goal_rows
+from environment.evidence_semantics.public_records import parse_goal_rows
 from environment.evidence_semantics.support import replay_public_goal
 
 

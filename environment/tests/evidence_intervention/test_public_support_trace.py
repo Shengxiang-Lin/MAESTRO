@@ -190,7 +190,7 @@ class PublicSupportTraceTests(unittest.TestCase):
         self.assertIsNone(render_sensitive_effect(copied, [report], public, scene=scene, anchored=anchored))
 
     def test_numeric_rationale_claims_are_blindly_extracted_and_code_checked(self):
-        from environment.evidence_semantics.rationale_claims import extraction_request, claim_issues
+        from environment.evidence_semantics.completion_contract import extraction_request, claim_issues
         contract = {'derived_outputs': [{'answer': 5}]}
         text = 'Years 2025 and 2026 qualify, making the answer 3.'
         request = extraction_request(text, contract)
@@ -205,7 +205,7 @@ class PublicSupportTraceTests(unittest.TestCase):
         self.assertFalse(claim_issues(correct, 'Therefore the answer is 5.', contract))
 
     def test_invariant_output_does_not_adjudicate_the_disputed_fact(self):
-        from environment.evidence_semantics.rationale_claims import claim_issues
+        from environment.evidence_semantics.completion_contract import claim_issues
         contract = {'derived_outputs': [{'answer': 5}], 'unresolved_reported_alternatives': [
             {'field': 'observation_year', 'subject': 'Ravenfield Province', 'observed_values': [2021, 2020]}]}
         text = 'The report incorrectly states 2020; the answer is 5.'
@@ -216,7 +216,7 @@ class PublicSupportTraceTests(unittest.TestCase):
 
 
     def test_written_cardinals_cannot_hide_a_contradictory_output_claim(self):
-        from environment.evidence_semantics.rationale_claims import claim_issues, reasoning_units, cardinal_values
+        from environment.evidence_semantics.completion_contract import claim_issues, reasoning_units, cardinal_values
         self.assertEqual(cardinal_values('three and two'), [3, 2])
         self.assertEqual(cardinal_values('one hundred and five'), [105])
         contract = {'derived_outputs': [{'answer': 5}]}
@@ -230,7 +230,7 @@ class PublicSupportTraceTests(unittest.TestCase):
 
 
     def test_only_attributed_source_quotes_are_excluded_from_prose_extraction(self):
-        from environment.evidence_semantics.rationale_claims import reasoning_units
+        from environment.evidence_semantics.completion_contract import reasoning_units
         source = 'A long public record. It contains one observation. It is cited verbatim.'
         units = reasoning_units('The result suffices. Evidence: "' + source + '". The answer is 3.', evidence_quotes=[source])
         self.assertTrue(any('The answer is 3' in unit for unit in units))

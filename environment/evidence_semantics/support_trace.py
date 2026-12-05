@@ -8,7 +8,7 @@ from copy import deepcopy
 import hashlib
 import json
 
-from .goal_rows import parse_goal_rows
+from .public_records import parse_goal_rows
 from .claim_comparison import public_report_conflicts
 from .report_surface import delivered_records, COMPLETE_ROW_PARTIAL_FIELDS
 from environment.task_construction.execution.program_ir import Relation, _apply

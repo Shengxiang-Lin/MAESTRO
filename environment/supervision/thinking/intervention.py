@@ -359,7 +359,7 @@ def render_impact(proof, reports, selected, assignments, action, public, *, scen
 
 
 def _bind_support_operands(proof, reports, *, scene, anchored):
-    from environment.evidence_semantics.goal_rows import parse_goal_rows
+    from environment.evidence_semantics.public_records import parse_goal_rows
     if scene is None:
         return None
     task_map = {task['task_id']: task for task in scene['macro_graph']['tasks']}

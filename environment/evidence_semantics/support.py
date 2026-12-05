@@ -1,7 +1,7 @@
 """Goal support from received operands; private admission is a separate veto."""
 import json
 from environment.task_construction.execution.program_ir import Relation, ProgramError, _apply
-from . import goal_rows
+from . import public_records
 from .policy import (POLICY, SEMANTICS_VERSION, required_delivery_owners,
                      permits_local_completion, terminal_specialist_tools)
 
@@ -69,7 +69,7 @@ def replay_goal_operands(scene, reports, *, validate_frozen, policy=None, allow_
             fields = tasks[pid]["outputs"]["typed_relation"]
             if tasks[pid]["program_node_id"] != node or terminal["input_schema"].get("input_"+str(i)) != fields:
                 return reject("parent_binding_mismatch",parent=pid)
-            rows = goal_rows.parse_goal_rows(reports.get(pid),fields, allow_ambiguous=allow_ambiguous)
+            rows = public_records.parse_public_records(reports.get(pid),fields, allow_ambiguous=allow_ambiguous)
             if rows is None:
                 return reject("public_parent_parse_failed",parent=pid,fields=fields)
             if len(rows) > policy.max_input_rows:
@@ -101,9 +101,9 @@ def replay_goal_operands(scene, reports, *, validate_frozen, policy=None, allow_
         if validate_frozen:
             frozen = {r["task_id"]:[v["values"] for v in r["workproduct"]] for r in scene["task_feedback"]}
             for pid, actual in operands.items():
-                if goal_rows._bag(actual) != goal_rows._bag(frozen[pid]):
+                if public_records._bag(actual) != public_records._bag(frozen[pid]):
                     return reject("public_parent_validation_failed",parent=pid)
-            if goal_rows._bag(rows) != goal_rows._bag(scene["gold_answer"]):
+            if public_records._bag(rows) != public_records._bag(scene["gold_answer"]):
                 return reject("independent_answer_validation_failed")
         simple = bool(kinds) and set(kinds) <= _SIMPLE and not any(s["op"] in {"group_count","filter_gte","filter_eq"} for s in chain)
         return {"status":"satisfied","completion_supported":True,"terminal_task_id":tid,

@@ -110,7 +110,6 @@ jobs:
             environment/evidence_intervention/inspection/joint_evidence.py \
             environment/evidence_semantics/public_records.py \
             environment/evidence_intervention/inspection/state_evidence.py \
-            environment/evidence_semantics/goal_rows.py \
             environment/evidence_semantics/claim_comparison.py \
             environment/trajectory_synthesis/subagent/report/surface.py \
             environment/evidence_intervention/inspection/visible_claim_extraction.py \
