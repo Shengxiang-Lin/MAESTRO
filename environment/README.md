@@ -17,6 +17,13 @@ the same immutable Canonical bank independently.
 
 ## Quick start
 
+The batch runner performs a read-only production preflight before creating the
+batch directory: it validates the active YAMLs, checks the YAGO source inventory,
+and verifies configured Author/Critic model IDs through `/models`. Capacity-only
+runs skip intervention model probes. To check readiness separately, run
+`python -m environment.maintenance.preflight --questions 50`.
+
+
 Run from the repository root. Make the YAGO corpus available at
 `data/world-source/YAGO-4.6` and start the configured OpenAI-compatible
 Author/Critic model service (default `local-qwen3.5-9b-1` at
