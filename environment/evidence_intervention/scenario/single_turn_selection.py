@@ -380,7 +380,7 @@ def select_single_turn_candidates(
         action = planned_actions[0] if len(planned_actions) == 1 else {}
         snapshot = snapshots[0] if len(snapshots) == 1 else {}
         goal = snapshot.get("goal_assessment") or {}
-        from ..inspection.goal_assessment import COMPLETION_BASES
+        from environment.evidence_semantics.completion_contract import COMPLETION_BASES
         completion = (action.get("action") == "complete" and not plans
                       and snapshot.get("scorable") is True
                       and snapshot.get("can_complete") is True

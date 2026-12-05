@@ -150,6 +150,7 @@ class CanonicalStagePathsTests(TestCase):
                           f"{inspection}.goal_assessment.bound_nonblocking_conflict",
                           f"{inspection}.goal_assessment._observed_nonblocking_proofs",
                           f"{inspection}.goal_assessment.completion_template",
+                          f"{inspection}.goal_assessment.COMPLETION_BASES",
                           f"{inspection}.goal_assessment.nonblocking_report_impact",
                           "environment.evidence_semantics.decision.capture_context"})
         forbidden.add(f"{inspection}.visible_claim_extraction._parse_current_record_prose")
