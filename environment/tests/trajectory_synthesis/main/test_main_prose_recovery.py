@@ -2,7 +2,7 @@
 import json
 import unittest
 
-from environment.trajectory_synthesis.main.action.delegation import author_delegate_action
+from environment.trajectory_synthesis.main.action.delegation import author_canonical_delegation
 from environment.trajectory_synthesis.main.action.review import _critic_future_plan_objection
 from environment.trajectory_synthesis.main.action.assignment import _prior_context
 from environment.trajectory_synthesis.main.action.contract import compile_task_contract
@@ -38,11 +38,10 @@ class MainProseRecoveryTests(unittest.TestCase):
         item = assignment()
         for passes in (True, False):
             author, critic = Author(), Critic(passes)
-            result, status = author_delegate_action(
+            result, status = author_canonical_delegation(
                 assignments=[item], prompt="Find the eligible event for PRJ-ABC123.",
                 author=author, critic=critic, max_revisions=2,
-                trusted_reasoning_only=True,
-                naturalize_assignment_prose=True, recover_compiled_prose=True)
+            )
             self.assertEqual(author.calls, 3)
             self.assertEqual(status["prose_generation_mode"], "compiled_reviewed_recovery")
             self.assertEqual(len(critic.calls), 1)

@@ -9,7 +9,7 @@ from __future__ import annotations
 import unittest
 
 from environment.trajectory_synthesis.main.action.validation import action_issues, completion_issues
-from environment.trajectory_synthesis.main.action.delegation import author_delegate_action
+from environment.trajectory_synthesis.main.action.delegation import author_evidence_reasoning
 from environment.trajectory_synthesis.main.action.assignment import proposed_template_action
 from environment.trajectory_synthesis.main.generation_meta import (
     generation_process_leak,
@@ -158,7 +158,7 @@ class PublicationLeakRegressionTests(unittest.TestCase):
                 return good_review()
 
         author, critic = Author(), Critic()
-        action, status = author_delegate_action(
+        action, status = author_evidence_reasoning(
             assignments=tasks, prompt="Find the required marker code.",
             author=author, critic=critic, max_revisions=2,
         )

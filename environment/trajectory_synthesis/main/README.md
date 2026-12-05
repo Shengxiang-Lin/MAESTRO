@@ -52,7 +52,7 @@ local-scope re-review, never automatic acceptance.
 
 The Main action implementation is organized under `action/`:
 
-- `delegation.py`: evidence-scoped delegation prose, independent review and bounded compiled-prose recovery.
+- `delegation.py`: `author_canonical_delegation()` owns task prose and bounded compiled-prose recovery; `author_evidence_reasoning()` owns reasoning for frozen evidence requests. Both use the same internal review engine.
 - `completion.py`: grounded completion prose, public derivation checks and independent review.
 - `assignment.py`: frozen task assignments and dependency-safe public context.
 - `contract.py`: local task obligations and public identifiers.

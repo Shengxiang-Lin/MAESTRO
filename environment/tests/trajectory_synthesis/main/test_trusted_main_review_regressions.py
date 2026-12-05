@@ -6,7 +6,7 @@ from environment.trajectory_synthesis.main.action.validation import (
     _trusted_main_compile_task_prose, _trusted_main_task_prose_issues, _TRUSTED_MAIN_IDENTIFIER,
 )
 from environment.trajectory_synthesis.main.action.assignment import proposed_template_action
-from environment.trajectory_synthesis.main.action.delegation import author_delegate_action
+from environment.trajectory_synthesis.main.action.delegation import _author_delegation, _DelegationMode
 from environment.trajectory_synthesis.main.action.contract import public_identifier_join
 from environment.trajectory_synthesis.main.action.review import complete_main_request, critic_repair_guidance
 from environment.trajectory_synthesis.main.reasoning_fidelity import check_reasoning_fidelity
@@ -29,14 +29,13 @@ class MainRegression(unittest.TestCase):
         class UnexpectedBackend:
             def complete_json(self, *args):
                 raise AssertionError("invalid contract reached the backend")
-        for naturalize, compiled in ((True, False), (False, True)):
-            with self.subTest(naturalize=naturalize, compiled=compiled):
+        for mode in (_DelegationMode.TASK_PROSE, _DelegationMode.COMPILED_PROSE):
+            with self.subTest(mode=mode):
                 with self.assertRaisesRegex(ValueError, "trusted_main_missing_semantic_contract"):
-                    author_delegate_action(
+                    _author_delegation(
                         assignments=[a], prompt=PROMPT,
                         author=UnexpectedBackend(), critic=UnexpectedBackend(),
-                        trusted_reasoning_only=True, naturalize_assignment_prose=naturalize,
-                        compiled_prose_review=compiled,
+                        mode=mode,
                     )
 
     def test_identifier_repair_cannot_expand_public_visibility(self):
@@ -85,10 +84,9 @@ class MainRegression(unittest.TestCase):
                                 'repair_hint': 'Change the output fields.'}
 
                 critic = Critic()
-                action, status = author_delegate_action(
+                action, status = _author_delegation(
                     assignments=[a], prompt=PROMPT, author=Author(), critic=critic,
-                    max_revisions=0, trusted_reasoning_only=True,
-                    naturalize_assignment_prose=True,
+                    max_revisions=0, mode=_DelegationMode.TASK_PROSE,
                 )
                 self.assertEqual(critic.calls, 2)
                 self.assertTrue(status['critic_dispatch_scope_rereviewed'])
@@ -117,7 +115,7 @@ class MainRegression(unittest.TestCase):
                 self.assertion = q['candidate_task_prose_only'][0]['task_instruction']
                 assert 'metric_a (Photographed measurement record)' in self.assertion
                 return {'verdict': 'pass', 'grounded': True, 'assignment_fidelity': True, 'o1_style': True}
-        action, status = author_delegate_action(assignments=[a], prompt=PROMPT, author=Author(), critic=Critic(), max_revisions=0, trusted_reasoning_only=True, naturalize_assignment_prose=True)
+        action, status = _author_delegation(assignments=[a], prompt=PROMPT, author=Author(), critic=Critic(), max_revisions=0, mode=_DelegationMode.TASK_PROSE)
         self.assertIsNotNone(action)
         self.assertEqual(calls, ['author', 'critic'])
         self.assertTrue(status['reviewed'])
@@ -185,7 +183,7 @@ class MainRegression(unittest.TestCase):
                 if counts['c'] == 1:
                     raise TimeoutError('critic timeout')
                 return {'verdict': 'pass', 'grounded': True, 'assignment_fidelity': True, 'o1_style': True}
-        action, _ = author_delegate_action(assignments=[a], prompt=PROMPT, author=A(), critic=C(), max_revisions=0, trusted_reasoning_only=True, naturalize_assignment_prose=True)
+        action, _ = _author_delegation(assignments=[a], prompt=PROMPT, author=A(), critic=C(), max_revisions=0, mode=_DelegationMode.TASK_PROSE)
         self.assertIsNotNone(action)
         self.assertEqual(counts, {'a': 1, 'c': 2})
 
@@ -244,7 +242,7 @@ class MainRegression(unittest.TestCase):
         contract = {'public': {'observed_identifier_set_relations': []}, 'private_limits': {}}
         from unittest.mock import patch
         with patch('environment.trajectory_synthesis.main.reasoning_fidelity.check_reasoning_fidelity', return_value=[]):
-            action, meta = author_delegate_action(assignments=[a], prompt=PROMPT, author=A(), critic=C(), max_revisions=0, trusted_reasoning_only=True, naturalize_assignment_prose=True, round_evidence_contract=contract)
+            action, meta = _author_delegation(assignments=[a], prompt=PROMPT, author=A(), critic=C(), max_revisions=0, mode=_DelegationMode.TASK_PROSE, round_evidence_contract=contract)
         self.assertIsNone(action)
         self.assertEqual(len(calls), 2)
         self.assertIn('SECOND INDEPENDENT REVIEW', calls[1])

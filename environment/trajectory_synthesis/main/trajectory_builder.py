@@ -32,7 +32,7 @@ from .action.assignment import _assignment
 from .action.validation import (
     action_issues, completion_issues, trusted_main_reasoning_issues,
 )
-from .action.delegation import author_delegate_action
+from .action.delegation import author_canonical_delegation
 from .action.completion import author_complete_action
 from .action.prompts import (
     TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM, TRUSTED_MAIN_TASK_PROSE_CRITIC_SYSTEM,
@@ -368,15 +368,10 @@ def build_canonical_episode(
                     or action_issues(action, assignment, prompt=main_prompt)):
                 raise RuntimeError("trusted_main_checkpoint_action_invalid")
         else:
-            action, status = author_delegate_action(
+            action, status = author_canonical_delegation(
                 assignments=assignment, prompt=author_prompt,
                 validation_prompt=main_prompt,
                 author=author, critic=critic, max_revisions=max_revisions,
-                trusted_reasoning_only=True,
-                # Freeze DAG dispatch and O1 tool/model slots, not the
-                # natural-language instruction/context attached to each slot.
-                naturalize_assignment_prose=True,
-                recover_compiled_prose=uses_task_aware_supervision(scene),
                 author_system=TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM,
                 critic_system=TRUSTED_MAIN_TASK_PROSE_CRITIC_SYSTEM,
                 reasoning_guard=lambda reasoning: (

@@ -127,7 +127,7 @@ class TrustedRewardReplayTests(unittest.TestCase):
             return context
         with patch("environment.evidence_semantics.decision.analyze_decision",
                    side_effect=blocked_frontier), patch(
-                       "environment.trajectory_synthesis.main.trajectory_builder.author_delegate_action"
+                       "environment.trajectory_synthesis.main.trajectory_builder.author_canonical_delegation"
                    ) as author:
             rejected, rejected_turns, rejected_audit, failure = build_canonical_episode(scene, reports)
         author.assert_not_called()

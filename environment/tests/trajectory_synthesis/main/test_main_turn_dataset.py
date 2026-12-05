@@ -55,12 +55,12 @@ def scripted_review(test):
     Construct and validate actions through the real template path before
     injecting a scripted review event. Keep actual typed-goal checks active.
     """
-    from environment.trajectory_synthesis.main.action.delegation import author_delegate_action
+    from environment.trajectory_synthesis.main.action.delegation import author_canonical_delegation
     from environment.trajectory_synthesis.main.action.completion import author_complete_action
 
     def delegate(**kwargs):
         actor = kwargs["author"]
-        action, status = author_delegate_action(
+        action, status = author_canonical_delegation(
             **{**kwargs, "author": None, "critic": None})
         if actor is not None:
             action = actor.review_action(action, kwargs["validation_prompt"])
@@ -79,7 +79,7 @@ def scripted_review(test):
     @wraps(test)
     def run(self):
         module = "environment.trajectory_synthesis.main.trajectory_builder."
-        with patch(module + "author_delegate_action", side_effect=delegate), \
+        with patch(module + "author_canonical_delegation", side_effect=delegate), \
                 patch(module + "author_complete_action", side_effect=complete):
             return test(self)
     return run
@@ -88,7 +88,7 @@ def scripted_review(test):
 class MainTurnDatasetTests(unittest.TestCase):
 
     def test_v14_critic_receives_current_intermediate_lookup_scope(self):
-        from environment.trajectory_synthesis.main.action.delegation import author_delegate_action
+        from environment.trajectory_synthesis.main.action.delegation import _author_delegation, _DelegationMode
         from environment.trajectory_synthesis.main.action.prompts import TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM, TRUSTED_MAIN_REASONING_CRITIC_SYSTEM
         # Final question asks to compare two metric tables, but this
         # current round is only the first dependency-key lookup.
@@ -139,7 +139,8 @@ class MainTurnDatasetTests(unittest.TestCase):
                     "o1_style": scoped,
                 }
 
-        action, review = author_delegate_action(
+        action, review = _author_delegation(
+            mode=_DelegationMode.SCOPED_REASONING,
             assignments=[assignment],
             prompt=(
                 "==== QUESTION ==== Which count is higher, stat_a or stat_b?\n"
@@ -147,7 +148,6 @@ class MainTurnDatasetTests(unittest.TestCase):
                 "Case-005 and marker MK-6787."
             ),
             author=Author(), critic=Critic(), max_revisions=0,
-            trusted_reasoning_only=True,
             author_system=TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM,
             critic_system=TRUSTED_MAIN_REASONING_CRITIC_SYSTEM,
         )
