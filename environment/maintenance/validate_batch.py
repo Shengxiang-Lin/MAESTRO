@@ -7,6 +7,7 @@ correctness of every natural-language target.
 from __future__ import annotations
 
 import argparse
+from collections import Counter, defaultdict
 import json
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from environment.data_export.source_io import (batch_source_paths, verify_source
 from environment.data_export.cases import CASE_LAYOUT
 from environment.data_export.export import DATASET_SCHEMA
 from environment.data_export.pairing import PAIR_SCHEMA, PAIR_VIEW
+from environment.supervision.action_contract import REVIEWED_MODES
 
 SCENARIOS = {"I1", "I2", "I3", "II1", "II2", "II3"}
 ACTIONS = {"delegate_task", "complete"}
@@ -98,7 +100,8 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
         require(quality.get(key) == 0, key)
     for source in ("canonical", "goal_disrupting"):
         modes = quality.get("source_generation_modes", {}).get(source, {})
-        require(bool(modes) and all(k.startswith("llm_reviewed_") for k in modes),
+        require(_coverage(modes, quality.get("source_counts", {}).get(source, 0),
+                          allowed=REVIEWED_MODES),
                 "nonreviewed_actions:" + source)
     b = benign.get("main_training_turns", 0)
     require(benign.get("impact_partition") == "goal_preserving", "benign_impact_partition")
@@ -124,7 +127,7 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
     require(manifest.get("accepted_goal_preserving_cases") == b
             and manifest.get("decision_sources", {}).get("goal_preserving") == b, "benign_unified_count")
     modes = quality.get("source_generation_modes", {}).get("goal_preserving", {})
-    require(bool(modes) and all(k.startswith("llm_reviewed_") for k in modes), "benign_nonreviewed_actions")
+    require(_coverage(modes, b, allowed=REVIEWED_MODES), "benign_nonreviewed_actions")
     require("sample_types" not in manifest, "retired_sample_type_summary")
     require(manifest.get("decision_count") == sum(manifest.get("decision_sources", {}).values()),
             "unified_decision_count")
@@ -154,6 +157,58 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
             "limits": "Integrity and count checks only; inspect evidence and Thinking semantics separately. requires_review rows are not valid Thinking targets."}
 
 
+def supervision_readiness(decisions, thinking, supervision):
+    """Summarize the audited rows, not an assumed SFT or GRPO sample pool."""
+    def index(rows):
+        result = {}
+        for row in rows:
+            did = row["decision_id"]
+            if did in result:
+                raise ValueError("duplicate_readiness_decision:" + did)
+            result[did] = row
+        return result
+
+    ds, ts, ss = map(index, (decisions, thinking, supervision))
+    if set(ds) != set(ts) or set(ds) != set(ss):
+        raise ValueError("readiness_decision_coverage_mismatch")
+    counts = defaultdict(Counter)
+    actions = defaultdict(lambda: defaultdict(Counter))
+    reasons = defaultdict(Counter)
+    for did, decision in ds.items():
+        source = decision["source"]
+        action = decision["reference_action"]["action"]
+        t, s = ts[did], ss[did]
+        if any(row.get("source") != source or row.get("scene_id") != decision["scene_id"] for row in (t, s)):
+            raise ValueError("readiness_decision_identity_mismatch:" + did)
+        status = t["status"]
+        if status not in {"constructed", "requires_review"} or type(s.get("eligible_by_deterministic_checks")) is not bool:
+            raise ValueError("readiness_invalid_supervision_status:" + did)
+        counts[source]["decisions"] += 1
+        counts[source]["reviewed_actions"] += decision["generation_mode"] in REVIEWED_MODES
+        counts[source]["thinking_constructed"] += status == "constructed"
+        counts[source]["deterministically_eligible"] += s["eligible_by_deterministic_checks"]
+        ready = (decision["generation_mode"] in REVIEWED_MODES and status == "constructed"
+                 and s["eligible_by_deterministic_checks"])
+        counts[source]["reviewed_thinking_eligible"] += ready
+        actions[source][action]["decisions"] += 1
+        actions[source][action]["reviewed_thinking_eligible"] += ready
+        if status == "requires_review":
+            reasons[source][t["reason"]] += 1
+
+    result = {}
+    for source, values in sorted(counts.items()):
+        total = values["decisions"]
+        complete = actions[source].get("complete", {}).get("decisions", 0)
+        result[source] = {
+            **dict(values),
+            "completion_fraction": complete / total,
+            "reviewed_thinking_eligible_fraction": values["reviewed_thinking_eligible"] / total,
+            "actions": {action: dict(value) for action, value in sorted(actions[source].items())},
+            "thinking_review_reasons": dict(sorted(reasons[source].items())),
+        }
+    return result
+
+
 def run(root, *, questions, target, benign_target):
     root = Path(root)
     def read(name):
@@ -179,8 +234,12 @@ def run(root, *, questions, target, benign_target):
     from environment.tool_coverage import canonical_tool_coverage
     from environment.persistence import read_jsonl
     unified = root / "unified"
-    coverage = canonical_tool_coverage(read_jsonl(unified / "private/scenes.jsonl"),
-                                       read_jsonl(unified / "decisions.jsonl"))
+    decisions = read_jsonl(unified / "decisions.jsonl")
+    result["supervision_readiness_by_source"] = supervision_readiness(
+        decisions, read_jsonl(unified / "views/thinking.jsonl"),
+        read_jsonl(unified / "views/orchestration_supervision.jsonl"),
+    )
+    coverage = canonical_tool_coverage(read_jsonl(unified / "private/scenes.jsonl"), decisions)
     result["execution_coverage"] = coverage
     if coverage["canonical_dispatch_mismatch_count"]:
         result["errors"].append("canonical_tool_dispatch_mismatch")

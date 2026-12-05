@@ -25,7 +25,7 @@ Author/Critic model service (default `local-qwen3.5-9b-1` at
 
 ```bash
 # Real-model pilot; fresh output directory.
-bash environment/run_batch.sh environment/data/pilots/production_50_500 50 500 500 --parallel-interventions
+bash environment/run_batch.sh environment/data/pilots/production_verified_50 50 250 250 --parallel-interventions
 
 # Full production after validating the pilot.
 bash environment/run_batch.sh environment/data/batches/final_500_10000 500 5000 5000 --parallel-interventions
@@ -35,7 +35,13 @@ The first budget counts candidate problems, not guaranteed reviewed Scenes.
 The other two count accepted next decisions, not review attempts or complete
 recovery episodes. Both partitions must reach their respective targets for
 batch acceptance. Parallel review is optional and does not change selection
-rules. Review-model outcomes can remain nondeterministic.
+rules. Review-model outcomes can remain nondeterministic. The final
+`acceptance.json` reports actual reviewed/constructed/deterministically eligible
+Decision counts, completion fractions and Thinking review reasons per source
+under `supervision_readiness_by_source`. This diagnostic is not the final
+SFT sample count: training additionally applies target-safety checks and its
+own Scene split, sampling and optional Canonical inclusion. No fixed minimum
+completion ratio is imposed.
 
 For a structural capacity preflight, pass `--capacity-only` instead of
 `--parallel-interventions`. Task and Canonical generation still use review

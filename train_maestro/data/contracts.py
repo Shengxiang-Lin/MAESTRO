@@ -3,9 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-REVIEWED_MODES = frozenset({
-    "llm_reviewed", "llm_reviewed_completion", "llm_reviewed_contract_frozen",
-})
+from environment.supervision.action_contract import REVIEWED_MODES
 
 def matching_reference_label(decision, label):
     """Bind the private target to its exact public decision, not equal action text alone."""
