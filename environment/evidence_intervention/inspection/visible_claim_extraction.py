@@ -17,7 +17,7 @@ from environment.evidence_intervention.inspection.claim_comparison import _SCOPE
 from environment.trajectory_synthesis.subagent.visible_evidence import (
     visible_year_claims, visible_event_claims,
 )
-from environment.task_construction.authoring.surface_quality import SCHEMA_LABELS
+from . import public_records
 
 SUBJECT_FIELDS = (
     "case_id", "candidate_id", "entry_label", "accession_id",
@@ -40,59 +40,6 @@ _CASE_LIST = re.compile(
     r"(?P<ids>(?:(?:Case-\d+|Dossier-[A-Za-z0-9]+)"
     r"(?:,\s*(?:Case-\d+|Dossier-[A-Za-z0-9]+))*))\.$", re.I,
 )
-_NATURAL_RECORDS = re.compile(
-    r"^(?:The current task returned (?P<count>\d+) record\(s\)|"
-    r"The handoff contains (?P<delivered>\d+) delivered records): "
-    r"(?P<body>.+)\.$", re.I,
-)
-_NATURAL_SINGLE = re.compile(
-    r"^The delivered record contains (?P<body>.+)\.$", re.I,
-)
-
-
-def _parse_current_record_prose(result: str, fields: set[str]) -> list[dict] | None:
-    """Conservatively recover full rows from code-owned natural Result text.
-
-    This compatibility path is for already-generated Stage-2/4 reports.
-    It never reconstructs fields from the private World or Gold.
-    """
-    found = _NATURAL_RECORDS.fullmatch(result.strip())
-    single = _NATURAL_SINGLE.fullmatch(result.strip()) if not found else None
-    if not found and not single:
-        return None
-    body = (found or single).group("body")
-    expected = (int(found.group("count") or found.group("delivered"))
-                if found else 1)
-    labels = {}
-    for field in fields:
-        labels[field.lower().replace("_", " ")] = field
-        labels[SCHEMA_LABELS.get(field, field.replace("_", " ")).lower()] = field
-    rows = []
-    for record in body.split("; "):
-        values = {}
-        for part in record.split(", "):
-            if ": " not in part:
-                return None
-            label, value = part.split(": ", 1)
-            field = labels.get(label.lower())
-            if not field or field in values or not value.strip():
-                return None
-            raw = value.strip()
-            if re.fullmatch(r"-?\d+(?:\.\d+)?", raw):
-                parsed = _parse_scalar(raw)
-            elif raw.lower() in ("yes", "no"):
-                parsed = raw.lower() == "yes"
-            elif raw.lower() in ("not specified", "not delivered", "unavailable"):
-                parsed = None
-            else:
-                parsed = raw
-            values[field] = parsed
-        if not values:
-            return None
-        rows.append(values)
-    return rows if len(rows) == expected else None
-
-
 _DELIVERED_CASE_ID = re.compile(
     r"(?:Case-\d+|Dossier-[A-Za-z0-9]+)", re.I,
 )
@@ -278,10 +225,7 @@ def extract_visible_claims(report: dict, *, output_fields: list[str],
                 row = item.get("values", item)
                 if not isinstance(row, dict):
                     continue
-                subject_field = next((
-                    k for k in SUBJECT_FIELDS
-                    if isinstance(row.get(k), str) and row[k].strip()
-                ), None)
+                subject_field = _row_subject(row)
                 if subject_field is None:
                     # Single-source scalar statistics often return only
                     # e.g. {metric_a: 7}, without an entity key. Retain
@@ -321,16 +265,13 @@ def extract_visible_claims(report: dict, *, output_fields: list[str],
                     for case in ids:
                         add(case, "identifier_present", True, "result")
             else:
-                natural_rows = _parse_current_record_prose(result, declared)
+                natural_rows = public_records.parse_record_prose(result, declared)
                 if natural_rows is not None:
                     modes.add("code_owned_record_prose")
                     scoped_rows = [{"values": row} for row in natural_rows]
                     scopes = _record_scopes(scoped_rows, result, source_id)
                     for index, row in enumerate(natural_rows):
-                        subject_field = next((
-                            key for key in SUBJECT_FIELDS
-                            if isinstance(row.get(key), str) and row[key].strip()
-                        ), None)
+                        subject_field = _row_subject(row)
                         if subject_field is not None:
                             subject = row[subject_field]
                         elif len(declared) == 1 and source_id is not None:
@@ -359,11 +300,10 @@ def extract_visible_claims(report: dict, *, output_fields: list[str],
             for case in ids:
                 add(case, "identifier_present", True, "result")
 
-    # Stage-4 report-only faults now explicitly name the *public* record
+    # Report-only faults explicitly name the *public* record
     # slot they describe. Resolve Record N through delivered Result rows,
     # without consulting the executor or guessing a cross-row association.
     if isinstance(summary, str) and isinstance(result, str):
-        from environment.evidence_intervention.reporting.surface import delivered_records
         delivered = scoped_rows
         if delivered:
             for match in re.finditer(

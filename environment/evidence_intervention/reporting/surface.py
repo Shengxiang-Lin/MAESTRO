@@ -89,6 +89,12 @@ def delivered_records(result: str) -> list[dict] | None:
     ]
 
 
+def delivered_values(result: str) -> list[dict] | None:
+    """Read values from the normalized delivery, preserving empty vs unknown."""
+    records = delivered_records(result)
+    return None if records is None else [record["values"] for record in records]
+
+
 # Public narration sanitation: operate on text, never on private evidence.
 _INTERNAL = re.compile(r"\b(?:work_M\d+|m\d+_op\d+)\b", re.I)
 _SUBTASK = re.compile(r"\bwork_M\d+\b", re.I)

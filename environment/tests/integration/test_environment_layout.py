@@ -101,6 +101,8 @@ class CanonicalStagePathsTests(TestCase):
             f"{main_package}.trajectory_builder._answer_text",
         })
         forbidden.add(f"{inspection}.public_goal.parse_goal_rows")
+        forbidden.add(f"{inspection}.visible_claim_extraction._parse_current_record_prose")
+        forbidden.add(f"{inspection}.public_records._parse_current_record_prose")
         forbidden.update(f"{inspection}.contextual_issues.{name}" for name in (
             "contextual_mutations",
             "event_claim_record",
@@ -179,7 +181,7 @@ class CanonicalStagePathsTests(TestCase):
             self.assertEqual(getattr(context_acquisition, name).__module__, context_acquisition.__name__)
 
     def test_public_records_and_shared_execution_ownership(self):
-        from environment.evidence_intervention.inspection import joint_evidence, public_records
+        from environment.evidence_intervention.inspection import joint_evidence, public_records, visible_claim_extraction
         from environment.evidence_intervention.runtime import faults
         from environment.evidence_intervention import state_machine
         from environment.task_construction.execution import program_ir
@@ -190,6 +192,8 @@ class CanonicalStagePathsTests(TestCase):
                      "scalar", "_label", "public_rows", "joint_result_rows"):
             self.assertFalse(hasattr(joint_evidence, name), name)
             self.assertEqual(getattr(public_records, name).__module__, public_records.__name__)
+        self.assertFalse(hasattr(visible_claim_extraction, "_parse_current_record_prose"))
+        self.assertEqual(public_records.parse_record_prose.__module__, public_records.__name__)
         self.assertFalse(hasattr(faults, "relation_rows"))
         self.assertFalse(hasattr(state_machine, "relation_rows"))
         self.assertFalse(hasattr(trajectory_builder, "_answer_text"))

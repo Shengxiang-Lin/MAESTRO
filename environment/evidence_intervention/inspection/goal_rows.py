@@ -7,12 +7,9 @@ import json
 import math
 import re
 
-from .public_records import public_rows
+from . import public_records
 
-_NUM = r"-?\d+(?:\.\d+)?"
-_DATE = r"\d{4}-\d{2}-\d{2}"
 _NAME = r"[A-Za-z][A-Za-z0-9' -]{0,119}"
-_UNCERTAIN = re.compile(r"\b(?:some|examples?|preview|partial|unknown|unspecified|possible|maybe|not|no|unavailable|uncertain|unconfirmed|truncated|other|etc)\b", re.I)
 _COUNT_WORDS = dict(zip("one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(), range(1,21)))
 
 
@@ -30,9 +27,9 @@ def _grammar(field):
     if field == "observation_year":
         return r"\d{4}"
     if field in {"date_a", "date_b"}:
-        return _DATE
+        return public_records._DATE
     if field.startswith(("metric_", "latitude_", "longitude_")):
-        return _NUM
+        return public_records._NUM
     return None
 
 
@@ -65,10 +62,10 @@ def _closed_tuples(text, fields):
     if len(attrs) == 1 and attrs[0] in {"metric_a", "metric_b"}:
         suffix = r"metric(?: " + attrs[0][-1] + r")? value of "
         m = re.fullmatch(r"The resolved (?:project identity|entity) is (" + _NAME +
-                         r") with a " + suffix + r"(" + _NUM + r")", text, re.I)
+                         r") with a " + suffix + r"(" + public_records._NUM + r")", text, re.I)
         if m:
             return [dict(zip(fields, [m[1].strip(), _literal(attrs[0], m[2])]))]
-        shared = re.fullmatch(r"(.+?) with a " + suffix + r"(" + _NUM + r"):\s*(.+)", text, re.I)
+        shared = re.fullmatch(r"(.+?) with a " + suffix + r"(" + public_records._NUM + r"):\s*(.+)", text, re.I)
         if shared and re.search(r"\b(?:extracted|retrieved|identified)\b", shared[1], re.I):
             names = re.split(r",\s*(?:and\s+)?|;\s*|\s+and\s+", shared[3])
             count = _count_in_header(shared[1])
@@ -162,7 +159,7 @@ def _observation_rows(text, fields):
         if multiline:
             return None
         subject = head
-    if not re.fullmatch(_NAME, subject) or _UNCERTAIN.search(subject):
+    if not re.fullmatch(_NAME, subject) or public_records._UNCERTAIN.search(subject):
         return None
     if multiline:
         lines = [line.strip() for line in body.splitlines() if line.strip()]
@@ -220,7 +217,7 @@ def parse_goal_rows(report, fields, *, allow_ambiguous=False):
     if not isinstance(raw, str) or not raw.strip():
         return None
     try:
-        rows = public_rows(report, fields)
+        rows = public_records.public_rows(report, fields)
         if rows is None:
             text = raw.strip().removesuffix(".")
             # Some reviewed Results include explicit Summary/Trace Summary
@@ -230,15 +227,15 @@ def parse_goal_rows(report, fields, *, allow_ambiguous=False):
                 body, _, footer = text.partition("\n\nSummary:")
                 note, marker, trace = footer.partition("\n\nTrace Summary:")
                 if (not marker or not note.strip() or not trace.strip()
-                        or re.search(_DATE + r"|\b(?:ENT|OBS)-", footer)
-                        or _UNCERTAIN.search(footer)):
+                        or re.search(public_records._DATE + r"|\b(?:ENT|OBS)-", footer)
+                        or public_records._UNCERTAIN.search(footer)):
                     return None
                 preliminary = _closed_tuples(body.strip().removesuffix("."), fields)
                 counts = [int(v) for v in re.findall(r"\b(\d+)\s+(?:distinct\s+)?(?:entity-date pairs|entries)\b", footer, re.I)]
                 if not preliminary or not counts or any(c != len(preliminary) for c in counts):
                     return None
                 text = body.strip().removesuffix(".")
-            if _UNCERTAIN.search(text) or "..." in text or "…" in text:
+            if public_records._UNCERTAIN.search(text) or "..." in text or "…" in text:
                 return None
             rows = (_observation_rows(text, fields) if fields == ["entity_final","observation_id","observation_year"]
                     else (_closed_tuples(text, fields) or _paired_entity_ids(report, text, fields)))
