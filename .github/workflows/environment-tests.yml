@@ -130,6 +130,9 @@ jobs:
             train_maestro/data/prepare_grpo.py \
             train_maestro/policy/trl_reward_adapter.py \
             train_maestro/policy/global_judge_context.py \
+            train_maestro/policy/grpo_runtime.py \
+            train_maestro/data/workproduct_audit.py \
+            environment/maintenance/audit_supervision.py \
             environment/supervision/decisions.py \
             environment/evidence_intervention/orchestration/thinking.py \
             environment/data_export/goal_partition.py \

@@ -15,6 +15,7 @@ from pathlib import Path
 from environment.console import add_report_output, emit_report
 from environment.persistence import file_digest as digest, read_jsonl
 from environment.data_export.cases import validate_case_references
+from environment.data_export.identity import canonical_case_id
 from environment.data_export.decision_supervision import build
 from environment.supervision.thinking.context import _index
 from environment.supervision.thinking.constructor import construct
@@ -41,7 +42,7 @@ def replay_snapshot(case, scene, decision_round, old_snapshots):
     if decision_round == 1:
         return None
     cid = case["case_id"]
-    clean_id = "clean:" + case["scene_id"]
+    clean_id = canonical_case_id(case["scene_id"])
     episode = (case["clean"] if case["kind"] == "clean" else
                {"trajectory": case["benign"]["received_prefix"]} if case["kind"] == "benign" and not case.get("untrusted")
                else case["untrusted"]["episode"])

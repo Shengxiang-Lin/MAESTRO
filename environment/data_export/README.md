@@ -49,7 +49,9 @@ reference Action. Its `trust_label` is `trusted` or `untrusted`; `source` is
 `clean`, `benign` or `untrusted`. Unified decisions do not duplicate source
 metadata in `stage` or `sample_type`; `decision_sources` is the single source
 count in the manifest. Decision IDs retain their serialized
-source-specific prefixes (`trusted:`, `benign:`, `untrusted:`). The shared
+production-phase prefixes (`canonical:`, `goal_preserving:`, `goal_disrupting:`).
+Canonical Case IDs use `canonical:` as well. Raw intervention slots and their
+cross-bank qualification are unchanged. The shared
 `identity.py` module owns generation, qualification and training sample parsing;
 only bank-local replay and identity validation may project a qualified
 identity to its raw slot, never cross-bank reward or evidence joins. Pair fields are

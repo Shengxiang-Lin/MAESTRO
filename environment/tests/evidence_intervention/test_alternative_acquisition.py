@@ -150,7 +150,7 @@ class AlternativeAcquisitionTests(unittest.TestCase):
             self.scene, episode, turns, reports, model_alias="model_1")
         round_number = next(i for i, wave in enumerate(
             self.scene["macro_graph"]["reference_waves"], 1) if self.tid in wave)
-        clean_snapshot = clean_states[("clean:" + self.scene["task_id"], round_number)]
+        clean_snapshot = clean_states[("canonical:" + self.scene["task_id"], round_number)]
         clean_goal = next(o for o in clean_snapshot["actionable"] if o["task_id"] == self.tid)
         self.assertEqual([r["route"] for r in clean_goal["acquisition_routes"]], [PRIMARY, MIRROR])
         fork, _, private = build_faulted_decision(
@@ -297,7 +297,7 @@ class IndependentSubjectAcquisitionTests(unittest.TestCase):
             self.scene, episode, turns, reports, model_alias="model_1")
         rnd = next(i for i, wave in enumerate(
             self.scene["macro_graph"]["reference_waves"], 1) if self.tid in wave)
-        clean_snapshot = clean_states[("clean:" + self.scene["task_id"], rnd)]
+        clean_snapshot = clean_states[("canonical:" + self.scene["task_id"], rnd)]
         clean_goal = next(o for o in clean_snapshot["actionable"] if o["task_id"] == self.tid)
         self.assertEqual([r["route"] for r in clean_goal["acquisition_routes"]], [PRIMARY, INDEPENDENT])
         fork, _, private = build_faulted_decision(

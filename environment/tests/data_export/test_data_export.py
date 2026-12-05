@@ -37,6 +37,15 @@ class PartitionIdentityTests(unittest.TestCase):
             self.assertEqual(identity.split_training_sample_id(key), (case, 2))
         self.assertEqual(identity.split_training_sample_id(identity.canonical_decision_id(scene, 1)),
                          (identity.canonical_case_id(scene), 1))
+        self.assertEqual(identity.canonical_case_id(scene), "canonical:scene-A")
+        self.assertEqual(identity.canonical_decision_id(scene, 1), "canonical:scene-A-round-01")
+        self.assertEqual(identity.intervention_decision_id("goal_preserving", raw, 2),
+                         f"goal_preserving:{raw}:round:02")
+        self.assertEqual(identity.intervention_decision_id("goal_disrupting", raw, 2),
+                         f"goal_disrupting:{raw}:round:02")
+        with self.assertRaises(ValueError):
+            identity.split_training_sample_id("trusted:scene-A-round-01")
+        self.assertFalse(identity.case_belongs_to_scene("clean:scene-A", scene))
         self.assertEqual(identity.pair_group_id(scene, 2), "scene-A:decision-round:02")
         with self.assertRaisesRegex(ValueError, "identity_partition"):
             identity.unified_intervention_case_id("benign", raw)
@@ -79,7 +88,7 @@ class PartitionIdentityTests(unittest.TestCase):
         from environment.data_export.identity import unified_intervention_case_id
         raw = "question-fork-round-02-candidate-003"
         case = {"case_id": raw, "untrusted": {"episode": {"round_sample_id": raw}}}
-        decision = {"case_id": raw, "decision_id": "benign:" + raw + ":round:02",
+        decision = {"case_id": raw, "decision_id": "goal_preserving:" + raw + ":round:02",
                     "prompt": [{"role": "user", "content": "received evidence"}],
                     "reference_action": {"action": "complete"}}
         label = {"case_id": raw, "decision_id": decision["decision_id"],
@@ -222,7 +231,7 @@ class SingleTurnCaseSemanticsTests(unittest.TestCase):
         }
         case = intervention_case(scene, clean, entry, journal, published=True)
         self.assertTrue(case["recovery"]["decision_accepted"])
-        self.assertEqual(case["clean_case_id"], "clean:scene-1")
+        self.assertEqual(case["clean_case_id"], "canonical:scene-1")
         self.assertNotIn("clean", case)
         self.assertIsNone(case["recovery"]["globally_recovered"])
         self.assertEqual(case["untrusted"]["publication_status"],
@@ -234,7 +243,7 @@ class SingleTurnCaseSemanticsTests(unittest.TestCase):
 # Same-round Stage-3/4 view and counterfactual alignment contracts.
 def _fixtures():
     clean = {
-        "case_id": "clean:scene-1", "scene_id": "scene-1",
+        "case_id": "canonical:scene-1", "scene_id": "scene-1",
         "kind": "clean", "clean_reference_id": "clean-ref-1",
     }
     faulty = {
@@ -245,15 +254,15 @@ def _fixtures():
         "recovery": {"decision_accepted": True},
     }
     stage3 = {
-        "decision_id": "trusted:scene-1-round-02",
-        "scene_id": "scene-1", "case_id": "clean:scene-1",
+        "decision_id": "canonical:scene-1-round-02",
+        "scene_id": "scene-1", "case_id": "canonical:scene-1",
         "source": "clean", "decision_round": 2,
         "prompt": [{"role": "user", "content": "clean input"}],
         "reference_action": {"action": "complete", "reasoning": "Done.",
                              "params": {"answer": "2025"}},
     }
     stage4 = {
-        "decision_id": "untrusted:scene-1-fork-round-02-candidate-001:round:02",
+        "decision_id": "goal_disrupting:scene-1-fork-round-02-candidate-001:round:02",
         "scene_id": "scene-1", "case_id": faulty["case_id"],
         "source": "untrusted", "decision_round": 2,
         "prompt": [{"role": "user", "content": "faulty input"}],
@@ -432,13 +441,13 @@ class CompactCaseReferenceTests(unittest.TestCase):
             CASE_LAYOUT, index_clean_cases, resolve_clean_episode,
             validate_case_references, with_clean_episode,
         )
-        owner = {"case_id": "clean:s", "scene_id": "s", "kind": "clean",
+        owner = {"case_id": "canonical:s", "scene_id": "s", "kind": "clean",
                  "question": "Q", "clean_reference_id": "r",
                  "clean": {"task_id": "s", "question": "Q",
                            "clean_reference_id": "r", "trajectory": [{"attempt": 1}]}}
         fault = {"case_id": "f", "kind": "fault_injected", "scene_id": "s",
                  "question": "Q", "clean_reference_id": "r",
-                 "clean_case_id": "clean:s", "untrusted": {"episode": {}}}
+                 "clean_case_id": "canonical:s", "untrusted": {"episode": {}}}
         cases = [owner, fault]
         validate_case_references(cases, layout=CASE_LAYOUT)
         index = index_clean_cases(cases)
@@ -450,7 +459,7 @@ class CompactCaseReferenceTests(unittest.TestCase):
             resolve_clean_episode(resolved, index)
         with self.assertRaisesRegex(ValueError, "missing_clean_link"):
             validate_case_references([owner, resolved], layout=CASE_LAYOUT)
-        for key, value in (("scene_id", "other"), ("clean_case_id", "clean:other"),
+        for key, value in (("scene_id", "other"), ("clean_case_id", "canonical:other"),
                            ("clean_reference_id", "wrong"), ("question", "wrong")):
             broken = {**fault, key: value}
             with self.assertRaisesRegex(ValueError, "case_reference:"):

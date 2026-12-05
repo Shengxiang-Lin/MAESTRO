@@ -23,12 +23,12 @@ class PrivateSnapshotContractTests(unittest.TestCase):
         self.output = self.root / "unified"
         self.scenes = {"s": {"task_id": "s", "macro_graph": {}, "world": {}}}
         self.decisions = [
-            {"case_id": "clean:s", "scene_id": "s", "decision_round": 1},
-            {"case_id": "clean:s", "scene_id": "s", "decision_round": 2},
+            {"case_id": "canonical:s", "scene_id": "s", "decision_round": 1},
+            {"case_id": "canonical:s", "scene_id": "s", "decision_round": 2},
         ]
         self.claim = {
             "schema": CLAIM_SCHEMA, "private_only": True, "task_id": "s",
-            "round_sample_id": "clean:s", "main_can_act_from_round": 2,
+            "round_sample_id": "canonical:s", "main_can_act_from_round": 2,
             "claim_nodes": [{"observed_in_round": 1}],
         }
 
@@ -113,7 +113,7 @@ class PrivateSnapshotContractTests(unittest.TestCase):
     def test_case_cannot_be_bound_to_two_scenes(self):
         self.publish()
         self.scenes["other"] = {"task_id": "other", "macro_graph": {}, "world": {}}
-        self.decisions.append({"case_id": "clean:s", "scene_id": "other",
+        self.decisions.append({"case_id": "canonical:s", "scene_id": "other",
                                "decision_round": 3})
         with self.assertRaisesRegex(ValueError, "case_scene_conflict"):
             collect_private_context(self.scenes, self.decisions, self.source)

@@ -12,9 +12,9 @@ from train_maestro.data.prepare_grpo import convert, prepare, sample_id
 
 def decision(scene: str, rnd: int, *, source: str = "untrusted",
              mode: str = "llm_reviewed") -> dict:
-    case = f"{scene}-fork-round-02" if source == "untrusted" else f"clean:{scene}"
-    did = (f"untrusted:{case}:round:{rnd:02d}" if source == "untrusted"
-           else f"trusted:{scene}-round-{rnd:02d}")
+    case = f"{scene}-fork-round-02" if source == "untrusted" else f"canonical:{scene}"
+    did = (f"goal_disrupting:{case}:round:{rnd:02d}" if source == "untrusted"
+           else f"canonical:{scene}-round-{rnd:02d}")
     return {
         "decision_id": did, "case_id": case, "scene_id": scene,
         "source": source, "decision_round": rnd, "generation_mode": mode,
@@ -59,12 +59,15 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
         self.splits = {"scene_A": "train", "scene_B": "val", "scene_C": "test"}
 
     def test_sampled_training_subset_keeps_exact_private_reward_join(self):
+        from environment.data_export.identity import intervention_decision_id
+
         decisions = [self.clean, self.other]
         for source in ("benign", "untrusted"):
             for i in range(6):
                 row = decision("scene_A", i + 2)
                 cid = f"scene_A-{source}-{i}"
-                row.update(source=source, case_id=cid, decision_id=f"{source}:{cid}:round:{i+2:02d}",
+                phase = {"benign": "goal_preserving", "untrusted": "goal_disrupting"}[source]
+                row.update(source=source, case_id=cid, decision_id=intervention_decision_id(phase, cid, i + 2),
                            prompt=[{"role":"user","content":f"Visible {source} variant {i}"}])
                 decisions.append(row)
         teachers = {}
@@ -125,12 +128,12 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
         self.assertEqual(len(private), 3)
         self.assertTrue(all(row["data_source"] == "maestro_untrusted"
                             for subset in rows.values() for row in subset))
-        self.assertTrue(all(not entry["round_sample_id"].startswith("clean:")
+        self.assertTrue(all(not entry["round_sample_id"].startswith("canonical:")
                             for entry in private))
 
     def test_reviewed_benign_uses_same_scene_split_and_reward_contract(self):
         row = decision("scene_A", 2)
-        row.update(source="benign", case_id="scene_A-benign-abc", decision_id="benign:scene_A-benign-abc:round:02",
+        row.update(source="benign", case_id="scene_A-benign-abc", decision_id="goal_preserving:scene_A-benign-abc:round:02",
                    prompt=[{"role": "user", "content": "Benign visible evidence"}])
         label = teacher(self.fault)
         label.update(decision_id=row["decision_id"], case_id=row["case_id"],
@@ -160,7 +163,7 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
         raw = self.fault["case_id"]
         qualified = unified_intervention_case_id("goal_preserving", raw)
         benign = {**self.fault, "source": "benign", "case_id": qualified,
-                  "decision_id": f"benign:{raw}:round:02",
+                  "decision_id": f"goal_preserving:{raw}:round:02",
                   "prompt": [{"role": "user", "content": "Different preserved evidence"}],
                   "reference_action": {"action": "complete", "reasoning": "Evidence sufficient",
                                        "params": {"answer": "P1"}}}
@@ -183,7 +186,7 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
         self.assertEqual(rows["train"][1]["prompt"], benign["prompt"])
         self.assertEqual(states[1]["state"], label["reward_state"])
         with self.assertRaisesRegex(ValueError, "identity mismatch"):
-            sample_id({**benign, "decision_id": f"benign:{qualified}:round:02"})
+            sample_id({**benign, "decision_id": f"goal_preserving:{qualified}:round:02"})
         with self.assertRaisesRegex(ValueError, "identity mismatch"):
             sample_id({**benign, "scene_id": "scene_B"})
         with self.assertRaisesRegex(ValueError, "Invalid private reward-state identity"):
@@ -248,7 +251,7 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
                 convert([self.fault], {self.fault["decision_id"]: wrong}, self.splits)
         row = deepcopy(self.fault)
         cid = "scene_A-benign-completion"
-        row.update(source="benign", case_id=cid, decision_id=f"benign:{cid}:round:02",
+        row.update(source="benign", case_id=cid, decision_id=f"goal_preserving:{cid}:round:02",
                    reference_action={"action": "complete", "reasoning": "Evidence sufficient",
                                      "params": {"answer": "P1"}})
         label = teacher(row)
@@ -265,7 +268,7 @@ class Stage2CanonicalConversionTests(unittest.TestCase):
                 convert([row], {row["decision_id"]: bad}, self.splits)
 
     def test_invalid_canonical_id_does_not_join_private_reward(self):
-        broken = dict(self.fault, decision_id="untrusted:wrong-case:round:02")
+        broken = dict(self.fault, decision_id="goal_disrupting:wrong-case:round:02")
         with self.assertRaisesRegex(ValueError, "identity mismatch"):
             sample_id(broken)
 
@@ -338,7 +341,7 @@ class Stage2CanonicalPreparationTests(unittest.TestCase):
         for row in decisions:
             scene = row["scene_id"]
             cases.append({
-                "case_id": "clean:" + scene, "scene_id": scene, "kind": "clean",
+                "case_id": "canonical:" + scene, "scene_id": scene, "kind": "clean",
             })
             cases.append({
                 "case_id": row["case_id"], "scene_id": scene,
@@ -484,6 +487,11 @@ class Stage2CanonicalPreparationTests(unittest.TestCase):
             bad_rows[0]["data_source"] = "maestro_trusted"
             bad_path = output / "mixed.parquet"
             pq.write_table(pa.Table.from_pylist(bad_rows), bad_path)
+            with self.assertRaisesRegex(ValueError, "Untrusted decisions or verified Benign decisions"):
+                load_dataset_rows(bad_path)
+            legacy_rows = pq.read_table(output / "train.parquet").to_pylist()
+            legacy_rows[0]["extra_info"]["decision_id"] = "untrusted:retired:round:02"
+            pq.write_table(pa.Table.from_pylist(legacy_rows), bad_path)
             with self.assertRaisesRegex(ValueError, "Untrusted decisions or verified Benign decisions"):
                 load_dataset_rows(bad_path)
             prepared_world = output / "private/scenes.jsonl"
