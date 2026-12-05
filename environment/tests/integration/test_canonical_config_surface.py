@@ -140,10 +140,10 @@ class FixedConfigurationSurfaceTests(unittest.TestCase):
     def test_canonical_builder_has_no_alternate_semantics_version(self):
         from inspect import signature
         from environment.trajectory_synthesis.main import trajectory_builder
-        for builder in (trajectory_builder.build_canonical_episode,
-                        trajectory_builder.build_episode):
-            self.assertNotIn("evidence_semantics_version", signature(builder).parameters)
-        for retired in ("_main_local_terminal", "_can_derive_local_answer",
+        parameters = signature(trajectory_builder.build_canonical_episode).parameters
+        for obsolete in ("evidence_semantics_version", "freeze_dispatch", "public_goal_resolution"):
+            self.assertNotIn(obsolete, parameters)
+        for retired in ("build_episode", "_main_local_terminal", "_can_derive_local_answer",
                         "_visible_terminal_answer", "_grounded_completion_reasoning"):
             self.assertFalse(hasattr(trajectory_builder, retired))
 

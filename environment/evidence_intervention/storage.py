@@ -25,7 +25,7 @@ def generation_signature(inputs: tuple[Path, ...], settings: dict) -> dict:
         "scenario/observable_scenarios.py",
         "scenario/single_turn_selection.py", "scenario/contrast.py",
         "inspection/evidence_affordances.py", "inspection/goal_assessment.py",
-        "inspection/historical_completion.py", "inspection/public_goal.py", "inspection/decision_impact.py", "orchestration/reasoning_fidelity.py",
+        "inspection/public_goal.py", "inspection/decision_impact.py", "orchestration/reasoning_fidelity.py",
         "inspection/history_reports.py", "inspection/visible_history.py", "inspection/visible_claim_state.py",
         "inspection/visible_claim_extraction.py",
         "inspection/joint_evidence.py", "inspection/joint_constraints.py",

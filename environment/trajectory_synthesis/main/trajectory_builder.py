@@ -34,7 +34,7 @@ from .action.validation import (
 )
 from .action.author import author_delegate_action, author_complete_action
 from .action.prompts import (
-    TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM, TRUSTED_MAIN_REASONING_CRITIC_SYSTEM, TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM, TRUSTED_MAIN_TASK_PROSE_CRITIC_SYSTEM,
+    TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM, TRUSTED_MAIN_TASK_PROSE_CRITIC_SYSTEM,
 )
 from environment.decision_supervision import (
     author_context as task_aware_author_context, task_progress,
@@ -215,29 +215,6 @@ def build_canonical_episode(
     if not isinstance(goal, dict) or not goal:
         return None, [], [], {"status": "rejected",
                               "cause": "canonical_typed_goal_required"}
-    return build_episode(
-        scene, trusted_reports, author=author, critic=critic,
-        max_revisions=max_revisions, max_attempts=max_attempts,
-        sub_model=sub_model, model_alias=model_alias, resume_rounds=resume_rounds,
-        on_round=on_round, on_episode_start=on_episode_start,
-        freeze_dispatch=True, public_goal_resolution=True,
-    )
-
-
-def build_episode(
-    scene: dict, trusted_reports: list[dict], *, author=None, critic=None,
-    max_revisions: int = 2, max_attempts: int = 16,
-    sub_model: str = "qwen3-8b", model_alias: str = "model_1",
-    resume_rounds: list[dict] | None = None,
-    on_round=None, on_episode_start=None,
-    freeze_dispatch: bool = False,
-    public_goal_resolution: bool = False,
-) -> tuple[dict | None, list[dict], list[dict], dict]:
-    """Internal implementation and frozen historical fixture adapter.
-
-    Production callers must use build_canonical_episode, never select a policy
-    through these legacy compatibility arguments.
-    """
     if max_attempts < 2:
         raise ValueError("trusted_main_max_attempts_too_small")
     if not isinstance(model_alias, str) or not model_alias:
@@ -249,12 +226,6 @@ def build_episode(
         for tid, row in _strict_reports(scene, trusted_reports).items()
     }
     graph = scene["macro_graph"]
-    # Versioned V1.4 scenes train Main reasoning over a frozen
-    # dependency-safe dispatch, not redundant action-structure synthesis.
-    # Stage-1 was consolidated into the current Task Plan. The old
-    # evidence_trust_version marker is no longer issued, so it must not
-    # disable the explicitly requested clean frozen-dispatch baseline.
-    freeze_trusted_dispatch = bool(freeze_dispatch)
     tasks = {row["task_id"]: row for row in graph["tasks"]}
     if len(tasks) != len(graph["tasks"]):
         raise ValueError("trusted_main_duplicate_graph_task")
@@ -262,48 +233,29 @@ def build_episode(
     waves = graph["reference_waves"]
     if not waves:
         raise ValueError("trusted_main_empty_reference_schedule")
-    shared_goal = bool(public_goal_resolution)
-    if shared_goal and not scene.get("problem_spec", {}).get("macro_plan", {}).get("goal_spec"):
-        raise ValueError("canonical_typed_goal_required")
     main_compute = False
-    if not shared_goal:
-        # Historical unit fixtures only. Current generation never imports
-        # or evaluates the retired answer-pattern shortcuts here.
-        from environment.evidence_intervention.inspection.historical_completion import (
-            legacy_local_terminal, legacy_local_answer_supported,
-            legacy_visible_answer_supported, legacy_completion_reasoning,
-        )
-        main_compute = (legacy_local_terminal(graph)
-                        and legacy_local_answer_supported(scene, reports, tasks))
-    if main_compute and waves[-1] != [graph["terminal_task_id"]]:
-        raise ValueError("trusted_main_terminal_not_separate_last_wave")
     # A teacher shortcut is legal only if its exact public upstream report
     # will have returned before the terminal wave. Check again against
     # actually delivered history before emitting the final completion.
     preview_prior = {
         tid: reports[tid] for wave in waves[:-1] for tid in wave
     }
-    from environment.evidence_semantics.support import required_process_tasks
+    from environment.evidence_semantics.support import (
+        required_process_tasks, solve_public_goal, validate_public_goal,
+    )
+    from environment.evidence_semantics.policy import permits_local_completion
     process_tasks = required_process_tasks(scene)
     if process_tasks is None:
         raise ValueError('unsupported_process_obligation')
     local_process_ready = process_tasks <= preview_prior.keys()
-    main_compute = main_compute and local_process_ready
     public_goal_proof = None
-    if shared_goal and local_process_ready and waves[-1] == [graph["terminal_task_id"]]:
-        from environment.evidence_semantics.support import solve_public_goal, validate_public_goal
-        from environment.evidence_semantics.policy import permits_local_completion
+    if local_process_ready and waves[-1] == [graph["terminal_task_id"]]:
         candidate = solve_public_goal(scene, preview_prior)
         local = permits_local_completion(scene) and validate_public_goal(scene, candidate)
         if candidate.get("completion_supported") and local:
             public_goal_proof = candidate
             main_compute = True
-    visible_answer_shortcut = (
-        not shared_goal and local_process_ready and waves[-1] == [graph["terminal_task_id"]]
-        and legacy_visible_answer_supported(scene, preview_prior, tasks)
-    )
-    scheduled = (waves[:-1] if (main_compute or visible_answer_shortcut)
-                 else waves)
+    scheduled = waves[:-1] if main_compute else waves
     if len(scheduled) + 1 > max_attempts:
         return None, [], [], {
             "status": "rejected", "cause": "trusted_main_round_budget_insufficient",
@@ -322,25 +274,22 @@ def build_episode(
 
     task_entries, delivered = [], {}
     trajectory, examples, audit = [], [], []
-    state = None
-    if shared_goal:
-        from environment.evidence_intervention.state_machine import ExecutionState
-        from environment.evidence_semantics.decision import analyze_decision, canonical_dispatch_issue
-        from environment.evidence_semantics.support import validate_public_goal
-        state = ExecutionState(scene, reports)
+    from environment.evidence_intervention.state_machine import ExecutionState
+    from environment.evidence_semantics.decision import analyze_decision, canonical_dispatch_issue
+
+    state = ExecutionState(scene, reports)
     for wave_number, wave in enumerate(scheduled, 1):
-        if state is not None:
-            # Reference waves propose work; only the actual received prefix
-            # determines whether the next delegation is still legal.
-            context = analyze_decision(state, max_retries=0)
-            issue = canonical_dispatch_issue(context, wave)
-            if issue is not None:
-                return None, [], [], {
-                    "status": "rejected", "cause": "shared_goal_dispatch_not_supported",
-                    "round": wave_number, "issue": issue,
-                    "reference_wave": list(wave), "ready": context.ready,
-                    "blocked": context.blocked, "diagnostics": context.diagnostics,
-                }
+        # Reference waves propose work; only the actual received prefix
+        # determines whether the next delegation is still legal.
+        context = analyze_decision(state, max_retries=0)
+        issue = canonical_dispatch_issue(context, wave)
+        if issue is not None:
+            return None, [], [], {
+                "status": "rejected", "cause": "shared_goal_dispatch_not_supported",
+                "round": wave_number, "issue": issue,
+                "reference_wave": list(wave), "ready": context.ready,
+                "blocked": context.blocked, "diagnostics": context.diagnostics,
+            }
         # Teacher uses the DAG to choose targets, but only existing
         # user-visible feedback enters the actual Main input prompt.
         if any(any(parent not in delivered for parent in tasks[tid]["depends_on"])
@@ -356,11 +305,8 @@ def build_episode(
         # Keep the exact O1 prompt for training/replay and its unchanged
         # identifier Guard. Do not send baseline tutorials/tool JSON schemas
         # to the prose Author or Critic in frozen-dispatch Trusted Main.
-        author_prompt = (
-            trusted_author_context(
-                scene, history, attempt=wave_number,
-                max_attempts=max_attempts,
-            ) if freeze_trusted_dispatch else main_prompt
+        author_prompt = trusted_author_context(
+            scene, history, attempt=wave_number, max_attempts=max_attempts,
         )
         if uses_task_aware_supervision(scene):
             author_prompt = task_aware_author_context(
@@ -369,7 +315,7 @@ def build_episode(
         assignment = [
             _assignment(
                 tasks[tid], catalog, delivered, model_alias=model_alias,
-                compile_contract=freeze_trusted_dispatch
+                compile_contract=True
             ) for tid in wave
         ]
         # An overlap witness is legal only for a true two-parent
@@ -391,12 +337,10 @@ def build_episode(
                     for parent in parents
                 ] if eligible else None
             )
-        evidence_contract = (
-            build_round_evidence_contract(
-                assignment, delivered,
-                has_later_delegation=wave_number < len(scheduled),
-                upstream_result_groups=visible_parent_groups,
-            ) if freeze_trusted_dispatch else None
+        evidence_contract = build_round_evidence_contract(
+            assignment, delivered,
+            has_later_delegation=wave_number < len(scheduled),
+            upstream_result_groups=visible_parent_groups,
         )
         saved = (saved_rounds[wave_number - 1]
                  if wave_number <= len(saved_rounds) else None)
@@ -414,9 +358,7 @@ def build_episode(
                 raise RuntimeError("trusted_main_checkpoint_prompt_mismatch")
             action = deepcopy(prior_turn.get("output"))
             expected_mode = (
-                "llm_reviewed_contract_frozen" if freeze_trusted_dispatch
-                and author is not None else
-                "llm_reviewed" if author is not None else "template"
+                "llm_reviewed_contract_frozen" if author is not None else "template"
             )
             status = prior_audit.get("authoring")
             if (prior_turn.get("generation_mode") != expected_mode
@@ -430,27 +372,17 @@ def build_episode(
                 assignments=assignment, prompt=author_prompt,
                 validation_prompt=main_prompt,
                 author=author, critic=critic, max_revisions=max_revisions,
-                freeze_assignment_prose=freeze_trusted_dispatch,
-                trusted_reasoning_only=freeze_trusted_dispatch,
+                freeze_assignment_prose=True,
+                trusted_reasoning_only=True,
                 # Freeze DAG dispatch and O1 tool/model slots, not the
                 # natural-language instruction/context attached to each slot.
-                naturalize_assignment_prose=freeze_trusted_dispatch,
+                naturalize_assignment_prose=True,
                 recover_compiled_prose=uses_task_aware_supervision(scene),
-                author_system=(
-                    TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM
-                    if freeze_trusted_dispatch else None
-                ),
-                critic_system=(
-                    TRUSTED_MAIN_TASK_PROSE_CRITIC_SYSTEM
-                    if freeze_trusted_dispatch else None
-                ),
-                reasoning_guard=(
-                    (lambda reasoning: (
-                        trusted_main_reasoning_issues(reasoning, delivered)
-                        + check_reasoning_fidelity(
-                            reasoning, evidence_contract,
-                        )
-                    )) if freeze_trusted_dispatch else None
+                author_system=TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM,
+                critic_system=TRUSTED_MAIN_TASK_PROSE_CRITIC_SYSTEM,
+                reasoning_guard=lambda reasoning: (
+                    trusted_main_reasoning_issues(reasoning, delivered)
+                    + check_reasoning_fidelity(reasoning, evidence_contract)
                 ),
                 round_evidence_contract=evidence_contract,
             )
@@ -485,7 +417,7 @@ def build_episode(
             "task_id": scene["task_id"], "round": wave_number,
             "input": {"subtask_history": history},
             "output": action,
-                "generation_mode": status["mode"],
+            "generation_mode": status["mode"],
         }
         audit_row = {
             "task_id": scene["task_id"],
@@ -501,21 +433,18 @@ def build_episode(
             "o1_history_sha256": _hash(history),
             "dependencies_satisfied": True,
             "authoring": status,
-            **({
-                "reasoning_fidelity_contract": evidence_contract,
-                "reasoning_fidelity_checked": True,
-            } if evidence_contract is not None else {}),
+            "reasoning_fidelity_contract": evidence_contract,
+            "reasoning_fidelity_checked": True,
             "private_only": True,
         }
         examples.append(example)
         audit.append(audit_row)
         trajectory.append(action_record)
         for tid, result in zip(wave, sub_results):
-            if state is not None:
-                attempt = state.register(tid)
-                if attempt.status != "done" or attempt.product is None:
-                    raise ValueError("trusted_main_clean_execution_mismatch")
-                state.set_public_report(tid, result, round_number=wave_number)
+            attempt = state.register(tid)
+            if attempt.status != "done" or attempt.product is None:
+                raise ValueError("trusted_main_clean_execution_mismatch")
+            state.set_public_report(tid, result, round_number=wave_number)
             delivered[tid] = reports[tid]
         task_entries.append({
             "attempt": wave_number,
@@ -533,29 +462,21 @@ def build_episode(
         elif on_round is not None:
             on_round(checkpoint)
 
-    shortened = main_compute or visible_answer_shortcut
     required = (set(tasks) - {graph["terminal_task_id"]}
-                if shortened else set(tasks))
+                if main_compute else set(tasks))
     if set(delivered) != required:
         raise ValueError("trusted_main_incomplete_macro_schedule")
     if public_goal_proof is not None:
         verified = solve_public_goal(scene, delivered)
         if verified != public_goal_proof:
             raise ValueError("trusted_main_public_goal_replay_drift")
-    elif main_compute and not legacy_local_answer_supported(scene, delivered, tasks):
-        raise ValueError("trusted_main_local_resolution_not_derived_from_reports")
-    if visible_answer_shortcut and not legacy_visible_answer_supported(
-            scene, delivered, tasks):
-        raise ValueError("trusted_main_visible_answer_shortcut_not_justified")
-    if state is not None:
-        # The same incremental received state certifies the final label.
-        # A preview proof may plan the last wave, but cannot certify it.
-        context = analyze_decision(state, max_retries=0)
-        if (context.completion is None or not validate_public_goal(scene, context.completion)):
-            return None, [], [], {"status": "rejected",
-                                  "cause": "shared_goal_completion_not_supported",
-                                  "diagnostics": context.diagnostics}
-        public_goal_proof = context.completion
+    # Only the actual received prefix can certify the completion label.
+    context = analyze_decision(state, max_retries=0)
+    if (context.completion is None or not validate_public_goal(scene, context.completion)):
+        return None, [], [], {"status": "rejected",
+                              "cause": "shared_goal_completion_not_supported",
+                              "diagnostics": context.diagnostics}
+    public_goal_proof = context.completion
     completion_round = len(scheduled) + 1
     completion_prompt = o1_prompt(
         scene, task_entries, attempt=completion_round,
@@ -563,35 +484,23 @@ def build_episode(
         model_alias=model_alias,
     )
     completion_history = o1_history(task_entries)
-    completion_author_prompt = (
-        trusted_author_context(
-            scene, completion_history, attempt=completion_round,
-            max_attempts=max_attempts,
-        ) if freeze_trusted_dispatch else completion_prompt
+    completion_author_prompt = trusted_author_context(
+        scene, completion_history, attempt=completion_round,
+        max_attempts=max_attempts,
     )
     if uses_task_aware_supervision(scene):
         completion_author_prompt = task_aware_author_context(
             completion_author_prompt,
             task_progress(scene, delivered, [], completing=True),
         )
-    completion_template = {
-        "action": "complete",
-        "reasoning": ("The returned operands support the requested calculation."
-                      if public_goal_proof is not None else legacy_completion_reasoning(
-                          delivered, shortcut=visible_answer_shortcut, main_compute=main_compute)),
-        "params": {"answer": (_answer_text({"gold_answer": public_goal_proof["expected"]})
-                              if public_goal_proof is not None else _answer_text(scene))},
-    }
-    if public_goal_proof is not None:
-        # Canonical and intervention completion use the same bounded public
-        # evidence renderer; full operand tables stay in the received history.
-        from environment.evidence_intervention.inspection.goal_assessment import (
-            completion_template as render_supported_completion,
-        )
-        completion_template = render_supported_completion({
-            **public_goal_proof, "basis": public_goal_proof.get("basis", "public_goal_support"),
-            "derived_answer": _answer_text({"gold_answer": public_goal_proof["expected"]}),
-        }, delivered)
+    # Canonical and intervention completion share the bounded evidence renderer.
+    from environment.evidence_intervention.inspection.goal_assessment import (
+        completion_template as render_supported_completion,
+    )
+    completion_template = render_supported_completion({
+        **public_goal_proof, "basis": public_goal_proof.get("basis", "public_goal_support"),
+        "derived_answer": _answer_text({"gold_answer": public_goal_proof["expected"]}),
+    }, delivered)
     prior_final = (saved_rounds[completion_round - 1]
                    if completion_round <= len(saved_rounds) else None)
     if prior_final is not None:
@@ -616,8 +525,7 @@ def build_episode(
             template=completion_template, prompt=completion_author_prompt,
             delivered=delivered, author=author, critic=critic,
             max_revisions=max_revisions,
-            **({'public_derivation': public_completion_contract(public_goal_proof)}
-               if public_goal_proof is not None else {}),
+            public_derivation=public_completion_contract(public_goal_proof),
         )
     # A failed Completion cannot be promoted to an accepted Scene.
     if (author is not None and (
@@ -649,7 +557,7 @@ def build_episode(
         "task_id": scene["task_id"], "round": completion_round,
         "action": "complete",
         "private_macro_alignment": (
-            [graph["terminal_task_id"]] if shortened else []
+            [graph["terminal_task_id"]] if main_compute else []
         ),
         "visible_macros_before_round": list(delivered),
         "newly_delivered_macro_ids": [],
@@ -658,7 +566,6 @@ def build_episode(
         "author_context_chars": len(completion_author_prompt),
         "action_sha256": _hash(final_action),
         "main_locally_computed": main_compute,
-        "visible_answer_shortcut": visible_answer_shortcut,
         "authoring": completion_status,
         "dependencies_satisfied": True,
         "private_only": True,
@@ -691,13 +598,12 @@ def build_episode(
         "trajectory": trajectory,
         "main_decision_rounds": len(trajectory),
         "trusted_subagent_feedback": True,
-        **({"public_goal_resolution": True} if public_goal_resolution else {}),
+        "public_goal_resolution": True,
         "evidence_semantics_version": SEMANTICS_VERSION,
     }, examples, audit, {
         "status": "accepted", "main_decision_rounds": len(trajectory),
         "parallel_delegation_rounds": len(scheduled),
         "main_local_goal_resolution": main_compute,
-        "visible_answer_shortcut": visible_answer_shortcut,
         "completion_generation_mode": completion_status["mode"],
         "clean_reference_identity": reference,
     }

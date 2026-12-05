@@ -19,11 +19,11 @@ from environment.trajectory_synthesis.main.generate_turns import _rebuild_public
 class TrajectoryConfigurationTests(TestCase):
     def test_functional_package_and_one_trusted_yaml(self):
         from environment.trajectory_synthesis import main, subagent
-        from environment.trajectory_synthesis.main.trajectory_builder import build_episode
+        from environment.trajectory_synthesis.main.trajectory_builder import build_canonical_episode
         from environment.trajectory_synthesis.main.generate_turns import generate_turns
         self.assertIsNotNone(main)
         self.assertIsNotNone(subagent)
-        self.assertTrue(callable(build_episode))
+        self.assertTrue(callable(build_canonical_episode))
         self.assertTrue(callable(generate_turns))
         self.assertEqual(DEFAULT_CONFIG.name, "trajectory_synthesis.yaml")
         self.assertTrue(DEFAULT_CONFIG.is_file())
