@@ -202,8 +202,8 @@ class MainTurnDatasetTests(unittest.TestCase):
             self.assertEqual(len(turns), len(episode["trajectory"]))
             self.assertEqual(len(turns), len(private))
             self.assertEqual(turns[-1]["output"]["action"], "complete")
-            self.assertEqual(episode["format"],
-                             "orchestra_o1_main_trajectory.v3")
+            from environment.evidence_semantics.policy import CANONICAL_EPISODE_FORMAT
+            self.assertEqual(episode["format"], CANONICAL_EPISODE_FORMAT)
             self.assertEqual([t["round"] for t in turns],
                              list(range(1, len(turns)+1)))
             self.assertEqual(sum(
@@ -665,10 +665,15 @@ class MainTurnDatasetTests(unittest.TestCase):
             )
             self.assertEqual(first["accepted_scenes"], 1)
             manifest = json.loads((output / "manifest.json").read_text())
-            self.assertIs(manifest["freeze_dispatch"], True)
-            self.assertIs(manifest["public_goal_resolution"], True)
+            from environment.evidence_semantics.policy import CANONICAL_EPISODE_FORMAT, SEMANTICS_VERSION
+            self.assertNotIn("freeze_dispatch", manifest)
+            self.assertNotIn("public_goal_resolution", manifest)
+            self.assertEqual(manifest["episode_format"], CANONICAL_EPISODE_FORMAT)
+            self.assertEqual(manifest["evidence_semantics_version"], SEMANTICS_VERSION)
             episode = json.loads((output / "episodes.jsonl").read_text().splitlines()[0])
-            self.assertIs(episode["public_goal_resolution"], True)
+            self.assertNotIn("public_goal_resolution", episode)
+            self.assertEqual(episode["format"], CANONICAL_EPISODE_FORMAT)
+            self.assertEqual(episode["evidence_semantics_version"], SEMANTICS_VERSION)
             self.assertGreater(first["main_training_turns"], 1)
             second = generate_turns(
                 scenes_path=scenes_path, reports_path=reports_path,

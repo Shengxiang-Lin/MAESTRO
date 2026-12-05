@@ -1,6 +1,7 @@
 """One capability contract, separate from answer derivability and task status."""
 from dataclasses import asdict, dataclass
 SEMANTICS_VERSION = 'maestro.evidence_semantics.v2'
+CANONICAL_EPISODE_FORMAT = 'maestro.canonical_episode.v1'
 PUBLIC_OPERATORS = frozenset({'join', 'project', 'unique', 'filter_eq',
                              'filter_gte', 'group_count', 'goal_compute', 'goal_format'})
 @dataclass(frozen=True)
@@ -49,7 +50,7 @@ def has_current_canonical_semantics(scene, episode):
     goal = scene.get("problem_spec", {}).get("macro_plan", {}).get("goal_spec")
     return (isinstance(goal, dict) and bool(goal)
             and isinstance(episode, dict)
-            and episode.get("public_goal_resolution") is True
+            and episode.get("format") == CANONICAL_EPISODE_FORMAT
             and episode.get("evidence_semantics_version") == SEMANTICS_VERSION)
 
 
