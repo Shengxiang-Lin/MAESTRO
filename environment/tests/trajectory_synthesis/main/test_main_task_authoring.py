@@ -9,7 +9,7 @@ from environment.trajectory_synthesis.main.action.assignment import _assignment,
 from environment.trajectory_synthesis.main.action.validation import (
     _trusted_main_task_prose_issues, _trusted_main_compile_task_prose, _trusted_main_task_prose_repair_guidance, trusted_main_reasoning_issues,
 )
-from environment.trajectory_synthesis.main.action.delegation import author_delegate_action
+from environment.trajectory_synthesis.main.action.delegation import _author_delegation, _DelegationMode
 from environment.trajectory_synthesis.main.action.prompts import TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM
 from environment.trajectory_synthesis.main.prompt_renderer import (
     source_catalog, o1_prompt_from_turn, trusted_author_context,
@@ -96,7 +96,8 @@ class CriticDispatchBoundaryTests(unittest.TestCase):
         from environment.trajectory_synthesis.main.action import (
             assignment, completion, delegation, prompts, review, validation,
         )
-        self.assertEqual(delegation.author_delegate_action.__module__, delegation.__name__)
+        self.assertEqual(delegation.author_canonical_delegation.__module__, delegation.__name__)
+        self.assertEqual(delegation.author_evidence_reasoning.__module__, delegation.__name__)
         self.assertEqual(completion.author_complete_action.__module__, completion.__name__)
         self.assertEqual(assignment._assignment.__module__, assignment.__name__)
         self.assertEqual(validation.action_issues.__module__, validation.__name__)
@@ -139,11 +140,10 @@ class CriticDispatchBoundaryTests(unittest.TestCase):
                 }
 
         critic = InitiallyOutOfScopeCritic()
-        action, status = author_delegate_action(
+        action, status = _author_delegation(
             assignments=[assignment], prompt=prompt,
             author=TaskProseAuthor(), critic=critic,
-            trusted_reasoning_only=True,
-            naturalize_assignment_prose=True, max_revisions=0,
+            mode=_DelegationMode.TASK_PROSE, max_revisions=0,
             author_system=TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM,
         )
         self.assertEqual(status["status"], "accepted", status)
@@ -161,11 +161,10 @@ class CriticDispatchBoundaryTests(unittest.TestCase):
         )
 
         stubborn = InitiallyOutOfScopeCritic(second_pass=False)
-        rejected, status = author_delegate_action(
+        rejected, status = _author_delegation(
             assignments=[assignment], prompt=prompt,
             author=TaskProseAuthor(), critic=stubborn,
-            trusted_reasoning_only=True,
-            naturalize_assignment_prose=True, max_revisions=0,
+            mode=_DelegationMode.TASK_PROSE, max_revisions=0,
         )
         self.assertIsNone(rejected)
         self.assertEqual(status["status"], "failed")
@@ -187,11 +186,10 @@ class CriticDispatchBoundaryTests(unittest.TestCase):
                     "repair_hint": "Remove the unsupported nationality claim.",
                 }
         critic = EvidenceCritic()
-        action, status = author_delegate_action(
+        action, status = _author_delegation(
             assignments=[assignment], prompt=prompt,
             author=TaskProseAuthor(), critic=critic,
-            trusted_reasoning_only=True,
-            naturalize_assignment_prose=True, max_revisions=0,
+            mode=_DelegationMode.TASK_PROSE, max_revisions=0,
         )
         self.assertIsNone(action)
         self.assertEqual(status["status"], "failed")
@@ -386,12 +384,11 @@ class FrozenTaskProseTests(unittest.TestCase):
                 }
 
         author, critic = MetaThenGroundedAuthor(), PassingCritic()
-        action, status = author_delegate_action(
+        action, status = _author_delegation(
             assignments=[assignment],
             prompt=trusted_author_context(scene, "", attempt=1, max_attempts=16),
             author=author, critic=critic, max_revisions=1,
-            trusted_reasoning_only=True,
-            naturalize_assignment_prose=True,
+            mode=_DelegationMode.TASK_PROSE,
             reasoning_guard=lambda value: trusted_main_reasoning_issues(value, {}),
             author_system=TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM,
         )
@@ -492,11 +489,10 @@ class FrozenTaskProseTests(unittest.TestCase):
                 }
 
         author = RepairingAuthor()
-        action, status = author_delegate_action(
+        action, status = _author_delegation(
             assignments=[assignment], prompt=prompt,
             author=author, critic=PassingCritic(), max_revisions=1,
-            trusted_reasoning_only=True,
-            naturalize_assignment_prose=True,
+            mode=_DelegationMode.TASK_PROSE,
         )
         self.assertIsNotNone(action, status)
         self.assertEqual(status["status"], "accepted", status)

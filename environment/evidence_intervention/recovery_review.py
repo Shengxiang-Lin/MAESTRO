@@ -9,7 +9,7 @@ from __future__ import annotations
 from copy import deepcopy
 
 from environment.supervision.thinking.constructor import construct
-from environment.trajectory_synthesis.main.action.delegation import author_delegate_action
+from environment.trajectory_synthesis.main.action.delegation import author_evidence_reasoning
 from environment.trajectory_synthesis.main.action.completion import author_complete_action
 from environment.trajectory_synthesis.main.action.validation import action_issues
 from environment.trajectory_synthesis.main.action.assignment import proposed_template_action
@@ -181,7 +181,7 @@ def review_recovery_continuation(scene, episode, audit, *, parent_case_id,
                                               visible_text=prompt)
                     + visible_history_reasoning_issues(reason, decision_contract["prior_field_activity"])
                     + reasoning_source_attribution_issues(reason, entries))
-        action, status = author_delegate_action(
+        action, status = author_evidence_reasoning(
             assignments=assignments, prompt=prompt, author=author, critic=critic,
             max_revisions=max_revisions, 
             author_system=_MAIN_DECISION_AUTHOR_SYSTEM, critic_system=_MAIN_REASONING_CRITIC_SYSTEM,

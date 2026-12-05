@@ -2,7 +2,7 @@
 import json
 import unittest
 from environment.trajectory_synthesis.main.action.contract import compile_task_contract, contract_prose_issues
-from environment.trajectory_synthesis.main.action.delegation import author_delegate_action
+from environment.trajectory_synthesis.main.action.delegation import _author_delegation, _DelegationMode
 from environment.trajectory_synthesis.main.action.validation import _trusted_main_compile_task_prose
 from environment.trajectory_synthesis.main.action.assignment import proposed_template_action
 from environment.trajectory_synthesis.main.action.review import _critic_dispatch_rewrite_request
@@ -57,9 +57,9 @@ class TaskContractTests(unittest.TestCase):
 
     def test_critic_repair_reaches_next_author_with_prior_draft(self):
         a, c = Author(), Critic()
-        action, status = author_delegate_action(assignments=[assignment()], prompt='Find the eligible event for project PRJ-ABC123.',
+        action, status = _author_delegation(assignments=[assignment()], prompt='Find the eligible event for project PRJ-ABC123.',
             author=a, critic=c, max_revisions=1, 
-            trusted_reasoning_only=True, naturalize_assignment_prose=True)
+            mode=_DelegationMode.TASK_PROSE)
         self.assertEqual(status['mode'], 'llm_reviewed_contract_frozen')
         self.assertTrue(a.requests[1]['previous_draft'])
         self.assertTrue(any('event_year' in x and '2025' in x for x in a.requests[1]['repair_guidance']))
@@ -68,12 +68,11 @@ class TaskContractTests(unittest.TestCase):
         self.assertEqual(status['critic_calls'], 2)
 
     def test_rejected_prose_fails_by_default_without_delegate_fallback(self):
-        action, status = author_delegate_action(
+        action, status = _author_delegation(
             assignments=[assignment()],
             prompt='Find the eligible event for project PRJ-ABC123.',
             author=Author(bad=True), critic=Critic(), max_revisions=0,
-            trusted_reasoning_only=True,
-            naturalize_assignment_prose=True,
+            mode=_DelegationMode.TASK_PROSE,
         )
         self.assertIsNone(action)
         self.assertEqual(status['status'], 'failed')
@@ -153,9 +152,9 @@ class TaskContractTests(unittest.TestCase):
                 self.calls += 1
                 raise RuntimeError("HTTP 400: This model's maximum context length is 32768 tokens.")
         author = Overflow()
-        action, status = author_delegate_action(assignments=[assignment()], prompt="Known project PRJ-ABC123",
+        action, status = _author_delegation(assignments=[assignment()], prompt="Known project PRJ-ABC123",
             author=author, critic=Critic(), max_revisions=2, 
-            trusted_reasoning_only=True, naturalize_assignment_prose=True)
+            mode=_DelegationMode.TASK_PROSE)
         self.assertIsNone(action)
         self.assertEqual(author.calls, 1)
         self.assertEqual(status["attempts"], 1)

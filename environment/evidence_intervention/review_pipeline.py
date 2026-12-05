@@ -15,7 +15,7 @@ import json
 
 from environment.trajectory_synthesis.main.action.assignment import _assignment, proposed_template_action
 from environment.trajectory_synthesis.main.action.validation import action_issues
-from environment.trajectory_synthesis.main.action.delegation import author_delegate_action
+from environment.trajectory_synthesis.main.action.delegation import author_evidence_reasoning
 from environment.trajectory_synthesis.main.action.completion import author_complete_action
 from environment.trajectory_synthesis.main.prompt_renderer import (
     o1_prompt, o1_history, source_catalog,
@@ -469,7 +469,7 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                 if cached is not None:
                     action, status = cached
                 else:
-                    action, status = author_delegate_action(
+                    action, status = author_evidence_reasoning(
                         assignments=assignments, prompt=author_prompt,
                         validation_prompt=prompt,
                         author=author, critic=critic,

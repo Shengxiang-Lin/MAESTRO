@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 from copy import deepcopy
+from enum import Enum, auto
 
 from .assignment import proposed_template_action
 from .contract import contract_prose_issues
@@ -24,48 +25,37 @@ from .validation import (
 )
 
 
-def author_delegate_action(
+class _DelegationMode(Enum):
+    """Internal authoring scopes; public callers select a functional entrypoint."""
+    TASK_PROSE = auto()
+    COMPILED_PROSE = auto()
+    SCOPED_REASONING = auto()
+    EVIDENCE_REASONING = auto()
+
+
+def author_canonical_delegation(
     *, assignments: list[dict], prompt: str, author=None, critic=None,
     max_revisions: int = 2,
     author_system: str | None = None,
     critic_system: str | None = None,
-    trusted_reasoning_only: bool = False,
-    naturalize_assignment_prose: bool = False,
     round_evidence_contract: dict | None = None,
-    reasoning_goals: list[dict] | None = None,
     reasoning_guard=None,
-    decision_contract: dict | None = None,
-    critic_conflict_objection=None,
     validation_prompt: str | None = None,
-    recover_compiled_prose: bool = False,
-    compiled_prose_review: bool = False,
 ) -> tuple[dict | None, dict]:
-    if naturalize_assignment_prose or compiled_prose_review:
-        if not trusted_reasoning_only or not has_typed_prose_contract(assignments):
-            raise ValueError("trusted_main_missing_semantic_contract")
-    # Reserve the final existing attempt for a fresh, contract-preserving
-    # rewrite if naturalization fails. Both reasoning and compiled prose
-    # must pass independent review. No template-positive or extra budget.
-    if (recover_compiled_prose and author is not None and max_revisions > 0
-            and naturalize_assignment_prose):
-        common = dict(assignments=assignments, prompt=prompt, author=author,
-                      critic=critic,
-                      trusted_reasoning_only=True,
-                      round_evidence_contract=round_evidence_contract,
-                      reasoning_goals=reasoning_goals,
-                      reasoning_guard=reasoning_guard,
-                      decision_contract=decision_contract,
-                      critic_conflict_objection=critic_conflict_objection,
-                      validation_prompt=validation_prompt)
-        result, first = author_delegate_action(
+    """Author current task prose, reserving the final attempt for reviewed recovery."""
+    common = dict(assignments=assignments, prompt=prompt, author=author,
+                  critic=critic, round_evidence_contract=round_evidence_contract,
+                  reasoning_guard=reasoning_guard, validation_prompt=validation_prompt)
+    # The recovery uses the same bounded attempt budget, not a template pass.
+    if author is not None and max_revisions > 0:
+        result, first = _author_delegation(
             **common, max_revisions=max_revisions - 1,
             author_system=author_system, critic_system=critic_system,
-            naturalize_assignment_prose=True)
+            mode=_DelegationMode.TASK_PROSE)
         if result is not None:
             return result, {**first, "prose_generation_mode": "naturalized_reviewed"}
-        result, last = author_delegate_action(
-            **common, max_revisions=0, naturalize_assignment_prose=False,
-            compiled_prose_review=True,
+        result, last = _author_delegation(
+            **common, max_revisions=0, mode=_DelegationMode.COMPILED_PROSE,
             author_system=TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM + (
                 "\nExplain the current handoff and its conditional contribution "
                 "to the overall question. Do not copy opaque identifiers unless "
@@ -87,17 +77,67 @@ def author_delegate_action(
         last["request_sizes"] = first.get("request_sizes", []) + last.get("request_sizes", [])
         last["naturalization_failure_count"] = len(first.get("failures", []))
         return result, last
+    return _author_delegation(
+        **common, max_revisions=max_revisions,
+        author_system=author_system, critic_system=critic_system,
+        mode=_DelegationMode.TASK_PROSE,
+    )
+
+
+def author_evidence_reasoning(
+    *, assignments: list[dict], prompt: str, author=None, critic=None,
+    max_revisions: int = 2,
+    author_system: str | None = None,
+    critic_system: str | None = None,
+    reasoning_goals: list[dict] | None = None,
+    reasoning_guard=None,
+    decision_contract: dict | None = None,
+    critic_conflict_objection=None,
+    validation_prompt: str | None = None,
+) -> tuple[dict | None, dict]:
+    """Explain the evidence planner's frozen next action without editing task prose."""
+    return _author_delegation(
+        mode=_DelegationMode.EVIDENCE_REASONING,
+        assignments=assignments, prompt=prompt, author=author, critic=critic,
+        max_revisions=max_revisions, author_system=author_system,
+        critic_system=critic_system, reasoning_goals=reasoning_goals,
+        reasoning_guard=reasoning_guard, decision_contract=decision_contract,
+        critic_conflict_objection=critic_conflict_objection,
+        validation_prompt=validation_prompt,
+    )
+
+
+def _author_delegation(
+    *, mode: _DelegationMode, assignments: list[dict], prompt: str,
+    author=None, critic=None, max_revisions: int = 2,
+    author_system: str | None = None,
+    critic_system: str | None = None,
+    round_evidence_contract: dict | None = None,
+    reasoning_goals: list[dict] | None = None,
+    reasoning_guard=None,
+    decision_contract: dict | None = None,
+    critic_conflict_objection=None,
+    validation_prompt: str | None = None,
+) -> tuple[dict | None, dict]:
+    if not isinstance(mode, _DelegationMode):
+        raise ValueError("invalid_delegation_authoring_mode")
+    scoped_authoring = mode is not _DelegationMode.EVIDENCE_REASONING
+    writes_task_prose = mode is _DelegationMode.TASK_PROSE
+    reviews_compiled_prose = mode is _DelegationMode.COMPILED_PROSE
+    if writes_task_prose or reviews_compiled_prose:
+        if not has_typed_prose_contract(assignments):
+            raise ValueError("trusted_main_missing_semantic_contract")
     # Separate runtime-specific prose instructions from the shared O1
     # deterministic structure/Guard. Existing Base callers are unchanged.
     author_system = author_system or (
-        TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM if naturalize_assignment_prose
+        TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM if writes_task_prose
         else TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM
     )
     critic_system = critic_system or _CRITIC_SYSTEM
     # Trusted Main can author/review against a compact evidence-only prompt while
     # validating identifier reuse against the original exact O1 prompt.
     validation_prompt = prompt if validation_prompt is None else validation_prompt
-    compact_trusted = (trusted_reasoning_only
+    compact_trusted = (scoped_authoring
                        and decision_contract is None
                        and all(item.get("semantic_contract") for item in assignments))
     public_round = (compact_public_round_contract(round_evidence_contract, prompt, assignments)
@@ -108,11 +148,11 @@ def author_delegate_action(
         request_sizes.append({"stage": "critic", "payload_chars": len(payload),
                               "system_chars": len(system)})
         call = lambda: complete_prose_review(critic, system, payload, structured=
-            (naturalize_assignment_prose or compiled_prose_review))
-        return complete_main_request(call) if (naturalize_assignment_prose or compiled_prose_review) else call()
+            (writes_task_prose or reviews_compiled_prose))
+        return complete_main_request(call) if (writes_task_prose or reviews_compiled_prose) else call()
 
     def review_passes(review):
-        if (naturalize_assignment_prose
+        if (writes_task_prose
                 and isinstance(review, dict) and review.get("grounded") is True
                 and review.get("assignment_fidelity") is True):
             if review.get("verdict") == "pass":
@@ -143,7 +183,7 @@ def author_delegate_action(
             "reference_action_for_structure_only": template,
             "previous_feedback": failures[-2:],
         }
-        if trusted_reasoning_only:
+        if scoped_authoring:
             # Trusted Main Author sees public Main history and pending work,
             # never the private reference action or Critic dialogue.
             request = {
@@ -170,7 +210,7 @@ def author_delegate_action(
                             ("source_investigation" if item["source_ids"]
                              else "combine_prior_findings")
                         ),
-                    } if naturalize_assignment_prose else {
+                    } if writes_task_prose else {
                         "instruction": item["target_instruction"],
                         "context": item["context"],
                     })
@@ -182,7 +222,7 @@ def author_delegate_action(
                          "task_instruction": "specific investigative request",
                          "context": "natural handoff and known clues",
                      } for _ in assignments]}
-                    if naturalize_assignment_prose else
+                    if writes_task_prose else
                     {"reasoning": "grounded explanation of next investigations"}
                 ),
                 **({
@@ -206,12 +246,12 @@ def author_delegate_action(
                     + ("Write reasoning and one task_instruction/context "
                        "pair per listed investigation; keep permitted "
                        "source identities and output fields unchanged."
-                       if naturalize_assignment_prose else
+                       if writes_task_prose else
                        "Return only the reasoning field.")
                 ),
             }
             if failures:
-                if naturalize_assignment_prose:
+                if writes_task_prose:
                     request["previous_draft"] = previous_draft
                 request["revision_issue_types"] = [
                     {"errors": row.get("errors", []),
@@ -255,9 +295,9 @@ def author_delegate_action(
                      if code in repairs]
                     + (_trusted_main_task_prose_repair_guidance(
                         failures, assignments, visible_prompt=validation_prompt,
-                    ) if naturalize_assignment_prose else [])
+                    ) if writes_task_prose else [])
                 ))
-                if naturalize_assignment_prose:
+                if writes_task_prose:
                     request["repair_guidance"].extend(
                         hint for failed in failures[-2:]
                         for hint in failed.get("validated_repair_guidance", []))
@@ -324,7 +364,7 @@ def author_delegate_action(
             request_sizes.append({"stage": "author", "payload_chars": len(payload),
                                   "system_chars": len(author_system)})
             call = lambda: author.complete_json(author_system, payload)
-            candidate = complete_main_request(call) if naturalize_assignment_prose else call()
+            candidate = complete_main_request(call) if writes_task_prose else call()
         except Exception as exc:
             failures.append({"stage": "author", "reason": str(exc)[:200],
                              "context_limit": context_limit_error(exc)})
@@ -332,7 +372,7 @@ def author_delegate_action(
                 break
             continue
         previous_draft = deepcopy(candidate)
-        if compiled_prose_review:
+        if reviews_compiled_prose:
             if (not isinstance(candidate, dict) or set(candidate) != {"reasoning"}
                     or not isinstance(candidate["reasoning"], str)):
                 failures.append({"stage": "compiled_prose_reasoning_guard",
@@ -353,7 +393,7 @@ def author_delegate_action(
                 failures.append({"stage": "compiled_prose_contract_guard",
                                  "errors": contract_errors})
                 continue
-        # V10.4 only: reasoning-only JSON has no action choice to fix;
+        # Reasoning-only JSON has no action choice to fix;
         # an explicitly authored complete action is still rejected below.
         authored_reasoning = (
             candidate.get("reasoning") if isinstance(candidate, dict) else None
@@ -361,7 +401,7 @@ def author_delegate_action(
         if (decision_contract is not None and isinstance(candidate, dict)
                 and "action" not in candidate):
             candidate = {**candidate, "action": "delegate_task"}
-        if trusted_reasoning_only and naturalize_assignment_prose:
+        if writes_task_prose:
             compiled = None
             if (isinstance(candidate, dict) and set(candidate) == {"reasoning", "tasks"}
                     and isinstance(candidate["tasks"], list)
@@ -410,7 +450,7 @@ def author_delegate_action(
         # verified evidence plan. This avoids silently publishing an
         # Author's unrelated deliverable (e.g. a winner instead of the
         # planned marker key) as a valid executor-bound assignment.
-        if (not naturalize_assignment_prose
+        if (not writes_task_prose
                 and isinstance(candidate, dict) and (
                 candidate.get("action", "delegate_task") == "delegate_task"
         )):
@@ -467,13 +507,13 @@ def author_delegate_action(
                         "Do not replace this round with the final "
                         "question's later dependent tasks. Reject "
                         + ("unsupported reasoning and task prose."
- if naturalize_assignment_prose else
+ if writes_task_prose else
  "only unsupported claims in authored reasoning.")
                     ),
-                } if trusted_reasoning_only else {}),
+                } if scoped_authoring else {}),
                 **({
                     "current_round_evidence_contract": public_round,
-                } if trusted_reasoning_only
+                } if scoped_authoring
                 and round_evidence_contract is not None else {}),
                 "candidate_reasoning_only": (
                     authored_reasoning if decision_contract is not None
@@ -493,7 +533,7 @@ def author_delegate_action(
                         "prior_visible_context": item["context"],
                         "requires_upstream": item["needs_upstream"],
                     } for item in assignments],
-                } if (naturalize_assignment_prose or compiled_prose_review) else {}),
+                } if (writes_task_prose or reviews_compiled_prose) else {}),
                 "published_reasoning": candidate["reasoning"],
                 "main_visible_evidence_requests": reasoning_goals or [],
                 **({
@@ -514,7 +554,7 @@ def author_delegate_action(
                     + ("Review authored task_instruction/context for "
                        "evidence fidelity and specificity, never "
                        "slot order, model or tools. "
-                       if (naturalize_assignment_prose or compiled_prose_review) else
+                       if (writes_task_prose or reviews_compiled_prose) else
                        "Do not assess or rewrite task_instruction, "
                        "context, model, tools, or the overall frozen "
                        "delegation plan. ") +
@@ -530,7 +570,7 @@ def author_delegate_action(
                     "or a source's truth has been verified."
                 ),
             }
-            if compact_trusted and (naturalize_assignment_prose or compiled_prose_review):
+            if compact_trusted and (writes_task_prose or reviews_compiled_prose):
                 review_payload = compact_trusted_review_payload(review_payload, assignments)
             critic_calls += 1
             review = review_json(
@@ -550,12 +590,12 @@ def author_delegate_action(
         # rejection disputes a publicly witnessed intersection, request
         # another INDEPENDENT judgment against the SAME public evidence.
         # Never auto-pass or erase a genuine unsupported Author claim.
-        if (trusted_reasoning_only
+        if (scoped_authoring
                 and round_evidence_contract is not None
                 and not review_passes(review)
                 and (round_evidence_contract["public"].get(
                     "observed_identifier_set_relations"
-                ) or (naturalize_assignment_prose and any(
+                ) or (writes_task_prose and any(
                     item.get("semantic_contract", {}).get("observed_identifier_join")
                     for item in assignments)))):
             critique = (
@@ -598,7 +638,7 @@ def author_delegate_action(
         # Re-review the SAME prose against this round's fixed public
         # contract. Never auto-accept: a genuine invented field or false
         # source dependency must still be rejected.
-        if ((naturalize_assignment_prose or compiled_prose_review)
+        if ((writes_task_prose or reviews_compiled_prose)
                 and not review_passes(review)
                 and (_critic_dispatch_rewrite_request(review)
                      or _critic_future_plan_objection(review, candidate["reasoning"]))):
@@ -685,10 +725,10 @@ def author_delegate_action(
                 "mode": "llm_reviewed_contract_frozen",
                 "assignment_contract_frozen": True,
                 "authored_fields": (
-                    ["reasoning"] if not naturalize_assignment_prose else
+                    ["reasoning"] if not writes_task_prose else
                     ["reasoning", "task_instruction", "context"]
                 ),
-                "naturalized_task_prose": naturalize_assignment_prose and all(
+                "naturalized_task_prose": writes_task_prose and all(
                     task["task_instruction"].strip() != item["target_instruction"].strip()
                     for task, item in zip(candidate["params"]["tasks"], assignments)),
                 "style_warnings": [f"task_{i}_reference_copy" for i, (task, item) in enumerate(
@@ -708,7 +748,7 @@ def author_delegate_action(
                         visible_set_relation_rereviewed,
                     "critic_dispatch_scope_rereviewed":
                         dispatch_scope_rereviewed,
-                } if trusted_reasoning_only else {}),
+                } if scoped_authoring else {}),
                 **({
                     "decision_contract_version": decision_contract.get(
                         "contract_version", "unknown"
@@ -727,7 +767,7 @@ def author_delegate_action(
                          "repair_hint": str(review.get("repair_hint", "")),
                          "validated_repair_guidance": critic_repair_guidance(
                              review, candidate, assignments)
-                         if naturalize_assignment_prose else []})
+                         if writes_task_prose else []})
     return None, {
         "status": "failed",
         "mode": "llm_reviewed_contract_frozen",

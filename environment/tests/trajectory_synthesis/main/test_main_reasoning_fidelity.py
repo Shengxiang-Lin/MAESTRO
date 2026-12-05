@@ -5,7 +5,7 @@ from copy import deepcopy
 import json
 import unittest
 
-from environment.trajectory_synthesis.main.action.delegation import author_delegate_action
+from environment.trajectory_synthesis.main.action.delegation import _author_delegation, _DelegationMode
 from environment.trajectory_synthesis.main.action.prompts import TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM, TRUSTED_MAIN_REASONING_CRITIC_SYSTEM
 from environment.trajectory_synthesis.main.reasoning_fidelity import (
     build_round_evidence_contract, check_reasoning_fidelity,
@@ -135,11 +135,11 @@ class ReasoningFidelityTests(unittest.TestCase):
                 }
 
         critic = Critic(second_pass=True)
-        action, status = author_delegate_action(
+        action, status = _author_delegation(
             assignments=assignments,
             prompt="==== QUESTION ==== Determine a confirmed match year.",
             author=Author(), critic=critic, max_revisions=0,
-            trusted_reasoning_only=True,
+            mode=_DelegationMode.SCOPED_REASONING,
             round_evidence_contract=contract,
             author_system=TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM,
             critic_system=TRUSTED_MAIN_REASONING_CRITIC_SYSTEM,
@@ -161,11 +161,11 @@ class ReasoningFidelityTests(unittest.TestCase):
             ["Case-011"],
         )
         rejecting = Critic(second_pass=False)
-        rejected_action, rejected = author_delegate_action(
+        rejected_action, rejected = _author_delegation(
             assignments=assignments,
             prompt="==== QUESTION ==== Determine a confirmed match year.",
             author=Author(), critic=rejecting, max_revisions=0,
-            trusted_reasoning_only=True,
+            mode=_DelegationMode.SCOPED_REASONING,
             round_evidence_contract=contract,
             author_system=TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM,
             critic_system=TRUSTED_MAIN_REASONING_CRITIC_SYSTEM,
@@ -362,12 +362,12 @@ class ReasoningFidelityTests(unittest.TestCase):
                 }
 
         author, critic = Author(), Critic()
-        output, audit = author_delegate_action(
+        output, audit = _author_delegation(
             assignments=assignments,
             prompt="==== QUESTION ==== Retrieve a confirmed year from sources."
                    " ==== SUBTASK HISTORY ==== MK-4059 was reported.",
             author=author, critic=critic, max_revisions=2,
-            trusted_reasoning_only=True,
+            mode=_DelegationMode.SCOPED_REASONING,
             round_evidence_contract=contract,
             author_system=TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM,
             critic_system=TRUSTED_MAIN_REASONING_CRITIC_SYSTEM,

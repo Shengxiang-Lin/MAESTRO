@@ -124,7 +124,7 @@ class RecoveryContinuationTests(unittest.TestCase):
         # reward binding or the deterministic Thinking constructor.
         with (
             patch(module + "._reviewed_report", side_effect=report_review),
-            patch(module + ".author_delegate_action", side_effect=main_review),
+            patch(module + ".author_evidence_reasoning", side_effect=main_review),
             patch(module + ".reasoning_evidence_issues", return_value=[]),
             patch(module + ".reasoning_action_issues", return_value=[]),
             patch(module + ".visible_history_reasoning_issues", return_value=[]),
