@@ -287,7 +287,17 @@ def run_pilot(output_dir: Path, *, count: int = 4,
     if sum(unified["thinking_supervision"]["status_counts"].values()) != unified["decision_count"]:
         raise RuntimeError("orchestration_smoke_thinking_export_mismatch")
 
+    from environment.maintenance.validate_batch import supervision_readiness
+    readiness = supervision_readiness(
+        _read_jsonl(output_dir / "unified/decisions.jsonl"),
+        _read_jsonl(output_dir / "unified/views/thinking.jsonl"),
+        _read_jsonl(output_dir / "unified/views/orchestration_supervision.jsonl"),
+    )
+    if ({source: item["decisions"] for source, item in readiness.items()} != unified["decision_sources"]
+            or any(item["reviewed_actions"] or item["reviewed_thinking_eligible"] for item in readiness.values())):
+        raise RuntimeError("orchestration_smoke_readiness_mismatch")
     summary = {
+        "supervision_readiness_by_source": readiness,
         "thinking_status_counts": unified["thinking_supervision"]["status_counts"],
         "inline_clean_episode_bytes_avoided": saved_clean_bytes,
         "mode": "offline_deterministic_no_llm",

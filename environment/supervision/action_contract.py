@@ -6,6 +6,11 @@ review and replay validators.
 """
 from __future__ import annotations
 
+# Exact reviewed Main-action provenance shared by batch acceptance and training.
+REVIEWED_MODES = frozenset({
+    "llm_reviewed", "llm_reviewed_completion", "llm_reviewed_contract_frozen",
+})
+
 
 def reference_action_issue(action: object) -> str | None:
     """Return the first structural issue, or None for an accepted envelope."""

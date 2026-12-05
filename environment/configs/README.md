@@ -86,8 +86,12 @@ Optional diagnostic projections default to disabled. Use `--diagnostics`
 where exposed; signed journals, reward states and claim snapshots are
 required regardless. Capacity directories are never publishable training
 banks. The strict gate checks both exact partition targets, reviewed actions,
-scenario coverage, reward replay and publication integrity. It does not
-replace manual inspection of Thinking and action quality.
+scenario coverage, reward replay and publication integrity. Acceptance uses
+the same explicit reviewed Main-action mode set as SFT and GRPO. The report
+includes `supervision_readiness_by_source` with actual completion ratios,
+reviewed Thinking eligibility and pending-review reasons. These counts are
+pre-split diagnostics, not final training admission or sampling counts. The
+gate does not replace manual inspection of Thinking and action quality.
 
 Unified retains canonical decisions as reference data. The default SFT and
 GRPO recipes sample the two reviewed intervention sources; canonical rows

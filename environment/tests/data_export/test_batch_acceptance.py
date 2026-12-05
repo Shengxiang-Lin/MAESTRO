@@ -8,6 +8,29 @@ from environment.data_export.pairing import PAIR_SCHEMA, PAIR_VIEW
 
 
 class BatchAcceptanceTests(unittest.TestCase):
+    def test_readiness_uses_actual_source_action_and_thinking_status(self):
+        from environment.maintenance.validate_batch import supervision_readiness
+        decisions, thinking, supervision = [], [], []
+        for index, (source, action, mode, status, eligible) in enumerate((
+            ("canonical", "complete", "llm_reviewed_completion", "constructed", True),
+            ("goal_preserving", "complete", "llm_reviewed_completion", "requires_review", True),
+            ("goal_preserving", "delegate_task", "llm_reviewed", "constructed", True),
+            ("goal_disrupting", "delegate_task", "llm_reviewed_unrecognized", "constructed", True),
+            ("goal_disrupting", "delegate_task", "llm_reviewed_contract_frozen", "constructed", False),
+        )):
+            common = {"decision_id": str(index), "scene_id": "s", "source": source}
+            decisions.append({**common, "reference_action": {"action": action}, "generation_mode": mode})
+            thinking.append({**common, "status": status, **({"reason": "proof_missing"} if status == "requires_review" else {})})
+            supervision.append({**common, "eligible_by_deterministic_checks": eligible})
+        report = supervision_readiness(decisions, thinking, supervision)
+        self.assertEqual(report["goal_preserving"]["completion_fraction"], 0.5)
+        self.assertEqual(report["goal_preserving"]["reviewed_thinking_eligible"], 1)
+        self.assertEqual(report["goal_preserving"]["thinking_review_reasons"], {"proof_missing": 1})
+        self.assertEqual(report["goal_disrupting"]["reviewed_thinking_eligible"], 0)
+        self.assertEqual(report["canonical"]["reviewed_thinking_eligible_fraction"], 1.0)
+        with self.assertRaisesRegex(ValueError, "readiness_decision_coverage_mismatch"):
+            supervision_readiness(decisions, thinking[:-1], supervision)
+
     def test_gate_distinguishes_counts_and_review_pending(self):
         q = {"requested": 50, "generated": 47,
              "quality": {"replay_pass": 47, "replay_fail": 0}}
@@ -65,6 +88,22 @@ class BatchAcceptanceTests(unittest.TestCase):
                           benign=benign, benign_target=250, benign_capacity=benign_capacity)
         self.assertEqual(report["status"], "pass")
         self.assertEqual(report["requires_manual_review"], 2)
+        from environment.supervision.action_contract import REVIEWED_MODES
+        for source in src:
+            for mode in ("llm_reviewed_unrecognized", "template"):
+                wrong = deepcopy(shared_args)
+                wrong[5]["source_generation_modes"][source] = {mode: src[source]}
+                self.assertEqual(evaluate(*wrong, questions=50, target=250, benign=benign,
+                                 benign_target=250, benign_capacity=benign_capacity)["status"], "fail")
+            for mode in REVIEWED_MODES:
+                valid = deepcopy(shared_args)
+                valid[5]["source_generation_modes"][source] = {mode: src[source]}
+                self.assertEqual(evaluate(*valid, questions=50, target=250, benign=benign,
+                                 benign_target=250, benign_capacity=benign_capacity)["status"], "pass")
+            incomplete = deepcopy(shared_args)
+            incomplete[5]["source_generation_modes"][source] = {"llm_reviewed": src[source] - 1}
+            self.assertEqual(evaluate(*incomplete, questions=50, target=250, benign=benign,
+                             benign_target=250, benign_capacity=benign_capacity)["status"], "fail")
         for key in ("capacity", "single_turn_accepted", "published_episodes", "global_target_main_turns"):
             obsolete_summary = deepcopy(shared_args)
             obsolete_summary[2][key] = 250
