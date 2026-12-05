@@ -12,7 +12,8 @@ from collections import deque
 
 from environment.task_construction.execution.program_ir import ProgramError
 from environment.evidence_intervention.runtime.atomic_faults import AtomicFault, ATOM_TO_MODE
-from environment.evidence_intervention.runtime.faults import FaultUnsupported, relation_rows, run_attempt
+from environment.evidence_intervention.runtime.faults import FaultUnsupported, run_attempt
+from environment.task_construction.execution import program_ir
 from .scenario_generator import make_scenario
 from ..inspection.history_reports import delivered_prefix
 from .observable_scenarios import (
@@ -76,7 +77,7 @@ def _candidate_is_real(scene: dict, task: dict, kind: str, variant: int,
                 "computation_error", "joint_derivation", "candidate_membership_substitution", "lookup_key_binding", "filter_selection", "legacy_wrong_evidence"}:
         return (
             mutated is not None
-            and relation_rows(mutated) != relation_rows(
+            and program_ir.relation_rows(mutated) != program_ir.relation_rows(
                 products[task["task_id"]]
             )
         )
@@ -244,7 +245,7 @@ def _variant_count(
         for sid in task.get("source_ids", [])
     )
     parent_rows = sum(
-        len(relation_rows(products[pid]))
+        len(program_ir.relation_rows(products[pid]))
         for pid in task.get("depends_on", [])
     )
     return max(1, (source_rows + parent_rows) *

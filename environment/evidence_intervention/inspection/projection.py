@@ -5,7 +5,8 @@ import json
 import re
 
 from environment.task_construction.execution.program_ir import Relation, ProgramError, _apply
-from .joint_evidence import _normalized, _has_field, _label
+from .joint_evidence import _normalized, _has_field
+from .public_records import _label
 from ..reporting.surface import delivered_records
 
 

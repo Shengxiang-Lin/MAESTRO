@@ -12,7 +12,8 @@ from environment.trajectory_synthesis.subagent.report.surface import reviewed_pu
 from dataclasses import dataclass
 
 from environment.task_construction.execution.program_ir import Relation
-from environment.evidence_intervention.runtime.faults import Fault, relation_rows, run_attempt
+from environment.evidence_intervention.runtime.faults import Fault, run_attempt
+from environment.task_construction.execution import program_ir
 from .inspection.state_evidence import PublicEvidenceInspection
 from .inspection.state_conflicts import PublicConflictInspection
 from .inspection.observable_issues import PublicIssueInspection
@@ -228,8 +229,8 @@ class ExecutionState(PublicEvidenceInspection, PublicConflictInspection, PublicI
         self.total_cost += cost
         if previous is not None:
             current_delivered = self.communicated_product(task_id)
-            previous_rows = relation_rows(previous_delivered)
-            current_rows = relation_rows(current_delivered)
+            previous_rows = program_ir.relation_rows(previous_delivered)
+            current_rows = program_ir.relation_rows(current_delivered)
             changed = previous_rows != current_rows
             affected = sorted(self._dependents(task_id))
             if not changed:
@@ -338,7 +339,7 @@ class ExecutionState(PublicEvidenceInspection, PublicConflictInspection, PublicI
                     "status": a.status,
                     "used_parent_versions": a.used_parent_versions,
                     "runtime": a.runtime, "cost": a.cost,
-                    "rows": relation_rows(a.product),
+                    "rows": program_ir.relation_rows(a.product),
                 } for a in attempts]
                 for tid, attempts in self.attempts.items() if attempts
             },
@@ -356,7 +357,7 @@ def deterministic_report(
     reviewed: dict | None = None,
 ) -> dict:
     """Sub-Agent feedback from THIS attempt, never future/clean replay."""
-    actual_rows = relation_rows(attempt.product)
+    actual_rows = program_ir.relation_rows(attempt.product)
     original_rows = (reviewed or {}).get("answer_with_provenance")
     if (reviewed is not None and attempt.status == "done"
             and actual_rows == original_rows):

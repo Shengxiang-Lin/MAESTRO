@@ -1,0 +1,239 @@
+"""Strict parsers for complete, explicitly delivered public result records.
+
+No private World, WorkProduct, goal result, or incomplete prose is used to
+supply missing operands. Different result grammars retain their existing gates.
+"""
+from __future__ import annotations
+
+import json
+import re
+
+from .visible_claim_extraction import _parse_current_record_prose
+from ..reporting.surface import delivered_records
+
+_ID = r"(?:Case|Dossier|PRJ|EVT|OBS|ENT|KEY1|KEY2|MK|Entry|RK)-[A-Za-z0-9-]+"
+_NUM = r"-?\d+(?:\.\d+)?"
+_DATE = r"\d{4}-\d{2}-\d{2}"
+_CASE = r"(?:Case|Dossier)-[A-Za-z0-9-]+"
+_SUBJECTS = {"entity_final", "entity_0", "entity_1", "entity_2", "case_id",
+             "project_id", "event_id", "candidate_id"}
+# Exact proper-name surface, not arbitrary natural sentences. The entity
+# name must be returned by the report; no lookup in the private World.
+_NAME = r"[A-Z][A-Za-z0-9'-]*(?: [A-Z][A-Za-z0-9'-]*)*"
+_UNCERTAIN = re.compile(r"\b(?:some|examples?|preview|partial|unknown|unspecified|possible|maybe|not|no|unavailable|uncertain|unconfirmed|truncated|other|etc)\b", re.I)
+_COUNTS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+           "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+           "eleven": 11, "twelve": 12}
+_COUNT_PREFIX = r"(?P<count>\d+|" + "|".join(_COUNTS) + r")"
+_LIST_PREFIX = re.compile(
+    r"(?:(?:the following |the |a total of )?" + _COUNT_PREFIX +
+    r"\s+(?:[a-z]+\s+){0,4}(?:measurements|observations|records|entries|entities|regions|values|date pairs|entity-date pairs)"
+    r"\s+(?:were extracted from|were obtained from|were returned from|match|matched|were identified in|were found in|were recorded in|were retrieved from|were identified from|were found|were extracted|were retrieved|are listed)"
+    r"(?:\s+[^:]+)?:\s*)", re.I)
+
+
+def _subject_name(text):
+    return bool(not _UNCERTAIN.search(text) and (
+        re.fullmatch(_ID, text) or re.fullmatch(_NAME, text)))
+
+
+def _split_list(text):
+    # Explicit terminal conjunction or delimiter. No ellipses or previews.
+    return [x.strip() for x in re.split(r",\s*(?:and\s+)?|;\s*|\s+and\s+", text)]
+
+
+def _enumerated_body(text):
+    m = _LIST_PREFIX.match(text)
+    if not m:
+        return text, None
+    token = m["count"].casefold()
+    return text[m.end():], int(token) if token.isdigit() else _COUNTS[token]
+
+
+def _entity_metric_rows(text, subject, attr):
+    """Parse closed, explicitly listed entity/value associations.
+
+    Two natural result forms: a list of name (value) tuples, or a list
+    with a single explicit shared attribute value. Never infer a value
+    from the number of entities, other prose, or an undisclosed record.
+    """
+    if _UNCERTAIN.search(text) or "..." in text or "…" in text:
+        return None
+    body, count = _enumerated_body(text)
+    value_grammar = _NUM + "|" + _DATE
+    shared = re.fullmatch(
+        r"(.+?),?\s+each with (?:an? |the )?" +
+        re.escape(_label(attr)).replace(r"\ ", r"[ _-]") +
+        r"(?: value)?\s+(?:of|=|:)\s*(" + value_grammar + r")",
+        body, re.I)
+    if shared:
+        names = _split_list(shared[1].rstrip(", "))
+        value = scalar(shared[2])
+        rows = [{subject: name, attr: value} for name in names
+                if _subject_name(name)]
+        if len(rows) != len(names):
+            return None
+    else:
+        rows = []
+        for part in _split_list(body):
+            m = re.fullmatch(r"(.+?)\s*(?:\((" + value_grammar +
+                             r")\)|:\s*(" + value_grammar + r"))", part)
+            if not m or not _subject_name(m[1].strip()):
+                return None
+            rows.append({subject: m[1].strip(), attr: scalar(m[2] or m[3])})
+    if not rows or (count is not None and len(rows) != count):
+        return None
+    # Two values asserted for the same entity are not a uniquely bound
+    # operand. Do not silently choose one of them.
+    if len({r[subject] for r in rows}) != len(rows):
+        return None
+    return rows
+
+
+def scalar(text):
+    text = text.strip()
+    if re.fullmatch(_NUM, text):
+        return float(text) if "." in text else int(text)
+    if re.fullmatch(_DATE, text) or re.fullmatch(_ID, text):
+        return text
+    if text.casefold() in {"first", "second", "equal"}:
+        return text.casefold()
+    return None
+
+
+def _label(field):
+    return field.replace("_", " ").casefold()
+
+
+def public_rows(report, fields):
+    """Recover complete *delivered* rows, not a source's hidden inventory.
+
+    Closed identifier lists, singleton numeric/date scalars, explicitly
+    named fields and a single entity/metric tuple are deliberately narrow
+    grammars; arbitrary numbers in narrative are not usable operands.
+    """
+    finish = (report or {}).get("finish_result") or {}
+    text = finish.get("result")
+    if not isinstance(text, str):
+        return None
+    fields = list(fields)
+    rows = delivered_records(text)
+    if rows is not None:
+        return [r["values"] for r in rows] if all(
+            set(r["values"]) == set(fields) for r in rows
+        ) else None
+    parsed = _parse_current_record_prose(text, set(fields))
+    if parsed is not None and all(set(r) == set(fields) for r in parsed):
+        return parsed
+    raw = text.strip()
+    # A period following an otherwise complete scalar/list is punctuation,
+    # not permission to ignore an arbitrary sentence suffix.
+    bare = raw[:-1] if raw.endswith(".") else raw
+    if len(fields) == 1:
+        field = fields[0]
+        value = scalar(bare)
+        if value is not None:
+            return [{field: value}]
+        label = re.escape(_label(field)).replace(r"\ ", r"[ _-]")
+        prefix = re.fullmatch(
+            r"(?:the (?:requested )?)?(?:" + label +
+            r"|answer|result)\s*(?:=|:|\bis\b)\s*(.+)", bare, re.I)
+        if prefix:
+            value = scalar(prefix[1])
+            if value is not None:
+                return [{field: value}]
+        if field in _SUBJECTS and field != "case_id" and _subject_name(bare):
+            return [{field: bare}]
+        if field == "case_id":
+            # Consume the entire Result. No partial/preview/negated lists.
+            lead = re.fullmatch(
+                r"(?:The )?(?:matching|returned|identified) (?:cases|case identifiers|dossiers)(?: are)?:\s*(.+)",
+                bare, re.I)
+            body = lead[1] if lead else bare
+            body = re.sub(r",?\s+\band\b\s+", ", ", body, flags=re.I)
+            ids = [v.strip() for v in re.split(r"[,;]", body)]
+            if ids and len(set(ids)) == len(ids) and all(
+                re.fullmatch(_CASE, v) for v in ids
+            ):
+                return [{field: v} for v in ids]
+        return None
+    # Explicit field labels with scalar values, e.g. metric a: 209; metric b: 76.
+    values = {}
+    for part in re.split(r"[,;]\s*", bare):
+        m = re.fullmatch(r"([A-Za-z][A-Za-z0-9_ ]*?)\s*[:=]\s*(.+)", part)
+        if not m:
+            break
+        names = [f for f in fields if _label(f) == _label(m[1].strip())]
+        v = scalar(m[2])
+        if len(names) != 1 or v is None or names[0] in values:
+            break
+        values[names[0]] = v
+    else:
+        if set(values) == set(fields):
+            return [values]
+    if len(fields) == 2:
+        subjects = [f for f in fields if f in _SUBJECTS]
+        if len(subjects) == 1:
+            subject = subjects[0]
+            attr = next(f for f in fields if f != subject)
+            return _entity_metric_rows(bare, subject, attr)
+    return None
+
+
+def joint_result_rows(report, fields, structured=None):
+    """Exact closed structured Result, or the existing scalar/list parser."""
+    if not structured:
+        return public_rows(report, fields)
+    raw = (report.get("finish_result") or {}).get("result")
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip().removesuffix(".")
+    keys = set(structured["bindings"])
+    def unique_object(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate_public_field")
+            result[key] = value
+        return result
+    try:
+        value = json.loads(text, object_pairs_hook=unique_object)
+    except (ValueError, TypeError):
+        value = None
+    if isinstance(value, dict) and set(value) == {"answer"}:
+        value = value["answer"]
+    if not isinstance(value, dict):
+        value = {}
+        # Exact attested natural wording from the audited multi-field case.
+        m = re.fullmatch(r"The difference between the two source counts is (" + _NUM +
+                         r"), with the higher source being ['\"]?(first|second|equal)['\"]?",
+                         text, re.I)
+        if m and keys == {"difference", "higher_source"}:
+            value = {"difference": scalar(m[1]), "higher_source": m[2].casefold()}
+        else:
+            # Fully consume explicitly labelled fields, not arbitrary
+            # narrative numbers. Preserve quoted entity/date literals.
+            for part in re.split(r"[,;]\s*", text):
+                m = re.fullmatch(r"['\"]?([A-Za-z][A-Za-z_ ]*)['\"]?\s*[:=]\s*['\"]?([^'\"]+)['\"]?", part)
+                if not m:
+                    return None
+                key = m[1].strip().casefold().replace(" ", "_")
+                if key not in keys or key in value:
+                    return None
+                token = m[2].strip()
+                value[key] = token if key == "entity" and _subject_name(token) else scalar(token)
+    if set(value) != keys:
+        return None
+    for key, typ in structured["types"].items():
+        v = value[key]
+        if (typ == "int" and type(v) is not int
+                or typ == "float" and type(v) not in {int, float}
+                or typ == "str" and not isinstance(v, str)):
+            return None
+        if key == "higher_source" and v not in {"first", "second", "equal"}:
+            return None
+        if key == "entity" and not _subject_name(v):
+            return None
+        if key == "midpoint_date" and not re.fullmatch(_DATE, v):
+            return None
+    return [{"answer": value}]

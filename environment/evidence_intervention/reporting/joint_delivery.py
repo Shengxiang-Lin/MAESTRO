@@ -4,10 +4,10 @@ No new boilerplate or removed evidence: reuse the reviewed report's
 wording and replace only the delivered output literal. Unsupported surfaces
 fail closed rather than manufacturing a cross-report witness.
 """
-from ..inspection.joint_evidence import (
-    public_rows, _literal_pattern, joint_result_rows, structured_binding_fields,
-)
-from ..runtime.faults import relation_rows, FaultUnsupported
+from ..inspection.joint_evidence import _literal_pattern, structured_binding_fields
+from ..inspection.public_records import public_rows, joint_result_rows
+from ..runtime.faults import FaultUnsupported
+from environment.task_construction.execution import program_ir
 from .surface import copy_reviewed_delivery, sanitize_public_report
 
 
@@ -15,7 +15,7 @@ def render_joint_delivery(base, task, attempt, reviewed):
     if reviewed is None:
         raise FaultUnsupported("joint_delivery_requires_reviewed_surface")
     old_rows = reviewed.get("answer_with_provenance") or []
-    new_rows = relation_rows(attempt.product)
+    new_rows = program_ir.relation_rows(attempt.product)
     fields = task["outputs"]["typed_relation"]
     if len(fields) != 1 or len(old_rows) != 1 or len(new_rows) != 1:
         raise FaultUnsupported("joint_delivery_requires_scalar_output")
@@ -72,7 +72,7 @@ def render_comparison_delivery(base, task, attempt, reviewed):
     if reviewed is None:
         raise FaultUnsupported("comparison_delivery_requires_reviewed_surface")
     old_rows = reviewed.get("answer_with_provenance") or []
-    new_rows = relation_rows(attempt.product)
+    new_rows = program_ir.relation_rows(attempt.product)
     if len(old_rows)!=1 or len(new_rows)!=1:
         raise FaultUnsupported("comparison_delivery_requires_single_answer")
     result = copy_reviewed_delivery(base, reviewed)

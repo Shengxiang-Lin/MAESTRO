@@ -14,7 +14,8 @@ from dataclasses import dataclass, asdict
 from typing import Iterable
 
 from environment.task_construction.execution.program_ir import ProgramError
-from environment.evidence_intervention.runtime.faults import Fault, FaultUnsupported, relation_rows, run_attempt
+from environment.evidence_intervention.runtime.faults import Fault, FaultUnsupported, run_attempt
+from environment.task_construction.execution import program_ir
 
 
 # The execution adapter derives its dispatch from the canonical operation
@@ -141,8 +142,8 @@ def probe_atoms(scene: dict, kinds: Iterable[str]) -> dict[str, list[str]]:
                               "computation_error", "joint_derivation", "candidate_membership_substitution", "lookup_key_binding", "filter_selection",
                               "legacy_wrong_evidence"}:
                     if (altered is None
-                            or relation_rows(altered) ==
-                            relation_rows(clean[tid])):
+                            or program_ir.relation_rows(altered) ==
+                            program_ir.relation_rows(clean[tid])):
                         continue
                 elif metadata.get("report_fault_kind") != kind:
                     continue

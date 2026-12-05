@@ -43,7 +43,7 @@ def received_handoff(state, task_id, *, allow_disputed=False,
     demand exact frozen-handoff equality when proving that a contextual
     mutation changed no goal evidence. No frozen values are returned.
     """
-    from ..runtime.faults import relation_rows
+    from environment.task_construction.execution import program_ir
     from environment.task_construction.execution.alternative_access import (
         PRIMARY, task_for_route,
     )
@@ -54,7 +54,7 @@ def received_handoff(state, task_id, *, allow_disputed=False,
     product = state.communicated_product(task_id)
     if product is None:
         return None
-    actual = relation_rows(product)
+    actual = program_ir.relation_rows(product)
     if single_record and len(actual) != 1:
         return None
     if require_unchanged:

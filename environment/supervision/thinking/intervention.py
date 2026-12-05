@@ -9,7 +9,7 @@ from environment.evidence_intervention.inspection.claim_comparison import public
 from environment.evidence_intervention.inspection.projection import public_projection_witness
 from environment.evidence_intervention.runtime.evidence_operators import align_claims
 from environment.evidence_intervention.inspection.contextual_issues import contextual_issues
-from environment.evidence_intervention.inspection.joint_evidence import public_rows
+from environment.evidence_intervention.inspection.public_records import public_rows
 from environment.evidence_intervention.orchestration.action_binding import mentions_field
 
 

@@ -439,7 +439,7 @@ class SharedNativeCandidateTests(unittest.TestCase):
         )
         from environment.evidence_intervention.scenario.candidate_exploration import _parent_projection_candidate
         from environment.evidence_intervention.reporting.surface import render_records
-        from environment.evidence_intervention.runtime.faults import relation_rows
+        from environment.task_construction.execution.program_ir import relation_rows
         from environment.tests.evidence_intervention.test_joint_evidence import task, report
         fields = ["project_id", "event_year"]
         relation = Relation(tuple(fields), tuple(

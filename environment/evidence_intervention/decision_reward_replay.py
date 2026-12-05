@@ -13,7 +13,7 @@ from __future__ import annotations
 from copy import deepcopy
 
 from environment.task_construction.execution.program_ir import Relation
-from environment.evidence_intervention.runtime.faults import relation_rows
+from environment.task_construction.execution import program_ir
 from environment.evidence_intervention.state_machine import Attempt, ExecutionState
 from environment.evidence_intervention.trajectory_builder import source_catalog
 
@@ -64,7 +64,7 @@ def _rehydrate(state, task_id, report, round_number, audit, positions):
     positions[task_id] = pos + 1
     if before is not None:
         after_delivered = state.communicated_product(task_id)
-        if relation_rows(previous_delivered) != relation_rows(after_delivered):
+        if program_ir.relation_rows(previous_delivered) != program_ir.relation_rows(after_delivered):
             for child in state._dependents(task_id):
                 if child in state.current and state.current[child].status != "stale":
                     state.current[child].status = "stale"

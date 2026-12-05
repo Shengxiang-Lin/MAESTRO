@@ -118,6 +118,7 @@ jobs:
         run: |
           python -m unittest \
             environment.tests.integration.test_environment_layout.CanonicalStagePathsTests.test_moved_packages_have_no_remaining_imports \
-            environment.tests.integration.test_environment_layout.CanonicalStagePathsTests.test_contextual_mutation_and_acquisition_ownership
+            environment.tests.integration.test_environment_layout.CanonicalStagePathsTests.test_contextual_mutation_and_acquisition_ownership \
+            environment.tests.integration.test_environment_layout.CanonicalStagePathsTests.test_public_records_and_shared_execution_ownership
       - name: Run environment tests
         run: python -m environment.tests

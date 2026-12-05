@@ -227,8 +227,8 @@ def field_omission_impact(state, task_id: str) -> dict | None:
             or missing != set(current.runtime.get("missing_fields", []))
             or not available <= set(current.available_fields)):
         return None
-    from ..runtime.faults import relation_rows
-    if [row["values"] for row in rows] != [row["values"] for row in relation_rows(current.product)]:
+    from environment.task_construction.execution import program_ir
+    if [row["values"] for row in rows] != [row["values"] for row in program_ir.relation_rows(current.product)]:
         return None
     if public_report_conflicts(report) or state.active_public_conflicts():
         return None

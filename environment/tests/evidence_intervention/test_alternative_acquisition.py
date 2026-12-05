@@ -13,7 +13,8 @@ from environment.tests.task_construction.test_question_generation import fixture
 from environment.trajectory_synthesis.main.prompt_renderer import source_catalog, o1_initial_instruction
 from environment.trajectory_synthesis.main.action.assignment import proposed_template_action
 from environment.evidence_intervention.state_machine import ExecutionState, deterministic_report
-from environment.evidence_intervention.runtime.faults import Fault, relation_rows
+from environment.evidence_intervention.runtime.faults import Fault
+from environment.task_construction.execution.program_ir import relation_rows
 from environment.evidence_intervention.runtime.evidence_planning import plan_evidence_batch
 from environment.evidence_intervention.rewards.decision_reward_state import capture_decision_state
 from environment.evidence_intervention.orchestration.action_binding import bind_tasks

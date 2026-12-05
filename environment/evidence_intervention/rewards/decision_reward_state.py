@@ -156,8 +156,8 @@ def capture_decision_state(
     if goal_assessment is not None:
         expected_completion = goal_assessment["derived_answer"]
     elif can_complete:
-        from environment.trajectory_synthesis.main.trajectory_builder import _answer_text
-        expected_completion = _answer_text(state.scene)
+        from environment.evidence_semantics.support import answer_text
+        expected_completion = answer_text(state.scene["gold_answer"])
 
     from ..inspection.goal_assessment import nonblocking_impacts
     # Completion and delegation use the same witness-bound proof, not a

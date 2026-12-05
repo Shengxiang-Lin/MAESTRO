@@ -166,7 +166,7 @@ def compare_verify_contract(scene, task, report):
 
 
 def _comparison_answer(report, task):
-    from .joint_evidence import joint_result_rows
+    from .public_records import joint_result_rows
     fmt = task["operator_chain"][-1]
     rows = joint_result_rows(report, ["answer"],
                              {"bindings":fmt["bindings"],"types":fmt["field_types"]})

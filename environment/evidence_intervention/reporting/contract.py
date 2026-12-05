@@ -16,7 +16,8 @@ from typing import Any
 from environment.trajectory_synthesis.subagent.report.rendering import (
     _readable_value, _readable_verified_answer,
 )
-from ..state_machine import Attempt, relation_rows
+from ..state_machine import Attempt
+from environment.task_construction.execution import program_ir
 from .work_evidence import public_work_clauses
 from .surface import COMPLETE_ROW_PARTIAL_FIELDS
 
@@ -248,7 +249,7 @@ def build_report_contract(
     per-primitive post-injection trace. Legacy hand-made test Attempts may
     lack steps; planned_operator_steps are then clearly marked as plans.
     """
-    delivered = relation_rows(attempt.product)
+    delivered = program_ir.relation_rows(attempt.product)
     # Present the actual trace with Trusted Sub-Agent-style evidence examples, while
     # removing preview-truncation counters that can be mistaken for real
     # missing rows. Full runtime evidence remains unchanged in private audit.

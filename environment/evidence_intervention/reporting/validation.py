@@ -10,7 +10,8 @@ import json
 import re
 from environment.trajectory_synthesis.subagent.report.rendering import _normalize_author_result
 from environment.trajectory_synthesis.subagent.report.validation import _macro_scope_issues
-from ..state_machine import Attempt, relation_rows
+from ..state_machine import Attempt
+from environment.task_construction.execution import program_ir
 from .contract import render_delivered_result
 
 
@@ -148,7 +149,7 @@ def validate_report_draft(draft: dict, contract: dict, attempt: Attempt) -> list
         issues.append("invalid_report_fields")
     missing = attempt.product is None
     result = draft.get("result")
-    exact_rows = [row["values"] for row in relation_rows(attempt.product)]
+    exact_rows = [row["values"] for row in program_ir.relation_rows(attempt.product)]
     normalized = None
     typed_delivery = (
         contract.get("result_encoding") in {

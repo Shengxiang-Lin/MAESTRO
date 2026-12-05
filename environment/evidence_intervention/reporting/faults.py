@@ -11,7 +11,7 @@ from __future__ import annotations
 from copy import deepcopy
 import json
 
-from environment.evidence_intervention.runtime.faults import relation_rows
+from environment.task_construction.execution import program_ir
 from .surface import render_records
 
 
@@ -161,7 +161,7 @@ def render_report_fault(base: dict, attempt) -> tuple[dict, dict]:
             raise ValueError("compact_event_fault_requires_bound_single_assertion")
         return altered, review
     field, replacement = payload["field"], payload["replacement"]
-    rows = relation_rows(attempt.product)
+    rows = program_ir.relation_rows(attempt.product)
     row_index = payload.get("row_index", 0)
     if not rows or row_index >= len(rows) or field not in rows[row_index]["values"]:
         raise ValueError("report_fault_field_not_in_delivered_relation")

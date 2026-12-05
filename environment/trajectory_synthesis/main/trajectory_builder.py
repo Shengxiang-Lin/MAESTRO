@@ -11,6 +11,7 @@ a prompt or training label.
 from __future__ import annotations
 
 from environment.evidence_semantics.completion_contract import public_completion_contract
+from environment.evidence_semantics.support import answer_text
 from environment.evidence_semantics.policy import CANONICAL_EPISODE_FORMAT, SEMANTICS_VERSION
 
 from copy import deepcopy
@@ -156,16 +157,6 @@ def _strict_reports(scene: dict, rows: list[dict]) -> dict[str, dict]:
     if set(accepted) != set(expected):
         raise ValueError("trusted_main_requires_complete_accepted_scene")
     return accepted
-
-
-def _answer_text(scene: dict) -> str:
-    rows = scene["gold_answer"]
-    if len(rows) == 1 and len(rows[0]) == 1:
-        field, value = next(iter(rows[0].items()))
-        if field == "completion_rate_percent":
-            return str(value) + "%"
-        return str(value)
-    return json.dumps(rows, ensure_ascii=False, separators=(",", ":"))
 
 
 def _main_report(record: dict, assigned: dict, index: int,
@@ -497,7 +488,7 @@ def build_canonical_episode(
     )
     completion_template = render_supported_completion({
         **public_goal_proof, "basis": public_goal_proof.get("basis", "public_goal_support"),
-        "derived_answer": _answer_text({"gold_answer": public_goal_proof["expected"]}),
+        "derived_answer": answer_text(public_goal_proof["expected"]),
     }, delivered)
     prior_final = (saved_rounds[completion_round - 1]
                    if completion_round <= len(saved_rounds) else None)
@@ -537,7 +528,7 @@ def build_canonical_episode(
             "authoring": completion_status,
         }
     completion_errors = completion_issues(
-        final_action, expected_answer=_answer_text(scene),
+        final_action, expected_answer=answer_text(scene["gold_answer"]),
         delivered=delivered,
     )
     if completion_errors:

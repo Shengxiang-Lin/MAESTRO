@@ -184,7 +184,7 @@ class RecoveryContinuationTests(unittest.TestCase):
         from environment.evidence_intervention.recovery_review import _reviewed_report
         from environment.evidence_intervention.state_machine import ExecutionState, deterministic_report
         from environment.evidence_intervention.reporting.surface import render_records
-        from environment.evidence_intervention.runtime.faults import relation_rows
+        from environment.task_construction.execution.program_ir import relation_rows
 
         tid = self.scene["macro_graph"]["reference_waves"][0][0]
         state = ExecutionState(self.scene, {})

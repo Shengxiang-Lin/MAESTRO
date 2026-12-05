@@ -17,7 +17,7 @@ from environment.trajectory_synthesis.main.action.validation import completion_i
 from environment.trajectory_synthesis.main.prompt_renderer import o1_history, o1_prompt
 from .decision_reward_replay import replay_decision_context
 from .inspection.goal_assessment import completion_template
-from .inspection.joint_evidence import public_rows
+from .inspection.public_records import public_rows
 from .inspection.publication_guard import review_turn_surface
 from .inspection.visible_claim_state import audit_visible_claim_states
 from .inspection.visible_history import visible_history_reasoning_issues
@@ -32,7 +32,7 @@ from .recovery_continuation import execute_received_batch, alternative_recheck_b
 from .reporting.author import naturalize_report
 from .reporting.surface import sanitize_public_report, delivered_records
 from .runtime.evidence_planning import plan_evidence_batch
-from .runtime.faults import relation_rows
+from environment.task_construction.execution import program_ir
 from .trajectory_builder import (
     source_catalog, _history_batch, _as_public,
     _MAIN_DECISION_AUTHOR_SYSTEM, _MAIN_REASONING_CRITIC_SYSTEM,
@@ -64,7 +64,7 @@ def validate_recovery_delivery(task, attempt, report, *, instruction, model_alia
             raise ValueError("continuation_missing_feedback_drift")
     else:
         finish = report.get("finish_result") or {}
-        expected = relation_rows(attempt.product)
+        expected = program_ir.relation_rows(attempt.product)
         if (finish.get("status") != attempt.status
                 or delivered_records(finish.get("result") or "") != expected
                 or public_rows(report, task["outputs"]["typed_relation"])
