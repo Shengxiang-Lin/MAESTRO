@@ -7,7 +7,7 @@ import unittest
 from environment.evidence_intervention.reporting.surface import delivered_records
 
 from environment.task_construction.execution.program_ir import Relation
-from environment.tests.intervention_fixtures import sample
+from environment.tests.task_fixtures import current_scene
 from environment.evidence_intervention.runtime.atomic_faults import AtomicFault
 from environment.evidence_intervention.runtime.faults import run_attempt, relation_rows
 from environment.evidence_intervention.reporting.author import naturalize_report
@@ -22,7 +22,7 @@ from environment.evidence_intervention.state_machine import (
 class IntraReportFaultTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.scene, _, _ = sample(0)
+        cls.scene = current_scene(0)
 
     def test_computation_corrupts_one_operator_but_not_input_or_provenance(self):
         task = {

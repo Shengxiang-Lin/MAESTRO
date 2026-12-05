@@ -10,7 +10,7 @@ from environment.evidence_intervention.reporting.work_evidence import (
     public_filter_values, visible_work_discrepancy,
 )
 from environment.evidence_intervention.scenario.observable_scenarios import classify_observable_scenario
-from environment.tests.intervention_fixtures import sample
+from environment.tests.task_fixtures import current_scene
 from environment.evidence_intervention.state_machine import ExecutionState, Attempt
 from environment.evidence_intervention.reporting.faults import render_report_fault
 
@@ -50,7 +50,7 @@ class RelationPerturbationTests(unittest.TestCase):
         self.assertEqual(public_filter_values(" ".join(clauses),"year"),[2023])
 
     def test_scope_and_cross_witness_ablation(self):
-        scene,_,_=sample(0)
+        scene = current_scene(0)
         state=ExecutionState(scene,{})
         prior={"task_id":"p","source_ids":["p"],"depends_on":[],
                "outputs":{"typed_relation":["project_id"]},"operator_chain":[]}

@@ -20,7 +20,7 @@ from environment.evidence_intervention.state_machine import (
     ExecutionState, deterministic_report,
 )
 from environment.tests.intervention_fixtures import source_pair_scene
-from environment.tests.intervention_fixtures import sample
+from environment.tests.task_fixtures import current_scene
 
 
 def relation(values, refs=("source:F1",)):
@@ -173,7 +173,7 @@ class PublicWorkEvidenceTests(unittest.TestCase):
         # Join evidence, not a synthetic wrong-ID label.
         found = False
         for i in range(10):
-            scene, rows, _ = sample(i)
+            scene = current_scene(i)
             state = ExecutionState(scene, {})
             for wave in scene["macro_graph"]["reference_waves"]:
                 for tid in wave:

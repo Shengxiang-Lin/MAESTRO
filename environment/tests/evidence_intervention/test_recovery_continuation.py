@@ -3,7 +3,7 @@ from copy import deepcopy
 from types import SimpleNamespace
 import unittest
 
-from environment.tests.intervention_fixtures import sample
+from environment.tests.task_fixtures import canonical_sample
 from environment.evidence_intervention.runtime.faults import Fault
 from environment.evidence_intervention.trajectory_builder import build_faulted_decision
 from environment.evidence_intervention.decision_reward_replay import replay_reward_states
@@ -15,7 +15,7 @@ from environment.evidence_intervention.recovery_continuation import (
 class RecoveryContinuationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.scene, cls.reports, cls.clean = sample(0)
+        cls.scene, cls.reports, cls.clean = canonical_sample(0)
 
     def test_retry_executes_success_and_failure_on_isolated_states(self):
         tid = self.scene["macro_graph"]["reference_waves"][0][0]
