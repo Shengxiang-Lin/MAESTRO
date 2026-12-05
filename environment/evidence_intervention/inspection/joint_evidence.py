@@ -307,7 +307,7 @@ def _derive_kind(s, text):
     if kind == "ratio":
         # Check operand order is explicit. A loose pair of field mentions
         # somewhere in the instructions is not enough for an asymmetric ratio.
-        a, b = map(_label, fields[-2:])
+        a, b = map(public_records._label, fields[-2:])
         if not re.search(re.escape(a) + r"\s*(?:,|to|by|/|divided by|over|and)\s*" + re.escape(b), text):
             return None
         # Exact rounding may change a near-boundary value; require the
