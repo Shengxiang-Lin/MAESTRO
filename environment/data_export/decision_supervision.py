@@ -15,6 +15,7 @@ from statistics import median
 
 from environment.persistence import write_json_atomic, write_jsonl_atomic
 
+from environment.evidence_intervention.rewards.decision_reward_state import completion_context_matches
 from environment.decision_supervision import (
     action_surface_issues, output_requirements,
 )
@@ -115,6 +116,8 @@ def build(decisions, labels, scenes):
                 or state["decision_round"] != decision["decision_round"]):
             raise ValueError("supervision_reference_identity_mismatch:" + did)
         issues = action_surface_issues(action)
+        if not completion_context_matches(state):
+            raise ValueError("supervision_completion_context_mismatch:" + did)
         if state.get("scorable") is not True:
             issues.append("unscorable_state")
         selected = []

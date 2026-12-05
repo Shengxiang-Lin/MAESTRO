@@ -25,6 +25,7 @@ CONSTRUCTOR_FILES = (
     "../evidence_semantics/public_records.py",
     "../evidence_semantics/claim_comparison.py", "../evidence_semantics/report_surface.py",
     "../evidence_intervention/inspection/public_goal.py",
+    "../evidence_intervention/rewards/decision_reward_state.py",
 
 )
 

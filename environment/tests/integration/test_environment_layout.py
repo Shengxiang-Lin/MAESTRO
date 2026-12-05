@@ -68,6 +68,7 @@ class CanonicalStagePathsTests(TestCase):
         self.assertEqual(canonical[PROMPT_RENDERER], intervention[PROMPT_RENDERER])
         self.assertIn("environment/generation_manifest.py", SHARED_SOURCES)
         self.assertIn("environment/data_export/identity.py", SHARED_SOURCES)
+        self.assertIn("environment/evidence_intervention/rewards/decision_reward_state.py", SHARED_SOURCES)
         with self.assertRaisesRegex(ValueError, "unknown_generation_phase"):
             source_fingerprints("retired")
         with TemporaryDirectory() as directory, patch("environment.generation_manifest.ROOT", Path(directory)):
