@@ -191,16 +191,21 @@ class TrustedRewardReplayTests(unittest.TestCase):
         self.assertTrue(required_final['can_complete'])
         self.assertIn(terminal, required_final['completed_task_ids'])
 
-        for field in ("public_goal_resolution", "evidence_semantics_version"):
+        for field in ("format", "evidence_semantics_version"):
             legacy = deepcopy(episode)
             legacy.pop(field)
             with self.subTest(missing=field), self.assertRaisesRegex(
                     ValueError, "trusted_reward_current_typed_goal_required"):
                 replay_canonical_decisions(scene, legacy, turns, reports, model_alias="model_1")
-        legacy = deepcopy(episode)
-        legacy["public_goal_resolution"] = False
-        with self.assertRaisesRegex(ValueError, "trusted_reward_current_typed_goal_required"):
-            replay_canonical_decisions(scene, legacy, turns, reports, model_alias="model_1")
+        for field, value in (
+            ("format", "orchestra_o1_main_trajectory.v3"),
+            ("evidence_semantics_version", "maestro.evidence_semantics.v1"),
+        ):
+            legacy = deepcopy(episode)
+            legacy[field] = value
+            with self.subTest(retired=field), self.assertRaisesRegex(
+                    ValueError, "trusted_reward_current_typed_goal_required"):
+                replay_canonical_decisions(scene, legacy, turns, reports, model_alias="model_1")
 
         wrong, wrong_turns = deepcopy((episode, turns))
         wrong["trajectory"][-1]["params"]["answer"] = "WRONG"

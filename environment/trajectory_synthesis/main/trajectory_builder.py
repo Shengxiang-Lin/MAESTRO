@@ -11,7 +11,7 @@ a prompt or training label.
 from __future__ import annotations
 
 from environment.evidence_semantics.completion_contract import public_completion_contract
-from environment.evidence_semantics.policy import SEMANTICS_VERSION
+from environment.evidence_semantics.policy import CANONICAL_EPISODE_FORMAT, SEMANTICS_VERSION
 
 from copy import deepcopy
 import hashlib
@@ -592,12 +592,11 @@ def build_canonical_episode(
     return {
         "task_id": scene["task_id"],
         "question": scene["question"],
-        "format": "orchestra_o1_main_trajectory.v3",
+        "format": CANONICAL_EPISODE_FORMAT,
         "clean_reference_id": reference["clean_reference_id"],
         "trajectory": trajectory,
         "main_decision_rounds": len(trajectory),
         "trusted_subagent_feedback": True,
-        "public_goal_resolution": True,
         "evidence_semantics_version": SEMANTICS_VERSION,
     }, examples, audit, {
         "status": "accepted", "main_decision_rounds": len(trajectory),

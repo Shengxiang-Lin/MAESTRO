@@ -20,6 +20,7 @@ from environment.persistence import (
     read_jsonl, file_digest as _digest, write_json_atomic as _dump_json,
     write_jsonl_atomic as _write_jsonl,
 )
+from environment.evidence_semantics.policy import CANONICAL_EPISODE_FORMAT, SEMANTICS_VERSION
 from .trajectory_builder import build_canonical_episode
 
 
@@ -60,8 +61,8 @@ def _signature(scenes: Path, reports: Path, *, max_scenes, sub_model,
         "model_alias": model_alias,
         "max_attempts": max_attempts,
         "max_revisions": max_revisions,
-        "freeze_dispatch": True,
-        "public_goal_resolution": True,
+        "episode_format": CANONICAL_EPISODE_FORMAT,
+        "evidence_semantics_version": SEMANTICS_VERSION,
         "mode": mode,
         "author_model": author_model,
         "critic_model": critic_model,

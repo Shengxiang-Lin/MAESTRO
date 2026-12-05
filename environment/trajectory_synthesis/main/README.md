@@ -22,7 +22,10 @@ The Main builder remains a testable internal Python function, but is not
 an independently configured production stage. It requires the current execution
 tool contract at admission; missing or retired versions are rejected before
 report replay. Teacher-only task progress is always supplied for delegation
-and completion, never added to the policy prompt.
+and completion, never added to the policy prompt. Canonical episodes use the
+current `maestro.canonical_episode.v1` format plus the shared evidence-semantics
+version. The generation manifest records the same format and semantics;
+fixed dispatch and public completion policies are no longer serialized switches.
 
 ## Contract-preserving Main prose recovery
 
