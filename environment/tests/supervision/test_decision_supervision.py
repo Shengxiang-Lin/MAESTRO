@@ -2,8 +2,8 @@
 import unittest
 from copy import deepcopy
 
-from environment.decision_supervision import task_progress, author_context, action_surface_issues
-from environment.data_export.decision_supervision import build, compact_rows
+from environment.supervision.task_progress import task_progress, author_context, action_surface_issues
+from environment.data_export.supervision_view import build, compact_rows
 
 
 def fixture():
@@ -93,7 +93,7 @@ class DecisionSupervisionTests(unittest.TestCase):
                 self.assertEqual(report["graph_contract_issues"],
                                  {"evidence_tool_contract_version_mismatch": 1})
                 self.assertEqual(report["graph_statistics"]["contract_versions"],
-                                 {version or "legacy_or_missing": 1})
+                                 {version or "missing": 1})
 
     def test_invalid_tool_and_extra_keys_flagged(self):
         scene, decision, label = fixture()

@@ -126,7 +126,7 @@ jobs:
             environment/data_export/source_io.py \
             environment/data_export/identity.py \
             environment/supervision/publication.py \
-            environment/data_export/decision_supervision.py \
+            environment/data_export/supervision_view.py \
             environment/maintenance/audit_lifecycle.py \
             train_maestro/data/sampling.py \
             train_maestro/policy/async_backend.py \

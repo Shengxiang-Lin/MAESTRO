@@ -34,6 +34,12 @@ if [[ -e "$BATCH" || -L "$BATCH" ]]; then
   echo "Batch root already exists: $BATCH. Use a fresh root, or resume the original stage manually." >&2
   exit 2
 fi
+preflight_args=(--questions "$TASK_CANDIDATES")
+if (( CAPACITY_ONLY )); then
+  preflight_args+=(--capacity-only)
+fi
+# Validate all applicable services before creating a production directory.
+python -m environment.maintenance.preflight "${preflight_args[@]}"
 mkdir -p "$(dirname "$BATCH")"
 mkdir "$BATCH"
 # Keep redirected production logs readable. Modern tqdm honors this default;
@@ -127,5 +133,5 @@ python -m environment.data_export --batch-dir "$BATCH" --summary
 # The generation commands can finish with partial yield. Do not treat that
 # as success: the gate checks the exact target, coverage and frozen integrity.
 python -m environment.maintenance.validate_batch \
-  --batch-dir "$BATCH" --questions "$TASK_CANDIDATES" --target "$DISRUPTING_TARGET" --benign-target "$PRESERVING_TARGET" \
+  --batch-dir "$BATCH" --questions "$TASK_CANDIDATES" --disrupting-target "$DISRUPTING_TARGET" --preserving-target "$PRESERVING_TARGET" \
   --output "$BATCH/acceptance.json"

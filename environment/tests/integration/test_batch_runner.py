@@ -40,6 +40,8 @@ class BatchRunnerTests(unittest.TestCase):
             result = subprocess.run(cmd, env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
             calls = [json.loads(line) for line in log.read_text().splitlines()]
+            self.assertEqual(calls[0][:2], ["-m", "environment.maintenance.preflight"])
+            calls = calls[1:]
             self.assertEqual(len(calls), 6)
             self.assertEqual([call[:2] for call in calls], [
                 ["-m", "environment"], ["-m", "environment"],
@@ -98,6 +100,9 @@ class BatchRunnerTests(unittest.TestCase):
             result = subprocess.run(cmd, env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             calls = [json.loads(line) for line in log.read_text().splitlines()]
+            self.assertEqual(calls[0][:2], ["-m", "environment.maintenance.preflight"])
+            self.assertIn("--capacity-only", calls[0])
+            calls = calls[1:]
             self.assertEqual([call[2] for call in calls], [
                 "construct-tasks", "synthesize-trajectories", "audit-evidence-opportunities",
                 "intervene-preserving", "intervene-disrupting"])
@@ -180,6 +185,8 @@ elif args[1] == "environment.maintenance.validate_batch":
                          "--parallel-interventions"], env=env, capture_output=True,
                         text=True, timeout=20)
                     calls = [json.loads(line) for line in log.read_text().splitlines()]
+                    self.assertEqual(calls[0][:2], ["-m", "environment.maintenance.preflight"])
+                    calls = calls[1:]
                     banks = {call[2]: call for call in calls
                              if call[1] == "environment" and call[2].startswith("intervene-")}
                     self.assertEqual(set(banks), {"intervene-preserving", "intervene-disrupting"})
@@ -201,6 +208,21 @@ elif args[1] == "environment.maintenance.validate_batch":
                         self.assertTrue((batch / (partition + ".finished")).exists())
                         self.assertIn(partition + " review finished",
                                       (batch / "logs" / ("goal_" + partition + ".log")).read_text())
+
+    def test_preflight_failure_does_not_create_batch_or_start_generation(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake = root / "python"
+            fake.write_text("#!/bin/sh\n[ \"$2\" = environment.maintenance.preflight ] || exit 99\nexit 7\n")
+            fake.chmod(0o755)
+            batch = root / "uncreated" / "batch"
+            result = subprocess.run(
+                ["bash", str(RUNNER), str(batch), "50", "250", "250"],
+                env={**os.environ, "PATH": str(root) + os.pathsep + os.environ["PATH"]},
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 7)
+            self.assertFalse(batch.parent.exists())
 
     def test_parallel_and_capacity_only_cannot_be_combined(self):
         with TemporaryDirectory() as tmp:

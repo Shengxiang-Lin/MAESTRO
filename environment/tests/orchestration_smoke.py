@@ -272,7 +272,7 @@ def run_pilot(output_dir: Path, *, count: int = 4,
                 raise RuntimeError("paired_pilot_clean_reference_mismatch")
             saved_clean_bytes += len(json.dumps(resolved["clean"], ensure_ascii=False).encode("utf-8"))
     from environment.data_export.pairing import PAIR_VIEW
-    from environment.data_export.decision_supervision import VIEW, COMPACT_LAYOUT
+    from environment.data_export.supervision_view import VIEW, COMPACT_LAYOUT
     if set(unified["derived_file_sha256"]) != {PAIR_VIEW} or any(
             (output_dir / "unified" / name).exists() for name in ("views/trusted_decisions.jsonl", "views/untrusted_decisions.jsonl")):
         raise RuntimeError("paired_pilot_duplicate_source_views")
@@ -287,7 +287,7 @@ def run_pilot(output_dir: Path, *, count: int = 4,
     if sum(unified["thinking_supervision"]["status_counts"].values()) != unified["decision_count"]:
         raise RuntimeError("orchestration_smoke_thinking_export_mismatch")
 
-    from environment.maintenance.validate_batch import supervision_readiness
+    from environment.supervision.readiness import supervision_readiness
     readiness = supervision_readiness(
         _read_jsonl(output_dir / "unified/decisions.jsonl"),
         _read_jsonl(output_dir / "unified/views/thinking.jsonl"),

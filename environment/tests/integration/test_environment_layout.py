@@ -84,6 +84,8 @@ class CanonicalStagePathsTests(TestCase):
         retired = {"reporting", "report_contract", "report_rendering", "report_validation",
                    "report_prompts", "macro_claim_scope", "oracle_review", "public_surface"}
         forbidden = {f"{package}.{name}" for name in retired}
+        forbidden.update({"environment.decision_supervision",
+                          "environment.data_export.decision_supervision"})
         main_package = "environment.trajectory_synthesis.main"
         retired_actions = {"action_author", "action_assignment", "action_prompts",
                            "action_review", "action_validation", "task_contract"}
@@ -234,9 +236,9 @@ class CanonicalStagePathsTests(TestCase):
         self.assertEqual(support.bind_nonblocking_witnesses.__module__, support.__name__)
         self.assertEqual(completion_contract.claim_issues.__module__, completion_contract.__name__)
         self.assertEqual(completion_contract.completion_template.__module__, completion_contract.__name__)
-        from environment.data_export import decision_supervision
-        self.assertFalse((Path(decision_supervision.__file__).parent / "supervision_quality.py").exists())
-        self.assertEqual(decision_supervision.maximum_legal_width.__module__, decision_supervision.__name__)
+        from environment.data_export import supervision_view
+        self.assertFalse((Path(supervision_view.__file__).parent / "supervision_quality.py").exists())
+        self.assertEqual(supervision_view.maximum_legal_width.__module__, supervision_view.__name__)
         self.assertFalse(hasattr(goal_assessment, "completion_template"))
         self.assertFalse(hasattr(goal_assessment, "nonblocking_report_impact"))
         from environment.evidence_intervention.inspection.state_evidence import PublicEvidenceInspection

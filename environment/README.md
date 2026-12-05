@@ -17,6 +17,13 @@ the same immutable Canonical bank independently.
 
 ## Quick start
 
+The batch runner performs a read-only production preflight before creating the
+batch directory: it validates the active YAMLs, checks the YAGO source inventory,
+and verifies configured Author/Critic model IDs through `/models`. Capacity-only
+runs skip intervention model probes. To check readiness separately, run
+`python -m environment.maintenance.preflight --questions 50`.
+
+
 Run from the repository root. Make the YAGO corpus available at
 `data/world-source/YAGO-4.6` and start the configured OpenAI-compatible
 Author/Critic model service (default `local-qwen3.5-9b-1` at
@@ -59,7 +66,7 @@ python -m environment intervene-preserving
 python -m environment intervene-disrupting
 python -m environment.data_export --batch-dir "$ROOT" --summary
 python -m environment.maintenance.validate_batch --batch-dir "$ROOT" \
-  --questions 500 --target 5000 --benign-target 5000 --output "$ROOT/acceptance.json"
+  --questions 500 --disrupting-target 5000 --preserving-target 5000 --output "$ROOT/acceptance.json"
 ```
 
 Use explicit input/output overrides for a different batch root. The fresh
@@ -140,8 +147,8 @@ environment/
     orchestration/
     rewards/
   evidence_semantics/     # Shared public parsing, goal replay, support certificates and decision context
-  supervision/            # Decision labels and structured Thinking
-  data_export/            # Unified Cases, decisions, views and private context
+  supervision/            # Teacher task progress, decision labels, readiness and Thinking
+  data_export/            # Unified Cases, decisions, supervision view and private context
   maintenance/            # Read-only diagnostics and acceptance
   authoring/              # Shared LLM client construction
   configs/                # Production YAMLs

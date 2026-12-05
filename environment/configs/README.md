@@ -19,6 +19,12 @@ and 8 selected per round. Model endpoints remain independently configurable.
 
 ## Running a batch
 
+The runner validates the current configuration, YAGO source inventory, and
+required Author/Critic service model IDs before creating a fresh batch root.
+Use `python -m environment.maintenance.preflight --questions 50` for the same
+read-only preflight. Add `--capacity-only` to omit intervention service probes.
+
+
 Run from the repository root. Use a fresh directory for each production
 recipe, and keep the same code revision, options and input hashes when
 resuming a stage.
@@ -60,7 +66,7 @@ python -m environment intervene-preserving
 python -m environment intervene-disrupting
 python -m environment.data_export --batch-dir "$ROOT" --summary
 python -m environment.maintenance.validate_batch \
-  --batch-dir "$ROOT" --questions 500 --target 5000 --benign-target 5000 \
+  --batch-dir "$ROOT" --questions 500 --disrupting-target 5000 --preserving-target 5000 \
   --output "$ROOT/acceptance.json"
 ```
 

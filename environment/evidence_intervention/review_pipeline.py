@@ -33,7 +33,7 @@ from environment.evidence_intervention.inspection.visible_history import visible
 from environment.evidence_intervention.orchestration.main_decision_contract import (
     build_main_decision_contract, critic_denies_confirmed_conflict,
 )
-from environment.decision_supervision import (
+from environment.supervision.task_progress import (
     author_context as task_aware_author_context, task_progress,
 )
 from environment.evidence_semantics.completion_contract import completion_template

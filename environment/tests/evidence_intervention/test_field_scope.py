@@ -3,7 +3,7 @@ import unittest
 from types import SimpleNamespace
 
 from environment.task_construction.execution.field_scope import field_scope, repair_scope
-from environment.decision_supervision import task_progress
+from environment.supervision.task_progress import task_progress
 
 
 def fixture():
