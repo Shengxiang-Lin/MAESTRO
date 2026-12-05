@@ -178,19 +178,18 @@ class TaskContractTests(unittest.TestCase):
         self.assertFalse(compile_task_contract(target, {})['operator_supported'])
 
     def test_no_fallback_rejects_scene_and_publishes_no_partial_turns(self):
-        from environment.tests.task_fixtures import current_scene
-        from environment.tests.trajectory_synthesis.main.test_main_turn_dataset import reviewed_rows
-        from environment.trajectory_synthesis.main.trajectory_builder import build_episode
+        from environment.tests.task_fixtures import canonical_fixture, canonical_reviewed_rows
+        from environment.trajectory_synthesis.main.trajectory_builder import build_canonical_episode
 
         class InvalidAuthor:
             def complete_json(self, system, payload):
                 return {}
 
-        scene = current_scene(0)
+        scene = canonical_fixture(0)
         saved = []
-        episode, turns, audit, status = build_episode(
-            scene, reviewed_rows(scene),
-            author=InvalidAuthor(), critic=Critic(), freeze_dispatch=True,
+        episode, turns, audit, status = build_canonical_episode(
+            scene, canonical_reviewed_rows(scene),
+            author=InvalidAuthor(), critic=Critic(),
             max_revisions=0, on_round=saved.append,
         )
         self.assertIsNone(episode)
@@ -202,12 +201,11 @@ class TaskContractTests(unittest.TestCase):
         self.assertEqual(status['authoring']['mode'], 'llm_reviewed_contract_frozen')
 
     def test_completion_fallback_counts_as_failed_scene_in_strict_mode(self):
-        from environment.tests.task_fixtures import current_scene
-        from environment.tests.trajectory_synthesis.main.test_main_turn_dataset import reviewed_rows
+        from environment.tests.task_fixtures import canonical_fixture, canonical_reviewed_rows
         from environment.tests.trajectory_synthesis.main.test_main_task_authoring import (
             TaskProseAuthor, PassingCritic,
         )
-        from environment.trajectory_synthesis.main.trajectory_builder import build_episode
+        from environment.trajectory_synthesis.main.trajectory_builder import build_canonical_episode
 
         class InvalidCompletionAuthor(TaskProseAuthor):
             def complete_json(self, system, payload):
@@ -215,12 +213,12 @@ class TaskContractTests(unittest.TestCase):
                     return {}
                 return super().complete_json(system, payload)
 
-        scene = current_scene(0)
+        scene = canonical_fixture(0)
         saved = []
-        episode, turns, audit, status = build_episode(
-            scene, reviewed_rows(scene),
+        episode, turns, audit, status = build_canonical_episode(
+            scene, canonical_reviewed_rows(scene),
             author=InvalidCompletionAuthor(), critic=PassingCritic(),
-            freeze_dispatch=True, max_revisions=0, on_round=saved.append,
+            max_revisions=0, on_round=saved.append,
         )
         self.assertIsNone(episode)
         self.assertEqual(turns, [])

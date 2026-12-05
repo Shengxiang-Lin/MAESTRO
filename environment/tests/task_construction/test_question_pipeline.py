@@ -12,7 +12,7 @@ from environment.tests.task_fixtures import current_scene, canonical_fixture, ca
 from environment.task_construction.planning.spec import spec_issues
 from environment.task_construction.auditing.quality import validate_replay
 from environment.trajectory_synthesis.subagent.realize import realize_scene
-from environment.trajectory_synthesis.main.trajectory_builder import build_episode, build_canonical_episode
+from environment.trajectory_synthesis.main.trajectory_builder import build_canonical_episode
 from environment.evidence_intervention.trajectory_builder import build_faulted_decision
 from environment.evidence_intervention.runtime.faults import Fault
 
@@ -141,11 +141,9 @@ class CurrentStagePipelineTests(unittest.TestCase):
         self.assertEqual(rejected[0]["status"], "rejected")
 
     def test_trusted_and_untrusted_consume_frozen_current_scene(self):
-        scene = current_scene(3)
-        reports = accepted_reports(scene)
-        episode, turns, private, status = build_episode(
-            scene, reports, freeze_dispatch=True,
-        )
+        scene = canonical_fixture(3)
+        reports = canonical_reviewed_rows(scene)
+        episode, turns, private, status = build_canonical_episode(scene, reports)
         self.assertEqual(status["status"], "accepted", status)
         self.assertTrue(turns)
         self.assertTrue(private)
@@ -302,16 +300,13 @@ class CurrentStagePipelineTests(unittest.TestCase):
         from environment.evidence_intervention.canonical_prefix import (
             validate_clean_episode,
         )
-        scene = current_scene(5, "medium")
-        reports = accepted_reports(scene)
-        expected, _turns, _audit, status = build_episode(
-            scene, reports, freeze_dispatch=True,
-        )
+        scene = canonical_fixture(5, "medium")
+        reports = canonical_reviewed_rows(scene)
+        expected, _turns, _audit, status = build_canonical_episode(scene, reports)
         self.assertEqual(status["status"], "accepted")
         self.assertTrue(expected["clean_reference_id"].startswith("clean-"))
-        duplicate, _, _, _ = build_episode(
-            scene, reports, freeze_dispatch=True,
-        )
+        duplicate, _, _, duplicate_status = build_canonical_episode(scene, reports)
+        self.assertEqual(duplicate_status["status"], "accepted", duplicate_status)
         self.assertEqual(
             expected["clean_reference_id"], duplicate["clean_reference_id"],
         )
