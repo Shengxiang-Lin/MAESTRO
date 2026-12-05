@@ -344,7 +344,9 @@ class SingleTurnBranchTests(unittest.TestCase):
             capacity = json.loads((output / "capacity.json").read_text())
             self.assertEqual(capacity["phase"], "after_review")
             self.assertEqual(capacity["accepted"], summary["main_training_turns"])
-            self.assertEqual(capacity["target_gap"], summary["global_published_main_turn_gap"])
+            self.assertEqual(capacity["target_gap"], max(0, capacity["target"] - summary["main_training_turns"]))
+            from environment.evidence_intervention.output_layout import RETIRED_SUMMARY_FIELDS
+            self.assertFalse(RETIRED_SUMMARY_FIELDS & summary.keys())
             self.assertLessEqual(capacity["accepted"], capacity["capped_capacity"])
             self.assertFalse(summary["diagnostics"])
             self.assertFalse((output / "private" / "diagnostics").exists())
@@ -361,24 +363,22 @@ class SingleTurnBranchTests(unittest.TestCase):
                 self.assertTrue((output / "private" / name).is_file())
             self.assertEqual(summary["trusted_prefixes_compiled"], 1)
             self.assertEqual(summary["trusted_prefix_rejection_reasons"], {})
-            self.assertGreaterEqual(summary["single_turn_accepted"], 1)
+            self.assertGreaterEqual(summary["main_training_turns"], 1)
             self.assertEqual(summary["decision_unit"], "single_turn")
-            self.assertEqual(summary["main_training_turns"],
-                             summary["single_turn_accepted"])
-            self.assertEqual(summary["published_episodes"],
-                             summary["single_turn_accepted"])
+            self.assertEqual(len((output / "episodes.jsonl").read_text().splitlines()),
+                             summary["main_training_turns"])
             self.assertEqual(sum(summary["published_action_types"].values()),
                              summary["main_training_turns"])
             self.assertEqual(summary[
                 "published_single_turn_trusted_prior_history"
-            ], {"preserved": summary["single_turn_accepted"]})
+            ], {"preserved": summary["main_training_turns"]})
             self.assertEqual(
                 sum(summary["published_single_turn_evidence_relations"].values()),
-                summary["single_turn_accepted"],
+                summary["main_training_turns"],
             )
             self.assertEqual(
                 sum(summary["published_single_turn_coordination_patterns"].values()),
-                summary["single_turn_accepted"],
+                summary["main_training_turns"],
             )
             rows = [json.loads(line) for line in
                     (output / "main_turns.jsonl").read_text().splitlines()]
@@ -496,17 +496,23 @@ class SingleTurnBranchTests(unittest.TestCase):
             self.assertEqual(probe["publication_status"], "not_published")
             self.assertEqual(probe["language_review_attempts"], 0)
             self.assertEqual(probe["main_training_turns"], 0)
-            self.assertEqual(probe["capacity"]["review_attempts"], 0)
-            self.assertEqual(json.loads((root / "capacity/capacity.json").read_text())["phase"], "before_review")
+            before = json.loads((root / "capacity/capacity.json").read_text())
+            self.assertEqual(before["review_attempts"], 0)
+            self.assertEqual(before["phase"], "before_review")
+            from environment.evidence_intervention.output_layout import RETIRED_SUMMARY_FIELDS
+            self.assertFalse(RETIRED_SUMMARY_FIELDS & probe.keys())
             for name in ("main_turns.jsonl", "episodes.jsonl", "feedback", "journal"):
                 self.assertFalse((root / "capacity" / name).exists(), name)
             summary = generate_from_config(config_path)
-            self.assertEqual(probe["capacity"]["capped_capacity"], summary["capacity"]["capped_capacity"])
+            after = json.loads((root / "from-yaml/capacity.json").read_text())
+            self.assertEqual(before["capped_capacity"], after["capped_capacity"])
+            self.assertEqual(after["phase"], "after_review")
+            self.assertFalse(RETIRED_SUMMARY_FIELDS & summary.keys())
             self.assertEqual(summary["decision_unit"], "single_turn")
             self.assertEqual(summary["impact_partition"], "goal_disrupting")
             self.assertEqual(summary["candidate_strategy"], "goal_guided_enumeration")
             self.assertIn("goal_hint_outcomes", summary)
-            self.assertGreaterEqual(summary["single_turn_accepted"], 1)
+            self.assertGreaterEqual(summary["main_training_turns"], 1)
             self.assertEqual(
                 len((root / "from-yaml" / "main_turns.jsonl")
                     .read_text(encoding="utf-8").splitlines()),

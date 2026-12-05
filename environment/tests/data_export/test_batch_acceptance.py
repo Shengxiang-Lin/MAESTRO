@@ -15,7 +15,6 @@ class BatchAcceptanceTests(unittest.TestCase):
         cap = {"phase": "after_review", "target": 250, "accepted": 250,
                "target_gap": 0, "structural_target_gap": 0}
         u = {"status": "done", "mode": "llm", "main_training_turns": 250,
-             "capacity": {k: v for k, v in cap.items() if k != "phase"},
              "published_action_types": {"delegate_task": 230, "complete": 20},
              "published_scenario_types": {"I1": 40, "I2": 38, "I3": 35,
                                            "II1": 41, "II2": 58, "II3": 38},
@@ -54,77 +53,85 @@ class BatchAcceptanceTests(unittest.TestCase):
         shared_args[5]["source_action_counts"]["goal_preserving"] = {"delegate_task": 230, "complete": 20}
         shared_args[5]["source_generation_modes"]["goal_preserving"] = {"llm_reviewed_contract_frozen": 250}
         benign = production_summary({**shared_args[2], "impact_partition": "goal_preserving",
-            "published_goal_partitions": {"goal_preserving": 250}, "global_target_main_turns": 250,
+            "published_goal_partitions": {"goal_preserving": 250},
             "candidate_goal_hints": {"noncritical_candidate": 300},
             "goal_hint_outcomes": {"noncritical_candidate": {"goal_preserving": 250, "unclassified": 50}},
             "simulated_goal_partitions": {"goal_preserving": 250, "unclassified": 50}})
-        benign["accepted"] = 250
+        benign_capacity = deepcopy(cap)
         self.assertEqual(benign["candidate_goal_hints"], {"noncritical_candidate": 300})
         self.assertIn("goal_hint_outcomes", benign)
         self.assertEqual(benign["published_action_types"], {"delegate_task": 230, "complete": 20})
         report = evaluate(*shared_args, questions=50, target=250,
-                          benign=benign, benign_target=250)
+                          benign=benign, benign_target=250, benign_capacity=benign_capacity)
         self.assertEqual(report["status"], "pass")
         self.assertEqual(report["requires_manual_review"], 2)
+        for key in ("capacity", "single_turn_accepted", "published_episodes", "global_target_main_turns"):
+            obsolete_summary = deepcopy(shared_args)
+            obsolete_summary[2][key] = 250
+            self.assertIn("retired_intervention_summary_fields", evaluate(*obsolete_summary, questions=50, target=250,
+                          benign=benign, benign_target=250, benign_capacity=benign_capacity)["errors"])
+        wrong_capacity = {**benign_capacity, "phase": "before_review"}
+        self.assertIn("benign_capacity_target_mismatch", evaluate(*shared_args, questions=50, target=250,
+                      benign=benign, benign_target=250, benign_capacity=wrong_capacity)["errors"])
         duplicate_metadata = deepcopy(shared_args)
         duplicate_metadata[4]["sample_types"] = dict(src)
         self.assertIn("retired_sample_type_summary", evaluate(*duplicate_metadata, questions=50, target=250,
-                      benign=benign, benign_target=250)["errors"])
+                      benign=benign, benign_target=250, benign_capacity=benign_capacity)["errors"])
         for key in ("missing", "invalid", "unscorable"):
             broken_rewards = deepcopy(shared_args)
             broken_rewards[5]["reward_state_coverage"][key] = 1
             self.assertIn("unified_reward_coverage", evaluate(*broken_rewards, questions=50, target=250,
-                          benign=benign, benign_target=250)["errors"])
+                          benign=benign, benign_target=250, benign_capacity=benign_capacity)["errors"])
         duplicate_rewards = deepcopy(shared_args)
         duplicate_rewards[4]["missing_decision_reward_states"] = 0
         self.assertIn("retired_reward_coverage_summary", evaluate(*duplicate_rewards, questions=50, target=250,
-                      benign=benign, benign_target=250)["errors"])
+                      benign=benign, benign_target=250, benign_capacity=benign_capacity)["errors"])
         wrong_count = deepcopy(shared_args)
         wrong_count[4]["decision_count"] += 1
         self.assertIn("unified_decision_count", evaluate(*wrong_count, questions=50, target=250,
-                      benign=benign, benign_target=250)["errors"])
+                      benign=benign, benign_target=250, benign_capacity=benign_capacity)["errors"])
         broken = deepcopy(shared_args)
         broken[2]["main_training_turns"] = 249
         broken[2]["decision_reward_missing"] = 1
-        report = evaluate(*broken, questions=50, target=250, benign=benign, benign_target=250)
+        report = evaluate(*broken, questions=50, target=250, benign=benign, benign_target=250, benign_capacity=benign_capacity)
         self.assertEqual(report["status"], "fail")
         self.assertIn("untrusted_target_not_met", report["errors"])
         self.assertIn("decision_reward_missing", report["errors"])
         with self.assertRaises(TypeError):
             evaluate(*shared_args, questions=50, target=250)
         self.assertIn("unified_source_counts", evaluate(*args, questions=50, target=250,
-                      benign=benign, benign_target=250)["errors"])
-        short = {**benign, "accepted": 249, "status": "partial"}
+                      benign=benign, benign_target=250, benign_capacity=benign_capacity)["errors"])
+        short = {**benign, "main_training_turns": 249, "status": "partial"}
         self.assertIn("benign_target_not_met", evaluate(*shared_args, questions=50, target=250,
-            benign=short, benign_target=250)["errors"])
+            benign=short, benign_target=250, benign_capacity=benign_capacity)["errors"])
         tampered = {**benign, "published_goal_partitions": {"goal_disrupting": 250}}
         self.assertIn("benign_impact_partition", evaluate(*shared_args, questions=50, target=250,
-            benign=tampered, benign_target=250)["errors"])
+            benign=tampered, benign_target=250, benign_capacity=benign_capacity)["errors"])
 
-        report = evaluate(*shared_args, questions=50, target=250, benign=benign, benign_target=250)
+        report = evaluate(*shared_args, questions=50, target=250, benign=benign, benign_target=250, benign_capacity=benign_capacity)
         self.assertEqual(report["action_counts_by_partition"]["canonical"]["complete"], 42)
         self.assertEqual(report["action_counts_by_partition"]["goal_preserving"]["complete"], 20)
         self.assertEqual(report["scenario_counts_by_partition"]["goal_preserving"], benign["published_scenario_types"])
         missing_family = {**benign, "published_scenario_types": {"I1": 250}}
         self.assertIn("benign_scenario_coverage", evaluate(*shared_args, questions=50, target=250,
-            benign=missing_family, benign_target=250)["errors"])
+            benign=missing_family, benign_target=250, benign_capacity=benign_capacity)["errors"])
         mismatched_actions = {**benign, "published_action_types": {"delegate_task": 250}}
         self.assertIn("benign_action_coverage", evaluate(*shared_args, questions=50, target=250,
-            benign=mismatched_actions, benign_target=250)["errors"])
+            benign=mismatched_actions, benign_target=250, benign_capacity=benign_capacity)["errors"])
         broken_actions = deepcopy(shared_args)
         broken_actions[5]["source_action_counts"]["canonical"] = {"delegate_task": 345}
         self.assertIn("canonical_action_coverage", evaluate(*broken_actions, questions=50, target=250,
-            benign=benign, benign_target=250)["errors"])
+            benign=benign, benign_target=250, benign_capacity=benign_capacity)["errors"])
 
         legacy = {"accepted": 250, "target_review_attempts": 250}
         self.assertIn("benign_impact_partition", evaluate(*shared_args, questions=50, target=250,
-            benign=legacy, benign_target=250)["errors"])
+            benign=legacy, benign_target=250, benign_capacity=benign_capacity)["errors"])
 
         obsolete = deepcopy(shared_args)
         obsolete[4]["schema"] = "obsolete_dataset"
         obsolete[4].pop("evidence_context")
         obsolete[4]["derived_file_sha256"]["views/obsolete.jsonl"] = "fixture"
-        report = evaluate(*obsolete, questions=50, target=250, benign=benign, benign_target=250)
+        report = evaluate(*obsolete, questions=50, target=250, benign=benign, benign_target=250, benign_capacity=benign_capacity)
         self.assertEqual(report["status"], "fail")
         self.assertIn("current_dataset_schema", report["errors"])
         self.assertIn("missing_manifest_section:evidence_context", report["errors"])

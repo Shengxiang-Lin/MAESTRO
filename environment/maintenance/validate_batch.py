@@ -30,7 +30,7 @@ def _coverage(counts, expected, *, allowed, require_all=False):
 
 
 def evaluate(question, trusted, fault, capacity, manifest, quality, *,
-             questions, target, benign, benign_target):
+             questions, target, benign, benign_target, benign_capacity):
     errors = []
     def require(condition, reason):
         if not condition:
@@ -58,8 +58,9 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
     require(capacity.get("phase") == "after_review" and capacity.get("target") == target
             and capacity.get("accepted") == target and capacity.get("target_gap") == 0
             and capacity.get("structural_target_gap") == 0, "capacity_target_mismatch")
-    require(fault.get("capacity") == {k: v for k, v in capacity.items() if k != "phase"},
-            "capacity_summary_mismatch")
+    from environment.evidence_intervention.output_layout import RETIRED_SUMMARY_FIELDS
+    require(not RETIRED_SUMMARY_FIELDS & fault.keys(), "retired_intervention_summary_fields")
+    require(capacity.get("accepted") == n, "capacity_summary_mismatch")
     counts = fault.get("published_scenario_types", {})
     require(_coverage(counts, n, allowed=SCENARIOS, require_all=True), "scenario_coverage")
     source_actions = quality.get("source_action_counts", {})
@@ -97,13 +98,14 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
         modes = quality.get("source_generation_modes", {}).get(source, {})
         require(bool(modes) and all(k.startswith("llm_reviewed_") for k in modes),
                 "nonreviewed_actions:" + source)
-    b = benign.get("accepted", 0)
+    b = benign.get("main_training_turns", 0)
     require(benign.get("impact_partition") == "goal_preserving", "benign_impact_partition")
-    require(benign.get("global_target_main_turns") == benign_target, "benign_target_mismatch")
+    require(not RETIRED_SUMMARY_FIELDS & benign.keys(), "retired_benign_summary_fields")
+    require(benign_capacity.get("target") == benign_target, "benign_target_mismatch")
     require(benign.get("mode") == "llm" and benign.get("status") == "done"
             and b == benign_target, "benign_target_not_met")
-    bcap = benign.get("capacity") or {}
-    require(bcap.get("target") == benign_target and bcap.get("accepted") == b
+    bcap = benign_capacity
+    require(bcap.get("phase") == "after_review" and bcap.get("target") == benign_target and bcap.get("accepted") == b
             and bcap.get("target_gap") == 0 and bcap.get("structural_target_gap") == 0,
             "benign_capacity_target_mismatch")
     require(benign.get("published_goal_partitions") == {"goal_preserving": b}, "benign_impact_partition")
@@ -160,15 +162,12 @@ def run(root, *, questions, target, benign_target):
     if shared.get("impact_partition") != "goal_preserving":
         raise ValueError("benign_summary_missing_goal_preserving_partition")
     bcap = read("goal_preserving/capacity.json")
-    if (bcap.get("phase") != "after_review"
-            or shared.get("capacity") != {k: v for k, v in bcap.items() if k != "phase"}):
-        raise ValueError("benign_capacity_summary_mismatch")
-    benign = {**shared, "accepted": shared["main_training_turns"]}
+    benign = shared
     result = evaluate(read("tasks/summary.json"), read("canonical/summary.json"),
                     read("goal_disrupting/summary.json"), read("goal_disrupting/capacity.json"),
                     read("unified/manifest.json"), quality,
                     questions=questions, target=target, benign_target=benign_target,
-                    benign=benign)
+                    benign=benign, benign_capacity=bcap)
     from environment.tool_coverage import canonical_tool_coverage
     from environment.persistence import read_jsonl
     unified = root / "unified"

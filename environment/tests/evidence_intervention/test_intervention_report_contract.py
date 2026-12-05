@@ -390,7 +390,6 @@ class LanguageExceptionTests(unittest.TestCase):
                 len(stage4c["private_audit"]["subagent_report_reviews"]), 0
             )
             self.assertEqual(stage4c["private_audit"]["main_action_reviews"], [])
-            self.assertEqual(summary["single_turn_accepted"], 0)
             self.assertEqual(summary["main_training_turns"], 0)
 
 

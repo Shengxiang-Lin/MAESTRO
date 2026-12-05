@@ -314,12 +314,12 @@ class ScenarioSelectionTests(unittest.TestCase):
                 for row in selection
             ))
             self.assertEqual(sum(summary["published_scenario_types"].values()),
-                             summary["single_turn_accepted"])
+                             summary["main_training_turns"])
             self.assertEqual(sum(summary["published_scenario_families"].values()),
-                             summary["single_turn_accepted"])
+                             summary["main_training_turns"])
             self.assertEqual(
                 summary["published_single_turn_trusted_prior_history"],
-                {"preserved": summary["single_turn_accepted"]},
+                {"preserved": summary["main_training_turns"]},
             )
             public = (out / "main_turns.jsonl").read_text()
             self.assertNotIn('"fault_kind"', public)
