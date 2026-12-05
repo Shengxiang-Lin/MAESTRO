@@ -78,6 +78,8 @@ Only a reviewed positive is eligible for production training.
 
 Private evaluator files contain the frozen Scene, typed WorkProducts,
 claim snapshots and reward states. They must never enter the policy prompt.
+`supervision/task_progress.py` owns teacher-only progress, while
+`data_export/supervision_view.py` owns the frozen Unified supervision projection.
 The compact supervision view provides eligibility and evidence/decision
 metadata, not duplicate prompts or Actions. Canonical and both intervention banks
 construct Thinking after their reviewed Actions. Unified Export requires
@@ -108,7 +110,7 @@ are `accepted_goal_preserving_cases` and `accepted_goal_disrupting_cases`.
 Both banks also record journal outcome counts without copying diagnostic Cases.
 The audit
 validates the current contract, pairing, private context and supervision.
-Run `python -m environment.data_export.decision_supervision --output-dir "$ROOT/unified"`
+Run `python -m environment.data_export.supervision_view --output-dir "$ROOT/unified"`
 for read-only scheduling and reasoning-surface diagnostics (no new output file
 unless explicitly requested). Run
 `python -m environment.maintenance.audit_supervision --input-dir "$ROOT/unified"`

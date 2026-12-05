@@ -264,7 +264,7 @@ def export_dataset(
     publish(output_dir, scenes=scenes, cases=cases, decisions=decisions,
             reports_path=canonical_reports_path, goal_disrupting_dir=goal_disrupting_dir, manifest=result,
             goal_preserving_dir=goal_preserving_dir)
-    from .decision_supervision import publish as publish_decision_supervision
+    from .supervision_view import publish as publish_decision_supervision
     publish_decision_supervision(output_dir, manifest=result)
     from environment.supervision.publication import publish_unified, verify_stage_sources
     stage_dirs = (paths[2].parent, goal_disrupting_dir, goal_preserving_dir)

@@ -2,8 +2,8 @@
 import unittest
 from copy import deepcopy
 
-from environment.decision_supervision import task_progress, author_context, action_surface_issues
-from environment.data_export.decision_supervision import build, compact_rows
+from environment.supervision.task_progress import task_progress, author_context, action_surface_issues
+from environment.data_export.supervision_view import build, compact_rows
 
 
 def fixture():

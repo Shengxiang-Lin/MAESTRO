@@ -40,7 +40,7 @@ from .action.completion import author_complete_action
 from .action.prompts import (
     TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM, TRUSTED_MAIN_TASK_PROSE_CRITIC_SYSTEM,
 )
-from environment.decision_supervision import (
+from environment.supervision.task_progress import (
     author_context as task_aware_author_context, task_progress,
 )
 from .reasoning_fidelity import (

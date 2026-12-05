@@ -15,7 +15,8 @@ PROMPT_RENDERER = "environment/trajectory_synthesis/main/prompt_renderer.py"
 
 SHARED_SOURCES = (
     "environment/data_export/identity.py",
-    "environment/decision_supervision.py",
+    "environment/supervision/task_progress.py",
+    "environment/supervision/action_contract.py",
     "environment/evidence_intervention/inspection/contextual_issues.py",
     "environment/evidence_intervention/inspection/goal_assessment.py",
     "environment/evidence_intervention/inspection/goal_support.py",

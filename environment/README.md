@@ -147,8 +147,8 @@ environment/
     orchestration/
     rewards/
   evidence_semantics/     # Shared public parsing, goal replay, support certificates and decision context
-  supervision/            # Decision labels and structured Thinking
-  data_export/            # Unified Cases, decisions, views and private context
+  supervision/            # Teacher task progress, decision labels, readiness and Thinking
+  data_export/            # Unified Cases, decisions, supervision view and private context
   maintenance/            # Read-only diagnostics and acceptance
   authoring/              # Shared LLM client construction
   configs/                # Production YAMLs

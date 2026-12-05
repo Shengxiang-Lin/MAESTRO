@@ -16,7 +16,7 @@ from statistics import median
 from environment.persistence import write_json_atomic, write_jsonl_atomic
 
 from environment.evidence_intervention.rewards.decision_reward_state import completion_context_matches
-from environment.decision_supervision import (
+from environment.supervision.task_progress import (
     action_surface_issues, output_requirements,
 )
 from environment.task_construction.execution.evidence_tools import (
@@ -25,10 +25,10 @@ from environment.task_construction.execution.evidence_tools import (
 from environment.evidence_intervention.orchestration.action_binding import bind_tasks
 from .source_io import digest, read_jsonl
 
-SCHEMA = "maestro.orchestration_supervision.v1"
+SCHEMA = "maestro.orchestration_supervision"
 VIEW = "views/orchestration_supervision.jsonl"
 REPORT = "decision_supervision_report.json"
-COMPACT_LAYOUT = "decision_metadata_v1"
+COMPACT_LAYOUT = "compact_decision_metadata"
 
 
 def _index(rows, key):
@@ -48,7 +48,7 @@ def _coverage(scenes):
         spec = scene["problem_spec"]
         graph = scene["macro_graph"]
         counters["contract_versions"][spec.get(
-            "evidence_tool_contract_version", "legacy_or_missing")] += 1
+            "evidence_tool_contract_version", "missing")] += 1
         counters["output_requirements"].update(output_requirements(scene))
         # Coverage audits every scene; missing or retired contracts are
         # explicitly reported, not exempted from graph validation.
@@ -56,7 +56,7 @@ def _coverage(scenes):
         for role in spec["sources"]:
             counters["modalities"][role["modality"]] += 1
             counters["acquisition_routes"][role.get(
-                "acquisition_route", "legacy_or_missing")] += 1
+                "acquisition_route", "missing")] += 1
             access = role.get("evidence_access") or {}
             counters["source_contract"]["present" if access else "missing"] += 1
             names = [s["tool"] for s in access.get("tool_steps", [])]

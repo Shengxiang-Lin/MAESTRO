@@ -16,7 +16,7 @@ from environment.console import add_report_output, emit_report
 from environment.persistence import file_digest as digest, read_jsonl
 from environment.data_export.cases import validate_case_references
 from environment.data_export.identity import canonical_case_id
-from environment.data_export.decision_supervision import build
+from environment.data_export.supervision_view import build
 from environment.supervision.thinking.context import _index
 from environment.supervision.thinking.constructor import construct
 from environment.evidence_intervention.inspection.visible_claim_state import audit_visible_claim_states

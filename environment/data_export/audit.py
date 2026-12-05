@@ -259,7 +259,7 @@ def production_files():
     """Single inventory of the files owned by Unified production."""
     from .private_context import PRIVATE_FILES
     from .evidence_context import FILES
-    from .decision_supervision import VIEW, REPORT
+    from .supervision_view import VIEW, REPORT
     from environment.supervision.publication import VIEW as THINKING_VIEW
 
     return frozenset(("manifest.json", "quality_report.json", "cases.jsonl",
@@ -352,7 +352,7 @@ def audit_output(output_dir: Path, *, verify_manifest: bool = False,
             from .evidence_context import verify
             verify(root, manifest)
         if "decision_supervision" in manifest:
-            from .decision_supervision import verify as verify_supervision
+            from .supervision_view import verify as verify_supervision
             verify_supervision(root, manifest)
     cases = read_jsonl(files["cases.jsonl"], progress=progress,
                        desc="Read base Cases")
