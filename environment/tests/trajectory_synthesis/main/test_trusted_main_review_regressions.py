@@ -20,6 +20,46 @@ def draft():
 
 class MainRegression(unittest.TestCase):
 
+    def test_typed_prose_rejects_missing_contract_before_authoring(self):
+        a = assignment()
+        a.pop("semantic_contract")
+        self.assertEqual(_trusted_main_task_prose_issues(
+            draft(), [a], prompt=PROMPT),
+            ["trusted_main_missing_semantic_contract"])
+        class UnexpectedBackend:
+            def complete_json(self, *args):
+                raise AssertionError("invalid contract reached the backend")
+        for naturalize, compiled in ((True, False), (False, True)):
+            with self.subTest(naturalize=naturalize, compiled=compiled):
+                with self.assertRaisesRegex(ValueError, "trusted_main_missing_semantic_contract"):
+                    author_delegate_action(
+                        assignments=[a], prompt=PROMPT,
+                        author=UnexpectedBackend(), critic=UnexpectedBackend(),
+                        trusted_reasoning_only=True, naturalize_assignment_prose=naturalize,
+                        compiled_prose_review=compiled,
+                    )
+
+    def test_identifier_repair_cannot_expand_public_visibility(self):
+        from environment.trajectory_synthesis.main.action.validation import (
+            _trusted_main_task_prose_repair_guidance,
+        )
+        a = assignment()
+        a["context"] = "Previously returned result: Dossier-UNOBSERVED123."
+        failure = [{
+            "stage": "trusted_main_task_prose_guard",
+            "errors": ["task_0_invented_visible_identifier"],
+        }]
+        visible = PROMPT + "\nPreviously returned result: Dossier-VISIBLE123."
+        hints = _trusted_main_task_prose_repair_guidance(
+            failure, [a], visible_prompt=visible,
+        )
+        self.assertIn("Dossier-VISIBLE123", " ".join(hints))
+        self.assertNotIn("Dossier-UNOBSERVED123", " ".join(hints))
+        bad = draft()
+        bad["tasks"][0]["context"] = a["context"]
+        self.assertIn("task_0_invented_visible_identifier",
+                      _trusted_main_task_prose_issues(bad, [a], prompt=visible))
+
     def test_dispatch_scope_objection_requires_independent_review(self):
         # The critic cannot replace a frozen current-round investigation
         # with a later goal, and a second failure must still reject it.

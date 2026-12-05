@@ -85,58 +85,14 @@ _TRUSTED_MAIN_IDENTIFIER = re.compile(
 )
 
 
-_TRUSTED_MAIN_GENERIC_CLAUSE = re.compile(
-    r"\b(?:identify the candidates meeting the evidence described "
-    r"in the user question|combine the returned records by their "
-    r"matching identifiers)\b",
-    re.I,
-)
-# These words convey a task format, not a distinguishing clue. A specific
-# quoted landmark, known ID, date or entity from the visible history must
-# provide additional information beyond the provided reference instruction.
-_TRUSTED_MAIN_TEMPLATE_FILLER = frozenset({
-    "also", "another", "available", "based", "candidate", "candidates",
-    "check", "checking", "clues", "combine", "confirm", "current",
-    "described", "document", "documents", "evidence", "examine",
-    "extract", "field", "fields", "find", "following", "given",
-    "identify", "identifiers", "investigate", "investigation", "key",
-    "keys", "later", "lookup", "matching", "mentioned", "names",
-    "needed", "observations", "original", "previous", "provided",
-    "question", "record", "records", "relevant", "report", "requested",
-    "result", "results", "return", "review", "search", "source",
-    "sources", "specific", "step", "task", "tasks", "target",
-    "using", "values", "verify", "which", "without",
-})
-
-
-def _trusted_main_generic_template_only(
-    instruction: str, reference: str, visible_prompt: str,
-) -> bool:
-    """Flag a copied generic clause only if it adds no visible real clue.
-
-    The old substring ban rejected an otherwise concrete instruction simply
-    because it also contained a stock phrase from the Stage-1 reference.
-    Source IDs, source titles, output fields and boilerplate alone cannot
-    make such a phrase substantive: those were already in the reference.
-    The independent Critic still evaluates the entire natural assignment.
-    """
-    if not _TRUSTED_MAIN_GENERIC_CLAUSE.search(instruction):
-        return False
-    if instruction.strip().casefold() == reference.strip().casefold():
-        return True
-    base_terms = set(re.findall(r"\b[\w-]+\b", reference.casefold()))
-    visible_terms = set(re.findall(r"\b[\w-]+\b", visible_prompt.casefold()))
-    remaining = _TRUSTED_MAIN_GENERIC_CLAUSE.sub(" ", instruction).casefold()
-    grounded_specifics = {
-        term for term in re.findall(r"\b[\w-]+\b", remaining)
-        if len(term) >= 4
-        and term not in base_terms
-        and term not in _TRUSTED_MAIN_TEMPLATE_FILLER
-        and term in visible_terms
-    }
-    # Two distinct novel grounded terms avoids treating "Use M1_a and
-    # return case_id" plus a copied boilerplate sentence as real prose.
-    return len(grounded_specifics) < 2
+def has_typed_prose_contract(assignments: list[dict]) -> bool:
+    """Naturalized/compiled task prose requires a typed local contract per slot."""
+    return bool(assignments) and all(
+        isinstance(item.get("semantic_contract"), dict)
+        and isinstance(item["semantic_contract"].get("filters"), list)
+        and isinstance(item["semantic_contract"].get("steps"), list)
+        for item in assignments
+    )
 
 
 def _trusted_main_task_prose_issues(
@@ -153,18 +109,13 @@ def _trusted_main_task_prose_issues(
     tasks = draft.get("tasks")
     if not isinstance(tasks, list) or len(tasks) != len(assignments):
         return ["trusted_main_task_prose_slot_count"]
+    if not has_typed_prose_contract(assignments):
+        return ["trusted_main_missing_semantic_contract"]
+    # The actual public O1 history is authoritative. A task instruction or
+    # teacher-only progress hint cannot introduce another visible identifier.
     allowed_identifiers = {
-        token.casefold()
-        for token in _TRUSTED_MAIN_IDENTIFIER.findall(
-            prompt + "\n" + "\n".join(
-                item["target_instruction"] + "\n" + item["context"]
-                for item in assignments
-            )
-        )
+        token.casefold() for token in _TRUSTED_MAIN_IDENTIFIER.findall(prompt)
     }
-    if all(item.get("semantic_contract") for item in assignments):
-        # Public O1 history is authoritative, not shortened handoff copies.
-        allowed_identifiers = {token.casefold() for token in _TRUSTED_MAIN_IDENTIFIER.findall(prompt)}
     issues = []
     if isinstance(draft.get("reasoning"), str) and any(
         token.casefold() not in allowed_identifiers
@@ -185,24 +136,15 @@ def _trusted_main_task_prose_issues(
         context = item["context"]
         if not isinstance(instruction, str) or not 50 <= len(
             instruction.strip()
-        ) <= (4000 if expected.get("semantic_contract") else 1200):
+        ) <= 4000:
             issues.append(f"task_{i}_authored_instruction_invalid")
             continue
         if not isinstance(context, str):
             issues.append(f"task_{i}_authored_context_invalid")
             # Continue checking independent instruction errors as well.
             context = ""
-        if instruction.strip() == expected["target_instruction"].strip():
-            if not expected.get("semantic_contract"):
-                issues.append(f"task_{i}_instruction_not_naturalized")
-        if _trusted_main_generic_template_only(
-            instruction, expected["target_instruction"], prompt,
-        ):
-            if not expected.get("semantic_contract"):
-                issues.append(f"task_{i}_generic_template_repeated")
-        if expected.get("semantic_contract"):
-            issues.extend(f"task_{i}_{code}" for code in contract_prose_issues(
-                instruction, expected["semantic_contract"]))
+        issues.extend(f"task_{i}_{code}" for code in contract_prose_issues(
+            instruction, expected["semantic_contract"]))
         if _TRUSTED_MAIN_ORCHESTRATION_META.search(instruction + " " + context):
             issues.append(f"task_{i}_internal_orchestration_language")
         known_sources = set().union(*(set(a["source_ids"]) for a in assignments))
@@ -284,17 +226,11 @@ def _trusted_main_task_prose_repair_guidance(
                     "investigation to perform."
                 )
             elif kind == "invented_visible_identifier":
-                # The original Guard already defines visibility from
-                # the public Main prompt and this round's task contracts.
-                # Repair guidance uses that SAME surface, never private
-                # Oracle rows or future Sub-Agent answers. Rank literals
-                # present in THIS task's context first.
+                # Match the typed prose guard: task metadata may rank an
+                # already-visible ID but cannot expand the visible vocabulary.
                 local_text = (task["target_instruction"] + "\n" +
                               task["context"])
-                visible_text = visible_prompt + "\n" + "\n".join(
-                    item["target_instruction"] + "\n" + item["context"]
-                    for item in assignments
-                )
+                visible_text = visible_prompt
                 visible = {
                     token.casefold(): token for token
                     in _TRUSTED_MAIN_IDENTIFIER.findall(visible_text)
@@ -330,23 +266,11 @@ def _trusted_main_task_prose_repair_guidance(
                                 + ", ".join(task["output_fields"]) + ". Rewrite reasoning if it "
                                 "describes another investigation. The current requirement is: "
                                 + task["target_instruction"])
-            elif kind in {"generic_template_repeated",
-                          "instruction_not_naturalized"}:
-                names = ", ".join(
-                    s.get("title", s["source_id"])
-                    for s in task.get("public_source_descriptions", [])
-                )
-                sources = ", ".join(task["source_ids"]) or (
-                    "previously returned evidence"
-                )
-                fields = ", ".join(task["output_fields"])
+            elif kind == "authored_instruction_invalid":
                 guidance.append(
-                    label + "Rewrite the instruction as a concrete, "
-                    "distinct investigation, not a generic template. "
-                    f"Name current permitted source IDs ({sources}), "
-                    + (f"public source titles ({names}), " if names else "")
-                    + f"and specifically request fields ({fields}). "
-                    "Use only already provided clues, never future facts."
+                    label + "Return a nonempty task instruction between 50 and 4000 "
+                    "characters. Preserve the current source scope and output fields: "
+                    + task["target_instruction"]
                 )
     return list(dict.fromkeys(guidance))
 
