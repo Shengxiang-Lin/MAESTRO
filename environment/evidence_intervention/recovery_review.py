@@ -20,6 +20,7 @@ from environment.evidence_semantics.completion_contract import completion_templa
 from environment.evidence_semantics.public_records import public_rows
 from .inspection.publication_guard import review_turn_surface
 from .inspection.visible_claim_state import audit_visible_claim_states
+from environment.schema import decision_claim_snapshots
 from .inspection.visible_history import visible_history_reasoning_issues
 from .orchestration.action_binding import bind_tasks
 from .orchestration.main_decision_contract import (
@@ -218,8 +219,9 @@ def review_recovery_continuation(scene, episode, audit, *, parent_case_id,
                 for step in trajectory[:-1]}
     bindings[rnd] = chosen
     claim_audit = audit_visible_claim_states(scene, trajectory, task_ids_by_round=bindings)
-    claims = {**claim_audit["rounds"][-1], "task_id": scene["task_id"],
-              "round_sample_id": case_id}
+    claims, = decision_claim_snapshots(
+        claim_audit, case_id=case_id, task_id=scene["task_id"], decision_rounds=[rnd + 1],
+    )
     row = {"decision_id": decision_id, "scene_id": scene["task_id"], "case_id": case_id,
            "source": "goal_disrupting", "state_type": "recovery_continuation",
            "decision_round": rnd + 1, "prompt": [{"role": "user", "content": prompt}],

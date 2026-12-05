@@ -15,6 +15,31 @@ from environment.data_export.source_io import digest
 
 
 class PrivateSnapshotContractTests(unittest.TestCase):
+    def test_projection_selects_only_exact_supervised_rounds(self):
+        from environment.schema import decision_claim_snapshots
+        def snap(rnd):
+            return {"delegation_round": rnd - 1, "main_can_act_from_round": rnd,
+                    "claim_nodes": [{"observed_in_round": 1}],
+                    "claim_states": {}, "claim_relations": [],
+                    "claim_dependency_edges": [], "task_dependency_edges": [],
+                    "returned_source_reports": [], "state_changes": []}
+        audit = {"schema": CLAIM_SCHEMA, "private_only": True, "rounds": [snap(2), snap(3), snap(4)]}
+        def project(rounds):
+            return decision_claim_snapshots(audit, case_id="c", task_id="s", decision_rounds=rounds)
+        self.assertEqual([r["main_can_act_from_round"] for r in project([1, 2, 3, 4])], [2, 3, 4])
+        row, = project([4])
+        self.assertEqual(row["claim_nodes"], audit["rounds"][-1]["claim_nodes"])
+        self.assertEqual(row["schema"], CLAIM_SCHEMA)
+        self.assertTrue(row["private_only"])
+        self.assertEqual(row["round_sample_id"], "c")
+        with self.assertRaisesRegex(ValueError, "missing_decision_claim_snapshot"):
+            project([5])
+        with self.assertRaisesRegex(ValueError, "invalid_claim_decision_rounds"):
+            project([4, 4])
+        audit["rounds"][-1]["claim_nodes"][0]["observed_in_round"] = 4
+        with self.assertRaisesRegex(ValueError, "future_information"):
+            project([4])
+
     def setUp(self):
         self.tmp = TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)

@@ -172,6 +172,12 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         partition="goal_disrupting", progress=False,
     )
     benign_public = _read_jsonl(output_dir / "goal_preserving" / "episodes.jsonl")
+    for bank in ("goal_preserving", "goal_disrupting"):
+        bank_turns = _read_jsonl(output_dir / bank / "main_turns.jsonl")
+        claims = _read_jsonl(output_dir / bank / "private/claim_state_supervision.jsonl")
+        expected = {(row["round_sample_id"], row["round"]) for row in bank_turns if row["round"] > 1}
+        if len(claims) != len(expected) or {(row["round_sample_id"], row["main_can_act_from_round"]) for row in claims} != expected:
+            raise RuntimeError("orchestration_smoke_claim_decision_coverage_mismatch:" + bank)
     benign_thinking = publish_untrusted_thinking(
         output_dir / "canonical" / "main" / "accepted_scenes.jsonl",
         output_dir / "goal_preserving", progress=False, partition="goal_preserving",
