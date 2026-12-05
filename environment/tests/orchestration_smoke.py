@@ -224,13 +224,14 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         raise RuntimeError("orchestration_smoke_single_turn_export_mismatch")
 
     from environment.data_export.cases import CASE_LAYOUT, index_clean_cases, with_clean_episode
+    from environment.data_export.identity import INTERVENTION_SOURCES
     exported_cases = _read_jsonl(output_dir / "unified" / "cases.jsonl")
     clean_cases = index_clean_cases(exported_cases)
     if unified.get("case_layout") != CASE_LAYOUT:
         raise RuntimeError("paired_pilot_case_layout_missing")
     saved_clean_bytes = 0
     for case in exported_cases:
-        if case["kind"] in {"fault_injected", "benign"}:
+        if case["source"] in INTERVENTION_SOURCES:
             resolved = with_clean_episode(case, clean_cases)
             if "clean" in case or resolved["clean"] != next(
                     e for e in episodes if e["task_id"] == case["scene_id"]):
