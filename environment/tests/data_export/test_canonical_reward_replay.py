@@ -71,7 +71,7 @@ class TrustedRewardReplayTests(unittest.TestCase):
         from environment.task_construction.planning.task_plan import make_spec
         from environment.task_construction.authoring.question import reference_question
         from environment.task_construction.auditing.quality import compile_and_validate
-        from environment.evidence_intervention.inspection.public_goal import replay_public_goal
+        from environment.evidence_semantics.support import replay_public_goal
 
         # A generated current Goal Plan, not a mock of the completion proof.
         for ordinal in range(64):

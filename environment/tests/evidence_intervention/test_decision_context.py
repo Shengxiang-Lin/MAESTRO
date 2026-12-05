@@ -5,7 +5,8 @@ import unittest
 from environment.tests.evidence_intervention.test_public_goal import fixture
 from environment.evidence_semantics.policy import MainCapabilityPolicy
 from environment.evidence_semantics.support import solve_public_goal, validate_public_goal, assess_typed_completion
-from environment.evidence_semantics.decision import analyze_decision, capture_context
+from environment.evidence_semantics.decision import analyze_decision
+from environment.evidence_intervention.rewards.decision_reward_state import capture_context
 from environment.evidence_intervention.state_machine import ExecutionState, Attempt
 from environment.task_construction.execution.program_ir import Relation
 from environment.evidence_semantics.goal_rows import parse_goal_rows

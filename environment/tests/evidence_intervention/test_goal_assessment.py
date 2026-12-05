@@ -10,7 +10,8 @@ from environment.tests.evidence_intervention.test_decision_context import receiv
 from environment.evidence_intervention.inspection.goal_assessment import completion_template
 from environment.evidence_intervention.scenario.single_turn_selection import select_single_turn_candidates
 from environment.evidence_intervention.decision_reward_replay import replay_reward_states
-from environment.evidence_semantics.decision import analyze_decision, capture_context
+from environment.evidence_semantics.decision import analyze_decision
+from environment.evidence_intervention.rewards.decision_reward_state import capture_context
 from environment.evidence_semantics.support import assess_completion, validate_public_goal
 from environment.evidence_intervention.state_machine import Attempt
 

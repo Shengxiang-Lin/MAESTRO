@@ -22,8 +22,9 @@ from environment.trajectory_synthesis.subagent.report.surface import reviewed_pu
 from environment.evidence_intervention.state_machine import ExecutionState
 from environment.evidence_semantics.policy import has_current_canonical_semantics
 from environment.evidence_semantics.decision import (
-    analyze_decision, canonical_dispatch_issue, capture_context,
+    analyze_decision, canonical_dispatch_issue,
 )
+from environment.evidence_intervention.rewards.decision_reward_state import capture_context
 from environment.evidence_semantics.support import validate_public_goal
 from environment.evidence_intervention.inspection.visible_claim_state import audit_visible_claim_states
 

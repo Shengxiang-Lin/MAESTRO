@@ -11,7 +11,8 @@ from __future__ import annotations
 from copy import deepcopy
 
 from .decision_reward_replay import replay_decision_context
-from environment.evidence_semantics.decision import analyze_decision, capture_context
+from environment.evidence_semantics.decision import analyze_decision
+from environment.evidence_intervention.rewards.decision_reward_state import capture_context
 from environment.evidence_semantics.support import validate_public_goal
 from .orchestration.action_binding import bind_tasks
 from .runtime.evidence_planning import plan_evidence_batch, schedule_evidence_requests

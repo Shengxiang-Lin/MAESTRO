@@ -135,7 +135,8 @@ def replay_decision_context(scene, episode, audit, *,
         if rnd != fork or step is not episode["trajectory"][-1]:
             raise ValueError("single_turn_has_future_decision")
         chosen = decisions[0]
-        from environment.evidence_semantics.decision import analyze_decision, capture_context
+        from environment.evidence_semantics.decision import analyze_decision
+        from environment.evidence_intervention.rewards.decision_reward_state import capture_context
         context = analyze_decision(state, max_retries=max_retries)
         assessment = context.completion
         if step["action"] == "complete":

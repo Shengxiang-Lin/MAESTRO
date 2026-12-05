@@ -337,7 +337,8 @@ def build_faulted_decision(
     # has an observable issue. Otherwise a pure B3 disagreement without an
     # accompanying B1/B2 witness exits as "no_current_visible_issue".
     # Reuse this snapshot for the subsequent decision: do not detect twice.
-    from environment.evidence_semantics.decision import analyze_decision, capture_context
+    from environment.evidence_semantics.decision import analyze_decision
+    from environment.evidence_intervention.rewards.decision_reward_state import capture_context
     completion_diagnostics = {}
     context = analyze_decision(state, max_retries=max_retries, diagnostics=completion_diagnostics)
     scheduling = context.scheduling
@@ -368,7 +369,7 @@ def build_faulted_decision(
         reward_states.append(capture_context(
             state, context, round_number=round_number, max_parallel_tasks=max_parallel_tasks,
             catalog=catalog, model_alias=model_alias))
-        from environment.evidence_semantics.materialized_support import completion_reports
+        from environment.evidence_semantics.support_trace import completion_reports
         delivered = completion_reports(assessment, state.public_reports)
         prompt = o1_prompt(scene, task_entries, attempt=round_number,
                            max_attempts=max_rounds, sub_model=sub_model,

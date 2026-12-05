@@ -9,6 +9,10 @@ authored or its Sub-Agent results become available.
 """
 from __future__ import annotations
 
+import json
+
+from environment.evidence_semantics.policy import SEMANTICS_VERSION
+
 from environment.evidence_intervention.runtime.evidence_planning import evidence_assignment, evidence_request
 
 SCHEMA = "maestro.decision_reward_state.v1"
@@ -187,3 +191,19 @@ def capture_decision_state(
         "source": "pre_action_execution_state",
         "private_only": True,
     }
+
+
+def capture_context(state, context, *, round_number, max_parallel_tasks,
+                    catalog, model_alias):
+    snapshot = capture_decision_state(
+        state, round_number=round_number, repairs=context.repairs, ready=context.ready,
+        blocked=context.blocked, max_parallel_tasks=max_parallel_tasks, catalog=catalog,
+        model_alias=model_alias, event_pending=False, can_complete=context.completion is not None,
+        goal_assessment=context.completion)
+    snapshot['decision_context'] = context.as_dict()
+    snapshot['decision_semantics_version'] = SEMANTICS_VERSION
+    # Reward snapshots cross an actual JSON persistence boundary. Internal
+    # conflict keys may be tuples (including nested tuples); publish their
+    # JSON-native representation now, before any strict replay comparison.
+    # Preserve array order and all values; never sort or discard evidence.
+    return json.loads(json.dumps(snapshot, ensure_ascii=False, allow_nan=False))

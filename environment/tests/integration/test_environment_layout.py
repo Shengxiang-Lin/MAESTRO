@@ -136,6 +136,11 @@ class CanonicalStagePathsTests(TestCase):
         forbidden.add("environment.data_export.identity.DECISION_SOURCE_BY_PHASE")
         forbidden.add("train_maestro.policy.global_judge_context._branch_and_round")
         forbidden.add(f"{inspection}.public_goal.parse_goal_rows")
+        forbidden.update({f"{inspection}.public_goal.replay_public_goal",
+                          f"{inspection}.public_goal._replay_public_goal",
+                          "environment.evidence_semantics.diagnostics",
+                          "environment.evidence_semantics.materialized_support",
+                          "environment.evidence_semantics.decision.capture_context"})
         forbidden.add(f"{inspection}.visible_claim_extraction._parse_current_record_prose")
         forbidden.update({f"{inspection}.public_records", f"{inspection}.goal_rows",
                           f"{inspection}.claim_comparison", "environment.evidence_intervention.reporting.surface",
@@ -199,6 +204,29 @@ class CanonicalStagePathsTests(TestCase):
                       state_conflicts.PublicConflictInspection.active_public_conflicts)
         self.assertIs(ExecutionState.observable_issues,
                       observable_issues.PublicIssueInspection.observable_issues)
+
+    def test_consolidated_evidence_support_ownership(self):
+        from environment.evidence_semantics import decision, support, support_trace
+        from environment.evidence_intervention.inspection import public_goal
+        root = Path(support.__file__).parent
+        for name in ("diagnostics.py", "materialized_support.py"):
+            self.assertFalse((root / name).exists(), name)
+        self.assertEqual(decision.evidence_effect.__module__, decision.__name__)
+        from environment.evidence_intervention.rewards import decision_reward_state
+        self.assertFalse(hasattr(decision, "capture_context"))
+        self.assertEqual(decision_reward_state.capture_context.__module__, decision_reward_state.__name__)
+        import ast
+        for node in ast.walk(ast.parse(Path(decision.__file__).read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom):
+                self.assertFalse((node.module or "").startswith("environment.evidence_intervention"))
+            elif isinstance(node, ast.Import):
+                self.assertFalse(any(alias.name.startswith("environment.evidence_intervention") for alias in node.names))
+        for name in ("query_signature", "resolve_public_operands", "completion_reports"):
+            self.assertEqual(getattr(support_trace, name).__module__, support_trace.__name__)
+        self.assertEqual(support.replay_public_goal.__module__, support.__name__)
+        self.assertEqual(support.replay_goal_operands.__module__, support.__name__)
+        self.assertFalse(hasattr(public_goal, "replay_public_goal"))
+        self.assertFalse(hasattr(public_goal, "_replay_public_goal"))
 
     def test_contextual_mutation_and_acquisition_ownership(self):
         from environment.evidence_intervention.inspection import contextual_issues

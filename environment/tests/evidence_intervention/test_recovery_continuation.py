@@ -44,7 +44,8 @@ class RecoveryContinuationTests(unittest.TestCase):
 
     def test_next_completion_uses_shared_typed_context(self):
         from environment.tests.evidence_intervention.test_decision_context import received_state
-        from environment.evidence_semantics.decision import analyze_decision, capture_context
+        from environment.evidence_semantics.decision import analyze_decision
+        from environment.evidence_intervention.rewards.decision_reward_state import capture_context
         from environment.evidence_intervention.recovery_continuation import _next_contract
 
         state = received_state()

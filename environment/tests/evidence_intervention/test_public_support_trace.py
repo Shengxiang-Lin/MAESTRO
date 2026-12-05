@@ -120,7 +120,8 @@ class PublicSupportTraceTests(unittest.TestCase):
         from environment.tests.evidence_intervention.test_decision_context import received_state
         from environment.evidence_intervention.state_machine import Attempt
         from environment.task_construction.execution.program_ir import Relation
-        from environment.evidence_semantics.decision import analyze_decision, capture_context
+        from environment.evidence_semantics.decision import analyze_decision
+        from environment.evidence_intervention.rewards.decision_reward_state import capture_context
         from environment.supervision.thinking.intervention import render_alternative_support
         state = received_state()
         task = state.tasks['a']; task['source_ids'] = ['src']

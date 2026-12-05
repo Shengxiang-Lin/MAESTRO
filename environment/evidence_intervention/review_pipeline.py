@@ -503,7 +503,7 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                         model_alias=model_alias,
                     )
                     goal = pre_states[0]["goal_assessment"]
-                    from environment.evidence_semantics.materialized_support import completion_reports
+                    from environment.evidence_semantics.support_trace import completion_reports
                     delivered = completion_reports(goal, latest)
                     expected = completion_template(goal, delivered)
                 except (ValueError, KeyError, TypeError, IndexError) as exc:

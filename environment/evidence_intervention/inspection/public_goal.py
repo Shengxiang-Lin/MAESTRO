@@ -1,126 +1,13 @@
-"""Source-free terminal replay for the current Goal Plan.
+"""Comparison witnesses and report mutation for intervention inspection.
 
-Only received Result rows supply values. The compiled goal contract supplies
-operations, field bindings and source scopes. Frozen products and Gold can
-veto an incomplete or incorrectly bound public proof; never fill it in.
-Scheduling policy is deliberately separate from computational sufficiency.
+The source-free goal replay is owned by evidence_semantics.support.
 """
 from __future__ import annotations
 
 from collections import Counter
 import re
 
-from environment.task_construction.execution.program_ir import Relation, ProgramError, _apply
-from environment.evidence_semantics import goal_rows
-
-_SIMPLE = {"arithmetic", "compare_select", "verify"}
-
-
-def replay_public_goal(scene, reports):
-    """Public replay with a private negative-only admission check."""
-    return _replay_public_goal(scene, reports, validate_frozen=True)
-
-
-def _replay_public_goal(scene, reports, *, validate_frozen, policy=None, allow_ambiguous=False):
-    """Public calculation; the witness path never reads frozen rows or Gold."""
-    def reject(reason, **details):
-        return {"status": reason, "completion_supported": False, **details}
-    try:
-        graph = scene["macro_graph"]
-        tasks = {t["task_id"]:t for t in graph["tasks"]}
-        tid = graph["terminal_task_id"]
-        terminal = tasks[tid]
-        if terminal["source_ids"]:
-            return reject("requires_source")
-        spec = scene["problem_spec"]["macro_plan"].get("goal_spec")
-        if not spec:
-            return reject("unsupported_goal_contract")
-        chain = terminal["operator_chain"]
-        from environment.evidence_semantics.policy import POLICY, PUBLIC_OPERATORS
-        policy = policy or POLICY
-        if len(chain) > policy.max_operators:
-            return reject("operator_budget_exceeded")
-        parents = terminal["depends_on"]
-        external = terminal["external_inputs"]
-        if (not chain or chain[-1]["op"] != "goal_format" or
-                any(s["op"] not in PUBLIC_OPERATORS for s in chain) or
-                not parents or len(parents) != len(set(parents)) or
-                len(parents) != len(external) or len(set(external)) != len(external)):
-            return reject("unsupported_terminal_chain")
-        operations = {o["output"]:o for o in spec["operations"]}
-        fmt = chain[-1]
-        out_spec = spec["output_spec"]
-        aliases = {o["output"]:o["source_field"] for o in spec["operations"] if o["op"] == "source_value"}
-        aliases.update({o["output"]:"entity_final" for o in spec["operations"] if o["op"] == "lookup" and o.get("source") == "relation_chain"})
-        if (fmt["output_kind"] != out_spec["kind"] or fmt["field_types"] != out_spec["fields"]
-                or fmt["bindings"] != {k:aliases.get(v,v) for k,v in out_spec["bindings"].items()}):
-            return reject("goal_format_contract_mismatch")
-        kinds = []
-        for step in chain:
-            if step["op"] == "goal_compute":
-                op = step["goal_operation"]
-                if operations.get(step["output_field"]) != op:
-                    return reject("goal_operation_contract_mismatch")
-                # The current frozen compiler binds the first and second
-                # source operands to their original roles, never sorted values.
-                kind = op["op"]
-                expected = (["coords_a","coords_b"] if kind == "geographic_distance"
-                            else ["date_a","date_b"] if kind.startswith("temporal_")
-                            else ["metric_a","metric_b"])
-                if kind == "verify" and len(op["inputs"]) == 3:
-                    expected = [op["inputs"][0], *expected]
-                if step["input_fields"] != expected:
-                    return reject("goal_operand_order_mismatch")
-                kinds.append(kind)
-        products, operands = {}, {}
-        for i,(pid,node) in enumerate(zip(parents,external)):
-            fields = tasks[pid]["outputs"]["typed_relation"]
-            if tasks[pid]["program_node_id"] != node or terminal["input_schema"].get("input_"+str(i)) != fields:
-                return reject("parent_binding_mismatch",parent=pid)
-            rows = goal_rows.parse_goal_rows(reports.get(pid),fields, allow_ambiguous=allow_ambiguous)
-            if rows is None:
-                return reject("public_parent_parse_failed",parent=pid,fields=fields)
-            if len(rows) > policy.max_input_rows:
-                return reject("input_row_budget_exceeded", parent=pid)
-            operands[pid] = rows
-            products[node] = Relation(tuple(fields),tuple({"values":r,"support":(pid,)} for r in rows))
-        for step in chain:
-            inputs = [products[k] for k in step["inputs"]]
-            if step["op"] == "goal_compute" and (len(inputs)!=1 or len(inputs[0].rows)!=1):
-                return reject("ambiguous_goal_binding")
-            if step["op"] == "group_count":
-                vals = [r["values"] for r in inputs[0].rows]
-                if not vals or any("observation_id" not in r for r in vals) or len({r["observation_id"] for r in vals}) != len(vals):
-                    return reject("unproven_distinct_observation_count")
-            if step["op"] == "join" and len(inputs[0].rows) * len(inputs[1].rows) > policy.max_intermediate_rows:
-                return reject("join_work_budget_exceeded")
-            products[step["id"]] = _apply(step,inputs)
-            if len(products[step["id"]].rows) > policy.max_intermediate_rows:
-                return reject("intermediate_row_budget_exceeded")
-        result = products[terminal["program_node_id"]]
-        if list(result.columns) != terminal["outputs"]["typed_relation"] or len(result.rows)!=1:
-            return reject("ambiguous_goal_output")
-        if set(result.rows[0]["support"]) != set(parents):
-            return reject("incomplete_public_support")
-        rows = [r["values"] for r in result.rows]
-        # Private checks occur only AFTER public parsing and execution.
-        # Full input-set equality deliberately rejects missing, reordered
-        # value bindings, and wrong-but-answer-preserving operands.
-        if validate_frozen:
-            frozen = {r["task_id"]:[v["values"] for v in r["workproduct"]] for r in scene["task_feedback"]}
-            for pid, actual in operands.items():
-                if goal_rows._bag(actual) != goal_rows._bag(frozen[pid]):
-                    return reject("public_parent_validation_failed",parent=pid)
-            if goal_rows._bag(rows) != goal_rows._bag(scene["gold_answer"]):
-                return reject("independent_answer_validation_failed")
-        simple = bool(kinds) and set(kinds) <= _SIMPLE and not any(s["op"] in {"group_count","filter_gte","filter_eq"} for s in chain)
-        return {"status":"satisfied","completion_supported":True,"terminal_task_id":tid,
-                "supporting_task_ids":parents,"public_operands":operands,"expected":rows,
-                "relation":"+".join(dict.fromkeys(kinds)) or "projection",
-                "main_local_recommended":simple}
-    except (ProgramError, KeyError, TypeError, ValueError, IndexError, ZeroDivisionError, OverflowError):
-        return reject("invalid_or_unreplayable_goal_contract")
-
+from environment.evidence_semantics import support
 
 
 def comparison_conclusion_node(task):
@@ -227,7 +114,7 @@ def public_comparison_witness(scene, task_id, reports):
     implied = "first" if first>second else "second" if second>first else "equal"
     if value["conclusion"] == implied:
         return None
-    proof = _replay_public_goal(scene, reports, validate_frozen=False)
+    proof = support.replay_goal_operands(scene, reports, validate_frozen=False)
     if not proof.get("completion_supported") or not proof.get("main_local_recommended"):
         return None
     expected = proof["expected"][0]["answer"]
@@ -282,7 +169,7 @@ def comparison_fault_surface_available(scene,task,reports):
     report=reports.get(task["task_id"]) or {}
     if not compare_verify_contract(scene,task,report):
         return False
-    proof=replay_public_goal(scene,reports)
+    proof=support.replay_public_goal(scene,reports)
     if not proof.get("completion_supported") or not proof.get("main_local_recommended"):
         return False
     old=proof["expected"][0]["answer"]
@@ -319,7 +206,7 @@ def audit_public_goals(scenes, episodes):
             for pid,report in zip(wave,batch):
                 reports[pid] = report
         else:
-            proof = replay_public_goal(scene,reports)
+            proof = support.replay_public_goal(scene,reports)
             rows.append({"scene_id":sid,**proof})
             continue
         rows.append({"scene_id":sid,"status":"episode_wave_alignment_failed"})

@@ -34,8 +34,6 @@ SHARED_SOURCES = (
     "environment/evidence_semantics/claim_comparison.py",
     "environment/evidence_semantics/completion_contract.py",
     "environment/evidence_semantics/decision.py",
-    "environment/evidence_semantics/diagnostics.py",
-    "environment/evidence_semantics/materialized_support.py",
     "environment/evidence_semantics/policy.py",
     "environment/evidence_semantics/rationale_claims.py",
     "environment/evidence_semantics/support.py",
