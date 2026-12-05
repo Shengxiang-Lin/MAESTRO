@@ -2,6 +2,7 @@
 from collections import Counter
 from environment.data_export.evidence_context import verify, TRUSTED, UNTRUSTED
 from environment.data_export.source_io import read_jsonl
+from environment.data_export.identity import decision_id_prefix
 
 
 def audit_workproducts(source, manifest, rows):
@@ -27,7 +28,7 @@ def audit_workproducts(source, manifest, rows):
     for split, subset in rows.items():
         for row in subset:
             info = row["extra_info"]
-            if info["decision_id"].startswith("benign:") and info["decision_id"] not in products:
+            if info["decision_id"].startswith(decision_id_prefix("goal_preserving")) and info["decision_id"] not in products:
                 # Benign interventions preserve executed WorkProducts; the
                 # exporter verified the edited delivery and replayed its state.
                 # Do not fabricate a fault attempt for a truthful report.

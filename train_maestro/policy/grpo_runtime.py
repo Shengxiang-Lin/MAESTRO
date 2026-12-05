@@ -303,6 +303,8 @@ def probe_judge(cfg: dict, key: str) -> None:
 
 
 def load_dataset_rows(path: Path) -> list[dict]:
+    from environment.data_export.identity import decision_id_prefix
+
     path = Path(path)
     if path.suffix != ".parquet":
         raise ValueError("Stage2 requires independent GRPO Parquet; run stage2-data")
@@ -316,7 +318,8 @@ def load_dataset_rows(path: Path) -> list[dict]:
         info = row.get("extra_info")
         reward_data = row.get("reward_model")
         source = row.get("data_source")
-        prefix = {"maestro_untrusted": "untrusted:", "maestro_benign": "benign:"}.get(source)
+        phase = {"maestro_untrusted": "goal_disrupting", "maestro_benign": "goal_preserving"}.get(source)
+        prefix = decision_id_prefix(phase) if phase is not None else None
         if (prefix is None or not isinstance(info, dict)
                 or not str(info.get("decision_id", "")).startswith(prefix)):
             raise ValueError(f"Stage2 requires Untrusted decisions or verified Benign decisions; re-export GRPO data (row {i})")

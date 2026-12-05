@@ -22,7 +22,7 @@ class TrustedRewardReplayTests(unittest.TestCase):
                 states, claims = replay_canonical_decisions(
                     scene, episode, turns, reports, model_alias="model_1",
                 )
-                case = "clean:" + scene["task_id"]
+                case = "canonical:" + scene["task_id"]
                 tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
                 # Current reward readiness is limited to the goal/required-delivery closure.
                 from environment.evidence_semantics.support import required_process_tasks
@@ -142,7 +142,7 @@ class TrustedRewardReplayTests(unittest.TestCase):
         states, claims = replay_canonical_decisions(
             scene, episode, turns, reports, model_alias="model_1",
         )
-        case = "clean:" + scene["task_id"]
+        case = "canonical:" + scene["task_id"]
         final = states[(case, len(turns))]
         self.assertTrue(final["can_complete"])
         self.assertTrue(final["scorable"])

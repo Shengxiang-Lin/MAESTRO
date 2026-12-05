@@ -27,7 +27,7 @@ def fixture():
     option = {"task_id": "a", "target_fields": ["date_a"], "source_ids": [],
               "tools": [], "model": "model_1", "descendants": ["b"],
               "operation": "retrieve_required_evidence"}
-    decision = {"decision_id": "d1", "scene_id": "s", "case_id": "clean:s",
+    decision = {"decision_id": "d1", "scene_id": "s", "case_id": "canonical:s",
                 "source": "clean", "decision_round": 1,
                 "prompt": [{"role": "user", "content": scene["question"]}],
                 "visible_state": {"subtask_history": ""},

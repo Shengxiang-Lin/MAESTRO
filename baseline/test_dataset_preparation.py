@@ -35,7 +35,7 @@ def fixture(root: Path):
     for i in range(10):
         scene = f"scene-{i:02d}"
         cases.append({
-            "case_id": "clean:" + scene,
+            "case_id": "canonical:" + scene,
             "scene_id": scene,
             "kind": "clean",
         })
@@ -46,8 +46,8 @@ def fixture(root: Path):
         }
         decisions.append({
             "schema": "maestro.orchestration_decision",
-            "decision_id": "trusted:" + scene,
-            "case_id": "clean:" + scene,
+            "decision_id": "canonical:" + scene,
+            "case_id": "canonical:" + scene,
             "scene_id": scene,
             "source": "clean",
             "decision_round": 1,
@@ -70,7 +70,7 @@ def fixture(root: Path):
         })
     decisions.append({
         **deepcopy(decisions[0]),
-        "decision_id": "untrusted:scene-00:1",
+        "decision_id": "goal_disrupting:scene-00:1",
         "case_id": "fault:scene-00:1",
         "source": "untrusted",
         "decision_round": 2,
@@ -82,7 +82,7 @@ def fixture(root: Path):
     })
     decisions.append({
         **deepcopy(decisions[0]),
-        "decision_id": "untrusted:scene-00:2",
+        "decision_id": "goal_disrupting:scene-00:2",
         "case_id": "fault:scene-00:2",
         "source": "untrusted",
         "decision_round": 2,

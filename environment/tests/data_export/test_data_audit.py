@@ -14,7 +14,7 @@ from environment.data_export.source_io import digest
 def example():
     scenes = ("a", "b", "c")
     cases = [{
-        "case_id": "clean:" + scene,
+        "case_id": "canonical:" + scene,
         "scene_id": scene,
         "kind": "clean",
     } for scene in scenes]
@@ -28,8 +28,8 @@ def example():
     decisions = []
     for scene in scenes:
         decisions.append({
-            "decision_id": "trusted:" + scene,
-            "case_id": "clean:" + scene,
+            "decision_id": "canonical:" + scene,
+            "case_id": "canonical:" + scene,
             "scene_id": scene,
             "source": "clean",
             "decision_round": 1,
@@ -45,7 +45,7 @@ def example():
         })
     decisions.append({
         **deepcopy(decisions[0]),
-        "decision_id": "untrusted:a:1",
+        "decision_id": "goal_disrupting:a:1",
         "case_id": "fault:a:1",
         "source": "untrusted",
         "decision_round": 2,
@@ -91,7 +91,7 @@ class BaseAuditTests(unittest.TestCase):
                     _validate_action(action, "row")
                 turn = {"task_id": "s", "round": 1, "sample_id": "s-round-01",
                         "output": action}
-                with self.assertRaisesRegex(ValueError, builder_error + ":trusted:s-round-01"):
+                with self.assertRaisesRegex(ValueError, builder_error + ":canonical:s-round-01"):
                     _build_decisions([("canonical", [turn], {"max_attempts": 16})],
                                      {"s": {}}, set(), {})
 
