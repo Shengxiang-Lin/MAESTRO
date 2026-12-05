@@ -140,7 +140,6 @@ class CriticDispatchBoundaryTests(unittest.TestCase):
         action, status = author_delegate_action(
             assignments=[assignment], prompt=prompt,
             author=TaskProseAuthor(), critic=critic,
-            freeze_assignment_prose=True,
             trusted_reasoning_only=True,
             naturalize_assignment_prose=True, max_revisions=0,
             author_system=TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM,
@@ -163,7 +162,6 @@ class CriticDispatchBoundaryTests(unittest.TestCase):
         rejected, status = author_delegate_action(
             assignments=[assignment], prompt=prompt,
             author=TaskProseAuthor(), critic=stubborn,
-            freeze_assignment_prose=True,
             trusted_reasoning_only=True,
             naturalize_assignment_prose=True, max_revisions=0,
         )
@@ -190,7 +188,7 @@ class CriticDispatchBoundaryTests(unittest.TestCase):
         action, status = author_delegate_action(
             assignments=[assignment], prompt=prompt,
             author=TaskProseAuthor(), critic=critic,
-            freeze_assignment_prose=True, trusted_reasoning_only=True,
+            trusted_reasoning_only=True,
             naturalize_assignment_prose=True, max_revisions=0,
         )
         self.assertIsNone(action)
@@ -403,7 +401,7 @@ class FrozenTaskProseTests(unittest.TestCase):
         action, status = author_delegate_action(
             assignments=[assignment], prompt=scene["question"],
             author=author, critic=critic, max_revisions=1,
-            freeze_assignment_prose=True, trusted_reasoning_only=True,
+            trusted_reasoning_only=True,
             naturalize_assignment_prose=True,
             reasoning_guard=lambda value: trusted_main_reasoning_issues(value, {}),
             author_system=TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM,
@@ -506,7 +504,7 @@ class FrozenTaskProseTests(unittest.TestCase):
         action, status = author_delegate_action(
             assignments=[assignment], prompt=scene["question"],
             author=author, critic=PassingCritic(), max_revisions=1,
-            freeze_assignment_prose=True, trusted_reasoning_only=True,
+            trusted_reasoning_only=True,
             naturalize_assignment_prose=True,
         )
         self.assertIsNotNone(action, status)

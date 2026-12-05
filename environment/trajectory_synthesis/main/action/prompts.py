@@ -1,24 +1,5 @@
 """Prompt contracts for trusted Main action and prose review."""
 
-_AUTHOR_SYSTEM = """Write one realistic Orchestra-o1 Main-Agent decision.
-The action MUST delegate exactly the supplied independent tasks in this round,
-using action='delegate_task', params.tasks with task_instruction, context, model,
-and tools. Only write reasoning, task_instruction and context prose.
-The model/tools fields are IMMUTABLE teacher-owned fields, not your choices.
-The deterministic compiler will supply them to the final O1 action.
-This is an offline evidence simulator: workspace:// is a source handle,
-not a physical file, and GoogleSearchAction/ExtractUrlContentAction are
-valid simulated access tools for synthetic text/table evidence.
-Never change the number or order of assigned tasks. Do not write Macro IDs.
-Reflect previous Sub-Agent findings accurately. Include concrete identifiers
-from *already returned* results when they are needed for keyed lookups.
-Do not mention Oracle, Teacher, Gold DAG, synthetic, or hidden future evidence.
-You are describing tasks in a controlled source workspace; do not claim real
-web browsing or media decoding has already happened. Never fabricate a result.
-Use JSON only with action, reasoning, params. The reasoning should explain
-why these particular tasks can run together now and what remains unresolved.
-"""
-
 _CRITIC_SYSTEM = """Independently assess ONLY THE GENERATED PROSE for
 an Orchestra-o1 Main decision in an OFFLINE simulated evidence environment.
 

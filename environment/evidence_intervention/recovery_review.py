@@ -182,7 +182,7 @@ def review_recovery_continuation(scene, episode, audit, *, parent_case_id,
                     + reasoning_source_attribution_issues(reason, entries))
         action, status = author_delegate_action(
             assignments=assignments, prompt=prompt, author=author, critic=critic,
-            max_revisions=max_revisions, freeze_assignment_prose=True,
+            max_revisions=max_revisions, 
             author_system=_MAIN_DECISION_AUTHOR_SYSTEM, critic_system=_MAIN_REASONING_CRITIC_SYSTEM,
             reasoning_goals=goals, decision_contract=decision_contract,
             reasoning_guard=guard,

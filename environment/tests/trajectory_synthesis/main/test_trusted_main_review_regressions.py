@@ -20,6 +20,45 @@ def draft():
 
 class MainRegression(unittest.TestCase):
 
+    def test_dispatch_scope_objection_requires_independent_review(self):
+        # The critic cannot replace a frozen current-round investigation
+        # with a later goal, and a second failure must still reject it.
+        a = assignment()
+        for second_pass in (True, False):
+            with self.subTest(second_pass=second_pass):
+                class Author:
+                    def complete_json(self, *args):
+                        return draft()
+
+                class Critic:
+                    def __init__(self):
+                        self.calls = 0
+
+                    def complete_json(self, system, payload):
+                        self.calls += 1
+                        if self.calls == 2 and second_pass:
+                            return {'verdict': 'pass', 'grounded': True,
+                                    'assignment_fidelity': True, 'o1_style': True}
+                        return {'verdict': 'fail', 'grounded': False,
+                                'assignment_fidelity': False, 'o1_style': False,
+                                'reason': 'Split this task into another round.',
+                                'repair_hint': 'Change the output fields.'}
+
+                critic = Critic()
+                action, status = author_delegate_action(
+                    assignments=[a], prompt=PROMPT, author=Author(), critic=critic,
+                    max_revisions=0, trusted_reasoning_only=True,
+                    naturalize_assignment_prose=True,
+                )
+                self.assertEqual(critic.calls, 2)
+                self.assertTrue(status['critic_dispatch_scope_rereviewed'])
+                self.assertEqual(status['status'], 'accepted' if second_pass else 'failed')
+                if second_pass:
+                    self.assertEqual(action['params']['tasks'][0]['tools'], a['tools'])
+                    self.assertEqual(action['params']['tasks'][0]['model'], a['model'])
+                else:
+                    self.assertIsNone(action)
+
     def test_missing_source_compiled_and_reviewed_without_regeneration(self):
         a = assignment()
         calls = []
@@ -38,7 +77,7 @@ class MainRegression(unittest.TestCase):
                 self.assertion = q['candidate_task_prose_only'][0]['task_instruction']
                 assert 'metric_a (Photographed measurement record)' in self.assertion
                 return {'verdict': 'pass', 'grounded': True, 'assignment_fidelity': True, 'o1_style': True}
-        action, status = author_delegate_action(assignments=[a], prompt=PROMPT, author=Author(), critic=Critic(), max_revisions=0, freeze_assignment_prose=True, trusted_reasoning_only=True, naturalize_assignment_prose=True)
+        action, status = author_delegate_action(assignments=[a], prompt=PROMPT, author=Author(), critic=Critic(), max_revisions=0, trusted_reasoning_only=True, naturalize_assignment_prose=True)
         self.assertIsNotNone(action)
         self.assertEqual(calls, ['author', 'critic'])
         self.assertTrue(status['reviewed'])
@@ -106,7 +145,7 @@ class MainRegression(unittest.TestCase):
                 if counts['c'] == 1:
                     raise TimeoutError('critic timeout')
                 return {'verdict': 'pass', 'grounded': True, 'assignment_fidelity': True, 'o1_style': True}
-        action, _ = author_delegate_action(assignments=[a], prompt=PROMPT, author=A(), critic=C(), max_revisions=0, freeze_assignment_prose=True, trusted_reasoning_only=True, naturalize_assignment_prose=True)
+        action, _ = author_delegate_action(assignments=[a], prompt=PROMPT, author=A(), critic=C(), max_revisions=0, trusted_reasoning_only=True, naturalize_assignment_prose=True)
         self.assertIsNotNone(action)
         self.assertEqual(counts, {'a': 1, 'c': 2})
 
@@ -165,7 +204,7 @@ class MainRegression(unittest.TestCase):
         contract = {'public': {'observed_identifier_set_relations': []}, 'private_limits': {}}
         from unittest.mock import patch
         with patch('environment.trajectory_synthesis.main.reasoning_fidelity.check_reasoning_fidelity', return_value=[]):
-            action, meta = author_delegate_action(assignments=[a], prompt=PROMPT, author=A(), critic=C(), max_revisions=0, freeze_assignment_prose=True, trusted_reasoning_only=True, naturalize_assignment_prose=True, round_evidence_contract=contract)
+            action, meta = author_delegate_action(assignments=[a], prompt=PROMPT, author=A(), critic=C(), max_revisions=0, trusted_reasoning_only=True, naturalize_assignment_prose=True, round_evidence_contract=contract)
         self.assertIsNone(action)
         self.assertEqual(len(calls), 2)
         self.assertIn('SECOND INDEPENDENT REVIEW', calls[1])

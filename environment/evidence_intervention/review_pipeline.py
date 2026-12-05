@@ -478,7 +478,6 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                         max_revisions=max_revisions,
                         author_system=author_system,
                         critic_system=_MAIN_REASONING_CRITIC_SYSTEM,
-                        freeze_assignment_prose=True,
                         reasoning_goals=visible_goals,
                         decision_contract=decision_contract,
                         critic_conflict_objection=(

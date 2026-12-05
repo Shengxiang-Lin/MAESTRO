@@ -372,7 +372,6 @@ def build_canonical_episode(
                 assignments=assignment, prompt=author_prompt,
                 validation_prompt=main_prompt,
                 author=author, critic=critic, max_revisions=max_revisions,
-                freeze_assignment_prose=True,
                 trusted_reasoning_only=True,
                 # Freeze DAG dispatch and O1 tool/model slots, not the
                 # natural-language instruction/context attached to each slot.

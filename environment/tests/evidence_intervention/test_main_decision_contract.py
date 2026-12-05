@@ -206,7 +206,6 @@ class GuardedMainAuthorTests(unittest.TestCase):
             assignments=self.assignments,
             prompt="QUESTION: Identify the exhibition year.",
             author=author, critic=critic,
-            freeze_assignment_prose=True,
             reasoning_goals=[self.goal],
             decision_contract=self.contract,
             critic_conflict_objection=lambda review: (
@@ -302,7 +301,7 @@ class GuardedMainAuthorTests(unittest.TestCase):
         action, status = author_delegate_action(
             assignments=self.assignments, prompt="QUESTION",
             author=Author(), critic=ShouldNotReview(),
-            max_revisions=0, freeze_assignment_prose=True,
+            max_revisions=0, 
             reasoning_goals=[self.goal],
             decision_contract=self.contract,
         )

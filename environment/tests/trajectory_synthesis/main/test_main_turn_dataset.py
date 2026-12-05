@@ -146,7 +146,7 @@ class MainTurnDatasetTests(unittest.TestCase):
                 "Case-005 and marker MK-6787."
             ),
             author=Author(), critic=Critic(), max_revisions=0,
-            freeze_assignment_prose=True, trusted_reasoning_only=True,
+            trusted_reasoning_only=True,
             author_system=TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM,
             critic_system=TRUSTED_MAIN_REASONING_CRITIC_SYSTEM,
         )
@@ -323,9 +323,8 @@ class MainTurnDatasetTests(unittest.TestCase):
             self.assertIn(turn["input"]["subtask_history"], rendered)
             self.assertNotIn("prompt", turn["input"])
 
-    def test_metadata_leak_rejected_and_tool_only_critic_gets_second_review(self):
+    def test_action_metadata_leak_and_wrong_completion_are_rejected(self):
         from environment.trajectory_synthesis.main.action.assignment import _assignment, proposed_template_action
-        from environment.trajectory_synthesis.main.action.author import author_delegate_action
         from environment.trajectory_synthesis.main.action.validation import completion_issues
         from environment.trajectory_synthesis.main.prompt_renderer import source_catalog
         scene = fixture(1)
@@ -340,69 +339,6 @@ class MainTurnDatasetTests(unittest.TestCase):
             "generation_process_leak",
             action_issues(action, [assignment], prompt=""),
         )
-        action["reasoning"] = (
-            "I will investigate the assigned source independently, "
-            "then use the evidence to guide the next decision."
-        )
-
-        class Author:
-            def complete_json(self, system, payload):
-                return json.loads(payload)["reference_action_for_structure_only"]
-
-        class Critic:
-            def __init__(self):
-                self.calls = 0
-
-            def complete_json(self, system, payload):
-                self.calls += 1
-                if self.calls == 1:
-                    return {
-                        "verdict": "fail", "grounded": False,
-                        "assignment_fidelity": False, "o1_style": True,
-                        "reason": (
-                            "Using GoogleSearchAction for simulated workspace "
-                            "sources is invalid; replace the tool choice."
-                        ),
-                        "repair_hint": "Use a different tool instead.",
-                    }
-                return {
-                    "verdict": "pass", "grounded": True,
-                    "assignment_fidelity": True, "o1_style": True,
-                }
-
-        critic = Critic()
-        result, info = author_delegate_action(
-            assignments=[assignment], prompt="==== QUESTION ==== Find record",
-            author=Author(), critic=critic, max_revisions=0,
-        )
-        self.assertEqual(info["status"], "accepted")
-        self.assertEqual(critic.calls, 2)
-        self.assertEqual(result["params"]["tasks"][0]["tools"],
-                         assignment["tools"])
-        class StillRejectingCritic:
-            def __init__(self):
-                self.calls = 0
-
-            def complete_json(self, system, payload):
-                self.calls += 1
-                return {
-                    "verdict": "fail", "grounded": False,
-                    "assignment_fidelity": False, "o1_style": False,
-                    "reason": (
-                        "GoogleSearchAction is not valid for workspace:// "
-                        "sources; the tool must be replaced."
-                    ),
-                    "repair_hint": "Replace the tool.",
-                }
-
-        rejecting = StillRejectingCritic()
-        refused, info = author_delegate_action(
-            assignments=[assignment], prompt="==== QUESTION ==== Find record",
-            author=Author(), critic=rejecting, max_revisions=0,
-        )
-        self.assertIsNone(refused)
-        self.assertEqual(info["status"], "failed")
-        self.assertEqual(rejecting.calls, 2)
         completion = {
             "action": "complete", "reasoning": "Generic statement without evidence.",
             "params": {"answer": "wrong"},

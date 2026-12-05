@@ -161,7 +161,6 @@ class PublicationLeakRegressionTests(unittest.TestCase):
         action, status = author_delegate_action(
             assignments=tasks, prompt="Find the required marker code.",
             author=author, critic=critic, max_revisions=2,
-            freeze_assignment_prose=True,
         )
         self.assertEqual(status["status"], "accepted")
         self.assertEqual(author.calls, 2)
