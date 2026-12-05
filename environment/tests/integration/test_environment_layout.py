@@ -394,7 +394,7 @@ class CanonicalStagePathsTests(TestCase):
         self.assertNotIn("freeze_dispatch", cfg)
         self.assertEqual(untrusted["mode"], "llm")
         self.assertEqual(stage1["scenario"]["workers"], 16)
-        self.assertEqual(stage1["question"]["workers"], 8)
+        self.assertEqual(stage1["question"]["workers"], 16)
         self.assertEqual(cfg["subagent_workers"], 16)
         self.assertEqual(cfg["main_workers"], 16)
         self.assertEqual(untrusted["workers"], 16)
