@@ -140,7 +140,7 @@ def validate_candidate(candidate, scene, parent, journal, parent_label, renderin
         _require(bound["valid"] and bound["task_ids"] == contract["next_task_ids"]
                  and not reward["can_complete"], "next_action_binding")
     else:
-        from environment.evidence_semantics.materialized_support import completion_reports
+        from environment.evidence_semantics.support_trace import completion_reports
         proof = reward["goal_assessment"]
         delivered = completion_reports(proof, received.public_reports)
         _require(reward["can_complete"] and not completion_issues(
