@@ -285,6 +285,6 @@ def generate_from_config(
         from .orchestration.thinking import publish_thinking
         from .storage import _atomic_json
         result["thinking"] = publish_thinking(cfg["scenes_path"], cfg["output_dir"],
-            source="benign" if cfg["impact_partition"] == "goal_preserving" else "untrusted")
+            partition=cfg["impact_partition"])
         _atomic_json(cfg["output_dir"] / "summary.json", result)
     return result

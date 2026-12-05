@@ -4,6 +4,11 @@ Unified Export consumes the exact Question Scene bank, reviewed Trusted
 Sub-Agent reports and Main episodes, and both goal-conditioned intervention publications.
 It is not a generation stage. Only the current three-source schema is supported.
 Both intervention banks are mandatory, independently verified and nonempty.
+Generation settings, decision construction, reward snapshot reads and Thinking
+publication use explicit `canonical`, `goal_preserving` and `goal_disrupting`
+phase names. Intervention manifest settings must match the requested partition.
+The serialized decision sources and foreign keys below remain a distinct
+cross-consumer identity contract.
 The explicit CLI requires `--goal-preserving-path` and `--goal-disrupting-dir`.
 Production acceptance requires both positive decision targets. The offline
 orchestration smoke generates both banks separately with template language;

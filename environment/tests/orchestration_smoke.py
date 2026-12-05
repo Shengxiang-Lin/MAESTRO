@@ -168,12 +168,13 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         output_dir / "canonical" / "main", progress=False,
     )
     untrusted_thinking = publish_untrusted_thinking(
-        output_dir / "canonical" / "main" / "accepted_scenes.jsonl", output_dir / "goal_disrupting", progress=False,
+        output_dir / "canonical" / "main" / "accepted_scenes.jsonl", output_dir / "goal_disrupting",
+        partition="goal_disrupting", progress=False,
     )
     benign_public = _read_jsonl(output_dir / "goal_preserving" / "episodes.jsonl")
     benign_thinking = publish_untrusted_thinking(
         output_dir / "canonical" / "main" / "accepted_scenes.jsonl",
-        output_dir / "goal_preserving", progress=False, source="benign",
+        output_dir / "goal_preserving", progress=False, partition="goal_preserving",
     )
     if (not benign_public or preserving["single_turn_accepted"] != len(benign_public)
             or benign_thinking["decisions"] != len(benign_public)):
