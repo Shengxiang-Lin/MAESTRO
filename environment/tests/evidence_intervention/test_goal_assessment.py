@@ -7,7 +7,7 @@ from unittest.mock import patch
 from environment.tests.evidence_intervention.test_joint_evidence import task
 from environment.tests.evidence_intervention.test_intervention_decisions import journal, trial
 from environment.tests.evidence_intervention.test_decision_context import received_state
-from environment.evidence_intervention.inspection.goal_assessment import completion_template
+from environment.evidence_semantics.completion_contract import completion_template
 from environment.evidence_intervention.scenario.single_turn_selection import select_single_turn_candidates
 from environment.evidence_intervention.decision_reward_replay import replay_reward_states
 from environment.evidence_semantics.decision import analyze_decision

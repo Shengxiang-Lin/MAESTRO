@@ -165,6 +165,7 @@ class CorrectiveResolutionTests(unittest.TestCase):
                               public_status=lambda tid: (reports[tid].get("finish_result") or {}).get("status","missing"),
                               usable=lambda tid, required=None: tid!="t",
                               visible_discrepancy=lambda tid: "observable mismatch" if tid=="t" else None,
+                              nonblocking_report_impact=lambda tid: None,
                               active_public_conflicts=lambda:[],
                               nonblocking_public_conflicts=lambda:[],
                               observable_issues=lambda:[{"task_id":"t","kind":"arithmetic_inconsistency"}])
@@ -340,7 +341,7 @@ class NativeGoalInvarianceTests(unittest.TestCase):
         self.assertFalse(validate_public_goal(scene, result["proof"]))
 
     def test_retired_single_claim_proof_cannot_render_completion(self):
-        from environment.evidence_intervention.inspection.goal_assessment import completion_template
+        from environment.evidence_semantics.completion_contract import completion_template
         _, reports = self.example()
         with self.assertRaisesRegex(ValueError, "completion_requires_public_goal_proof"):
             completion_template({"basis": "public_terminal_goal_invariance",
@@ -348,7 +349,7 @@ class NativeGoalInvarianceTests(unittest.TestCase):
 
     def test_final_assessment_does_not_repair_the_disputed_report(self):
         from types import SimpleNamespace
-        from environment.evidence_intervention.inspection.goal_assessment import completion_template
+        from environment.evidence_semantics.completion_contract import completion_template
         from environment.evidence_semantics.support import assess_completion
         scene, reports = self.example()
         tasks = {t["task_id"]: t for t in scene["macro_graph"]["tasks"]}
@@ -358,6 +359,7 @@ class NativeGoalInvarianceTests(unittest.TestCase):
             public_status=lambda tid: "done" if tid in reports else "not_returned",
             usable=lambda tid, required=None: tid == "b",
             visible_discrepancy=lambda tid: "conflict" if tid == "a" else None,
+            nonblocking_report_impact=lambda tid: None,
             observable_issues=lambda: [{"task_id": "a", "kind": "intra_report_conflict",
                                         "issue_type": "I2", "reported_round": 2, "changed_field": "metric_a"}],
         )

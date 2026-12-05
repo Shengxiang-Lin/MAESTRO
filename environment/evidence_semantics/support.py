@@ -278,7 +278,6 @@ def assess_typed_completion(state, scheduling, *, diagnostics=None, policy=POLIC
         return reject('unmet_process_obligation')
     if state.active_public_conflicts():
         return reject('unresolved_public_conflict')
-    from environment.evidence_intervention.inspection.goal_assessment import nonblocking_report_impact
     from .support_trace import scoped_omissions
     omissions = scoped_omissions(proof, reports) if local else []
     omission_owners = {item['task_id'] for item in omissions}
@@ -299,7 +298,7 @@ def assess_typed_completion(state, scheduling, *, diagnostics=None, policy=POLIC
         if parent not in reports:
             return reject('missing_required_delivery', blocking_task=parent)
         gap = state.visible_discrepancy(parent)
-        exception = nonblocking_report_impact(state, parent) if gap else None
+        exception = state.nonblocking_report_impact(parent) if gap else None
         if parent in alternative_owners:
             continue
         if parent in omission_owners and state.public_status(parent) in {'done', 'partial'}:
@@ -327,7 +326,7 @@ def assess_typed_completion(state, scheduling, *, diagnostics=None, policy=POLIC
         # actual, usable delivery. Never synthesize an execution or infer
         # the returned answer from the private WorkProduct.
         gap = state.visible_discrepancy(tid)
-        if (bypass or (gap and not nonblocking_report_impact(state, tid))
+        if (bypass or (gap and not state.nonblocking_report_impact(tid))
                 or not state.usable(tid, required=set(tasks[tid]["outputs"]["typed_relation"]))):
             return reject("unusable_delivered_terminal")
         rows = terminal_rows(scene, reports[tid])

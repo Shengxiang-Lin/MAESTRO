@@ -484,7 +484,7 @@ def build_canonical_episode(
         task_progress(scene, delivered, [], completing=True),
     )
     # Canonical and intervention completion share the bounded evidence renderer.
-    from environment.evidence_intervention.inspection.goal_assessment import (
+    from environment.evidence_semantics.completion_contract import (
         completion_template as render_supported_completion,
     )
     completion_template = render_supported_completion({

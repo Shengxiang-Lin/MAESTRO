@@ -16,7 +16,7 @@ from environment.trajectory_synthesis.main.action.assignment import proposed_tem
 from environment.trajectory_synthesis.main.action.validation import completion_issues
 from environment.trajectory_synthesis.main.prompt_renderer import o1_history, o1_prompt
 from .decision_reward_replay import replay_decision_context
-from .inspection.goal_assessment import completion_template
+from environment.evidence_semantics.completion_contract import completion_template
 from environment.evidence_semantics.public_records import public_rows
 from .inspection.publication_guard import review_turn_surface
 from .inspection.visible_claim_state import audit_visible_claim_states

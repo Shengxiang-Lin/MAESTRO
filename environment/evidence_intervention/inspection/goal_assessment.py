@@ -1,108 +1,9 @@
-"""Public anomaly impact, witness binding, and completion language rendering."""
+"""Assess how observed report anomalies affect the assigned goal."""
 from __future__ import annotations
 
 from environment.task_construction.execution.field_contract import (
     _FIELD_SAFE_OPS, static_consumer_requirements,
 )
-
-COMPLETION_BASES = frozenset({
-    "public_terminal_rederivation", "public_terminal_nonblocking_context",
-    "public_goal_support", "public_goal_hypothesis_invariance",
-})
-
-
-def completion_template(assessment: dict, reports: dict) -> dict:
-    """Explain the public derivation without treating the faulty result as true."""
-    if (assessment.get("basis") not in COMPLETION_BASES
-            or not assessment.get("completion_supported")):
-        raise ValueError("completion_requires_public_goal_proof")
-    quotes = []
-    for tid in assessment["supporting_task_ids"]:
-        result = reports[tid]["finish_result"]["result"]
-        quote = result.strip().replace("\n", " ")[:360].rstrip()
-        if quote:
-            quotes.append(quote)
-    if not quotes:
-        raise ValueError("completion_requires_visible_operands")
-    # The full evidence remains in history and the public proof. Keep the
-    # rationale's citations within the common 1600-character action contract.
-    quotes = quotes[:2]
-    if assessment["basis"] == "public_terminal_nonblocking_context":
-        disputed = sorted({field for p in assessment["nonblocking_proofs"]
-                           for field in ([p["contextual_issue"]["field"]] if p.get("contextual_issue")
-                                         else p.get("missing_fields") or [p.get("disputed_field") or p.get("changed_field")
-                                                                          or (p.get("claim") or {}).get("attribute")])
-                           if field})
-        route = assessment.get("completion_route", "delivered_terminal")
-        if route == "main_local":
-            support = ("The already returned operands support the requested "
-                       + assessment["relation"] + " without another retrieval. ")
-        else:
-            fields = sorted(assessment["public_operands"][assessment["terminal_task_id"]][0])
-            support = "The returned result supplies " + ", ".join(fields) + ". "
-        prior = [p for p in assessment["nonblocking_proofs"]
-                 if p.get("basis") in {"public_prior_constraint_support",
-                                       "public_prior_constraint_invariant_conflict"}]
-        if prior:
-            scope = ("The earlier cited event evidence supports the assigned eligibility condition. "
-                     "The missing or disputed repeated assertion does not change that condition; "
-                     "the exact unavailable or conflicting attribute is not treated as resolved. ")
-            for p in prior:
-                if p["basis"] == "public_prior_constraint_invariant_conflict":
-                    claim = p["claim"]
-                    scope += (f"For {claim['subject']}, the two reported {claim['attribute']} "
-                              f"values {p['observed_values'][0]} and {p['observed_values'][1]} "
-                              "both satisfy the assigned condition. ")
-        else:
-            scope = ("The anomaly in " + ", ".join(disputed)
-                     + " is outside the required evidence and does not prevent completion. ")
-        reason = (support + scope
-                  + 'The returned findings state: "' + '" and "'.join(quotes) + '".')
-        return {"action": "complete", "reasoning": reason, "params": {"answer": assessment["derived_answer"]}}
-    if assessment["basis"] == "public_goal_hypothesis_invariance":
-        fields = sorted({b["field"] for h in assessment["hypotheses"] for b in h["bindings"]})
-        return {"action": "complete", "reasoning":
-                "The received reports disagree on " + ", ".join(fields)
-                + ". Evaluating all combinations of the explicitly reported alternatives "
-                + "gives the same requested result, " + assessment["derived_answer"]
-                + ". The disputed values remain unresolved; choosing between them "
-                + "is unnecessary for this answer. No further dispatch is required. "
-                + "The returned findings state: " + "; ".join(quotes) + ".",
-                "params": {"answer": assessment["derived_answer"]}}
-    if assessment.get('alternative_support'):
-        return {'action': 'complete', 'params': {'answer': assessment['derived_answer']},
-                'reasoning': 'An already received complete delivery of the same source query supplies the required input. '
-                'The missing or partial delivery remains unavailable; no new execution is assumed. '
-                'The requested computation can use the existing public result. The returned findings state: '
-                + '; '.join(quotes) + '.'}
-    if assessment.get('scoped_omissions'):
-        fields = sorted({field for gap in assessment['scoped_omissions'] for field in gap['fields']})
-        return {'action': 'complete', 'params': {'answer': assessment['derived_answer']},
-                'reasoning': 'The reports leave ' + ', '.join(fields)
-                + ' unavailable while explicitly delivering all matching records. The requested computation uses the retained values; '
-                + 'the missing fields remain unresolved and are outside its dependencies. The returned findings state: '
-                + '; '.join(quotes) + '.'}
-    if assessment["basis"] == "public_goal_support":
-        support = ("The returned final result supplies the requested answer"
-                   if assessment.get("completion_route") == "delivered_terminal"
-                   else "The already returned findings support the requested "
-                        + assessment["relation"].replace("_", " ").replace("+", " and "))
-        return {"action": "complete", "reasoning": support
-                + ". No further retrieval is needed. The returned findings state: "
-                + "; ".join(quotes) + ".",
-                "params": {"answer": assessment["derived_answer"]}}
-    reason = (
-        ("The delegated final calculation did not return a result. "
-         if assessment.get("missing_terminal_delivery") else
-         "The reported final calculation is inconsistent with the earlier findings. ")
-        + "The requested " + assessment["relation"].replace("_", " ").replace("+", " and ")
-        + " can be recomputed using the already returned evidence, without another lookup. "
-        + 'The returned finding states: "' + quotes[-1] + '".'
-    )
-    return {"action": "complete", "reasoning": reason,
-            "params": {"answer": assessment["derived_answer"]}}
-
-
 
 def field_omission_impact(state, task_id: str) -> dict | None:
     """Prove a narrow non-goal-relevant omission from public deliveries.
@@ -418,11 +319,6 @@ def projection_impact(state, task_id, witness=None):
             "expected": witness["expected"], "returned": witness["returned"],
             "direct_consumers": consumers, "impact_level": "none",
             "decision_effect": "invariance_allowed"}
-
-
-def nonblocking_report_impact(state, task_id):
-    from .contextual_issues import contextual_report_impact
-    return ancillary_conflict_impact(state, task_id) or projection_impact(state, task_id) or contextual_report_impact(state, task_id)
 
 
 def nonblocking_impacts(state, repairs):
