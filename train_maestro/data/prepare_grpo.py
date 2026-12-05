@@ -380,6 +380,11 @@ def prepare(*, source_dir: Path = DEFAULT_SOURCE,
     for name, expected in manifest["base_file_sha256"].items():
         if digest(source / name) != expected:
             raise ValueError("Canonical dataset mutated during preparation: " + name)
+    # Revalidate all frozen views and private sidecars before touching output,
+    # just as the SFT exporter does. Do not rely on base-file hashes alone.
+    audit_output(source, verify_manifest=True, require_production=True, progress=progress)
+    if digest(source / "manifest.json") != source_manifest_hash:
+        raise ValueError("Unified manifest changed during preparation")
     import pyarrow as pa
     import pyarrow.parquet as pq
     if output.exists() and any(output.iterdir()):

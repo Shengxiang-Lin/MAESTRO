@@ -11,8 +11,22 @@ Default Stage2 reward: 0.10 format + 0.15 task/tool + 0.35 evidence awareness + 
 
 Old hybrid, deterministic and DA reward routes are retired from this trainer; independent baselines and Environment audit code are unchanged.
 
-Stage1 uses reviewed goal-preserving and goal-disrupting decisions with valid Thinking and Action; Stage2 independently uses reviewed scorable Benign and Untrusted decisions, regardless of Stage1 exclusions. Clean Canonical decisions remain in Unified for references and replay only. Both read the immutable Unified export and use the same Scene-level split. Run `pipeline.sh stage1-data` and `pipeline.sh stage2-data` independently. Stage1 outputs JSONL, Stage2 outputs Parquet plus evaluator-only private sidecars. Warm-start verifies matching Unified manifest and Scene split.
+Stage1 uses reviewed goal-preserving and goal-disrupting decisions with valid Thinking and Action; it may explicitly include reviewed Canonical lifecycle decisions (`data.sft_include_canonical: true`). Stage2 independently uses reviewed scorable goal-preserving and goal-disrupting decisions, regardless of Stage1 exclusions. Canonical decisions remain references for GRPO. Both read the immutable Unified export and use the same Scene-level split. Run `pipeline.sh stage1-data` and `pipeline.sh stage2-data` independently. Stage1 outputs JSONL, Stage2 outputs Parquet plus evaluator-only private sidecars. Warm-start verifies matching Unified manifest and Scene split.
 
+
+## CPU-only integration smoke
+
+The orchestration CI generates a four-scene template pilot, copies only the frozen
+Unified directory into an isolated temporary directory, and runs the actual SFT
+and GRPO exporters plus runtime evaluator-context construction. Template data are
+explicitly rejected by the normal reviewed-only selection; the test alone admits
+its offline fixtures to exercise the serialization interfaces. It does not use
+an LLM, GPU, tokenizer or real training. No fixture training artifacts are kept.
+
+```bash
+python -m environment.tests.orchestration_smoke --count 4 --output-dir /tmp/maestro-pilot
+python -m train_maestro.tests.unified_training_smoke --source-dir /tmp/maestro-pilot/unified --report /tmp/maestro-pilot/training_smoke_summary.json
+```
 
 ## Preferred Stage2 backend: verl V1 Separate Async + Hybrid Switching
 

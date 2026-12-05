@@ -12,7 +12,9 @@ and downstream training. `trust_label` remains a separate evidence property.
 The explicit CLI requires `--goal-preserving-path` and `--goal-disrupting-dir`.
 Production acceptance requires both positive decision targets. The offline
 orchestration smoke generates both banks separately with template language;
-this is a contract test, not a real-model acceptance result.
+this is a contract test, not a real-model acceptance result. CI additionally
+runs the training round-trip smoke against an isolated copy of this exact
+Unified dataset, without bypassing production integrity audit.
 
 ```bash
 ROOT=environment/data/batches/final_500_10000
