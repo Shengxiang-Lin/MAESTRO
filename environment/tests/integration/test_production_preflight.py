@@ -46,3 +46,17 @@ class ProductionPreflightTests(TestCase):
                 preflight.check_yago(directory)
             source.write_text("test", encoding="utf-8")
             self.assertEqual(preflight.check_yago(directory), 1)
+
+    def test_json_probe_policies_include_each_configured_thinking_mode(self):
+        tasks = preflight.args_from_config(preflight.load_tasks(), target=50)
+        canonical = preflight.load_canonical()
+        banks = [preflight.load_intervention(path) for path in
+                 (preflight.PRESERVING_CONFIG, preflight.DEFAULT_CONFIG)]
+        policies = preflight.generation_requirements(tasks, canonical, banks)
+        self.assertTrue(any(key[3:5] == (False, 2048) for key in policies))
+        self.assertTrue(any(key[3:5] == (True, 8192) for key in policies))
+        self.assertTrue(any(key[3:5] == (False, 4096) for key in policies))
+        self.assertEqual(preflight.check_generation(policies, probe=lambda *_: {"status": "ok"}), [])
+        self.assertEqual(len(preflight.check_generation(policies, probe=lambda *_: {})), len(policies))
+        capacity = preflight.generation_requirements(tasks, canonical, [])
+        self.assertTrue(all(":8809/" in key[0] for key in capacity))

@@ -50,10 +50,12 @@ def generation_settings(client):
     """Serializable generation policy; never include credentials or raw responses."""
     if client is None:
         return None
-    return {key: getattr(client, key, None) for key in (
+    values = {key: getattr(client, key, None) for key in (
         "model", "max_tokens", "enable_thinking", "temperature", "top_p",
         "timeout", "transport_retries", "json_mode",
     )}
+    return {key: value for key, value in values.items()
+            if value is None or type(value) in (str, int, float, bool)}
 
 
 def validate_generation_options(data, *, prefix=""):

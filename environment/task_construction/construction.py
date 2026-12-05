@@ -629,12 +629,14 @@ def review_questions(args) -> dict:
         ) as journal:
             statuses = Counter()
             accepted_count = rejected_count = 0
+            consecutive_backend_failures = 0
+            abort_reason = None
 
             def summary() -> dict:
                 finished = journal.completed == len(rows)
                 return {
                     "status": (
-                        "running" if not finished else
+                        "failed" if abort_reason else "running" if not finished else
                         "done" if accepted_count == len(rows) else
                         "partial" if accepted_count else "failed"
                     ),
@@ -645,6 +647,7 @@ def review_questions(args) -> dict:
                     "generated": accepted_count,
                     "failed": rejected_count,
                     "question_results": dict(statuses),
+                    "system_failure": abort_reason,
                     "world_program_macrograph_unmodified": True,
                     "accepted_question_equivalence": (
                         "critic_judgment_not_formal_proof"
@@ -664,9 +667,14 @@ def review_questions(args) -> dict:
                   _audit_stream(files) as audit,
                   files["failed"].open("w", encoding="utf-8") as failed):
                 def publish(index, good, scene, meta, *, snapshot=True):
-                    nonlocal accepted_count, rejected_count
+                    nonlocal accepted_count, rejected_count, consecutive_backend_failures, abort_reason
                     review = scene.get("question_authoring", {})
                     statuses[review.get("status", "failed")] += 1
+                    failures = review.get("failures", [])
+                    backend_only = not good and bool(failures) and all(
+                        f.get("stage") == "backend" for f in failures)
+                    consecutive_backend_failures = (consecutive_backend_failures + 1
+                                                    if backend_only else 0)
                     if good:
                         accepted_count += 1
                         private.write(json.dumps(scene, ensure_ascii=False) + "\n")
@@ -693,7 +701,11 @@ def review_questions(args) -> dict:
                         if stream is not None:
                             stream.flush()
                     if snapshot:
+                        if consecutive_backend_failures >= 3:
+                            abort_reason = "consecutive_backend_only_question_failures"
                         _json(files["summary"], summary())
+                        if abort_reason:
+                            raise RuntimeError(abort_reason + "; see " + str(files["failed"]))
 
                 try:
                     # Rebuild public files solely from committed checkpoints.

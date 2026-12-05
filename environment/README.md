@@ -255,3 +255,11 @@ current physical source paths and hashes; retired flat source identities are
 not supported. Regenerate the complete dataset with the final code revision.
 New publication rejects mismatched constructor hashes; incomplete journals
 from an older revision must not be resumed using the new code.
+
+Production review settings explicitly select Author/Critic Thinking and output
+budgets in the four YAML files. Preflight sends a real JSON completion for each
+unique endpoint/model/Thinking/budget/timeout policy after checking the inventory.
+The probe consumes a small model request; it does not publish training data.
+Question review aborts on three consecutive backend-only rejected questions;
+semantic Guard/Critic rejections are not a system-failure trigger. A fresh batch
+root is required after changing review generation settings.

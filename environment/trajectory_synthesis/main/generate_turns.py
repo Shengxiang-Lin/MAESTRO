@@ -221,6 +221,10 @@ def generate_turns(
         max_attempts=max_attempts, max_revisions=max_revisions, mode=mode,
         author_model=author_model, critic_model=critic_model,
     )
+    from environment.authoring.clients import generation_settings
+    signature["review_generation"] = {
+        "author": generation_settings(author), "critic": generation_settings(critic),
+    }
     if output_dir.exists() and overwrite:
         if output_dir.resolve() in {
             scenes_path.parent.resolve(), reports_path.parent.resolve(),
