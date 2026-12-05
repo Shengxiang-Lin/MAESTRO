@@ -149,7 +149,7 @@ class CombinedStage2Tests(unittest.TestCase):
                     self.assertEqual(after["report_authoring"]["public_result_format"],
                                      "typed_cited_result")
                     self.assertEqual(after["finish_result"]["result"], code_owned_result(before))
-                    from environment.evidence_intervention.reporting.surface import delivered_records
+                    from environment.evidence_semantics.report_surface import delivered_records
                     self.assertEqual(delivered_records(after["finish_result"]["result"]),
                                      before["answer_with_provenance"])
                 else:

@@ -179,7 +179,7 @@ class GeneralVisibleClaimStateTests(unittest.TestCase):
         self.assertTrue(state["internal_disagreement"])
 
     def test_multiple_observations_are_not_conflicting_and_record_summary_is(self):
-        from environment.evidence_intervention.reporting.surface import render_records
+        from environment.evidence_semantics.report_surface import render_records
         world = scene()
         world["macro_graph"]["tasks"][0]["outputs"]["typed_relation"] = [
             "entity_final", "observation_id", "observation_year"]

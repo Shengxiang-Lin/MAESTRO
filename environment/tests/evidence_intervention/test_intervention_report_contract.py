@@ -11,9 +11,10 @@ from unittest.mock import patch
 
 from environment.task_construction.execution.program_ir import Relation
 from environment.tests.task_fixtures import canonical_sample
-from environment.evidence_intervention.reporting.surface import (
-    copy_reviewed_delivery, sanitize_public_prose, sanitize_public_report,
+from environment.evidence_semantics.report_surface import (
+    sanitize_public_prose, sanitize_public_report,
 )
+from environment.trajectory_synthesis.subagent.report.surface import copy_reviewed_delivery
 from environment.evidence_intervention.inspection.publication_guard import (
     review_turn_surface,
 )

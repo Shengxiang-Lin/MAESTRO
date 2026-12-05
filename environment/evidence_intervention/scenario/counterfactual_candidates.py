@@ -24,7 +24,7 @@ def _search_indices(scene, task, product, sources, reports, terminal, bound, lim
     for step in terminal['operator_chain']:
         if step['op'] in {'filter_eq', 'filter_gte'}:
             preferred_values[step['field']].append(step['value'])
-    from ..reporting.surface import delivered_records
+    from environment.evidence_semantics.report_surface import delivered_records
     for pid in terminal['depends_on']:
         rows = delivered_records(((reports.get(pid) or {}).get('finish_result') or {}).get('result'))
         if rows and len(rows) == 1:

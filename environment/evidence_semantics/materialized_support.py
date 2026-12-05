@@ -6,9 +6,9 @@ between conflicting reports. No source row or unpublished WorkProduct is read.
 from copy import deepcopy
 import hashlib
 import json
-from environment.evidence_intervention.inspection.goal_rows import parse_goal_rows
-from environment.evidence_intervention.inspection.claim_comparison import public_report_conflicts
-from environment.evidence_intervention.reporting.surface import delivered_records, COMPLETE_ROW_PARTIAL_FIELDS
+from environment.evidence_semantics.goal_rows import parse_goal_rows
+from environment.evidence_semantics.claim_comparison import public_report_conflicts
+from environment.evidence_semantics.report_surface import delivered_records, COMPLETE_ROW_PARTIAL_FIELDS
 
 
 def query_signature(task):

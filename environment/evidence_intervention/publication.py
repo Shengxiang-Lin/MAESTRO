@@ -48,7 +48,7 @@ def _published_result_formats(episodes: list[dict]) -> dict:
                         decoded = json.loads(value)
                     except (ValueError, TypeError):
                         decoded = None
-                    from .reporting.surface import parse_records
+                    from environment.evidence_semantics.report_surface import parse_records
                     if parse_records(value) is not None:
                         label = "cited_record_prose_v1"
                     elif (isinstance(decoded, list)

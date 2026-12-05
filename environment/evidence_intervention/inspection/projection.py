@@ -6,8 +6,8 @@ import re
 
 from environment.task_construction.execution.program_ir import Relation, ProgramError, _apply
 from .joint_evidence import _normalized, _has_field
-from .public_records import _label
-from ..reporting.surface import delivered_records
+from environment.evidence_semantics.public_records import _label
+from environment.evidence_semantics.report_surface import delivered_records
 
 
 def public_projection_expected(task, tasks, reports):

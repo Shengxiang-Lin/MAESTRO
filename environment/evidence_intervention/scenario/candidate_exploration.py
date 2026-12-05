@@ -92,7 +92,7 @@ def _parent_projection_candidate(task, tasks, reports, product, runtime, target)
     or a different visible anomaly family.
     """
     from types import SimpleNamespace
-    from ..reporting.surface import delivered_records
+    from environment.evidence_semantics.report_surface import delivered_records
     from ..reporting.faults import render_report_fault
     from ..inspection.projection import public_projection_witness
     payload = runtime.get("report_fault_payload") or {}

@@ -264,7 +264,7 @@ def reasoning_source_attribution_issues(
     """
     if not isinstance(reasoning, str):
         return ["reasoning_not_text"]
-    from environment.evidence_intervention.reporting.surface import delivered_records
+    from environment.evidence_semantics.report_surface import delivered_records
     sources: dict[str, dict[str, list]] = {}
     for batch in history:
         for report in batch.get("subtask_results", []):

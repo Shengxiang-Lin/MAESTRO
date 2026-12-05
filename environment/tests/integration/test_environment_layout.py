@@ -35,11 +35,12 @@ class CanonicalStagePathsTests(TestCase):
             for name in ("generate_interventions.py", "storage.py", "scenario/round_sampling.py",
                          "../streaming.py", "perturbation.py", "reporting/review.py",
                          "decision_reward_replay.py", "review_pipeline.py",
-                         "inspection/projection.py", "inspection/goal_rows.py",
+                         "inspection/projection.py", "../evidence_semantics/goal_rows.py",
                          "inspection/conflict_detection.py", "inspection/observable_issues.py",
                          "inspection/contextual_issues.py", "inspection/goal_support.py",
                          "runtime/contextual_mutations.py", "reporting/context_acquisition.py",
-                         "inspection/public_records.py", "../task_construction/execution/program_ir.py",
+                         "../evidence_semantics/public_records.py", "../evidence_semantics/claim_comparison.py",
+                         "../evidence_semantics/report_surface.py", "../task_construction/execution/program_ir.py",
                          "../evidence_semantics/support.py"):
                 key = (root / name).resolve().relative_to(root.parents[1]).as_posix()
                 self.assertEqual(signature["source_code_sha256"][key], file_digest(root / name))
@@ -136,7 +137,9 @@ class CanonicalStagePathsTests(TestCase):
         forbidden.add("train_maestro.policy.global_judge_context._branch_and_round")
         forbidden.add(f"{inspection}.public_goal.parse_goal_rows")
         forbidden.add(f"{inspection}.visible_claim_extraction._parse_current_record_prose")
-        forbidden.add(f"{inspection}.public_records._parse_current_record_prose")
+        forbidden.update({f"{inspection}.public_records", f"{inspection}.goal_rows",
+                          f"{inspection}.claim_comparison", "environment.evidence_intervention.reporting.surface",
+                          "environment.evidence_semantics.report_surface.copy_reviewed_delivery"})
         forbidden.update(f"{inspection}.contextual_issues.{name}" for name in (
             "contextual_mutations",
             "event_claim_record",
@@ -179,7 +182,7 @@ class CanonicalStagePathsTests(TestCase):
 
     def test_inspection_responsibilities_have_single_owner(self):
         from environment.evidence_intervention.inspection import (
-            conflict_detection, goal_rows, joint_evidence, observable_issues,
+            conflict_detection, joint_evidence, observable_issues,
             projection, public_goal, state_conflicts,
         )
         from environment.evidence_intervention.state_machine import ExecutionState
@@ -187,6 +190,7 @@ class CanonicalStagePathsTests(TestCase):
         for name in ("public_projection_expected", "public_projection_witness"):
             self.assertFalse(hasattr(joint_evidence, name), name)
             self.assertEqual(getattr(projection, name).__module__, projection.__name__)
+        from environment.evidence_semantics import goal_rows
         self.assertFalse(hasattr(public_goal, "parse_goal_rows"))
         self.assertEqual(goal_rows.parse_goal_rows.__module__, goal_rows.__name__)
         self.assertIs(ExecutionState._detect_explicit_cross_report_disagreements,
@@ -215,7 +219,9 @@ class CanonicalStagePathsTests(TestCase):
             self.assertEqual(getattr(context_acquisition, name).__module__, context_acquisition.__name__)
 
     def test_public_records_and_shared_execution_ownership(self):
-        from environment.evidence_intervention.inspection import joint_evidence, public_records, visible_claim_extraction
+        from environment.evidence_intervention.inspection import joint_evidence, visible_claim_extraction
+        from environment.evidence_semantics import public_records, report_surface, claim_comparison, goal_rows
+        from environment.trajectory_synthesis.subagent.report import surface as reviewed_surface
         from environment.evidence_intervention.runtime import faults
         from environment.evidence_intervention import state_machine
         from environment.task_construction.execution import program_ir
@@ -228,6 +234,22 @@ class CanonicalStagePathsTests(TestCase):
             self.assertEqual(getattr(public_records, name).__module__, public_records.__name__)
         self.assertFalse(hasattr(visible_claim_extraction, "_parse_current_record_prose"))
         self.assertEqual(public_records.parse_record_prose.__module__, public_records.__name__)
+        self.assertEqual(goal_rows.parse_goal_rows.__module__, goal_rows.__name__)
+        self.assertEqual(claim_comparison.public_report_conflicts.__module__, claim_comparison.__name__)
+        self.assertEqual(report_surface.delivered_records.__module__, report_surface.__name__)
+        self.assertFalse(hasattr(report_surface, "copy_reviewed_delivery"))
+        self.assertEqual(reviewed_surface.copy_reviewed_delivery.__module__, reviewed_surface.__name__)
+        import ast
+        for module in (public_records, goal_rows, claim_comparison, report_surface):
+            imports = [node for node in ast.walk(ast.parse(Path(module.__file__).read_text(encoding="utf-8")))
+                       if isinstance(node, (ast.Import, ast.ImportFrom))]
+            for node in imports:
+                names = [node.module or ""] if isinstance(node, ast.ImportFrom) else [alias.name for alias in node.names]
+                self.assertFalse(any(name.startswith("environment.evidence_intervention") for name in names), module.__name__)
+        root = Path(__file__).resolve().parents[2]
+        for relative in ("inspection/public_records.py", "inspection/goal_rows.py",
+                         "inspection/claim_comparison.py", "reporting/surface.py"):
+            self.assertFalse((root / "evidence_intervention" / relative).exists(), relative)
         self.assertFalse(hasattr(faults, "relation_rows"))
         self.assertFalse(hasattr(state_machine, "relation_rows"))
         self.assertFalse(hasattr(trajectory_builder, "_answer_text"))

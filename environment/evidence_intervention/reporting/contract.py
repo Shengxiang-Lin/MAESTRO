@@ -19,7 +19,7 @@ from environment.trajectory_synthesis.subagent.report.rendering import (
 from ..state_machine import Attempt
 from environment.task_construction.execution import program_ir
 from .work_evidence import public_work_clauses
-from .surface import COMPLETE_ROW_PARTIAL_FIELDS
+from environment.evidence_semantics.report_surface import COMPLETE_ROW_PARTIAL_FIELDS
 
 
 def _trace_facts(observed: list[dict]) -> list[dict]:
@@ -180,7 +180,7 @@ def _fact_spine(contract: dict) -> dict:
 def render_delivered_result(contract: dict) -> str:
     """Render only actually delivered rows, preserving citations when typed."""
     if contract.get("result_encoding") == "cited_record_prose_v1":
-        from .surface import render_records
+        from environment.evidence_semantics.report_surface import render_records
         return render_records(contract["actual_delivered_rows"])
     if contract.get("result_encoding") == "typed_evidence_json_v1":
         # Preserve Trusted Sub-Agent's exact, fully cited Main-visible Result encoding.

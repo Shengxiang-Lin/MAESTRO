@@ -12,7 +12,7 @@ from copy import deepcopy
 import json
 
 from environment.task_construction.execution import program_ir
-from .surface import render_records
+from environment.evidence_semantics.report_surface import render_records
 
 
 def native_event_substitution(base, claim):

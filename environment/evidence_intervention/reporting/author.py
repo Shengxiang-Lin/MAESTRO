@@ -19,7 +19,7 @@ from .contract import (
     build_report_contract, render_delivered_result,
 )
 from .validation import validate_report_draft
-from .surface import sanitize_public_prose, sanitize_report_narration
+from environment.evidence_semantics.report_surface import sanitize_public_prose, sanitize_report_narration
 from ..state_machine import deterministic_report, Attempt
 
 _AUTHOR_SYSTEM = """Naturalize a Sub-Agent's executed evidence into concise

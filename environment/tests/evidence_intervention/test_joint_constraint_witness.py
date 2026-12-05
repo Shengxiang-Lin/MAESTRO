@@ -6,7 +6,7 @@ from environment.tests.task_fixtures import current_scene
 from environment.evidence_intervention.runtime.faults import run_attempt
 from environment.task_construction.execution.program_ir import relation_rows
 from environment.evidence_intervention.runtime.atomic_faults import AtomicFault
-from environment.evidence_intervention.reporting.surface import render_records
+from environment.evidence_semantics.report_surface import render_records
 
 
 class JointConstraintTests(unittest.TestCase):

@@ -4,7 +4,8 @@ import json
 from ..runtime.faults import FaultUnsupported
 from environment.task_construction.execution import program_ir
 from ..inspection.joint_evidence import _literal_pattern
-from .surface import copy_reviewed_delivery, delivered_records, parse_records, render_records
+from environment.evidence_semantics.report_surface import delivered_records, parse_records, render_records
+from environment.trajectory_synthesis.subagent.report.surface import copy_reviewed_delivery
 
 
 def render_constraint_delivery(base, task, attempt, reviewed):

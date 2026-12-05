@@ -108,11 +108,13 @@ jobs:
         run: |
           python -m ruff check --select F821,F823 --no-cache \
             environment/evidence_intervention/inspection/joint_evidence.py \
-            environment/evidence_intervention/inspection/public_records.py \
+            environment/evidence_semantics/public_records.py \
             environment/evidence_intervention/inspection/state_evidence.py \
-            environment/evidence_intervention/inspection/goal_rows.py \
+            environment/evidence_semantics/goal_rows.py \
+            environment/evidence_semantics/claim_comparison.py \
+            environment/trajectory_synthesis/subagent/report/surface.py \
             environment/evidence_intervention/inspection/visible_claim_extraction.py \
-            environment/evidence_intervention/reporting/surface.py \
+            environment/evidence_semantics/report_surface.py \
             environment/evidence_intervention/inspection/contextual_issues.py \
             environment/evidence_intervention/runtime/contextual_mutations.py \
             environment/evidence_intervention/reporting/context_acquisition.py \

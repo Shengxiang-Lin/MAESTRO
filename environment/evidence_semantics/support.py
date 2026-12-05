@@ -88,7 +88,7 @@ def answer_text(rows) -> str:
 
 def terminal_rows(scene, report):
     from environment.evidence_intervention.inspection.joint_evidence import structured_binding_fields
-    from environment.evidence_intervention.inspection.public_records import (
+    from environment.evidence_semantics.public_records import (
         joint_result_rows, public_rows, _subject_name,
     )
     graph = scene['macro_graph']

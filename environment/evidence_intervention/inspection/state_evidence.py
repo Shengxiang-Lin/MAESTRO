@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import re
 
-from . import public_records
-from ..reporting.surface import delivered_values
+from environment.evidence_semantics import public_records
+from environment.evidence_semantics.report_surface import delivered_values
 
 
 class PublicEvidenceInspection:
@@ -318,7 +318,7 @@ class PublicEvidenceInspection:
         Ambiguous multi-record summaries and unparseable values are unknown,
         not contradictions. Never access the clean WorkProduct or Gold.
         """
-        from .claim_comparison import public_report_conflicts
+        from environment.evidence_semantics.claim_comparison import public_report_conflicts
         report = self.public_reports.get(task_id) or {}
         conflicts = public_report_conflicts(report)
         if not conflicts:

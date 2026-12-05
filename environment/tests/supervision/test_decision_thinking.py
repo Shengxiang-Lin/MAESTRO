@@ -236,7 +236,7 @@ class StructuredThinkingTests(unittest.TestCase):
 
     def test_nonblocking_omission_is_grounded_in_public_records_and_dispatch(self):
         from environment.supervision.thinking.intervention import render_impact
-        from environment.evidence_intervention.reporting.surface import (
+        from environment.evidence_semantics.report_surface import (
             COMPLETE_ROW_PARTIAL_FIELDS, render_records,
         )
         report = {"round": 1, "slot": 1, "status": "partial",
@@ -280,7 +280,7 @@ class StructuredThinkingTests(unittest.TestCase):
         from environment.evidence_intervention.runtime.contextual_mutations import (
             contextual_mutations, apply_contextual_mutation,
         )
-        from environment.evidence_intervention.reporting.surface import render_records
+        from environment.evidence_semantics.report_surface import render_records
         from environment import typed_evidence as typed
         record = {"subject_field": "project_id", "subject": "P1", "source_fact_ref": "entity_index:F1",
                   "profile": "attendance", "values": typed.materialize_values("attendance", 7, 22, {}),

@@ -582,7 +582,7 @@ class ContextualWitnessTests(unittest.TestCase):
 
     def test_cross_report_predicate_evaluation_preserves_disagreement(self):
         from environment.typed_evidence import materialize_values, reference_record
-        from environment.evidence_intervention.reporting.surface import render_records
+        from environment.evidence_semantics.report_surface import render_records
         from environment.evidence_intervention.inspection.goal_support import public_prior_constraint_support
         from environment.trajectory_synthesis.subagent.catalog_context import render_catalog
         p={"subject_field":"event_id","subject":"E1","source_fact_ref":"event_ledger:F1",
@@ -654,7 +654,7 @@ class ContextualWitnessTests(unittest.TestCase):
 class NativePriorConstraintSupportTests(unittest.TestCase):
     def test_compact_only_public_support_requires_same_event_and_cited_handoffs(self):
         from environment.evidence_intervention.inspection.goal_support import public_prior_constraint_support
-        from environment.evidence_intervention.reporting.surface import render_records
+        from environment.evidence_semantics.report_surface import render_records
         from environment.trajectory_synthesis.subagent.visible_evidence import compact_event_clause
         contract = {"condition": {"field": "event_year", "op": "filter_gte", "value": 2025},
                     "subject_field": "event_id", "parent_source": "event_ledger", "source": "event_ref"}
@@ -903,7 +903,7 @@ class NativePriorConstraintSupportTests(unittest.TestCase):
 class AcquiredHandoffContractTests(unittest.TestCase):
     def test_direct_roots_require_selected_source_and_delivered_record(self):
         from environment.evidence_intervention.inspection.goal_support import public_delivery_refs
-        from environment.evidence_intervention.reporting.surface import render_records
+        from environment.evidence_semantics.report_surface import render_records
         task = {"source_ids": ["event_ref"],
                 "operator_chain": [
                     {"id": "read", "op": "lookup_by_key", "source_id": "event_ref"},

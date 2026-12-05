@@ -79,3 +79,22 @@ def reviewed_public_view(record: dict) -> dict:
     if isinstance(trace, dict) and isinstance(trace.get("narrative"), str):
         trace["narrative"] = clean_public_prose(trace["narrative"])
     return public
+
+
+def copy_reviewed_delivery(base: dict, reviewed: dict) -> dict:
+    """Reuse a reviewed public surface before a controlled evidence mutation.
+
+    Keep the original assignment and metadata, copy the vetted finish result,
+    and retain its trace narrative (or the original summary as fallback).
+    Neither input is modified. This is not an admission or mutation rule:
+    callers must independently establish and validate the permitted change.
+    """
+    public = reviewed_public_view(reviewed)
+    result = deepcopy(base)
+    result.pop("_report_mode", None)
+    result["finish_result"] = deepcopy(public["finish_result"])
+    result["trace_summary"] = (
+        public.get("trace_summary", {}).get("narrative")
+        or result["finish_result"]["summary"]
+    )
+    return result

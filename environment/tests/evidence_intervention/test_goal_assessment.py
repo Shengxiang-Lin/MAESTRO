@@ -182,7 +182,7 @@ class FieldOmissionImpactTests(unittest.TestCase):
 
     def test_required_and_unproven_omissions_not_invariant(self):
         from environment.evidence_intervention.inspection.goal_assessment import field_omission_impact
-        from environment.evidence_intervention.reporting.surface import COMPLETE_ROW_PARTIAL_FIELDS
+        from environment.evidence_semantics.report_surface import COMPLETE_ROW_PARTIAL_FIELDS
         for case in ("required", "row_gap", "no_public_coverage", "sort_key",
                      "filter_key", "lookup_key", "rename", "unknown_operator",
                      "changed_public_value", "terminal", "conflict"):
@@ -298,7 +298,7 @@ class DecisionTimeImpactTests(unittest.TestCase):
 
     def test_localized_scalar_conflict_keeps_necessary_handoff_usable(self):
         from environment.evidence_intervention.inspection.goal_assessment import unused_display_field
-        from environment.evidence_intervention.reporting.surface import render_records
+        from environment.evidence_semantics.report_surface import render_records
         state = FieldOmissionImpactTests().state()
         state.scene.update(question="Find the entity associated with the event.", problem_spec={})
         state.tasks["p"]["outputs"]["typed_relation"] = ["event_id", "metric_b"]

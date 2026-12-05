@@ -135,7 +135,7 @@ def verification_focus_state(*, disputed=True):
     """
     from types import SimpleNamespace
     from environment.evidence_intervention.state_machine import ExecutionState
-    from environment.evidence_intervention.reporting.surface import render_records
+    from environment.evidence_semantics.report_surface import render_records
     from environment.task_construction.execution.evidence_tools import (
         EXECUTION_TOOL_CONTRACT_VERSION, bind_source_tools,
         acquisition_for_operator, tools_from_primitive_steps,

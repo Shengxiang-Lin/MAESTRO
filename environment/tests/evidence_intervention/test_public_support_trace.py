@@ -5,7 +5,7 @@ from environment.tests.evidence_intervention.test_scalar_invariance import thres
 from environment.tests.evidence_intervention.test_public_goal import fixture
 from environment.evidence_semantics.support import solve_public_goal, validate_public_goal
 from environment.evidence_semantics.alternatives import analyze_alternatives
-from environment.evidence_intervention.reporting.surface import delivered_records, render_records
+from environment.evidence_semantics.report_surface import delivered_records, render_records
 
 
 class PublicSupportTraceTests(unittest.TestCase):
@@ -87,7 +87,7 @@ class PublicSupportTraceTests(unittest.TestCase):
         from environment.task_construction.execution.program_ir import Relation
         from environment.evidence_semantics.decision import analyze_decision
         from environment.supervision.thinking.intervention import render_scoped_omissions
-        from environment.evidence_intervention.reporting.surface import COMPLETE_ROW_PARTIAL_FIELDS
+        from environment.evidence_semantics.report_surface import COMPLETE_ROW_PARTIAL_FIELDS
         state = received_state()
         fields = state.tasks['a']['outputs']['typed_relation']
         fields.append('note')

@@ -5,7 +5,7 @@ import unittest
 from environment.tests.evidence_intervention import test_goal_assessment
 from environment.evidence_intervention.inspection.goal_assessment import ancillary_conflict_impact
 from environment.evidence_intervention.inspection.decision_impact import decision_impact
-from environment.evidence_intervention.reporting.surface import render_records
+from environment.evidence_semantics.report_surface import render_records
 from environment.task_construction.execution.program_ir import Relation
 
 
@@ -172,7 +172,7 @@ class GoalPartitionTests(unittest.TestCase):
         from environment.tests.evidence_intervention.test_joint_evidence import task, report
         from environment.evidence_intervention.runtime.faults import run_attempt, Fault
         from environment.evidence_intervention.reporting.faults import render_report_fault
-        from environment.evidence_intervention.reporting.surface import delivered_records
+        from environment.evidence_semantics.report_surface import delivered_records
         from environment.evidence_intervention.state_machine import Attempt, ExecutionState
         from environment.evidence_intervention.inspection.goal_assessment import projection_impact
         p = task("p", list(clean.columns))

@@ -84,7 +84,7 @@ class PublicIssueInspection:
             internal = self._visible_report_internal_conflict(tid)
             add("intra_report_conflict", internal, "I2")
             if internal:
-                from .claim_comparison import public_report_conflicts
+                from environment.evidence_semantics.claim_comparison import public_report_conflicts
                 findings = public_report_conflicts(self.public_reports[tid])
                 if len(findings) == 1:
                     issues[-1]["changed_field"] = findings[0]["field"]

@@ -6,7 +6,7 @@ No private candidate inventory, correct answer or injected position is read.
 from itertools import combinations
 from environment.task_construction.planning.evidence_plan import JOINT_CANDIDATES_RULE
 from environment.trajectory_synthesis.main.prompt_renderer import o1_initial_instruction
-from .public_records import public_rows
+from environment.evidence_semantics.public_records import public_rows
 
 
 def candidate_group(scene, tasks):

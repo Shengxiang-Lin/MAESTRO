@@ -2,8 +2,8 @@
 from copy import deepcopy
 from itertools import product
 import math
-from environment.evidence_intervention.reporting.surface import delivered_records, render_records
-from environment.evidence_intervention.inspection.claim_comparison import public_report_conflicts
+from environment.evidence_semantics.report_surface import delivered_records, render_records
+from environment.evidence_semantics.claim_comparison import public_report_conflicts
 from .policy import POLICY, SEMANTICS_VERSION
 
 
@@ -51,7 +51,7 @@ def analyze_alternatives(scene, reports, affected, *, policy=POLICY):
             index = matches[0]; actual = rows[index]['values'][field]
             # Findings contain display-normalized strings. Rebind the original
             # typed Summary literal; identifiers must retain case and spelling.
-            from environment.evidence_intervention.inspection.claim_comparison import (
+            from environment.evidence_semantics.claim_comparison import (
                 _explicit_values, _subject_rows, _display)
             summary = (reports[owner].get('finish_result') or {}).get('summary') or ''
             raw_values = []

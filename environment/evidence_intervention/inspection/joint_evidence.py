@@ -11,8 +11,8 @@ import re
 from collections import Counter
 
 from environment.task_construction.execution.program_ir import Relation, ProgramError, _apply
-from . import public_records
-from ..reporting.surface import delivered_records
+from environment.evidence_semantics import public_records
+from environment.evidence_semantics.report_surface import delivered_records
 
 _DERIVE = {"derive_arithmetic", "derive_percentage", "derive_date_gap",
            "derive_comparison", "derive_great_circle", "goal_compute", "count"}

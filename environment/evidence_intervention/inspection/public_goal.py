@@ -11,7 +11,7 @@ from collections import Counter
 import re
 
 from environment.task_construction.execution.program_ir import Relation, ProgramError, _apply
-from . import goal_rows
+from environment.evidence_semantics import goal_rows
 
 _SIMPLE = {"arithmetic", "compare_select", "verify"}
 
@@ -166,7 +166,7 @@ def compare_verify_contract(scene, task, report):
 
 
 def _comparison_answer(report, task):
-    from .public_records import joint_result_rows
+    from environment.evidence_semantics.public_records import joint_result_rows
     fmt = task["operator_chain"][-1]
     rows = joint_result_rows(report, ["answer"],
                              {"bindings":fmt["bindings"],"types":fmt["field_types"]})

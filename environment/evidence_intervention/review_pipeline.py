@@ -21,7 +21,7 @@ from environment.trajectory_synthesis.main.action.completion import author_compl
 from environment.trajectory_synthesis.main.prompt_renderer import (
     o1_prompt, o1_history, source_catalog,
 )
-from .reporting.surface import sanitize_public_report
+from environment.evidence_semantics.report_surface import sanitize_public_report
 from .decision_reward_replay import (
     refresh_received_decision, refresh_visible_claim_supervision, replay_reviewed_witness,
 )
@@ -61,7 +61,7 @@ def _public_done_null_fields(entries: list[dict]) -> set[str]:
             if not isinstance(finish, dict) or finish.get("status") != "done":
                 continue
             try:
-                from .reporting.surface import delivered_records
+                from environment.evidence_semantics.report_surface import delivered_records
                 rows = delivered_records(finish.get("result", ""))
             except (ValueError, TypeError):
                 continue
@@ -108,7 +108,7 @@ def _visibility_issues(
                 "result_summary_disagreement", "intra_result_conflict",
             }:
                 if confirmed_report_conflicts is None:
-                    from .inspection.claim_comparison import public_report_conflicts
+                    from environment.evidence_semantics.claim_comparison import public_report_conflicts
                     confirmed_report_conflicts = [
                         {**finding, "observed_round": batch.get("attempt")}
                         for batch in entries

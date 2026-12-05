@@ -5,7 +5,7 @@ from copy import deepcopy
 import unittest
 from unittest.mock import patch
 
-from environment.evidence_intervention.inspection.claim_comparison import (
+from environment.evidence_semantics.claim_comparison import (
     public_report_conflicts, report_claim_conflicts,
     result_internal_claim_conflicts,
 )
@@ -15,7 +15,7 @@ from environment.evidence_intervention.inspection.visible_claim_extraction impor
 from environment.evidence_intervention.orchestration.main_decision_contract import (
     build_main_decision_contract, critic_denies_confirmed_conflict,
 )
-from environment.evidence_intervention.reporting.surface import render_records
+from environment.evidence_semantics.report_surface import render_records
 from environment.evidence_intervention.runtime.evidence_planning import (
     evidence_assignment, evidence_request,
 )

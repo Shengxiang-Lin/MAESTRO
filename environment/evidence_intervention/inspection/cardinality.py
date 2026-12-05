@@ -9,7 +9,7 @@ import json
 import re
 
 from .joint_evidence import _literal_pattern, _report_text
-from .public_records import _subject_name
+from environment.evidence_semantics.public_records import _subject_name
 
 _ID = r"OBS-[A-Fa-f0-9]+"
 _WORDS = {w: i for i, w in enumerate(

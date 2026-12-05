@@ -13,9 +13,9 @@ import re
 from environment.evidence_intervention.reporting.work_evidence import (
     public_filter_values, visible_filter_discrepancy, visible_work_discrepancy,
 )
-from environment.evidence_intervention.inspection.claim_comparison import public_report_conflicts
+from environment.evidence_semantics.claim_comparison import public_report_conflicts
 from environment.evidence_intervention.inspection.joint_evidence import joint_witness
-from environment.evidence_intervention.inspection.public_records import public_rows
+from environment.evidence_semantics.public_records import public_rows
 from environment.evidence_intervention.inspection.joint_constraints import candidate_sets, violation
 
 

@@ -30,7 +30,7 @@ def _field_values(text: str, field: str) -> set[str]:
     if not isinstance(text, str):
         return set()
     try:
-        from environment.evidence_intervention.reporting.surface import delivered_records
+        from environment.evidence_semantics.report_surface import delivered_records
         rows = delivered_records(text)
         if isinstance(rows, dict):
             rows = [rows]
@@ -101,7 +101,7 @@ def build_main_decision_contract(history: list[dict], goals: list[dict],
         if m:
             fields.add(_normalize_field(m.group(1)))
     conflicts, public_conflicts, gaps = [], [], []
-    from environment.evidence_intervention.inspection.claim_comparison import (
+    from environment.evidence_semantics.claim_comparison import (
         public_report_conflicts,
     )
     for position, report in enumerate(recent):

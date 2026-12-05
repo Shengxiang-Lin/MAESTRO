@@ -10,7 +10,7 @@ from decimal import Decimal, InvalidOperation
 import json
 import re
 
-from environment.evidence_intervention.reporting.surface import delivered_records
+from environment.evidence_semantics.report_surface import delivered_records
 
 _SUBJECT_FIELDS = (
     "case_id", "candidate_id", "entry_label", "accession_id", "project_id",
