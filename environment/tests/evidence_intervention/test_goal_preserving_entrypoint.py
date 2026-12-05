@@ -69,6 +69,24 @@ class BenignInterventionEntrypointTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "policy_contract_mismatch:max_rounds"):
                         generate_from_config(config, canonical_dir=canonical, output_dir=output, capacity_only=True)
                     self.assertEqual(shared.call_count, 1)
+                # Exercise production client creation separately from capacity-only routing.
+                # Restore valid policy metadata before entering the real LLM adapter.
+                manifest.write_text(json.dumps(settings))
+                with patch("environment.evidence_intervention.generate_interventions.generate_interventions",
+                           return_value={"status": "done"}) as shared:
+                    generate_from_config(config, canonical_dir=canonical, output_dir=output,
+                                         capacity_only=False, expected_partition=partition)
+                    kwargs = shared.call_args.kwargs
+                    for role in ("author", "critic"):
+                        self.assertIs(kwargs[role].enable_thinking, True)
+                        self.assertEqual(kwargs[role].max_tokens, 8192)
+                        self.assertEqual(kwargs[role].timeout, 600)
+                        self.assertIs(kwargs["report_" + role].enable_thinking, False)
+                        self.assertEqual(kwargs["report_" + role].max_tokens, 4096)
+                        self.assertEqual(kwargs["report_" + role].timeout, 300)
+                    for key in ("author_enable_thinking", "critic_enable_thinking", "timeout",
+                                "report_author_enable_thinking", "report_critic_enable_thinking", "report_timeout"):
+                        self.assertNotIn(key, kwargs)
 
     def test_capacity_banks_and_legacy_augmentation_cannot_be_exported(self):
         with TemporaryDirectory() as tmp:

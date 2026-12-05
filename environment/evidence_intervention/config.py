@@ -291,7 +291,6 @@ def generate_from_config(
         "report_author_api_base", "report_critic_api_base",
         "report_temperature", "report_author_max_tokens",
         "report_critic_max_tokens", "report_api_key_env",
-        "author_enable_thinking", "critic_enable_thinking", "timeout",
         "report_author_enable_thinking", "report_critic_enable_thinking", "report_timeout",
     ):
         cfg.pop(key)
