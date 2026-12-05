@@ -8,6 +8,7 @@ repair or a proved changed completion. Unknown cases are not positives.
 from __future__ import annotations
 
 from ..orchestration.action_binding import bind_tasks
+from ..rewards.decision_reward_state import completion_context_matches
 from environment.evidence_semantics.policy import SEMANTICS_VERSION
 
 PARTITIONS = ("all", "goal_preserving", "goal_disrupting")
@@ -33,6 +34,8 @@ def preserving_anchor_binding(old, state, issues, conflicts):
         return None, "anchor_not_delegation"
     if state.get("scorable") is not True or state.get("can_complete"):
         return None, "anchor_state_unscorable_or_complete"
+    if not completion_context_matches(state):
+        return None, "decision_context_completion_mismatch"
     context = state.get("decision_context") or {}
     if (context.get("repairs") or
             any(row["kind"] == "repair" for row in state["actionable"]) or
@@ -84,9 +87,11 @@ def decision_impact(canonical, episode, audit):
         return unknown
     # V2 partitions compare the frozen action's support, not the teacher's
     # preference for repair. Completion has an action-independent public proof.
+    if not completion_context_matches(state):
+        return unknown
     context = state.get("decision_context") or {}
     if context.get("schema") == SEMANTICS_VERSION:
-        proof = context.get("completion")
+        proof = state.get("goal_assessment")
         effect = (context.get('diagnostics') or {}).get('evidence_effect') or {}
         if (old.get('action') == 'complete' and new.get('action') == 'delegate_task'
                 and effect.get('outcome') in {'unknown', 'not_certified'}
@@ -96,8 +101,7 @@ def decision_impact(canonical, episode, audit):
         if (new.get("action") == "complete" and proof is not None
                 and proof.get("semantics_version") == SEMANTICS_VERSION):
             from environment.evidence_semantics.support import completion_covers_witnesses
-            if (proof != state.get("goal_assessment")
-                    or not completion_covers_witnesses(proof, issues, conflicts)
+            if (not completion_covers_witnesses(proof, issues, conflicts)
                     or state.get("expected_completion_answer") != proof.get("derived_answer")):
                 return unknown
             if (state.get("can_complete") is not True or context.get("repairs")

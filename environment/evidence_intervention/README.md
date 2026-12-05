@@ -33,8 +33,12 @@ the training evaluator; no redundant numeric schema version is emitted. Each int
 only the exact pre-action claim snapshot of its reviewed decision; earlier
 cumulative states remain in the journal and optional diagnostics. Canonical
 retains each supervised post-feedback round.
-Reward snapshots retain their versioned evaluator schema and must match the
-private pre-action round before replay or publication. Intervention manifests
+Reward snapshots retain their evaluator schema and must match the private
+pre-action round before replay or publication. The complete terminal proof is
+stored once in `goal_assessment`; `decision_context.completion_sha256` binds
+that proof by a canonical JSON SHA-256 digest (null for no proof). Captured
+contexts carrying the previous duplicated `completion` payload are rejected.
+Scoring, goal-impact classification, and Thinking verify this binding. Intervention manifests
 must declare the current decision semantics at export.
 
 ## Observable evidence scenarios
