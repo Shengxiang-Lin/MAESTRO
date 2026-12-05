@@ -126,3 +126,60 @@ def source_pair_scene():
     return scene, parent, child
 
 
+def verification_focus_state(*, disputed=True):
+    """Minimal received-report state with actual typed source acquisition contracts.
+
+    This isolates public claim verification from World execution. Each peer
+    has a frozen source/primitive/Macro tool contract, rather than relying on
+    a version-dependent planner bypass.
+    """
+    from types import SimpleNamespace
+    from environment.evidence_intervention.state_machine import ExecutionState
+    from environment.evidence_intervention.reporting.surface import render_records
+    from environment.task_construction.execution.evidence_tools import (
+        EXECUTION_TOOL_CONTRACT_VERSION, bind_source_tools,
+        acquisition_for_operator, tools_from_primitive_steps,
+    )
+
+    roles, tasks = [], {}
+    schemas = {}
+    for tid, sid in (("M1", "src"), ("M2", "peer_src")):
+        role = bind_source_tools(
+            {"source_id": sid, "modality": "image", "access_mode": "browse"},
+            seed=17, ordinal=0, record_id="0",
+        )
+        roles.append(role)
+        schemas[sid] = {"entity_final": "str", "metric_count": "int"}
+        step = {"id": tid + "_scan", "op": "scan", "source_id": sid, "inputs": []}
+        step["evidence_acquisition"] = acquisition_for_operator(step, role)
+        tasks[tid] = {
+            "task_id": tid, "depends_on": [], "operator_chain": [step],
+            "source_ids": [sid], "external_inputs": [], "input_schema": {},
+            "outputs": {"typed_relation": ["entity_final", "metric_count"]},
+            "required_tools": tools_from_primitive_steps([step]),
+            "program_node_id": step["id"],
+        }
+    state = ExecutionState.__new__(ExecutionState)
+    state.scene = {
+        "problem_spec": {
+            "seed": 17, "ordinal": 0, "sources": roles,
+            "evidence_tool_contract_version": EXECUTION_TOOL_CONTRACT_VERSION,
+            "macro_plan": {"source_schemas": schemas},
+        },
+        "macro_graph": {"terminal_task_id": "M1", "tasks": list(tasks.values())},
+    }
+    state.tasks = tasks
+    state.current = {"M1": SimpleNamespace(version=1, status="done", runtime={}, product=object())}
+    state.public_reports = {"M1": {"finish_result": {
+        "status": "done",
+        "result": render_records([{
+            "values": {"entity_final": "PRJ-A", "metric_count": 20},
+            "source_fact_refs": ["src:F001"],
+        }]),
+        "summary": "The summary records metric count = " + ("21" if disputed else "20") + ".",
+    }}}
+    state.public_report_rounds = {"M1": 1}
+    state.cross_source_checks_enabled = False
+    state._public_conflict_cache = None
+    state.detected_conflicts = []
+    return state

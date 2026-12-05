@@ -20,7 +20,7 @@ from environment.evidence_intervention.runtime.evidence_planning import (
     evidence_assignment, evidence_request,
 )
 from environment.evidence_intervention.review_pipeline import _visibility_issues
-from environment.tests.evidence_intervention import test_claim_guards
+from environment.tests.intervention_fixtures import verification_focus_state
 
 
 def handoff(rows, *, summary="Completed the evidence retrieval.", refs=True):
@@ -124,7 +124,7 @@ class ResultInternalConflictTests(unittest.TestCase):
         self.assertEqual(found[0]["field"], "metric_a")
 
     def test_state_planner_and_critic_share_the_same_witness(self):
-        state = test_claim_guards.PublicVerificationFocusTests.state(disputed=False)
+        state = verification_focus_state(disputed=False)
         state.public_reports["M1"] = handoff([
             {"entity_final": "PRJ-A", "metric_count": 20},
             {"entity_final": "PRJ-A", "metric_count": 21},
@@ -143,6 +143,8 @@ class ResultInternalConflictTests(unittest.TestCase):
         self.assertEqual(request["target_fields"], ["entity_final", "metric_count"])
         self.assertEqual(request["verification_focus"]["basis"],
                          "intra_result_conflict")
+        self.assertEqual([item["field"] for item in request["repair_scope"]["field_scopes"]],
+                         ["metric_count"])
         with patch(
             "environment.evidence_intervention.runtime.evidence_planning._assignment",
             return_value={

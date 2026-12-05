@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import unittest
 
+from environment.tests.intervention_fixtures import verification_focus_state
+
 from environment.evidence_intervention.reporting.surface import render_records
 from environment.evidence_intervention.inspection.claim_comparison import (
     report_claim_conflicts,
@@ -108,34 +110,12 @@ class ReportClaimComparisonTests(unittest.TestCase):
 
 
 class PublicVerificationFocusTests(unittest.TestCase):
-    @staticmethod
-    def state(*, disputed=True):
-        from types import SimpleNamespace
-        from environment.evidence_intervention.state_machine import ExecutionState
-        state = ExecutionState.__new__(ExecutionState)
-        state.scene = {"macro_graph": {"terminal_task_id": "M1"}}
-        state.tasks = {"M1": {
-            "task_id": "M1", "depends_on": [], "operator_chain": [],
-            "source_ids": ["src"],
-            "outputs": {"typed_relation": ["entity_final", "metric_count"]},
-        }}
-        state.current = {"M1": SimpleNamespace(version=1, status="done", runtime={}, product=object())}
-        state.public_reports = {"M1": report(
-            [{"entity_final": "PRJ-A", "metric_count": 20}],
-            "The summary records metric count = " + ("21" if disputed else "20") + ".",
-        )}
-        state.public_report_rounds = {"M1": 1}
-        state.cross_source_checks_enabled = False
-        state._public_conflict_cache = None
-        state.detected_conflicts = []
-        return state
-
     def test_multioutput_macro_uses_claim_focus_not_reduced_schema(self):
         from unittest.mock import patch
         from environment.evidence_intervention.runtime.evidence_planning import (
             evidence_request, evidence_assignment,
         )
-        state = self.state()
+        state = verification_focus_state()
         request = evidence_request(state, "M1", round_number=2, retry=True)
         self.assertEqual(request["operation"], "verify_conflicting_evidence")
         self.assertEqual(request["target_fields"], ["entity_final", "metric_count"])
@@ -145,6 +125,18 @@ class PublicVerificationFocusTests(unittest.TestCase):
             "attribute": "metric_count",
             "observed_round": 1,
         })
+        scope = request["repair_scope"]
+        self.assertEqual(scope["direct_consumers"], [])
+        self.assertEqual(scope["potential_descendants"], [])
+        self.assertEqual(scope["field_scopes"], [{
+            "field": "metric_count",
+            "direct_acquisition_candidates": [{
+                "source_id": "src", "operator": "scan", "tools": ["ImageAnalysisAction"],
+            }],
+            "resolution": "single_source_candidate",
+            "macro_required_tools": ["ImageAnalysisAction"],
+            "scope_policy": "retain_full_executable_macro",
+        }])
         with patch(
             "environment.evidence_intervention.runtime.evidence_planning._assignment",
             return_value={
@@ -167,18 +159,20 @@ class PublicVerificationFocusTests(unittest.TestCase):
         from environment.evidence_intervention.runtime.evidence_planning import (
             evidence_request,
         )
-        state = self.state(disputed=False)
+        state = verification_focus_state(disputed=False)
         request = evidence_request(state, "M1", round_number=2, retry=False)
         self.assertIsNone(request["verification_focus"])
+        self.assertNotIn("repair_scope", request)
         self.assertEqual(request["operation"], "retrieve_required_evidence")
 
     def test_current_cross_report_event_can_focus_but_stale_one_cannot(self):
         from environment.evidence_intervention.runtime.evidence_planning import (
             evidence_request,
         )
-        state = self.state(disputed=False)
+        state = verification_focus_state(disputed=False)
         event = {
             "recheck_task_id": "M1", "recheck_task_version": 1,
+            "compared_parent_tasks": ["M1", "M2"],
             "claim": {"subject": "PRJ-A", "attribute": "metric_count"},
             "observed_values": [20, 21],
         }
@@ -188,9 +182,13 @@ class PublicVerificationFocusTests(unittest.TestCase):
             "basis": "cross_report_disagreement",
             "subject": "PRJ-A", "attribute": "metric_count",
         })
+        self.assertEqual([item["field"] for item in request["repair_scope"]["field_scopes"]],
+                         ["metric_count"])
         event["recheck_task_version"] = 0
         request = evidence_request(state, "M1", round_number=3, retry=True)
         self.assertIsNone(request["verification_focus"])
+        self.assertEqual([item["field"] for item in request["repair_scope"]["field_scopes"]],
+                         ["entity_final", "metric_count"])
 
     def test_main_review_requires_the_same_public_result_summary_witness(self):
         from environment.evidence_intervention.review_pipeline import (
@@ -208,8 +206,8 @@ class PublicVerificationFocusTests(unittest.TestCase):
             },
             "main_visible_justification": "Result and Summary differ on metric count.",
         }
-        bad_report = self.state(disputed=False).public_reports["M1"]["finish_result"]
-        good_report = self.state(disputed=True).public_reports["M1"]["finish_result"]
+        bad_report = verification_focus_state(disputed=False).public_reports["M1"]["finish_result"]
+        good_report = verification_focus_state(disputed=True).public_reports["M1"]["finish_result"]
         good_history = [{"attempt": 1, "subtask_results": [good_report]}]
         bad_history = [{"attempt": 1, "subtask_results": [bad_report]}]
         self.assertEqual(_visibility_issues([request], good_history, str(good_history)), [])
