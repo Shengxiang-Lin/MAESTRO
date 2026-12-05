@@ -57,7 +57,7 @@ class ConsoleTests(unittest.TestCase):
         report = {
             "status": "fail", "errors": ["target_gap"], "quality_warnings": ["review"],
             "limits": "LONG PRIVATE REPORT DESCRIPTION",
-            "accepted_questions": 49, "trusted_scenes": 43,
+            "accepted_questions": 49, "canonical_scenes": 43,
             "thinking_status_counts": {"constructed": 1354, "requires_review": 2},
             "execution_coverage": {"canonical_dispatch_mismatch_count": 0},
         }

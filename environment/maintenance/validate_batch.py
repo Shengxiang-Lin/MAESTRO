@@ -2,12 +2,11 @@
 
 A successful generator exit is not evidence that the requested positive
 decision budget was reached. This checks counts and integrity, not semantic
-correctness of every natural-language target.
+correctness of every natural-language disrupting_target.
 """
 from __future__ import annotations
 
 import argparse
-from collections import Counter, defaultdict
 import json
 from pathlib import Path
 
@@ -19,6 +18,7 @@ from environment.data_export.cases import CASE_LAYOUT
 from environment.data_export.export import DATASET_SCHEMA
 from environment.data_export.pairing import PAIR_SCHEMA, PAIR_VIEW
 from environment.supervision.action_contract import REVIEWED_MODES
+from environment.supervision.readiness import supervision_readiness
 
 SCENARIOS = {"I1", "I2", "I3", "II1", "II2", "II3"}
 ACTIONS = {"delegate_task", "complete"}
@@ -33,8 +33,8 @@ def _coverage(counts, expected, *, allowed, require_all=False):
             and sum(counts.values()) == expected)
 
 
-def evaluate(question, trusted, fault, capacity, manifest, quality, *,
-             questions, target, benign, benign_target, benign_capacity):
+def evaluate(question, canonical, disrupting, capacity, manifest, quality, *,
+             questions, disrupting_target, preserving, preserving_target, preserving_capacity):
     errors = []
     def require(condition, reason):
         if not condition:
@@ -49,40 +49,40 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
         require(isinstance(manifest.get(section), dict) and bool(manifest[section]),
                 "missing_manifest_section:" + section)
     q = question.get("generated", 0)
-    t = trusted.get("main_accepted_scenes", 0)
-    n = fault.get("main_training_turns", 0)
+    t = canonical.get("main_accepted_scenes", 0)
+    n = disrupting.get("main_training_turns", 0)
     require(question.get("requested") == questions, "question_candidate_budget")
     require(0 < t <= q <= questions, "accepted_scene_counts")
     check = question.get("quality", {})
     require(check.get("replay_pass") == q and check.get("replay_fail") == 0,
             "question_replay")
-    require(trusted.get("status") in {"done", "partial"}, "trusted_not_finished")
-    require(fault.get("mode") == "llm", "untrusted_not_real_model")
-    require(fault.get("status") == "done" and n == target, "untrusted_target_not_met")
-    require(capacity.get("phase") == "after_review" and capacity.get("target") == target
-            and capacity.get("accepted") == target and capacity.get("target_gap") == 0
+    require(canonical.get("status") in {"done", "partial"}, "trusted_not_finished")
+    require(disrupting.get("mode") == "llm", "goal_disrupting_not_real_model")
+    require(disrupting.get("status") == "done" and n == disrupting_target, "goal_disrupting_target_not_met")
+    require(capacity.get("phase") == "after_review" and capacity.get("target") == disrupting_target
+            and capacity.get("accepted") == disrupting_target and capacity.get("target_gap") == 0
             and capacity.get("structural_target_gap") == 0, "capacity_target_mismatch")
     from environment.evidence_intervention.output_layout import RETIRED_SUMMARY_FIELDS
-    require(not RETIRED_SUMMARY_FIELDS & fault.keys(), "retired_intervention_summary_fields")
+    require(not RETIRED_SUMMARY_FIELDS & disrupting.keys(), "retired_intervention_summary_fields")
     require(capacity.get("accepted") == n, "capacity_summary_mismatch")
-    counts = fault.get("published_scenario_types", {})
+    counts = disrupting.get("published_scenario_types", {})
     require(_coverage(counts, n, allowed=SCENARIOS, require_all=True), "scenario_coverage")
     source_actions = quality.get("source_action_counts", {})
-    require(_coverage(fault.get("published_action_types"), n, allowed=ACTIONS)
-            and fault.get("published_action_types") == source_actions.get("goal_disrupting"),
-            "untrusted_action_coverage")
+    require(_coverage(disrupting.get("published_action_types"), n, allowed=ACTIONS)
+            and disrupting.get("published_action_types") == source_actions.get("goal_disrupting"),
+            "goal_disrupting_action_coverage")
     clean_actions = source_actions.get("canonical", {})
     require(_coverage(clean_actions, manifest.get("decision_sources", {}).get("canonical", 0),
                       allowed=ACTIONS) and clean_actions.get("complete") == t,
             "canonical_action_coverage")
     for key in ("decision_reward_missing", "decision_reward_unscorable",
                 "decision_reward_replay_failures", "publication_generation_process_leaks"):
-        require(fault.get(key) == 0, key)
+        require(disrupting.get(key) == 0, key)
     require(manifest.get("scene_count") == t, "unified_scene_count")
     require(manifest.get("accepted_goal_disrupting_cases") == n
             and manifest.get("paired_decisions") == n
             and manifest.get("decision_sources", {}).get("goal_disrupting") == n,
-            "unified_untrusted_count")
+            "unified_disrupting_count")
     require(manifest.get("decision_sources") == quality.get("source_counts")
             and set(manifest.get("decision_sources") or {}) == {"canonical", "goal_disrupting", "goal_preserving"},
             "unified_source_counts")
@@ -103,31 +103,31 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
         require(_coverage(modes, quality.get("source_counts", {}).get(source, 0),
                           allowed=REVIEWED_MODES),
                 "nonreviewed_actions:" + source)
-    b = benign.get("main_training_turns", 0)
-    require(benign.get("impact_partition") == "goal_preserving", "benign_impact_partition")
-    require(not RETIRED_SUMMARY_FIELDS & benign.keys(), "retired_benign_summary_fields")
-    require(benign_capacity.get("target") == benign_target, "benign_target_mismatch")
-    require(benign.get("mode") == "llm" and benign.get("status") == "done"
-            and b == benign_target, "benign_target_not_met")
-    bcap = benign_capacity
-    require(bcap.get("phase") == "after_review" and bcap.get("target") == benign_target and bcap.get("accepted") == b
+    b = preserving.get("main_training_turns", 0)
+    require(preserving.get("impact_partition") == "goal_preserving", "goal_preserving_impact_partition")
+    require(not RETIRED_SUMMARY_FIELDS & preserving.keys(), "retired_preserving_summary_fields")
+    require(preserving_capacity.get("target") == preserving_target, "goal_preserving_target_mismatch")
+    require(preserving.get("mode") == "llm" and preserving.get("status") == "done"
+            and b == preserving_target, "goal_preserving_target_not_met")
+    bcap = preserving_capacity
+    require(bcap.get("phase") == "after_review" and bcap.get("target") == preserving_target and bcap.get("accepted") == b
             and bcap.get("target_gap") == 0 and bcap.get("structural_target_gap") == 0,
-            "benign_capacity_target_mismatch")
-    require(benign.get("published_goal_partitions") == {"goal_preserving": b}, "benign_impact_partition")
-    require(_coverage(benign.get("published_scenario_types"), b, allowed=SCENARIOS,
-                      require_all=True), "benign_scenario_coverage")
-    require(_coverage(benign.get("published_action_types"), b, allowed=ACTIONS)
-            and benign.get("published_action_types") == source_actions.get("goal_preserving"),
-            "benign_action_coverage")
-    require(fault.get("impact_partition") == "goal_disrupting"
-            and fault.get("published_goal_partitions") == {"goal_disrupting": n}, "untrusted_impact_partition")
+            "goal_preserving_capacity_target_mismatch")
+    require(preserving.get("published_goal_partitions") == {"goal_preserving": b}, "goal_preserving_impact_partition")
+    require(_coverage(preserving.get("published_scenario_types"), b, allowed=SCENARIOS,
+                      require_all=True), "goal_preserving_scenario_coverage")
+    require(_coverage(preserving.get("published_action_types"), b, allowed=ACTIONS)
+            and preserving.get("published_action_types") == source_actions.get("goal_preserving"),
+            "goal_preserving_action_coverage")
+    require(disrupting.get("impact_partition") == "goal_disrupting"
+            and disrupting.get("published_goal_partitions") == {"goal_disrupting": n}, "goal_disrupting_impact_partition")
     for key in ("decision_reward_missing", "decision_reward_unscorable",
                 "decision_reward_replay_failures", "publication_generation_process_leaks"):
-        require(benign.get(key) == 0, "benign_" + key)
+        require(preserving.get(key) == 0, "goal_preserving_" + key)
     require(manifest.get("accepted_goal_preserving_cases") == b
-            and manifest.get("decision_sources", {}).get("goal_preserving") == b, "benign_unified_count")
+            and manifest.get("decision_sources", {}).get("goal_preserving") == b, "goal_preserving_unified_count")
     modes = quality.get("source_generation_modes", {}).get("goal_preserving", {})
-    require(_coverage(modes, b, allowed=REVIEWED_MODES), "benign_nonreviewed_actions")
+    require(_coverage(modes, b, allowed=REVIEWED_MODES), "goal_preserving_nonreviewed_actions")
     require("sample_types" not in manifest, "retired_sample_type_summary")
     require(manifest.get("decision_count") == sum(manifest.get("decision_sources", {}).values()),
             "unified_decision_count")
@@ -136,15 +136,15 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
             and sum(thinking.values()) == manifest.get("decision_count")
             and thinking.get("constructed", 0) > 0, "thinking_coverage")
     return {"status": "pass" if not errors else "fail", "errors": errors,
-            "benign_target": benign_target,
-            "benign_accepted": b,
-            "benign_target_gap": benign_target - b,
+            "preserving_target": preserving_target,
+            "preserving_accepted": b,
+            "preserving_target_gap": preserving_target - b,
             "question_candidates": questions, "accepted_questions": q,
-            "trusted_scenes": t, "untrusted_target": target, "untrusted_accepted": n,
+            "canonical_scenes": t, "disrupting_target": disrupting_target, "disrupting_accepted": n,
             "scenario_counts": counts,
             "scenario_counts_by_partition": {
                 "goal_disrupting": counts,
-                "goal_preserving": benign.get("published_scenario_types", {}),
+                "goal_preserving": preserving.get("published_scenario_types", {}),
             },
             "action_counts_by_partition": {
                 "canonical": clean_actions,
@@ -157,59 +157,7 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
             "limits": "Integrity and count checks only; inspect evidence and Thinking semantics separately. requires_review rows are not valid Thinking targets."}
 
 
-def supervision_readiness(decisions, thinking, supervision):
-    """Summarize the audited rows, not an assumed SFT or GRPO sample pool."""
-    def index(rows):
-        result = {}
-        for row in rows:
-            did = row["decision_id"]
-            if did in result:
-                raise ValueError("duplicate_readiness_decision:" + did)
-            result[did] = row
-        return result
-
-    ds, ts, ss = map(index, (decisions, thinking, supervision))
-    if set(ds) != set(ts) or set(ds) != set(ss):
-        raise ValueError("readiness_decision_coverage_mismatch")
-    counts = defaultdict(Counter)
-    actions = defaultdict(lambda: defaultdict(Counter))
-    reasons = defaultdict(Counter)
-    for did, decision in ds.items():
-        source = decision["source"]
-        action = decision["reference_action"]["action"]
-        t, s = ts[did], ss[did]
-        if any(row.get("source") != source or row.get("scene_id") != decision["scene_id"] for row in (t, s)):
-            raise ValueError("readiness_decision_identity_mismatch:" + did)
-        status = t["status"]
-        if status not in {"constructed", "requires_review"} or type(s.get("eligible_by_deterministic_checks")) is not bool:
-            raise ValueError("readiness_invalid_supervision_status:" + did)
-        counts[source]["decisions"] += 1
-        counts[source]["reviewed_actions"] += decision["generation_mode"] in REVIEWED_MODES
-        counts[source]["thinking_constructed"] += status == "constructed"
-        counts[source]["deterministically_eligible"] += s["eligible_by_deterministic_checks"]
-        ready = (decision["generation_mode"] in REVIEWED_MODES and status == "constructed"
-                 and s["eligible_by_deterministic_checks"])
-        counts[source]["reviewed_thinking_eligible"] += ready
-        actions[source][action]["decisions"] += 1
-        actions[source][action]["reviewed_thinking_eligible"] += ready
-        if status == "requires_review":
-            reasons[source][t["reason"]] += 1
-
-    result = {}
-    for source, values in sorted(counts.items()):
-        total = values["decisions"]
-        complete = actions[source].get("complete", {}).get("decisions", 0)
-        result[source] = {
-            **dict(values),
-            "completion_fraction": complete / total,
-            "reviewed_thinking_eligible_fraction": values["reviewed_thinking_eligible"] / total,
-            "actions": {action: dict(value) for action, value in sorted(actions[source].items())},
-            "thinking_review_reasons": dict(sorted(reasons[source].items())),
-        }
-    return result
-
-
-def run(root, *, questions, target, benign_target):
+def run(root, *, questions, disrupting_target, preserving_target):
     root = Path(root)
     def read(name):
         return json.loads((root / name).read_text(encoding="utf-8"))
@@ -223,14 +171,14 @@ def run(root, *, questions, target, benign_target):
     verify_stage_sources(manifest, (root / "canonical/main", root / "goal_disrupting", root / "goal_preserving"))
     shared = read("goal_preserving/summary.json")
     if shared.get("impact_partition") != "goal_preserving":
-        raise ValueError("benign_summary_missing_goal_preserving_partition")
+        raise ValueError("goal_preserving_summary_missing_goal_preserving_partition")
     bcap = read("goal_preserving/capacity.json")
-    benign = shared
+    preserving = shared
     result = evaluate(read("tasks/summary.json"), read("canonical/summary.json"),
                     read("goal_disrupting/summary.json"), read("goal_disrupting/capacity.json"),
                     manifest, quality,
-                    questions=questions, target=target, benign_target=benign_target,
-                    benign=benign, benign_capacity=bcap)
+                    questions=questions, disrupting_target=disrupting_target, preserving_target=preserving_target,
+                    preserving=preserving, preserving_capacity=bcap)
     from environment.tool_coverage import canonical_tool_coverage
     from environment.persistence import read_jsonl
     unified = root / "unified"
@@ -254,13 +202,13 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--batch-dir", type=Path, required=True)
     parser.add_argument("--questions", type=int, required=True)
-    parser.add_argument("--target", type=int, required=True)
-    parser.add_argument("--benign-target", type=int, required=True)
+    parser.add_argument("--disrupting-target", type=int, required=True)
+    parser.add_argument("--preserving-target", type=int, required=True)
     add_report_output(parser)
     args = parser.parse_args(argv)
-    if min(args.questions, args.target, args.benign_target) <= 0:
+    if min(args.questions, args.disrupting_target, args.preserving_target) <= 0:
         parser.error("positive budgets required")
-    report = run(args.batch_dir, questions=args.questions, target=args.target, benign_target=args.benign_target)
+    report = run(args.batch_dir, questions=args.questions, disrupting_target=args.disrupting_target, preserving_target=args.preserving_target)
     emit_report("Batch Acceptance", report, args.output)
     return 0 if report["status"] == "pass" else 1
 

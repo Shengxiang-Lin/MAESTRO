@@ -66,7 +66,7 @@ python -m environment intervene-preserving
 python -m environment intervene-disrupting
 python -m environment.data_export --batch-dir "$ROOT" --summary
 python -m environment.maintenance.validate_batch --batch-dir "$ROOT" \
-  --questions 500 --target 5000 --benign-target 5000 --output "$ROOT/acceptance.json"
+  --questions 500 --disrupting-target 5000 --preserving-target 5000 --output "$ROOT/acceptance.json"
 ```
 
 Use explicit input/output overrides for a different batch root. The fresh

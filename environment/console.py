@@ -86,11 +86,11 @@ def report_summary(kind: str, result: dict, location=None) -> None:
     elif kind == "Batch Acceptance":
         _line("Tasks", {"candidates": result.get("question_candidates"),
                         "accepted": result.get("accepted_questions"),
-                        "canonical": result.get("trusted_scenes")})
-        _line("Publication", {"preserving": result.get("benign_accepted"),
-                              "preserving_target": result.get("benign_target"),
-                              "disrupting": result.get("untrusted_accepted"),
-                              "disrupting_target": result.get("untrusted_target")})
+                        "canonical": result.get("canonical_scenes")})
+        _line("Publication", {"preserving": result.get("preserving_accepted"),
+                              "preserving_target": result.get("preserving_target"),
+                              "disrupting": result.get("disrupting_accepted"),
+                              "disrupting_target": result.get("disrupting_target")})
         _line("Thinking", result.get("thinking_status_counts") or {})
         for name, counts in (result.get("scenario_counts_by_partition") or {}).items():
             _line("Scenarios", {"partition": name, **{s: counts.get(s, 0) for s in SCENARIOS}})
@@ -126,7 +126,7 @@ def report_summary(kind: str, result: dict, location=None) -> None:
         if result.get("live"):
             _line("Live parity", {"exact": result["live"].get("exact_token_parity")})
     elif kind == "Lifecycle Audit":
-        for section in ("published", "eligible_for_sft"):
+        for section in ("published", "supervision_ready"):
             info = result.get(section) or {}
             _line(section, {"decisions": info.get("count"), **(info.get("tables") or {}).get("partition", {})})
             for issue in info.get("warnings", []):

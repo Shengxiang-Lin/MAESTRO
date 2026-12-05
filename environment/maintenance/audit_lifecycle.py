@@ -8,6 +8,7 @@ from pathlib import Path
 
 from environment.console import add_report_output, emit_report
 from environment.maintenance.audit_input_contract import configuration_contract, check_prompt
+from environment.supervision.readiness import supervision_issue, supervision_readiness
 
 SCENARIOS = ("I1", "I2", "I3", "II1", "II2", "II3")
 from environment.data_export.identity import DECISION_SOURCES
@@ -33,7 +34,7 @@ def distribution(decisions, cases, supervision, thinking, contract, *, selected_
     clean = {(d["scene_id"], d["decision_round"]): d for d in decisions if d["source"] == "canonical"}
     if len(clean) != sum(d["source"] == "canonical" for d in decisions):
         raise ValueError("duplicate_canonical_round")
-    groups = {"published": [], "eligible_for_sft": []}
+    groups = {"published": [], "supervision_ready": []}
     by_id = {}
     rejected = Counter()
     for did, d in ds.items():
@@ -58,12 +59,14 @@ def distribution(decisions, cases, supervision, thinking, contract, *, selected_
                "prompt_chars": len(d["prompt"][0]["content"])}
         groups["published"].append(row)
         by_id[did] = row
-        if s["eligible_by_deterministic_checks"] is True and t["status"] == "constructed":
-            groups["eligible_for_sft"].append(row)
+        issue = supervision_issue(d, t, s)
+        if issue is None:
+            groups["supervision_ready"].append(row)
         else:
-            rejected["deterministic_checks" if not s["eligible_by_deterministic_checks"] else "thinking_requires_review"] += 1
+            rejected[issue] += 1
     report = {**{k: summarize(v) for k,v in groups.items()}, "rejected": dict(rejected),
-              "eligibility_note": "Deterministic checks and constructed Thinking only; the SFT exporter also checks generation mode, action and response validity."}
+              "supervision_readiness_by_source": supervision_readiness(decisions, thinking, supervision),
+              "eligibility_note": "Reviewed action, constructed Thinking and deterministic checks; training also checks action/response validity, source selection and sampling."}
     if selected_splits is not None:
         seen_ids, scene_split = set(), {}
         selected = {}

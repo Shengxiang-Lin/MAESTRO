@@ -133,5 +133,5 @@ python -m environment.data_export --batch-dir "$BATCH" --summary
 # The generation commands can finish with partial yield. Do not treat that
 # as success: the gate checks the exact target, coverage and frozen integrity.
 python -m environment.maintenance.validate_batch \
-  --batch-dir "$BATCH" --questions "$TASK_CANDIDATES" --target "$DISRUPTING_TARGET" --benign-target "$PRESERVING_TARGET" \
+  --batch-dir "$BATCH" --questions "$TASK_CANDIDATES" --disrupting-target "$DISRUPTING_TARGET" --preserving-target "$PRESERVING_TARGET" \
   --output "$BATCH/acceptance.json"

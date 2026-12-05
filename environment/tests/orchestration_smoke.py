@@ -287,7 +287,7 @@ def run_pilot(output_dir: Path, *, count: int = 4,
     if sum(unified["thinking_supervision"]["status_counts"].values()) != unified["decision_count"]:
         raise RuntimeError("orchestration_smoke_thinking_export_mismatch")
 
-    from environment.maintenance.validate_batch import supervision_readiness
+    from environment.supervision.readiness import supervision_readiness
     readiness = supervision_readiness(
         _read_jsonl(output_dir / "unified/decisions.jsonl"),
         _read_jsonl(output_dir / "unified/views/thinking.jsonl"),

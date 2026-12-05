@@ -20,7 +20,7 @@ Unified dataset, without bypassing production integrity audit.
 ROOT=environment/data/batches/final_500_10000
 python -m environment.data_export --batch-dir "$ROOT" --summary
 python -m environment.data_export.audit --output-dir "$ROOT/unified" --require-production --output "$ROOT/dataset_audit.json"
-python -m environment.maintenance.validate_batch --batch-dir "$ROOT" --questions 500 --target 5000 --benign-target 5000 --output "$ROOT/acceptance.json"
+python -m environment.maintenance.validate_batch --batch-dir "$ROOT" --questions 500 --disrupting-target 5000 --preserving-target 5000 --output "$ROOT/acceptance.json"
 ```
 
 ## Canonical output
