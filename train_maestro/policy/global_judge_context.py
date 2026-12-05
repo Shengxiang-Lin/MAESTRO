@@ -12,10 +12,10 @@ from pathlib import Path
 
 from train_maestro.policy.judge_visible import compact_visible_prompt
 from environment.data_export.cases import raw_intervention_case_id
+from environment.schema import is_private_claim_snapshot
 from train_maestro.policy.judge_reference import historical_assessment, remaining_work
 
 SCHEMA = "maestro.global_evaluation_reference.v5"
-CLAIM_SCHEMA = "claim_source_dependency"
 
 
 def compact_json(value):
@@ -33,7 +33,7 @@ def index_claim_snapshots(path: str | Path) -> dict[tuple[str, int], dict]:
     """Exact branch+next-round join. Never use a previous/future snapshot."""
     index = {}
     for row in _jsonl(Path(path)):
-        if row.get("schema") != CLAIM_SCHEMA or row.get("private_only") is not True:
+        if not is_private_claim_snapshot(row):
             raise ValueError("Invalid Stage4 private claim-state schema")
         sample = row.get("round_sample_id")
         nxt = row.get("main_can_act_from_round")

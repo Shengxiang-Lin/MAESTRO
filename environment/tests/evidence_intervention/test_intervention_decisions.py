@@ -96,6 +96,8 @@ class SingleTurnBranchTests(unittest.TestCase):
         self.assertNotEqual(raw, public)
         self.assertEqual(reports, before)
         identity = clean_reference_identity(self.scene, raw)
+        self.assertEqual(set(identity), {"clean_reference_id", "world_sha256",
+                                         "macro_graph_sha256", "reviewed_subagent_reports_sha256"})
         self.assertEqual(identity, clean_reference_identity(self.scene, public))
         self.assertEqual(identity, status["clean_reference_identity"])
         self.assertEqual(identity["clean_reference_id"], clean["clean_reference_id"])

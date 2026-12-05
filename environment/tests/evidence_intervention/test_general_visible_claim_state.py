@@ -81,6 +81,7 @@ class GeneralVisibleClaimStateTests(unittest.TestCase):
         ])
         self.assertTrue(data["applicable"])
         self.assertEqual(data["schema"], "claim_source_dependency")
+        self.assertNotIn("schema_version", data)
         self.assertEqual(
             match_state(data["rounds"][0])["status"], "unverified",
         )

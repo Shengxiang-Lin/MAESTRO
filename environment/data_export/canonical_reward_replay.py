@@ -118,7 +118,7 @@ def replay_canonical_decisions(scene, episode, turns, reports, *, model_alias):
     claims = [{
         "round_sample_id": case, "task_id": sid,
         "main_can_act_from_round": snap["main_can_act_from_round"],
-        "schema": audit["schema"], "schema_version": audit["schema_version"],
+        "schema": audit["schema"],
         **{key: snap[key] for key in (
             "claim_nodes", "claim_states", "claim_relations",
             "claim_dependency_edges", "task_dependency_edges",

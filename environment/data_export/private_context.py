@@ -12,12 +12,12 @@ from pathlib import Path
 
 from .source_io import digest, read_jsonl
 from environment.persistence import write_jsonl_atomic as _write_jsonl
+from environment.schema import CLAIM_SCHEMA, is_private_claim_snapshot
 
 SCENE_FILE = "private/scenes.jsonl"
 CLAIM_FILE = "private/claim_state_supervision.jsonl"
 PRIVATE_FILES = (SCENE_FILE, CLAIM_FILE)
 CONTEXT_SCHEMA = "maestro.private_evaluator_context.v1"
-CLAIM_SCHEMA = "claim_source_dependency"
 
 
 def _claim_requirements(decisions):
@@ -50,7 +50,7 @@ def _validated_claims(records, required, scene_for_case, *, frozen):
         if not isinstance(case, str) or type(rnd) is not int or rnd < 2:
             raise ValueError("unified_private_claim_identity_mismatch" if frozen
                              else "private_context_invalid_claim_snapshot")
-        if record.get("schema") != CLAIM_SCHEMA or record.get("private_only") is not True:
+        if not is_private_claim_snapshot(record):
             raise ValueError("unified_private_claim_schema_mismatch" if frozen
                              else "private_context_invalid_claim_snapshot")
         key = (case, rnd)

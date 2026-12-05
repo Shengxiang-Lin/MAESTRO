@@ -6,7 +6,6 @@ PUBLIC_OPERATORS = frozenset({'join', 'project', 'unique', 'filter_eq',
                              'filter_gte', 'group_count', 'goal_compute', 'goal_format'})
 @dataclass(frozen=True)
 class MainCapabilityPolicy:
-    version: str = 'specialist_execution_boundary.v1'
     allow_local_derivation: bool = True
     max_hypotheses: int = 16
     max_operators: int = 32
