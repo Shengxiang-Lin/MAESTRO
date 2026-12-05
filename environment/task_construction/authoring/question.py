@@ -951,7 +951,8 @@ def naturalize_one(spec: dict, *, author, critic, max_revisions: int = 2,
             # Do not invent acceptance; preserve the executable reference.
             failures.append({"stage": "backend",
                              "error_type": type(exc).__name__,
-                             "error": str(exc)[:240]})
+                             "error": str(exc)[:240],
+                             **({"diagnostic": exc.diagnostic} if getattr(exc, "diagnostic", None) else {})})
     return initial, {
         "status": "fallback", "attempts": max_revisions + 1,
         "failures": failures,

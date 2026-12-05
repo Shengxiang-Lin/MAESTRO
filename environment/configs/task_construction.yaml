@@ -27,6 +27,10 @@ scenario:
   critic_model: null
   api_key_env: null
   critic_api_key_env: null
+  author_enable_thinking: false
+  critic_enable_thinking: false
+  author_max_tokens: 2048
+  critic_max_tokens: 2048
   workers: 16
   max_revisions: 2
   timeout: 180
@@ -39,6 +43,10 @@ question:
   critic_model: local-qwen3.5-9b-1
   api_key_env: null
   critic_api_key_env: null
-  workers: 16
+  author_enable_thinking: false
+  critic_enable_thinking: false
+  author_max_tokens: 2048
+  critic_max_tokens: 2048
+  workers: 8
   max_revisions: 2
   timeout: 180

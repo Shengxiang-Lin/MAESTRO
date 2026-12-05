@@ -4,7 +4,8 @@ import json,urllib.error,urllib.request
 import time
 from dataclasses import dataclass
 from typing import Any,Mapping
-class BackendError(RuntimeError):pass
+class BackendError(RuntimeError):
+    diagnostic = None
 
 def _extract_content(payload:Mapping[str,Any])->str:
     choices=payload.get("choices")
@@ -42,6 +43,10 @@ class OpenAICompatibleBackend:
     transport_retries:int=0
 
     def __post_init__(self):
+        if self.enable_thinking is not None and type(self.enable_thinking) is not bool:
+            raise ValueError("enable_thinking_must_be_boolean_or_none")
+        if type(self.max_tokens) is not int or self.max_tokens < 1:
+            raise ValueError("max_tokens_must_be_positive")
         if type(self.transport_retries) is not int or not 0 <= self.transport_retries <= 3:
             raise ValueError("transport_retries must be 0..3")
     def complete_json(
@@ -64,7 +69,7 @@ class OpenAICompatibleBackend:
         if self.top_p is not None:
             body["top_p"] = self.top_p
         if self.enable_thinking is not None:
-            body["enable_thinking"] = self.enable_thinking
+            body["chat_template_kwargs"] = {"enable_thinking": self.enable_thinking}
         if response_schema is not None and self.json_mode:
             body["response_format"]={
                 "type":"json_schema",
@@ -132,11 +137,29 @@ class OpenAICompatibleBackend:
             choices=payload.get("choices") or []
             first=choices[0] if choices and isinstance(choices[0],dict) else {}
             message=first.get("message") or {}
-            exc.diagnostic={
-                "finish_reason":first.get("finish_reason"),
-                "usage":payload.get("usage"),
-                "content":message.get("content") if isinstance(message,dict) else None,
+            usage = payload.get("usage") or {}
+            details = usage.get("completion_tokens_details") or {}
+            content = message.get("content") if isinstance(message, dict) else None
+            reasoning = (message.get("reasoning") or message.get("reasoning_content")
+                         or "") if isinstance(message, dict) else ""
+            finish = first.get("finish_reason")
+            if finish == "length" and not content and (reasoning or details.get("reasoning_tokens")):
+                code = "reasoning_budget_exhausted"
+            elif finish == "length":
+                code = "output_budget_exhausted"
+            elif not content:
+                code = "assistant_content_missing"
+            else:
+                code = "invalid_assistant_json"
+            error = BackendError(code + ": " + str(exc))
+            error.diagnostic = {
+                "code": code, "finish_reason": finish,
+                "completion_tokens": usage.get("completion_tokens"),
+                "reasoning_tokens": details.get("reasoning_tokens"),
+                "content_chars": len(content) if isinstance(content, str) else 0,
+                "reasoning_chars": len(reasoning) if isinstance(reasoning, str) else 0,
+                "max_tokens": self.max_tokens, "enable_thinking": self.enable_thinking,
             }
-            raise
+            raise error from exc
 
 __all__ = ["BackendError", "OpenAICompatibleBackend"]

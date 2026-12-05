@@ -125,6 +125,8 @@ def _construction_identity(args) -> str:
         "scenario_critic_model": args.scenario_critic_model,
         "scenario_critic_api_base": args.scenario_critic_api_base,
         "scenario_max_revisions": args.scenario_max_revisions,
+        "scenario_generation": {key: getattr(args, "scenario_" + key, None) for key in (
+            "author_enable_thinking", "critic_enable_thinking", "author_max_tokens", "critic_max_tokens", "timeout")},
     })
 
 
@@ -143,6 +145,8 @@ def _question_signature(args, rows: list[dict]) -> str:
         "critic_temperature": getattr(args, "question_critic_temperature", None),
         "critic_top_p": getattr(args, "question_critic_top_p", None),
         "max_revisions": args.max_revisions,
+        "question_generation": {key: getattr(args, "question_" + key, None) for key in (
+            "author_enable_thinking", "critic_enable_thinking", "author_max_tokens", "critic_max_tokens", "timeout")},
         "question_code": file_digest(Path(__file__).parent / "authoring/question.py"),
         "question_checks_code": file_digest(
             Path(__file__).with_name("authoring") / "question_checks.py"),
@@ -287,6 +291,8 @@ def construct_scenes(args) -> dict:
             "critic_model": args.scenario_critic_model,
             "critic_api_base": args.scenario_critic_api_base,
             "max_revisions": args.scenario_max_revisions,
+            "generation": {key: getattr(args, "scenario_" + key, None) for key in (
+                "author_enable_thinking", "critic_enable_thinking", "author_max_tokens", "critic_max_tokens", "timeout")},
             "scenario_code": file_digest(Path(__file__).parent / "authoring/scenario.py"),
             "scenario_contracts_code": file_digest(
                 Path(__file__).with_name("authoring") / "scenario_contracts.py"),
@@ -469,8 +475,12 @@ def _scenario_clients(args):
         critic_api_base=args.scenario_critic_api_base,
         api_key_env=args.scenario_api_key_env,
         critic_api_key_env=args.scenario_critic_api_key_env,
-        temperature=0.55, author_max_tokens=1500,
-        critic_max_tokens=1000, timeout=args.scenario_timeout,
+        temperature=0.55,
+        author_max_tokens=getattr(args, "scenario_author_max_tokens", 1500),
+        critic_max_tokens=getattr(args, "scenario_critic_max_tokens", 1000),
+        author_enable_thinking=getattr(args, "scenario_author_enable_thinking", None),
+        critic_enable_thinking=getattr(args, "scenario_critic_enable_thinking", None),
+        timeout=args.scenario_timeout,
     )
 
 
@@ -509,7 +519,10 @@ def _llm_clients(args):
                             if critic_temperature is not None else 0.0),
         author_top_p=getattr(args, "question_author_top_p", None),
         critic_top_p=getattr(args, "question_critic_top_p", None),
-        author_max_tokens=1800, critic_max_tokens=1400,
+        author_max_tokens=getattr(args, "question_author_max_tokens", 1800),
+        critic_max_tokens=getattr(args, "question_critic_max_tokens", 1400),
+        author_enable_thinking=getattr(args, "question_author_enable_thinking", None),
+        critic_enable_thinking=getattr(args, "question_critic_enable_thinking", None),
         timeout=args.question_timeout,
     )
 
@@ -616,12 +629,14 @@ def review_questions(args) -> dict:
         ) as journal:
             statuses = Counter()
             accepted_count = rejected_count = 0
+            consecutive_backend_failures = 0
+            abort_reason = None
 
             def summary() -> dict:
                 finished = journal.completed == len(rows)
                 return {
                     "status": (
-                        "running" if not finished else
+                        "failed" if abort_reason else "running" if not finished else
                         "done" if accepted_count == len(rows) else
                         "partial" if accepted_count else "failed"
                     ),
@@ -632,6 +647,7 @@ def review_questions(args) -> dict:
                     "generated": accepted_count,
                     "failed": rejected_count,
                     "question_results": dict(statuses),
+                    "system_failure": abort_reason,
                     "world_program_macrograph_unmodified": True,
                     "accepted_question_equivalence": (
                         "critic_judgment_not_formal_proof"
@@ -651,9 +667,14 @@ def review_questions(args) -> dict:
                   _audit_stream(files) as audit,
                   files["failed"].open("w", encoding="utf-8") as failed):
                 def publish(index, good, scene, meta, *, snapshot=True):
-                    nonlocal accepted_count, rejected_count
+                    nonlocal accepted_count, rejected_count, consecutive_backend_failures, abort_reason
                     review = scene.get("question_authoring", {})
                     statuses[review.get("status", "failed")] += 1
+                    failures = review.get("failures", [])
+                    backend_only = not good and bool(failures) and all(
+                        f.get("stage") == "backend" for f in failures)
+                    consecutive_backend_failures = (consecutive_backend_failures + 1
+                                                    if backend_only else 0)
                     if good:
                         accepted_count += 1
                         private.write(json.dumps(scene, ensure_ascii=False) + "\n")
@@ -680,7 +701,11 @@ def review_questions(args) -> dict:
                         if stream is not None:
                             stream.flush()
                     if snapshot:
+                        if consecutive_backend_failures >= 3:
+                            abort_reason = "consecutive_backend_only_question_failures"
                         _json(files["summary"], summary())
+                        if abort_reason:
+                            raise RuntimeError(abort_reason + "; see " + str(files["failed"]))
 
                 try:
                     # Rebuild public files solely from committed checkpoints.

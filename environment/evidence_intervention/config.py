@@ -24,12 +24,12 @@ _REQUIRED = {
     "model": {
         "author_api_base", "author_model", "critic_api_base",
         "critic_model", "temperature", "author_max_tokens",
-        "critic_max_tokens", "api_key_env",
+        "critic_max_tokens", "api_key_env", "author_enable_thinking", "critic_enable_thinking", "timeout",
     },
     "subagent_model": {
         "author_api_base", "author_model", "critic_api_base",
         "critic_model", "temperature", "author_max_tokens",
-        "critic_max_tokens", "api_key_env",
+        "critic_max_tokens", "api_key_env", "author_enable_thinking", "critic_enable_thinking", "timeout",
     },
 }
 
@@ -106,6 +106,9 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> dict:
         "critic_api_base": model.get("critic_api_base"),
         "critic_model": model.get("critic_model"),
         "temperature": model.get("temperature", 0.3),
+        "author_enable_thinking": model.get("author_enable_thinking"),
+        "critic_enable_thinking": model.get("critic_enable_thinking"),
+        "timeout": model.get("timeout", 180),
         "author_max_tokens": model.get("author_max_tokens", 2800),
         "critic_max_tokens": model.get("critic_max_tokens", 1200),
         "api_key_env": model.get("api_key_env", "OPENAI_API_KEY"),
@@ -114,6 +117,9 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> dict:
         "report_critic_api_base": report_model.get("critic_api_base"),
         "report_critic_model": report_model.get("critic_model"),
         "report_temperature": report_model.get("temperature", 0.3),
+        "report_author_enable_thinking": report_model.get("author_enable_thinking"),
+        "report_critic_enable_thinking": report_model.get("critic_enable_thinking"),
+        "report_timeout": report_model.get("timeout", 180),
         "report_author_max_tokens": report_model.get("author_max_tokens", 2800),
         "report_critic_max_tokens": report_model.get("critic_max_tokens", 1200),
         "report_api_key_env": report_model.get("api_key_env", "OPENAI_API_KEY"),
@@ -123,6 +129,12 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> dict:
 
 
 def _validate_config(config: dict) -> None:
+    from environment.authoring.clients import validate_generation_options
+    for prefix in ("", "report_"):
+        validate_generation_options(config, prefix=prefix)
+        timeout = config[prefix + "timeout"]
+        if type(timeout) is not int or timeout < 1:
+            raise ValueError("invalid_" + prefix + "timeout")
     # None means every accepted Main feedback round in every Question.
     # An omitted limit selects all accepted feedback rounds.
     if config["branches_per_scene"] is not None and (
@@ -250,6 +262,9 @@ def generate_from_config(
             temperature=cfg["temperature"],
             author_max_tokens=cfg["author_max_tokens"],
             critic_max_tokens=cfg["critic_max_tokens"],
+            author_enable_thinking=cfg["author_enable_thinking"],
+            critic_enable_thinking=cfg["critic_enable_thinking"],
+            timeout=cfg["timeout"],
         )
     if report_mode == "llm":
         report_author, report_critic = review_clients(
@@ -261,6 +276,9 @@ def generate_from_config(
             temperature=cfg["report_temperature"],
             author_max_tokens=cfg["report_author_max_tokens"],
             critic_max_tokens=cfg["report_critic_max_tokens"],
+            author_enable_thinking=cfg["report_author_enable_thinking"],
+            critic_enable_thinking=cfg["report_critic_enable_thinking"],
+            timeout=cfg["report_timeout"],
         )
 
     # Pass only executable generation parameters to the runner. Model
@@ -269,10 +287,11 @@ def generate_from_config(
     for key in (
         "mode",
         "author_api_base", "critic_api_base", "temperature",
-        "author_max_tokens", "critic_max_tokens", "api_key_env",
+        "author_max_tokens", "critic_max_tokens", "api_key_env", "author_enable_thinking", "critic_enable_thinking", "timeout",
         "report_author_api_base", "report_critic_api_base",
         "report_temperature", "report_author_max_tokens",
         "report_critic_max_tokens", "report_api_key_env",
+        "report_author_enable_thinking", "report_critic_enable_thinking", "report_timeout",
     ):
         cfg.pop(key)
     result = generate_interventions(

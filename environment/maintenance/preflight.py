@@ -95,6 +95,68 @@ def check_services(requirements, *, probe=listed_models):
     return errors
 
 
+def generation_requirements(tasks, canonical, interventions):
+    """Deduplicate actual model/Thinking/budget combinations, not just endpoints."""
+    result = defaultdict(set)
+
+    def pair(label, base, model, key, author_thinking, critic_thinking,
+             author_budget, critic_budget, timeout, critic_base=None,
+             critic_model=None, critic_key=None):
+        result[(base, key, model, author_thinking, author_budget, timeout)].add(label + "/author")
+        result[(critic_base or base, critic_key or key, critic_model or model,
+                critic_thinking, critic_budget, timeout)].add(label + "/critic")
+
+    for role in ("scenario", "question"):
+        get = lambda field: getattr(tasks, role + "_" + field)
+        if not get("model"):
+            continue
+        pair("tasks/" + role, get("api_base"), get("model"), get("api_key_env"),
+             get("author_enable_thinking"), get("critic_enable_thinking"),
+             get("author_max_tokens"), get("critic_max_tokens"), get("timeout"),
+             get("critic_api_base"), get("critic_model"), get("critic_api_key_env"))
+    for role in ("subagent", "main"):
+        get = lambda field: canonical[role + "_" + field]
+        pair("canonical/" + role, canonical["api_base"], canonical["author_model"],
+             canonical["api_key_env"], get("author_enable_thinking"), get("critic_enable_thinking"),
+             get("author_max_tokens"), get("critic_max_tokens"), canonical["timeout"],
+             critic_model=canonical["critic_model"])
+    for cfg in interventions:
+        for prefix, role in (("", "main"), ("report_", "subagent")):
+            get = lambda field: cfg[prefix + field]
+            pair(cfg["impact_partition"] + "/" + role, get("author_api_base"),
+                 get("author_model"), get("api_key_env"), get("author_enable_thinking"),
+                 get("critic_enable_thinking"), get("author_max_tokens"), get("critic_max_tokens"),
+                 get("timeout"), get("critic_api_base"), get("critic_model"))
+    return result
+
+
+def probe_json(base, key_env, model, thinking, max_tokens, timeout):
+    from environment.task_construction.authoring.backend import OpenAICompatibleBackend
+    client = OpenAICompatibleBackend(
+        base, model, api_key=os.getenv(key_env) if key_env else None,
+        temperature=0.0, max_tokens=max_tokens, timeout=timeout,
+        enable_thinking=thinking, transport_retries=0,
+    )
+    return client.complete_json(
+        "Return exactly one JSON object, without explanation.",
+        'Return the JSON object {"status":"ok"}.',
+    )
+
+
+def check_generation(requirements, *, probe=probe_json):
+    errors = []
+    for settings, roles in sorted(requirements.items(), key=lambda item: str(item[0])):
+        label = ", ".join(sorted(roles))
+        try:
+            if probe(*settings) != {"status": "ok"}:
+                errors.append("json_probe_wrong_result: " + label)
+        except Exception as exc:
+            detail = getattr(exc, "diagnostic", None) or {}
+            errors.append("json_probe_failed: " + label + " (" +
+                          str(detail.get("code", type(exc).__name__)) + ")")
+    return errors
+
+
 def check_yago(path):
     sources = _files(path)
     if not sources:
@@ -122,8 +184,12 @@ def run(*, questions, capacity_only=False):
     source_count = check_yago(tasks.knowledge_yago)
     requirements = model_requirements(tasks, canonical, banks)
     errors = check_services(requirements)
+    generation = generation_requirements(tasks, canonical, banks)
+    if not errors:
+        errors.extend(check_generation(generation))
     return {"status": "fail" if errors else "pass",
             "yago_source_files": source_count, "model_services": len(requirements),
+            "json_probe_policies": len(generation),
             "capacity_only": capacity_only, "errors": errors}
 
 
@@ -139,7 +205,8 @@ def main(argv=None):
         return 1
     print("[MAESTRO | Preflight] " + report["status"].upper()
           + f" | YAGO files={report['yago_source_files']}"
-          + f" | model services={report['model_services']}")
+          + f" | model services={report['model_services']}"
+          + f" | JSON policies={report['json_probe_policies']}")
     for error in report["errors"]:
         print("  ERROR " + error, file=sys.stderr)
     return 0 if report["status"] == "pass" else 1

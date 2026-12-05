@@ -40,8 +40,11 @@ model:
   critic_api_base: null
   critic_model: local-qwen3.5-9b
   temperature: 0.1
-  author_max_tokens: 2800
-  critic_max_tokens: 1200
+  author_enable_thinking: true
+  critic_enable_thinking: true
+  author_max_tokens: 8192
+  critic_max_tokens: 8192
+  timeout: 600
   api_key_env: null
 
 subagent_model:
@@ -50,6 +53,9 @@ subagent_model:
   critic_api_base: null
   critic_model: local-qwen3.5-9b
   temperature: 0.1
-  author_max_tokens: 2800
-  critic_max_tokens: 1200
+  author_enable_thinking: false
+  critic_enable_thinking: false
+  author_max_tokens: 4096
+  critic_max_tokens: 4096
+  timeout: 300
   api_key_env: null

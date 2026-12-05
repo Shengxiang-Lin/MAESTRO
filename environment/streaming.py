@@ -326,28 +326,32 @@ def run_ordered(items: list, job, classify, *, journal: OrderedJournal,
                     futures[pool.submit(job, items[index])] = index
                     next_submit += 1
             submit()
-            while futures:
-                ready, _ = wait(tuple(futures), return_when=FIRST_COMPLETED)
-                for future in ready:
-                    index = futures.pop(future)
-                    try:
-                        ok, payload, meta = classify(future.result())
-                    except Exception as exc:
-                        if on_exception is None:
-                            raise
-                        ok, payload, meta = on_exception(index, exc)
-                    pending[index] = (bool(ok), payload, meta)
-                    done_accepted += bool(ok)
-                    done_rejected += not bool(ok)
-                    bar.update(1)
-                while journal.completed in pending:
-                    index = journal.completed
-                    good, payload, meta = pending.pop(index)
-                    journal.append(index, good, payload, meta)
-                    if on_commit is not None:
-                        on_commit(index, good, payload, meta)
-                postfix()
-                submit()
+            try:
+                while futures:
+                    ready, _ = wait(tuple(futures), return_when=FIRST_COMPLETED)
+                    for future in ready:
+                        index = futures.pop(future)
+                        try:
+                            ok, payload, meta = classify(future.result())
+                        except Exception as exc:
+                            if on_exception is None:
+                                raise
+                            ok, payload, meta = on_exception(index, exc)
+                        pending[index] = (bool(ok), payload, meta)
+                        done_accepted += bool(ok)
+                        done_rejected += not bool(ok)
+                        bar.update(1)
+                    while journal.completed in pending:
+                        index = journal.completed
+                        good, payload, meta = pending.pop(index)
+                        journal.append(index, good, payload, meta)
+                        if on_commit is not None:
+                            on_commit(index, good, payload, meta)
+                    postfix()
+                    submit()
+            finally:
+                for future in futures:
+                    future.cancel()
         journal.flush()
         postfix()
 

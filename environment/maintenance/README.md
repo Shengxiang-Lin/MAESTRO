@@ -66,3 +66,11 @@ diagnostics and pre-typed fixtures, not a supported historical generation CLI.
 `audit_lifecycle` reports `published`, `supervision_ready`, and optional
 `selected_sft_splits`. The pre-selection readiness predicate is shared with
 Batch Acceptance; neither report claims final training admission.
+
+Production review settings explicitly select Author/Critic Thinking and output
+budgets in the four YAML files. Preflight sends a real JSON completion for each
+unique endpoint/model/Thinking/budget/timeout policy after checking the inventory.
+The probe consumes a small model request; it does not publish training data.
+Question review aborts on three consecutive backend-only rejected questions;
+semantic Guard/Critic rejections are not a system-failure trigger. A fresh batch
+root is required after changing review generation settings.

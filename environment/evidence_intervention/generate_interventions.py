@@ -226,6 +226,11 @@ def generate_interventions(
         "report_mode": report_mode,
         "clean_reference_mode": "reviewed_trusted",
     }
+    from environment.authoring.clients import generation_settings
+    settings["review_generation"] = {
+        "author": generation_settings(author), "critic": generation_settings(critic),
+        "report_author": generation_settings(report_author), "report_critic": generation_settings(report_critic),
+    }
     signature = generation_signature(paths, settings)
     scenes = read_jsonl(paths[0])[:max_scenes]
     question_digests = {s["task_id"]: sha256(" ".join(s["question"].casefold().split()).encode()).hexdigest()

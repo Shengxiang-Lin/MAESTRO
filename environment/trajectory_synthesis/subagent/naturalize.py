@@ -8,7 +8,7 @@ from pathlib import Path
 
 from tqdm.auto import tqdm
 
-from environment.authoring.clients import review_clients
+from environment.authoring.clients import review_clients, generation_settings
 from environment.persistence import read_jsonl, write_json_atomic as _write_json
 from .report.author import author_critic_report
 from environment.streaming import (
@@ -318,6 +318,7 @@ def naturalize_subtasks(
         "critic_model": critic_model or model,
         "critic_endpoint": critic_api_base or api_base,
         "max_revisions": max_revisions, "timeout": timeout,
+        "review_generation": [generation_settings(author), generation_settings(critic)],
         "prompt_code_hash": file_digest(code_root / "report/author.py"),
         "report_source_sha256": {
             name: file_digest(code_root / name) for name in (

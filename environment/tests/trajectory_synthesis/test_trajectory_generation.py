@@ -27,8 +27,11 @@ class UnifiedTrustedStageTests(unittest.TestCase):
         self.assertEqual(DEFAULT_CONFIG.name, "trajectory_synthesis.yaml")
         self.assertEqual(cfg["subagent_workers"], 16)
         self.assertEqual(cfg["main_workers"], 16)
-        self.assertEqual(cfg["subagent_author_max_tokens"], 1100)
-        self.assertEqual(cfg["main_author_max_tokens"], 2800)
+        self.assertEqual(cfg["subagent_author_max_tokens"], 4096)
+        self.assertEqual(cfg["subagent_critic_max_tokens"], 4096)
+        self.assertEqual(cfg["main_author_max_tokens"], 8192)
+        self.assertEqual(cfg["main_critic_max_tokens"], 8192)
+        self.assertEqual(cfg["timeout"], 600)
         self.assertEqual(cfg["subagent_temperature"], 0.55)
         self.assertEqual(cfg["main_temperature"], 0.1)
         for prefix in ("subagent", "main"):
@@ -41,9 +44,13 @@ class UnifiedTrustedStageTests(unittest.TestCase):
                 author_max_tokens=cfg[prefix + "_author_max_tokens"],
                 critic_max_tokens=cfg[prefix + "_critic_max_tokens"],
                 timeout=cfg["timeout"],
+                author_enable_thinking=cfg[prefix + "_author_enable_thinking"],
+                critic_enable_thinking=cfg[prefix + "_critic_enable_thinking"],
             )
             self.assertEqual(author.temperature, cfg[prefix + "_temperature"])
             self.assertEqual(critic.temperature, 0.0)
+            self.assertIs(author.enable_thinking, prefix == "main")
+            self.assertIs(critic.enable_thinking, prefix == "main")
             self.assertEqual(author.max_tokens,
                              cfg[prefix + "_author_max_tokens"])
             self.assertEqual(critic.max_tokens,
@@ -62,6 +69,9 @@ class UnifiedTrustedStageTests(unittest.TestCase):
                 self.assertIs(kwargs["strict_replay"], True)
                 self.assertIs(kwargs["reporting_options"]["overwrite"], False)
                 self.assertEqual(kwargs["reporting_options"]["workers"], 16)
+                for client in kwargs["clients"]:
+                    self.assertIs(client.enable_thinking, False)
+                    self.assertEqual(client.max_tokens, 4096)
                 return {"status": "partial", "accepted_scenes": 1}
 
             def main(**kwargs):
@@ -79,6 +89,9 @@ class UnifiedTrustedStageTests(unittest.TestCase):
                 self.assertEqual(kwargs["max_attempts"], 16)
                 self.assertIsNotNone(kwargs["author"])
                 self.assertIsNotNone(kwargs["critic"])
+                for role in ("author", "critic"):
+                    self.assertIs(kwargs[role].enable_thinking, True)
+                    self.assertEqual(kwargs[role].max_tokens, 8192)
                 return {"status": "done", "accepted_scenes": 1}
 
             with patch(

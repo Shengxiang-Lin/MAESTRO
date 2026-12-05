@@ -41,7 +41,11 @@ def synthesize_trajectories(*, scenes_path: Path, output_dir: Path,
                      main_critic_max_tokens: int,
                      subagent_clients: tuple | None = None,
                      main_clients: tuple | None = None,
-                     diagnostics: bool = False) -> dict:
+                     diagnostics: bool = False,
+                     subagent_author_enable_thinking: bool | None = None,
+                     subagent_critic_enable_thinking: bool | None = None,
+                     main_author_enable_thinking: bool | None = None,
+                     main_critic_enable_thinking: bool | None = None) -> dict:
     """Execute the canonical trajectory workflow: evidence -> reports -> Main.
 
     Rejects missing/incomplete teacher reports from the Main reference. All
@@ -62,6 +66,8 @@ def synthesize_trajectories(*, scenes_path: Path, output_dir: Path,
             temperature=subagent_temperature,
             author_max_tokens=subagent_author_max_tokens,
             critic_max_tokens=subagent_critic_max_tokens,
+            author_enable_thinking=subagent_author_enable_thinking,
+            critic_enable_thinking=subagent_critic_enable_thinking,
             timeout=timeout,
         )
     if main_clients is None:
@@ -71,6 +77,8 @@ def synthesize_trajectories(*, scenes_path: Path, output_dir: Path,
             temperature=main_temperature,
             author_max_tokens=main_author_max_tokens,
             critic_max_tokens=main_critic_max_tokens,
+            author_enable_thinking=main_author_enable_thinking,
+            critic_enable_thinking=main_critic_enable_thinking,
             timeout=timeout,
         )
     if (len(subagent_clients) != 2 or not all(subagent_clients)
