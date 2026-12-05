@@ -276,7 +276,10 @@ class StructuredThinkingTests(unittest.TestCase):
     def test_catalog_impact_requires_exact_public_witness_and_handoff(self):
         from environment.supervision.thinking.intervention import render_impact
         from environment.trajectory_synthesis.subagent.catalog_context import render_catalog
-        from environment.evidence_intervention.inspection.contextual_issues import contextual_issues, contextual_mutations, apply_contextual_mutation
+        from environment.evidence_intervention.inspection.contextual_issues import contextual_issues
+        from environment.evidence_intervention.runtime.contextual_mutations import (
+            contextual_mutations, apply_contextual_mutation,
+        )
         from environment.evidence_intervention.reporting.surface import render_records
         from environment import typed_evidence as typed
         record = {"subject_field": "project_id", "subject": "P1", "source_fact_ref": "entity_index:F1",

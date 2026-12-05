@@ -74,7 +74,8 @@ def _context_endpoint_valid(state, tid, *, affected, allow_disputed=False, singl
     if handoff is None or state._goal_visible_discrepancy(tid):
         return False
     from environment.task_construction.execution.alternative_access import evidence_sources
-    return _validate_context_records(handoff["task"], state.public_reports[tid],
+    from ..reporting import context_acquisition
+    return context_acquisition._validate_context_records(handoff["task"], state.public_reports[tid],
         handoff["direct_fact_refs"], evidence_sources(state.scene["world"]),
         require_clean=not affected)
 
