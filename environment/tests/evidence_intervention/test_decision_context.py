@@ -144,6 +144,10 @@ class DecisionContextTests(unittest.TestCase):
         self.assertFalse(is_private_reward_snapshot(changed, 2))
         with self.assertRaisesRegex(ValueError, "completion"):
             score_decision({"action": "complete", "params": {"answer": "second"}}, changed)
+        changed_answer = deepcopy(snapshot)
+        changed_answer["expected_completion_answer"] = "first"
+        self.assertFalse(completion_context_matches(changed_answer))
+        self.assertFalse(is_private_reward_snapshot(changed_answer, 2))
         legacy = deepcopy(snapshot)
         legacy["decision_context"]["completion"] = legacy["goal_assessment"]
         self.assertFalse(completion_context_matches(legacy))

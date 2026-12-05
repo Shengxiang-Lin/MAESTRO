@@ -45,7 +45,8 @@ def completion_context_matches(state: dict) -> bool:
     except (TypeError, ValueError):
         return False
     return (context["completion_sha256"] == expected
-            and (proof is not None) == state.get("can_complete"))
+            and state.get("can_complete") is (proof is not None)
+            and state.get("expected_completion_answer") == (proof.get("derived_answer") if proof else None))
 
 
 def has_reward_state_schema(state: object) -> bool:

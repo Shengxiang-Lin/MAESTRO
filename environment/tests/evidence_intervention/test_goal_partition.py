@@ -253,6 +253,9 @@ class GoalPartitionTests(unittest.TestCase):
         state["decision_context"] = {"schema": "maestro.evidence_semantics.v2",
                                      "completion_sha256": completion_proof_digest(state["goal_assessment"])}
         self.assertEqual(decision_impact(clean, branch, audit), "goal_preserving")
+        changed = deepcopy(audit)
+        changed["decision_reward_states"][0]["decision_context"]["completion_sha256"] = "0" * 64
+        self.assertEqual(decision_impact(clean, branch, changed), "unclassified")
         for key in ("public_operands", "bypassed_repairs", "completion_supported"):
             bad = deepcopy(audit)
             bad["decision_reward_states"][0]["goal_assessment"].pop(key)
