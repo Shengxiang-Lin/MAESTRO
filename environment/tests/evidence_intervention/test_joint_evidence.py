@@ -31,6 +31,37 @@ class PublicJointTests(unittest.TestCase):
         self.assertIsNone(public_rows(report("Some examples: Dossier-abc, Dossier-def"), ["case_id"]))
         self.assertIsNone(public_rows(report("There may be 42 observations"), ["count"]))
 
+    def test_delivery_values_and_record_prose_keep_partial_diagnostics_separate(self):
+        from environment.evidence_intervention.inspection.public_records import parse_record_prose
+        from environment.evidence_intervention.inspection.state_evidence import PublicEvidenceInspection
+        from environment.evidence_intervention.reporting.surface import delivered_values, render_records
+
+        fields = ["project_id", "metric_a"]
+        values = {"project_id": "PRJ-001", "metric_a": 7}
+        rows = [{"values": values, "source_fact_refs": ["src:F1"]}]
+        for result in (render_records(rows), '{"project_id":"PRJ-001","metric_a":7}',
+                       '[{"values":{"project_id":"PRJ-001","metric_a":7}}]'):
+            with self.subTest(result=result):
+                self.assertEqual(delivered_values(result), [values])
+                self.assertEqual(public_rows(report(result), fields), [values])
+                self.assertEqual(PublicEvidenceInspection._public_result_rows(report(result)), [values])
+                self.assertEqual(PublicEvidenceInspection._public_field_values(report(result), "project_id"), {"PRJ-001"})
+        self.assertEqual(delivered_values("No records matched the assigned task."), [])
+        self.assertIsNone(delivered_values("Some unspecified records"))
+        self.assertIsNone(delivered_values('[1, 2]'))
+        prose = "The current task returned 1 record(s): project id: PRJ-001."
+        partial = [{"project_id": "PRJ-001"}]
+        self.assertEqual(parse_record_prose(prose, set(fields)), partial)
+        self.assertIsNone(public_rows(report(prose), fields))
+        class State(PublicEvidenceInspection):
+            public_reports = {"p": report(prose)}
+            tasks = {"p": {"outputs": {"typed_relation": fields}}}
+        self.assertEqual(State()._public_rows_for("p"), partial)
+        self.assertIsNone(parse_record_prose(prose.replace("1 record(s)", "2 record(s)"), set(fields)))
+        self.assertIsNone(parse_record_prose("The delivered record contains project id: PRJ-001, project id: PRJ-002.", set(fields)))
+        self.assertEqual(parse_record_prose("The delivered record contains metric a: -2.5.", {"metric_a"}), [{"metric_a": -2.5}])
+        self.assertEqual(parse_record_prose("The delivered record contains metric a: unavailable.", {"metric_a"}), [{"metric_a": None}])
+
     def test_ratio_from_two_reports_and_ablation(self):
         p=task("p",["case_id","metric_a"])
         q=task("q",["case_id","metric_b"])

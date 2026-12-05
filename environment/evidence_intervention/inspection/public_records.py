@@ -8,8 +8,8 @@ from __future__ import annotations
 import json
 import re
 
-from .visible_claim_extraction import _parse_current_record_prose
-from ..reporting.surface import delivered_records
+from environment.task_construction.authoring.surface_quality import SCHEMA_LABELS
+from ..reporting.surface import delivered_values
 
 _ID = r"(?:Case|Dossier|PRJ|EVT|OBS|ENT|KEY1|KEY2|MK|Entry|RK)-[A-Za-z0-9-]+"
 _NUM = r"-?\d+(?:\.\d+)?"
@@ -105,6 +105,60 @@ def _label(field):
     return field.replace("_", " ").casefold()
 
 
+_NATURAL_RECORDS = re.compile(
+    r"^(?:The current task returned (?P<count>\d+) record\(s\)|"
+    r"The handoff contains (?P<delivered>\d+) delivered records): "
+    r"(?P<body>.+)\.$", re.I,
+)
+_NATURAL_SINGLE = re.compile(
+    r"^The delivered record contains (?P<body>.+)\.$", re.I,
+)
+
+
+def parse_record_prose(result: str, fields: set[str]) -> list[dict] | None:
+    """Conservatively recover full rows from code-owned natural Result text.
+
+    This grammar parses the current code-owned natural record surface.
+    Partial field coverage is retained for diagnosis; callers requiring
+    complete operands must enforce their exact declared field set.
+    """
+    found = _NATURAL_RECORDS.fullmatch(result.strip())
+    single = _NATURAL_SINGLE.fullmatch(result.strip()) if not found else None
+    if not found and not single:
+        return None
+    body = (found or single).group("body")
+    expected = (int(found.group("count") or found.group("delivered"))
+                if found else 1)
+    labels = {}
+    for field in fields:
+        labels[field.lower().replace("_", " ")] = field
+        labels[SCHEMA_LABELS.get(field, field.replace("_", " ")).lower()] = field
+    rows = []
+    for record in body.split("; "):
+        values = {}
+        for part in record.split(", "):
+            if ": " not in part:
+                return None
+            label, value = part.split(": ", 1)
+            field = labels.get(label.lower())
+            if not field or field in values or not value.strip():
+                return None
+            raw = value.strip()
+            if re.fullmatch(_NUM, raw):
+                parsed = scalar(raw)
+            elif raw.lower() in ("yes", "no"):
+                parsed = raw.lower() == "yes"
+            elif raw.lower() in ("not specified", "not delivered", "unavailable"):
+                parsed = None
+            else:
+                parsed = raw
+            values[field] = parsed
+        if not values:
+            return None
+        rows.append(values)
+    return rows if len(rows) == expected else None
+
+
 def public_rows(report, fields):
     """Recover complete *delivered* rows, not a source's hidden inventory.
 
@@ -117,12 +171,10 @@ def public_rows(report, fields):
     if not isinstance(text, str):
         return None
     fields = list(fields)
-    rows = delivered_records(text)
+    rows = delivered_values(text)
     if rows is not None:
-        return [r["values"] for r in rows] if all(
-            set(r["values"]) == set(fields) for r in rows
-        ) else None
-    parsed = _parse_current_record_prose(text, set(fields))
+        return rows if all(set(row) == set(fields) for row in rows) else None
+    parsed = parse_record_prose(text, set(fields))
     if parsed is not None and all(set(r) == set(fields) for r in parsed):
         return parsed
     raw = text.strip()

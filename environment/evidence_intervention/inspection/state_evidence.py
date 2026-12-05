@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import re
 
+from . import public_records
+from ..reporting.surface import delivered_values
+
 
 class PublicEvidenceInspection:
     @staticmethod
@@ -24,19 +27,7 @@ class PublicEvidenceInspection:
         because some identifiers happen to occur in public free-form prose.
         """
         finish = (report or {}).get("finish_result") or {}
-        from ..reporting.surface import delivered_records
-        rows = delivered_records(finish.get("result", ""))
-        if not isinstance(rows, list):
-            return None
-        normalized = []
-        for row in rows:
-            if not isinstance(row, dict):
-                return None
-            values = row.get("values", row)
-            if not isinstance(values, dict):
-                return None
-            normalized.append(values)
-        return normalized
+        return delivered_values(finish.get("result", ""))
 
     @staticmethod
     def _public_field_values(report: dict, field: str) -> set[str]:
@@ -49,19 +40,12 @@ class PublicEvidenceInspection:
         finish = (report or {}).get("finish_result") or {}
         body = str(finish.get("result", ""))
         try:
-            from ..reporting.surface import delivered_records
-            parsed = delivered_records(body)
+            rows = delivered_values(body)
         except (TypeError, ValueError):
-            parsed = None
-        if isinstance(parsed, dict):
-            parsed = [parsed]
-        if isinstance(parsed, list):
-            rows = [(row.get("values") if isinstance(row, dict)
-                     and "values" in row else row) for row in parsed]
-            values = {
-                str(row[field]) for row in rows if isinstance(row, dict)
-                and field in row and row[field] is not None
-            }
+            rows = None
+        if rows is not None:
+            values = {str(row[field]) for row in rows
+                      if field in row and row[field] is not None}
             if values:
                 return values
         text = PublicEvidenceInspection._public_text(report)
@@ -136,41 +120,15 @@ class PublicEvidenceInspection:
         )
 
     def _public_rows_for(self, task_id):
-        """Read complete explicit Result rows; private values never fill gaps."""
+        """Read delivered rows for diagnosis; missing fields remain visible."""
         report = self.public_reports.get(task_id) or {}
-        from .public_records import public_rows
-        rows = public_rows(report, self.tasks[task_id]["outputs"]["typed_relation"])
+        fields = self.tasks[task_id]["outputs"]["typed_relation"]
+        rows = public_records.public_rows(report, fields)
         if rows is not None:
             return rows
-        from .visible_claim_extraction import _parse_current_record_prose
-        fields = self.tasks[task_id]["outputs"]["typed_relation"]
+        # Unlike complete-operand replay, diagnosis may inspect partial fields.
         text = (report.get("finish_result") or {}).get("result")
-        if not isinstance(text, str):
-            return None
-        parsed = _parse_current_record_prose(text, set(fields))
-        if parsed is not None:
-            return parsed
-        if len(fields) == 1:
-            field = fields[0]
-            raw = text.strip()
-            patterns = {
-                "case_id": r"(?:Case|Dossier)-[A-Za-z0-9-]+",
-                "project_id": r"PRJ-[A-Za-z0-9-]+",
-                "event_id": r"EVT-[A-Za-z0-9-]+",
-                "observation_id": r"OBS-[A-Za-z0-9-]+",
-                "record_key_1": r"KEY1-[A-Za-z0-9-]+",
-                "record_key_2": r"KEY2-[A-Za-z0-9-]+",
-                "candidate_id": r"Case-[A-Za-z0-9-]+",
-                "entry_label": r"Entry-[A-Za-z0-9-]+",
-                "marker_code": r"MK-[A-Za-z0-9-]+",
-            }
-            if field.startswith("entity_") and field != "entity_final":
-                patterns[field] = r"ENT-[A-Za-z0-9-]+"
-            if field in patterns and re.fullmatch(patterns[field], raw):
-                return [{field: raw}]
-            if field in {"answer", "count"} and re.fullmatch(r"-?\d+(?:\.\d+)?", raw):
-                return [{field: float(raw) if "." in raw else int(raw)}]
-        return None
+        return public_records.parse_record_prose(text, set(fields)) if isinstance(text, str) else None
 
     def _public_key_values(self, task_id, field):
         report = self.public_reports.get(task_id) or {}
