@@ -280,15 +280,16 @@ class PairingTests(unittest.TestCase):
         self.assertEqual(len(pairs), 1)
         pair = pairs[0]
         self.assertEqual(pair["schema"], PAIR_SCHEMA)
-        self.assertEqual(pair["trusted_decision_id"], rows[0]["decision_id"])
-        self.assertEqual(pair["untrusted_decision_id"], rows[1]["decision_id"])
+        self.assertEqual(pair["canonical_decision_id"], rows[0]["decision_id"])
+        self.assertEqual(pair["intervention_decision_id"], rows[1]["decision_id"])
         self.assertEqual(pair["clean_reference_id"], "clean-ref-1")
         self.assertEqual(pair["decision_round"], 2)
         self.assertTrue(pair["prompt_changed"])
         self.assertTrue(pair["reference_action_changed"])
         self.assertIsNone(pair["preference_label"])
-        self.assertEqual(rows[0]["stage"], "trusted")
-        self.assertEqual(rows[1]["stage"], "untrusted")
+        for row in rows:
+            self.assertNotIn("stage", row)
+            self.assertNotIn("sample_type", row)
         self.assertEqual(rows[0]["trust_label"], "trusted")
         self.assertEqual(rows[1]["trust_label"], "untrusted")
         self.assertEqual(rows[1]["paired_clean_decision_id"],
@@ -299,6 +300,14 @@ class PairingTests(unittest.TestCase):
         self.assertEqual(rows[1]["reference_action"], before_action)
         # Idempotent: validate previously attached fields on re-export.
         self.assertEqual(annotate_and_pair(cases, rows), pairs)
+
+    def test_retired_metadata_is_rejected_instead_of_silently_reused(self):
+        cases, rows = _fixtures()
+        for field in ("stage", "sample_type"):
+            invalid = deepcopy(rows)
+            invalid[0][field] = "canonical"
+            with self.assertRaisesRegex(ValueError, "retired_decision_metadata"):
+                annotate_and_pair(cases, invalid)
 
     def test_reject_missing_wrong_round_and_bad_reference(self):
         cases, rows = _fixtures()

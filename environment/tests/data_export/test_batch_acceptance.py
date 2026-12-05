@@ -27,7 +27,7 @@ class BatchAcceptanceTests(unittest.TestCase):
              "base_file_sha256": {"decisions.jsonl": "fixture"},
              "evidence_context": {"schema": "fixture"},
              "decision_supervision": {"schema": "fixture"},
-             "scene_count": 42, "accepted_fault_cases": 250, "paired_decisions": 250,
+             "scene_count": 42, "accepted_goal_disrupting_cases": 250, "paired_decisions": 250,
              "decision_sources": sources, "decision_count": 595,
              "missing_decision_reward_states": 0, "decision_reward_states_by_source": sources,
              "private_context": {"missing_claim_snapshots": 0, "present_claim_snapshots": 553,
@@ -47,8 +47,7 @@ class BatchAcceptanceTests(unittest.TestCase):
         shared_args[2]["published_goal_partitions"] = {"goal_disrupting": 250}
         src = {**sources, "benign": 250}
         shared_args[4].update(decision_sources=src, decision_reward_states_by_source=src,
-                              accepted_benign_cases=250, decision_count=845,
-                              sample_types={"canonical": 345, "benign": 250, "untrusted": 250})
+                              accepted_goal_preserving_cases=250, decision_count=845)
         shared_args[4]["thinking_supervision"]["status_counts"]["constructed"] = 843
         shared_args[5]["source_counts"] = src
         shared_args[5]["source_action_counts"]["benign"] = {"delegate_task": 230, "complete": 20}
@@ -66,6 +65,14 @@ class BatchAcceptanceTests(unittest.TestCase):
                           benign=benign, benign_target=250)
         self.assertEqual(report["status"], "pass")
         self.assertEqual(report["requires_manual_review"], 2)
+        duplicate_metadata = deepcopy(shared_args)
+        duplicate_metadata[4]["sample_types"] = dict(src)
+        self.assertIn("retired_sample_type_summary", evaluate(*duplicate_metadata, questions=50, target=250,
+                      benign=benign, benign_target=250)["errors"])
+        wrong_count = deepcopy(shared_args)
+        wrong_count[4]["decision_count"] += 1
+        self.assertIn("unified_decision_count", evaluate(*wrong_count, questions=50, target=250,
+                      benign=benign, benign_target=250)["errors"])
         broken = deepcopy(shared_args)
         broken[2]["main_training_turns"] = 249
         broken[2]["decision_reward_missing"] = 1

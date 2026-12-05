@@ -42,10 +42,9 @@ def annotate_and_pair(cases: list[dict], decisions: list[dict]) -> list[dict]:
         trust = ("untrusted" if source == "untrusted" or
                  (source == "benign" and (case_index[row["case_id"]].get("fault") or {}).get("atoms"))
                  else "trusted")
-        stage = "benign" if source == "benign" else trust
+        _require(not ({"stage", "sample_type"} & row.keys()), "retired_decision_metadata")
         for field, expected in (
-            ("stage", stage), ("trust_label", trust),
-            ("sample_type", "canonical" if source == "clean" else source),
+            ("trust_label", trust),
             ("pair_group_id", pair_group_id(row["scene_id"], row["decision_round"])),
         ):
             _require(field not in row or row[field] == expected,
@@ -117,10 +116,10 @@ def annotate_and_pair(cases: list[dict], decisions: list[dict]) -> list[dict]:
             "pair_group_id": row["pair_group_id"],
             "decision_round": number,
             "clean_reference_id": ref,
-            "trusted_case_id": baseline["case_id"],
-            "trusted_decision_id": baseline["decision_id"],
-            "untrusted_case_id": row["case_id"],
-            "untrusted_decision_id": row["decision_id"],
+            "canonical_case_id": baseline["case_id"],
+            "canonical_decision_id": baseline["decision_id"],
+            "intervention_case_id": row["case_id"],
+            "intervention_decision_id": row["decision_id"],
             "pair_type": "same_scene_round_clean_vs_faulty_feedback",
             "prompt_changed": baseline["prompt"] != row["prompt"],
             "reference_action_changed": (

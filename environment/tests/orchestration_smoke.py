@@ -199,6 +199,15 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         overwrite=True,
         canonical_reports_path=output_dir / "canonical" / "subagent" / "subtasks.jsonl",
     )
+    for partition in ("goal_preserving", "goal_disrupting"):
+        for name, relative in (("manifest", "manifest.json"),
+                               ("published_episodes", "episodes.jsonl"),
+                               ("main_turns", "main_turns.jsonl"),
+                               ("reward_states", "private/decision_reward_states.jsonl")):
+            if unified["source_sha256"][f"{partition}_{name}"] != digest(output_dir / partition / relative):
+                raise RuntimeError("orchestration_smoke_intervention_source_hash_mismatch")
+    if "sample_types" in unified:
+        raise RuntimeError("orchestration_smoke_retired_sample_types")
     if (unified["evidence_context"]["trusted_reports"] != len(reports)
             or unified["evidence_context"]["untrusted_attempts"] != len(public) + len(benign_public)):
         raise RuntimeError("orchestration_smoke_evidence_context_mismatch")
@@ -208,9 +217,9 @@ def run_pilot(output_dir: Path, *, count: int = 4,
             or unified["private_context"]["required_claim_snapshots"]
             != len(turns) - len(episodes) + len(public) + len(benign_public)):
         raise RuntimeError("paired_pilot_shared_reward_coverage_mismatch")
-    if (unified["accepted_fault_cases"] != len(public)
+    if (unified["accepted_goal_disrupting_cases"] != len(public)
             or unified["decision_sources"].get("untrusted") != len(public)
-            or unified["accepted_benign_cases"] != len(benign_public)
+            or unified["accepted_goal_preserving_cases"] != len(benign_public)
             or unified["decision_sources"].get("benign") != len(benign_public)):
         raise RuntimeError("orchestration_smoke_single_turn_export_mismatch")
 
@@ -254,7 +263,7 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         "clean_references_verified": len(prefix_checks),
         "decision_unit": untrusted["decision_unit"],
         "unified_export_decisions": unified["decision_count"],
-        "unified_export_accepted_fault_cases": unified["accepted_fault_cases"],
+        "unified_export_accepted_goal_disrupting_cases": unified["accepted_goal_disrupting_cases"],
         "fault_trials": untrusted["candidate_trials"],
         "published_scenario_types": untrusted.get("published_scenario_types", {}),
         "candidate_screening_outcomes": untrusted.get(
