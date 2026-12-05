@@ -11,7 +11,6 @@ import re
 
 from environment.trajectory_synthesis.main.action.assignment import _assignment
 from ..orchestration.reasoning_fidelity import derivation_instructions
-from environment.decision_supervision import uses_task_aware_supervision
 from environment.task_construction.execution.field_scope import repair_scope
 from environment.task_construction.execution.alternative_access import (
     preferred_route, task_for_route, catalog_for_route, PRIMARY, MIRROR, INDEPENDENT,
@@ -168,7 +167,7 @@ def evidence_request(state, task_id: str, *, round_number: int,
     } for node in routed_task["operator_chain"]]
     precise_scope = (
         repair_scope(state, task_id, focus, verification_focus)
-        if uses_task_aware_supervision(state.scene) and retry else None
+        if retry else None
     )
     return {
         "request_id": f"R{round_number:02d}-E{task_id}",

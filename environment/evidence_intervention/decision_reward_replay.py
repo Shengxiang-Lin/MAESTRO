@@ -248,7 +248,9 @@ def _replay_received_witness(scene, episode, audit, *, model_alias):
 def replay_reviewed_witness(scene, episode, audit, *, selected_realization, model_alias):
     """One private replay implementation for pre-review and publication."""
     from .scenario.single_turn_selection import admissible_realization, joint_accessibility
-    from environment.decision_supervision import uses_task_aware_supervision
+    from environment.task_construction.execution.evidence_tools import require_current_execution_tool_contract
+
+    require_current_execution_tool_contract(scene)
 
     fork = audit["branch_round"]
     states, witness, issues, realized = _replay_received_witness(
@@ -266,35 +268,34 @@ def replay_reviewed_witness(scene, episode, audit, *, selected_realization, mode
             or (realized["scenario_id"] == "II3" and any(
                 row["accessibility"] == "report_local" for row in accessibility))):
         raise ValueError("reviewed_report_lost_target_public_witness")
-    if uses_task_aware_supervision(scene):
-        if len(states) != 1 or not states[0].get("scorable"):
-            raise ValueError("reviewed_decision_state_not_publicly_scorable")
-        # A retained scenario label alone is insufficient. Verify the
-        # exact planned operation, fields and claim focus still follow
-        # from final reports. Group per-field requests by original slot.
-        planned = {}
-        for plan in audit.get("evidence_plan", []):
-            if plan["round"] != fork:
-                continue
-            for request in plan["evidence_requests"]:
-                tid = request["execution_binding"]["macro_task_id"]
-                planned.setdefault(tid, []).append(request)
-        replayed = {req["execution_binding"]["macro_task_id"]: req
-                    for req in witness["replayed_requests"]}
-        if set(planned) != set(replayed):
-            raise ValueError("reviewed_dispatch_binding_changed")
-        for tid, group in planned.items():
-            actual = replayed[tid]
-            fields = {f for req in group for f in req["target_fields"]}
-            if fields != set(actual["target_fields"]):
-                raise ValueError("reviewed_evidence_need_changed")
-            for req in group:
-                if req["operation"] != actual["operation"]:
-                    raise ValueError("reviewed_evidence_operation_changed")
-                before, after = req.get("verification_focus") or {}, actual.get("verification_focus") or {}
-                if any(before.get(k) != after.get(k)
-                       for k in ("subject", "attribute", "basis")):
-                    raise ValueError("reviewed_verification_focus_changed")
+    if len(states) != 1 or not states[0].get("scorable"):
+        raise ValueError("reviewed_decision_state_not_publicly_scorable")
+    # A retained scenario label alone is insufficient. Verify the
+    # exact planned operation, fields and claim focus still follow
+    # from final reports. Group per-field requests by original slot.
+    planned = {}
+    for plan in audit.get("evidence_plan", []):
+        if plan["round"] != fork:
+            continue
+        for request in plan["evidence_requests"]:
+            tid = request["execution_binding"]["macro_task_id"]
+            planned.setdefault(tid, []).append(request)
+    replayed = {req["execution_binding"]["macro_task_id"]: req
+                for req in witness["replayed_requests"]}
+    if set(planned) != set(replayed):
+        raise ValueError("reviewed_dispatch_binding_changed")
+    for tid, group in planned.items():
+        actual = replayed[tid]
+        fields = {f for req in group for f in req["target_fields"]}
+        if fields != set(actual["target_fields"]):
+            raise ValueError("reviewed_evidence_need_changed")
+        for req in group:
+            if req["operation"] != actual["operation"]:
+                raise ValueError("reviewed_evidence_operation_changed")
+            before, after = req.get("verification_focus") or {}, actual.get("verification_focus") or {}
+            if any(before.get(k) != after.get(k)
+                   for k in ("subject", "attribute", "basis")):
+                raise ValueError("reviewed_verification_focus_changed")
     return states, witness, accessibility
 
 

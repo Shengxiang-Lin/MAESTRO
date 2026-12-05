@@ -9,15 +9,10 @@ from __future__ import annotations
 import json
 
 from environment.task_construction.execution.evidence_tools import (
-    EXECUTION_TOOL_CONTRACT_VERSION, registered_o1_tool_names,
+    registered_o1_tool_names,
 )
 
 VERSION = "maestro.task_aware_decision.v1"
-
-
-def uses_task_aware_supervision(scene: dict) -> bool:
-    return scene.get("problem_spec", {}).get(
-        "evidence_tool_contract_version") == EXECUTION_TOOL_CONTRACT_VERSION
 
 
 def output_requirements(scene: dict) -> list[str]:

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from environment.evidence_semantics.completion_contract import public_completion_contract
 from environment.evidence_semantics.policy import SEMANTICS_VERSION
+from environment.task_construction.execution.evidence_tools import require_current_execution_tool_contract
 
 from copy import deepcopy
 from hashlib import sha256
@@ -34,7 +35,6 @@ from environment.evidence_intervention.orchestration.main_decision_contract impo
 )
 from environment.decision_supervision import (
     author_context as task_aware_author_context, task_progress,
-    uses_task_aware_supervision,
 )
 from .inspection.goal_assessment import completion_template
 from environment.trajectory_synthesis.main.action.validation import completion_issues
@@ -214,6 +214,7 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                        on_main=None, resume_actions=None,
                        on_main_checkpoint=None) -> tuple[dict, list[dict], dict]:
     """Author the pending Main action from the finalized public history."""
+    require_current_execution_tool_contract(scene)
     episode, audit = deepcopy(episode), deepcopy(audit)
     # Trusted Main prefix reports may still contain synthetic Macro /
     # primitive IDs. Normalize their public PROSE before building either
@@ -271,8 +272,7 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
             ordinal = len(reviews) + 1
             prompt_sha256 = sha256(prompt.encode("utf-8")).hexdigest()
             if step["action"] == "delegate_task":
-                if (uses_task_aware_supervision(scene)
-                        and audit.get("execution_outcome") == "single_turn_planned"):
+                if audit.get("execution_outcome") == "single_turn_planned":
                     try:
                         pre_states, _, _ = replay_reviewed_witness(
                             scene, episode, audit, selected_realization=selected_realization,
@@ -354,31 +354,29 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                 decision_contract = build_main_decision_contract(
                     entries, visible_goals, number_of_tasks=len(assignments),
                 )
-                author_prompt = prompt
-                if uses_task_aware_supervision(scene):
-                    progress = task_progress(
-                        scene, latest,
-                        [item["execution_binding"]["macro_task_id"]
-                         for item in plan["dispatch"]],
-                        requests=plan["evidence_requests"],
-                    )
-                    author_prompt = task_aware_author_context(prompt, progress)
-                    decision_contract["task_progress"] = progress
-                    if pre_states:
-                        selected = {item["execution_binding"]["macro_task_id"]
-                                    for item in plan["dispatch"]}
-                        options = pre_states[0]["actionable"]
-                        chosen = [item for item in options if item["task_id"] in selected]
-                        decision_contract["coordination_guidance"] = {
-                            "selected_repair_count": sum(item["kind"] == "repair" for item in chosen),
-                            "selected_progress_count": sum(item["kind"] == "new" for item in chosen),
-                            "instruction": (
-                                "Explain how the observed evidence problem affects a user requirement "
-                                "or a dependent lookup. If both a repair and independent progress "
-                                "are selected, explain why they can proceed together. "
-                                "Do not invent affected tasks or claim a future result."
-                            ),
-                        }
+                progress = task_progress(
+                    scene, latest,
+                    [item["execution_binding"]["macro_task_id"]
+                     for item in plan["dispatch"]],
+                    requests=plan["evidence_requests"],
+                )
+                author_prompt = task_aware_author_context(prompt, progress)
+                decision_contract["task_progress"] = progress
+                if pre_states:
+                    selected = {item["execution_binding"]["macro_task_id"]
+                                for item in plan["dispatch"]}
+                    options = pre_states[0]["actionable"]
+                    chosen = [item for item in options if item["task_id"] in selected]
+                    decision_contract["coordination_guidance"] = {
+                        "selected_repair_count": sum(item["kind"] == "repair" for item in chosen),
+                        "selected_progress_count": sum(item["kind"] == "new" for item in chosen),
+                        "instruction": (
+                            "Explain how the observed evidence problem affects a user requirement "
+                            "or a dependent lookup. If both a repair and independent progress "
+                            "are selected, explain why they can proceed together. "
+                            "Do not invent affected tasks or claim a future result."
+                        ),
+                    }
                 author_system = _MAIN_DECISION_AUTHOR_SYSTEM
                 if pre_states and pre_states[0].get("goal_impact"):
                     # Only public field names and proved dependency semantics,
@@ -427,9 +425,7 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                         reasoning_evidence_issues(text, visible_goals)
                         + reasoning_action_issues(
                             text, assignments, question=scene["question"],
-                            visible_text=(prompt if uses_task_aware_supervision(scene)
-                                          else prompt + " " + json.dumps(
-                                              assignments, ensure_ascii=False)),
+                            visible_text=prompt,
                         )
                         + visible_history_reasoning_issues(
                             text, decision_contract["prior_field_activity"])

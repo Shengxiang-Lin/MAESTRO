@@ -18,7 +18,11 @@ Canonical inputs are `main/accepted_scenes.jsonl`,
 reviewed Main settings and provenance must match. Use `--capacity-only`
 for a separate model-free candidate screening run and `--diagnostics`
 for optional detailed projections. Do not resume journals across changed
-inputs, settings or source fingerprints.
+inputs, settings or source fingerprints. Intervention construction, Main review
+and final witness replay require the current execution tool contract. Repair
+requests always carry precise field scope, and final replay always verifies
+operation, fields and public verification focus. Identifier validation uses
+only the actual O1 prompt, not assignment or teacher-only metadata.
 
 ## Observable evidence scenarios
 

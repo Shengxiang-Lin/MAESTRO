@@ -55,6 +55,34 @@ class SingleTurnBranchTests(unittest.TestCase):
     def setUpClass(cls):
         cls.scene, cls.reports, cls.clean = canonical_sample(0)
 
+    def test_intervention_rejects_missing_or_retired_tool_contract(self):
+        from unittest.mock import patch
+        from environment.evidence_intervention.decision_reward_replay import replay_reviewed_witness
+
+        task = self.scene["macro_graph"]["reference_waves"][0][0]
+        for version in (None, "retired.execution_tools"):
+            with self.subTest(version=version):
+                scene = deepcopy(self.scene)
+                if version is None:
+                    scene["problem_spec"].pop("evidence_tool_contract_version")
+                else:
+                    scene["problem_spec"]["evidence_tool_contract_version"] = version
+                with patch("environment.evidence_intervention.trajectory_builder._replay_latest_feedback") as replay:
+                    with self.assertRaisesRegex(ValueError, "evidence_tool_contract_version_mismatch"):
+                        build_faulted_decision(
+                            scene, self.reports, self.clean, branch_round=2,
+                            faults=[Fault(task, "missing")],
+                        )
+                    replay.assert_not_called()
+                with patch("environment.evidence_intervention.review_pipeline.refresh_received_decision") as refresh:
+                    with self.assertRaisesRegex(ValueError, "evidence_tool_contract_version_mismatch"):
+                        author_branch_main(scene, {}, {}, author=object(), critic=object())
+                    refresh.assert_not_called()
+                with patch("environment.evidence_intervention.decision_reward_replay._replay_received_witness") as replay:
+                    with self.assertRaisesRegex(ValueError, "evidence_tool_contract_version_mismatch"):
+                        replay_reviewed_witness(scene, {}, {}, selected_realization={}, model_alias="model_1")
+                    replay.assert_not_called()
+
     def test_clean_identity_uses_same_public_view_for_direct_and_cached_forks(self):
         reports = deepcopy(self.reports)
         reports[0]["finish_result"]["summary"] = (
