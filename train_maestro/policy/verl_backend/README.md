@@ -67,3 +67,5 @@ The earlier TRL commands remain untouched for historical experiments.
 ## Evidence-grounded reward
 
 The current Global Judge uses the canonical pre-decision evidence graph and witness-bound field-level repair hints. Claim agreement and dependency do not imply truth or stale consumption. The private typed WorkProducts are checked offline during `stage2-data`; raw products, injected fault labels and future answers never enter delegation Judge requests. The launch preflight requires the new audit summary. Rebuild previously prepared Stage2 data with `python -m train_maestro.data.prepare_grpo --source-dir <unified> --output-dir <stage2_grpo> --overwrite` (only after stopping any run reading that output). Reward weights remain unchanged. Use a fresh output for the new rubric; old reward caches/optimizer states are incompatible. Thinking is still not directly scored, and actual GPU/API validation is required.
+
+Both `maestro_goal_preserving` and `maestro_goal_disrupting` rollout sources are accepted by the native RewardManager. No missing or legacy source is silently mapped to a different partition. Private reward context stays bound to the sample identity.

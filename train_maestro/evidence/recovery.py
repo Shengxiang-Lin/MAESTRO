@@ -61,7 +61,7 @@ def validate_candidate(candidate, scene, parent, journal, parent_label, renderin
              and candidate["decision_id"] == did
              and row["decision_id"] == did and row["case_id"] == new_case
              and row["scene_id"] == sid and row["decision_round"] == rnd + 1
-             and row["source"] == "untrusted" and row["state_type"] == "recovery_continuation"
+             and row["source"] == "goal_disrupting" and row["state_type"] == "recovery_continuation"
              and row.get("eligible_by_deterministic_checks") is True,
              "candidate_identity_mismatch")
     settings = audit["decision_reward_settings"]
@@ -168,7 +168,7 @@ def validate_candidate(candidate, scene, parent, journal, parent_label, renderin
             or not safe_target(action_text(ref))):
         return None
     return {"schema": SCHEMA, "decision_id": did, "scene_id": sid,
-            "source": "untrusted", "state_type": "recovery_continuation",
+            "source": "goal_disrupting", "state_type": "recovery_continuation",
             "scenario": None, "prompt": row["prompt"], "thinking": thinking["thinking"],
             **project_action(ref, thinking, enabled=project_completion_reasoning)}
 

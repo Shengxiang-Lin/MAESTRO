@@ -7,8 +7,8 @@ Both intervention banks are mandatory, independently verified and nonempty.
 Generation settings, decision construction, reward snapshot reads and Thinking
 publication use explicit `canonical`, `goal_preserving` and `goal_disrupting`
 phase names. Intervention manifest settings must match the requested partition.
-The serialized decision sources and foreign keys below remain a distinct
-cross-consumer identity contract.
+The same three names are used for serialized decision sources, supervision,
+and downstream training. `trust_label` remains a separate evidence property.
 The explicit CLI requires `--goal-preserving-path` and `--goal-disrupting-dir`.
 Production acceptance requires both positive decision targets. The offline
 orchestration smoke generates both banks separately with template language;
@@ -46,7 +46,7 @@ The dataset schema is `maestro.orchestration_dataset`. Cases link a faulty
 history to its clean reference using `clean_case_id`; the clean Case owns
 the episode once. Every decision records the exact native O1 prompt and
 reference Action. Its `trust_label` is `trusted` or `untrusted`; `source` is
-`clean`, `benign` or `untrusted`. Unified decisions do not duplicate source
+`canonical`, `goal_preserving` or `goal_disrupting`. Unified decisions do not duplicate source
 metadata in `stage` or `sample_type`; `decision_sources` is the single source
 count in the manifest. Decision IDs retain their serialized
 production-phase prefixes (`canonical:`, `goal_preserving:`, `goal_disrupting:`).

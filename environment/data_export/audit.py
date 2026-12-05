@@ -116,9 +116,9 @@ def audit_dataset(cases: list[dict], decisions: list[dict],
         _check("split" not in row, "method_specific_split_in_decision")
         kind = case_by_id[cid]["kind"]
         source = row.get("source")
-        _check((source == "clean" and kind == "clean") or
-               (source == "untrusted" and kind == "fault_injected" and
-                cid in published) or (source == "benign" and kind == "benign" and cid in published),
+        _check((source == "canonical" and kind == "clean") or
+               (source == "goal_disrupting" and kind == "fault_injected" and
+                cid in published) or (source == "goal_preserving" and kind == "benign" and cid in published),
                "decision_is_not_published_positive:" + did)
         number = row.get("decision_round")
         _check(type(number) is int and number >= 1,
@@ -165,7 +165,7 @@ def audit_dataset(cases: list[dict], decisions: list[dict],
         actions[action["action"]] += 1
         source_actions[source][action["action"]] += 1
         scene_decisions[scene] += 1
-        if source == "untrusted":
+        if source == "goal_disrupting":
             atoms = (case_by_id[cid].get("fault") or {}).get("atoms") or []
             if atoms and isinstance(atoms[0], dict):
                 fault_decisions[str(atoms[0].get("kind", "unknown"))] += 1
@@ -189,7 +189,7 @@ def audit_dataset(cases: list[dict], decisions: list[dict],
         warnings.append("identical_prompt_has_reasoning_variants")
     if contract_conflicts:
         warnings.append("identical_prompt_has_different_action_contracts")
-    if sources["untrusted"] > 9 * max(1, sources["clean"]):
+    if sources["goal_disrupting"] > 9 * max(1, sources["canonical"]):
         warnings.append("untrusted_decisions_outnumber_clean_by_over_9_to_1")
     return {
         "schema": SCHEMA,
@@ -201,7 +201,7 @@ def audit_dataset(cases: list[dict], decisions: list[dict],
         "source_generation_modes": {
             source: {mode: n for (s, mode), n in sorted(source_mode.items())
                     if s == source}
-            for source in ("clean", "untrusted", * (("benign",) if sources["benign"] else ()))
+            for source in ("canonical", "goal_disrupting", * (("goal_preserving",) if sources["goal_preserving"] else ()))
         },
         "generation_modes": dict(sorted(modes.items())),
         "action_counts": dict(sorted(actions.items())),
@@ -258,7 +258,7 @@ def _require_production_manifest(manifest, base_files):
     _check(set(manifest["derived_file_sha256"]) == {PAIR_VIEW}, "current_pair_view_layout")
     _check("sample_types" not in manifest, "retired_sample_type_summary")
     sources = manifest.get("decision_sources") or {}
-    _check(set(sources) == {"clean", "untrusted", "benign"} and
+    _check(set(sources) == {"canonical", "goal_disrupting", "goal_preserving"} and
            all(type(n) is int and n > 0 for n in sources.values()),
            "production_requires_three_nonempty_sources")
 
@@ -303,8 +303,8 @@ def audit_output(output_dir: Path, *, verify_manifest: bool = False,
                "production_source_count_mismatch")
         _check(manifest.get("decision_count") == quality["decision_count"],
                "production_decision_count_mismatch")
-        _check(manifest.get("accepted_goal_preserving_cases") == quality["source_counts"]["benign"]
-               and manifest.get("accepted_goal_disrupting_cases") == quality["source_counts"]["untrusted"],
+        _check(manifest.get("accepted_goal_preserving_cases") == quality["source_counts"]["goal_preserving"]
+               and manifest.get("accepted_goal_disrupting_cases") == quality["source_counts"]["goal_disrupting"],
                "production_intervention_count_mismatch")
     if manifest and "case_layout" in manifest:
         validate_case_references(cases, layout=manifest["case_layout"])

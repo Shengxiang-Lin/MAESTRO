@@ -33,7 +33,10 @@ class StageThinkingPublicationTests(unittest.TestCase):
         })
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
-            result = publish_stage(root, [], [], [], [], source="clean", progress=False)
+            for retired in ("clean", "benign", "untrusted"):
+                with self.assertRaisesRegex(ValueError, "thinking_unknown_source"):
+                    publish_stage(root, [], [], [], [], source=retired, progress=False)
+            result = publish_stage(root, [], [], [], [], source="canonical", progress=False)
             self.assertEqual(result["constructor_source_sha256"], hashes)
             self.assertEqual(result["constructor_sha256"], hashes["thinking/constructor.py"])
             self.assertEqual(json.loads((root / MANIFEST).read_text()), result)
@@ -55,8 +58,8 @@ class StageThinkingPublicationTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             clean, fault, benign, unified = (root / name for name in ("clean", "fault", "benign", "unified"))
-            for directory, source, rows in ((clean, "clean", [item]), (fault, "untrusted", []),
-                                            (benign, "benign", [])):
+            for directory, source, rows in ((clean, "canonical", [item]), (fault, "goal_disrupting", []),
+                                            (benign, "goal_preserving", [])):
                 _atomic_jsonl(directory / FILE, rows)
                 _atomic_json(directory / MANIFEST, {
                     "schema": item["schema"], "source": source, "decisions": len(rows),

@@ -29,7 +29,7 @@ def example(round_number=2):
               "params": {"tasks": [{"task_instruction": "Return date_a from source_a.",
                                      "context": "Use the requested date_a.", "model": "model_1",
                                      "tools": []}]}}
-    row = {"decision_id": "d", "scene_id": "s", "case_id": "c", "source": "clean",
+    row = {"decision_id": "d", "scene_id": "s", "case_id": "c", "source": "canonical",
            "decision_round": round_number, "state_type": "normal_progression" if round_number > 1 else "initial_planning",
            "prompt": prompt, "reference_action": action, "eligible_by_deterministic_checks": True}
     state = {"decision_round": round_number, "scorable": True, "can_complete": False,
@@ -335,7 +335,7 @@ class StructuredThinkingTests(unittest.TestCase):
 
     def test_untrusted_conflict_requires_both_anchors(self):
         row, label, snap = example()
-        row.update(source="untrusted", state_type="untrusted_decision")
+        row.update(source="goal_disrupting", state_type="goal_disrupting_decision")
         row["prompt"][0]["content"] = row["prompt"][0]["content"].replace(
             "Retrieved one record.", 'Dossier-ABC123: date_a = "2025-03-02"')
         action = row["reference_action"]

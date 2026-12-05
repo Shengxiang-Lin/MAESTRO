@@ -49,7 +49,7 @@ def fixture(root: Path):
             "decision_id": "canonical:" + scene,
             "case_id": "canonical:" + scene,
             "scene_id": scene,
-            "source": "clean",
+            "source": "canonical",
             "decision_round": 1,
             "generation_mode": "llm_reviewed",
             "question": "Find source " + scene,
@@ -72,7 +72,7 @@ def fixture(root: Path):
         **deepcopy(decisions[0]),
         "decision_id": "goal_disrupting:scene-00:1",
         "case_id": "fault:scene-00:1",
-        "source": "untrusted",
+        "source": "goal_disrupting",
         "decision_round": 2,
         "generation_mode": "llm_reviewed",
         "prompt": [{
@@ -84,7 +84,7 @@ def fixture(root: Path):
         **deepcopy(decisions[0]),
         "decision_id": "goal_disrupting:scene-00:2",
         "case_id": "fault:scene-00:2",
-        "source": "untrusted",
+        "source": "goal_disrupting",
         "decision_round": 2,
         "generation_mode": "template",
         "prompt": [{

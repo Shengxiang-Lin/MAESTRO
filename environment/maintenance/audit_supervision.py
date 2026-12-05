@@ -101,8 +101,8 @@ def run(root, *, sample_limit=6):
         did, cid, rnd = row["decision_id"], row["case_id"], row["decision_round"]
         case = by_case[cid]
         scene = by_scene[row["scene_id"]]
-        group = ("clean" if row["source"] == "clean"
-                 else "benign" if row["source"] == "benign" and not case.get("untrusted")
+        group = ("canonical" if row["source"] == "canonical"
+                 else "goal_preserving" if row["source"] == "goal_preserving" and not case.get("untrusted")
                  else case["untrusted"]["observable_scenario"]["scenario_id"])
         snap = replay_snapshot(case, scene, rnd, old_snapshots)
         if snap is not None:
@@ -140,7 +140,7 @@ def run(root, *, sample_limit=6):
                     "decision_id": did, "reason": item["diagnostics"]["completion_replay_status"],
                     "thinking": item["thinking"]})
             state_stats["projectable_actions"] += int("action_reasoning_target" in item)
-            if after > before or row["source"] == "untrusted":
+            if after > before or row["source"] == "goal_disrupting":
                 detail = {"source": state_key[0], "state_type": state_key[1],
                           "action": state_key[2], "scenario": group,
                           "decision_id": did, "before_characters": before,
@@ -150,7 +150,7 @@ def run(root, *, sample_limit=6):
                     growth_samples.append(detail)
                     growth_samples.sort(key=lambda x: (-x["growth_characters"], x["decision_id"]))
                     del growth_samples[12:]
-                if row["source"] == "untrusted":
+                if row["source"] == "goal_disrupting":
                     recovery_longest.append(detail)
                     recovery_longest.sort(key=lambda x: (-x["after_characters"], x["decision_id"]))
                     del recovery_longest[12:]

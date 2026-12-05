@@ -21,7 +21,7 @@ class BatchAcceptanceTests(unittest.TestCase):
                                            "II1": 41, "II2": 58, "II3": 38},
              **{k: 0 for k in ("decision_reward_missing", "decision_reward_unscorable",
                                "decision_reward_replay_failures", "publication_generation_process_leaks")}}
-        sources = {"clean": 345, "untrusted": 250}
+        sources = {"canonical": 345, "goal_disrupting": 250}
         m = {"schema": DATASET_SCHEMA, "case_layout": CASE_LAYOUT,
              "pair_schema": PAIR_SCHEMA, "derived_file_sha256": {PAIR_VIEW: "fixture"},
              "base_file_sha256": {"decisions.jsonl": "fixture"},
@@ -34,8 +34,8 @@ class BatchAcceptanceTests(unittest.TestCase):
                                  "required_claim_snapshots": 553},
              "thinking_supervision": {"status_counts": {"constructed": 593, "requires_review": 2}}}
         quality = {"source_counts": sources, "exact_duplicate_decision_rows": 0,
-                   "source_action_counts": {"clean": {"delegate_task": 303, "complete": 42},
-                                            "untrusted": u["published_action_types"]},
+                   "source_action_counts": {"canonical": {"delegate_task": 303, "complete": 42},
+                                            "goal_disrupting": u["published_action_types"]},
                    "action_contract_conflict_groups": 0,
                    "source_generation_modes": {
                        k: {"llm_reviewed_contract_frozen": v} for k, v in sources.items()}}
@@ -45,13 +45,13 @@ class BatchAcceptanceTests(unittest.TestCase):
         shared_args = deepcopy(args)
         shared_args[2]["impact_partition"] = "goal_disrupting"
         shared_args[2]["published_goal_partitions"] = {"goal_disrupting": 250}
-        src = {**sources, "benign": 250}
+        src = {**sources, "goal_preserving": 250}
         shared_args[4].update(decision_sources=src, decision_reward_states_by_source=src,
                               accepted_goal_preserving_cases=250, decision_count=845)
         shared_args[4]["thinking_supervision"]["status_counts"]["constructed"] = 843
         shared_args[5]["source_counts"] = src
-        shared_args[5]["source_action_counts"]["benign"] = {"delegate_task": 230, "complete": 20}
-        shared_args[5]["source_generation_modes"]["benign"] = {"llm_reviewed_contract_frozen": 250}
+        shared_args[5]["source_action_counts"]["goal_preserving"] = {"delegate_task": 230, "complete": 20}
+        shared_args[5]["source_generation_modes"]["goal_preserving"] = {"llm_reviewed_contract_frozen": 250}
         benign = production_summary({**shared_args[2], "impact_partition": "goal_preserving",
             "published_goal_partitions": {"goal_preserving": 250}, "global_target_main_turns": 250,
             "candidate_goal_hints": {"noncritical_candidate": 300},
@@ -102,7 +102,7 @@ class BatchAcceptanceTests(unittest.TestCase):
         self.assertIn("benign_action_coverage", evaluate(*shared_args, questions=50, target=250,
             benign=mismatched_actions, benign_target=250)["errors"])
         broken_actions = deepcopy(shared_args)
-        broken_actions[5]["source_action_counts"]["clean"] = {"delegate_task": 345}
+        broken_actions[5]["source_action_counts"]["canonical"] = {"delegate_task": 345}
         self.assertIn("canonical_action_coverage", evaluate(*broken_actions, questions=50, target=250,
             benign=benign, benign_target=250)["errors"])
 

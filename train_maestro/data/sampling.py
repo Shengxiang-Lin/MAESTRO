@@ -4,7 +4,9 @@ from hashlib import sha256
 import json
 import math
 
-SOURCES = ("benign", "untrusted")
+from environment.data_export.identity import INTERVENTION_SOURCES
+
+SOURCES = INTERVENTION_SOURCES
 SPLITS = ("train", "val", "test")
 
 
@@ -70,10 +72,10 @@ def select_lifecycle_rows(rows, *, fraction=1.0, seed=17):
         return (row["source"], row["state_type"], row["action"]["action"], row.get("scenario") or "none")
     def keep(row):
         return (row["action"]["action"] == "complete"
-                or (row["source"] == "clean" and row["state_type"] == "initial_planning"))
+                or (row["source"] == "canonical" and row["state_type"] == "initial_planning"))
     return _sample(rows, fraction=fraction, seed=seed, identity=lambda r: r["decision_id"],
                    source=lambda r: r["source"], stratum=stratum,
-                   allowed_sources=(*SOURCES, "clean"), keep=keep, lifecycle=True,
+                   allowed_sources=(*SOURCES, "canonical"), keep=keep, lifecycle=True,
                    policy="lifecycle_stratified_keep_initial_and_completion")
 
 
@@ -86,15 +88,15 @@ LIFECYCLE_GROUPS = (
 def lifecycle_group(row):
     """Continuation provenance takes precedence over its resulting action."""
     source, state, action = row["source"], row["state_type"], row["action"]["action"]
-    if state == "recovery_continuation" and source == "untrusted" and action in {"complete", "delegate_task"}:
+    if state == "recovery_continuation" and source == "goal_disrupting" and action in {"complete", "delegate_task"}:
         return "recovery_continuation"
-    if action == "complete" and state == "completion" and source in {"clean", "benign"}:
+    if action == "complete" and state == "completion" and source in {"canonical", "goal_preserving"}:
         return "completion"
     if action == "delegate_task":
-        group = {("clean", "initial_planning"): "initial_planning",
-                 ("clean", "normal_progression"): "canonical_progression",
-                 ("benign", "benign_decision"): "preserving_progression",
-                 ("untrusted", "untrusted_decision"): "disrupting_recovery"}.get((source, state))
+        group = {("canonical", "initial_planning"): "initial_planning",
+                 ("canonical", "normal_progression"): "canonical_progression",
+                 ("goal_preserving", "goal_preserving_decision"): "preserving_progression",
+                 ("goal_disrupting", "goal_disrupting_decision"): "disrupting_recovery"}.get((source, state))
         if group is not None:
             return group
     raise ValueError("unknown_lifecycle_group:" + str((source, state, action)))

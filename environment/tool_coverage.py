@@ -59,7 +59,7 @@ def canonical_tool_coverage(scenes, decisions):
             planned[sid].update(set(task.get("required_tools", [])))
         scene_counts.update(planned[sid].keys())
     for row in decisions:
-        if row["source"] == "clean":
+        if row["source"] == "canonical":
             for tools in action_tool_sets(row["reference_action"]):
                 actual[row["scene_id"]].update(tools)
     differences = []

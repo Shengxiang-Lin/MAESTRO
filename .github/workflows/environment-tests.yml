@@ -121,12 +121,21 @@ jobs:
             environment/persistence.py \
             environment/data_export/source_io.py \
             environment/data_export/identity.py \
+            environment/supervision/publication.py \
+            environment/data_export/decision_supervision.py \
+            environment/maintenance/audit_lifecycle.py \
+            train_maestro/data/sampling.py \
+            train_maestro/policy/async_backend.py \
+            train_maestro/policy/async_reward.py \
+            train_maestro/policy/verl_backend/dataset.py \
+            train_maestro/policy/verl_backend/manager.py \
             environment/data_export/pairing.py \
             environment/data_export/audit.py \
             environment/maintenance/validate_batch.py \
             environment/maintenance/audit_recovery.py \
             train_maestro/evidence/data.py \
             train_maestro/evidence/recovery.py \
+            environment/evidence_intervention/recovery_review.py \
             train_maestro/data/prepare_grpo.py \
             train_maestro/policy/trl_reward_adapter.py \
             train_maestro/policy/global_judge_context.py \

@@ -256,7 +256,7 @@ def _fixtures():
     stage3 = {
         "decision_id": "canonical:scene-1-round-02",
         "scene_id": "scene-1", "case_id": "canonical:scene-1",
-        "source": "clean", "decision_round": 2,
+        "source": "canonical", "decision_round": 2,
         "prompt": [{"role": "user", "content": "clean input"}],
         "reference_action": {"action": "complete", "reasoning": "Done.",
                              "params": {"answer": "2025"}},
@@ -264,7 +264,7 @@ def _fixtures():
     stage4 = {
         "decision_id": "goal_disrupting:scene-1-fork-round-02-candidate-001:round:02",
         "scene_id": "scene-1", "case_id": faulty["case_id"],
-        "source": "untrusted", "decision_round": 2,
+        "source": "goal_disrupting", "decision_round": 2,
         "prompt": [{"role": "user", "content": "faulty input"}],
         "reference_action": {"action": "delegate_task", "reasoning": "Verify.",
                              "params": {"tasks": [{"task_instruction": "Verify."}]}},

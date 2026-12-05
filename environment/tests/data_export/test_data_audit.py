@@ -31,7 +31,7 @@ def example():
             "decision_id": "canonical:" + scene,
             "case_id": "canonical:" + scene,
             "scene_id": scene,
-            "source": "clean",
+            "source": "canonical",
             "decision_round": 1,
             "generation_mode": "llm_reviewed",
             "question": "Question " + scene,
@@ -47,7 +47,7 @@ def example():
         **deepcopy(decisions[0]),
         "decision_id": "goal_disrupting:a:1",
         "case_id": "fault:a:1",
-        "source": "untrusted",
+        "source": "goal_disrupting",
         "decision_round": 2,
         "prompt": [{"role": "user", "content": "Next-decision prompt a"}],
     })
@@ -100,7 +100,7 @@ class BaseAuditTests(unittest.TestCase):
         report = audit_dataset(*example())
         self.assertEqual(report["case_count"], 4)
         self.assertEqual(report["decision_count"], 4)
-        self.assertEqual(report["source_counts"]["untrusted"], 1)
+        self.assertEqual(report["source_counts"]["goal_disrupting"], 1)
         self.assertEqual(report["fault_decisions_by_kind"]["wrong_retrieval"], 1)
 
     def test_duplicate_same_prompt_same_label_reports_only(self):
@@ -176,13 +176,14 @@ class BaseAuditTests(unittest.TestCase):
             "derived_file_sha256": {PAIR_VIEW: "fixture"},
             **{name: {"schema": "fixture"} for name in (
                 "private_context", "evidence_context", "decision_supervision", "thinking_supervision")},
-            "decision_sources": {"clean": 2, "untrusted": 1, "benign": 1},
+            "decision_sources": {"canonical": 2, "goal_disrupting": 1, "goal_preserving": 1},
         }
         _require_production_manifest(manifest, {"cases.jsonl"})
         with self.assertRaisesRegex(ValueError, "retired_sample_type_summary"):
             _require_production_manifest({**manifest, "sample_types": {}}, {"cases.jsonl"})
-        for sources in ({"clean": 2, "untrusted": 1},
-                        {"clean": 2, "untrusted": 1, "benign": 0}):
+        for sources in ({"clean": 2, "untrusted": 1, "benign": 1},
+                        {"canonical": 2, "goal_disrupting": 1},
+                        {"canonical": 2, "goal_disrupting": 1, "goal_preserving": 0}):
             with self.subTest(sources=sources), self.assertRaisesRegex(
                 ValueError, "production_requires_three_nonempty_sources",
             ):

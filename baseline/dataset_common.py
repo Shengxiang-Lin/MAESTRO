@@ -125,7 +125,7 @@ def audit_selection(decisions: list[dict], splits: dict[str, str],
         warnings.append("duplicate_prompt_and_reference_in_training_view")
     if conflicts:
         warnings.append("identical_prompt_has_multiple_supervised_actions")
-    if by_source["untrusted"] > 9 * max(1, by_source["clean"]):
+    if by_source["goal_disrupting"] > 9 * max(1, by_source["canonical"]):
         warnings.append("untrusted_to_clean_decision_ratio_exceeds_9")
     return {
         "decision_counts": {k: by_split[k] for k in SPLITS},

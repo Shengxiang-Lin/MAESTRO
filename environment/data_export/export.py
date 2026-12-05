@@ -173,7 +173,7 @@ def export_dataset(
     verify_partition(goal_disrupting_dir, scenes, clean, branches,
                      states, "goal_disrupting", untrusted_scenes_path,
                      paths[1], canonical_reports_path)
-    if {d["source"] for d in decisions} != {"clean", "untrusted", "benign"}:
+    if {d["source"] for d in decisions} != {"canonical", "goal_disrupting", "goal_preserving"}:
         raise ValueError("unified_requires_three_nonempty_sources")
     expected_states = {(d["case_id"], d["decision_round"]) for d in decisions}
     if set(states) != expected_states:
@@ -247,7 +247,7 @@ def export_dataset(
         ),
         "decision_count": len(decisions),
         "decision_sources": dict(sorted(counts.items())),
-        "accepted_goal_preserving_cases": counts["benign"],
+        "accepted_goal_preserving_cases": counts["goal_preserving"],
         "goal_disrupting_journal_outcomes": dict(sorted(status_counts.items())),
         "accepted_goal_disrupting_cases": len(accepted),
         "missing_decision_reward_states": sum(
@@ -259,8 +259,8 @@ def export_dataset(
             if label["reward_state"] is not None
         ).items())),
         "decision_reward_parallel_policy": {
-            "clean": "all_dependency_ready_goals",
-            "untrusted": {"max_parallel_tasks": parallel_cap},
+            "canonical": "all_dependency_ready_goals",
+            "goal_disrupting": {"max_parallel_tasks": parallel_cap},
         },
         "quality_report": "quality_report.json",
         "label_policy": (

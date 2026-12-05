@@ -4,6 +4,7 @@ import os
 
 from verl.experimental.reward_loop.reward_manager.base import RewardManagerBase
 from train_maestro.policy.verl_backend.reward import build_scorer, decode_action
+from environment.data_export.identity import INTERVENTION_DATA_SOURCES
 
 
 class MaestroRewardManager(RewardManagerBase):
@@ -18,7 +19,7 @@ class MaestroRewardManager(RewardManagerBase):
         info = item.non_tensor_batch
         prompt = item.batch["prompts"][:int(info["prompt_len"])].tolist()
         response = item.batch["responses"][:int(info["response_len"])].tolist()
-        if info["data_source"] != "maestro_untrusted":
+        if info["data_source"] not in INTERVENTION_DATA_SOURCES:
             raise ValueError("Unexpected MAESTRO data source")
         text = decode_action(self.tokenizer, prompt, response)
         # V1 puts uid/session_id in non_tensor_batch. An exception here causes

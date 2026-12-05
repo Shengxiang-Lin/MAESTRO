@@ -94,20 +94,20 @@ def sample_id(decision: dict) -> str:
     rnd = decision["decision_round"]
     if type(rnd) is not int or rnd < 1:
         raise ValueError("Invalid canonical decision round: " + str(did))
-    if decision["source"] == "untrusted":
+    if decision["source"] == "goal_disrupting":
         if did != identity.intervention_decision_id("goal_disrupting", case, rnd):
             raise ValueError("Stage4 decision identity mismatch: " + did)
         if not isinstance(case, str) or not case.startswith(scene + "-"):
             raise ValueError("Stage4 Scene/case mismatch: " + did)
         return identity.intervention_sample_id(case, rnd)
-    if decision["source"] == "benign":
+    if decision["source"] == "goal_preserving":
         raw = identity.raw_intervention_case_id(case)
         if not raw.startswith(scene + "-") or did != identity.intervention_decision_id("goal_preserving", raw, rnd):
             raise ValueError("Benign decision identity mismatch: " + did)
         # Keep the qualified case for every downstream private join. Only
         # the stage-local decision_id uses the original candidate slot.
         return identity.intervention_sample_id(case, rnd)
-    if decision["source"] == "clean":
+    if decision["source"] == "canonical":
         if did != identity.canonical_decision_id(scene, rnd):
             raise ValueError("Stage3 decision identity mismatch: " + did)
         return did
@@ -131,7 +131,7 @@ def convert(decisions: list[dict], teachers: dict[str, dict],
                          disable=not progress):
         did = decision["decision_id"]
         source = decision["source"]
-        if source == "clean":
+        if source == "canonical":
             skipped["canonical_reference_only"] += 1
             continue
         if source not in DECISION_SOURCES:
@@ -181,12 +181,12 @@ def convert(decisions: list[dict], teachers: dict[str, dict],
             raise ValueError("Missing private ground truth: " + did)
         split = splits[scene]
         row = {
-            "data_source": "maestro_" + source,
+            "data_source": identity.training_data_source(source),
             "prompt": decision["prompt"],
             "reward_model": {"style": "rule", "ground_truth": label["ground_truth"]},
             "extra_info": {
                 "sample_id": sid,
-                "sample_type": source,
+                "source": source,
                 "decision_id": did,
                 "scene_id": scene,
                 "case_id": decision["case_id"],
@@ -225,7 +225,7 @@ def convert(decisions: list[dict], teachers: dict[str, dict],
         raise ValueError("Cross-split identical model prompts: " + ",".join(leaked[:3]))
     result, sampling = select_training_rows(result, fraction=train_fraction, seed=sampling_seed,
                                              identity=lambda r: r["extra_info"]["decision_id"],
-                                             source=lambda r: r["extra_info"]["sample_type"])
+                                             source=lambda r: r["extra_info"]["source"])
     retained = {r["extra_info"]["decision_id"] for items in result.values() for r in items}
     keys = {(r["extra_info"]["case_id"], r["extra_info"]["step_index"])
             for items in result.values() for r in items}
@@ -233,7 +233,7 @@ def convert(decisions: list[dict], teachers: dict[str, dict],
     if len(private_states) != len(retained):
         raise ValueError("sampled_reward_state_alignment_mismatch")
     # Recompute selected-pool diagnostics (leakage was checked on the full pool).
-    sources = Counter(r["extra_info"]["sample_type"] for items in result.values() for r in items)
+    sources = Counter(r["extra_info"]["source"] for items in result.values() for r in items)
     prompt_groups.clear()
     exact.clear()
     for d in decisions:
@@ -257,7 +257,7 @@ def convert(decisions: list[dict], teachers: dict[str, dict],
         "selected_by_source": dict(sorted(sources.items())),
         "selected_counts": {split: len(result[split]) for split in SPLITS},
         "coverage": {split: {
-            "source": dict(sorted(Counter(r["extra_info"]["sample_type"] for r in result[split]).items())),
+            "source": dict(sorted(Counter(r["extra_info"]["source"] for r in result[split]).items())),
             "action": dict(sorted(Counter(r["extra_info"]["expert_action"] for r in result[split]).items())),
         } for split in SPLITS},
         "excluded": dict(sorted(skipped.items())),
@@ -341,7 +341,7 @@ def prepare(*, source_dir: Path = DEFAULT_SOURCE,
         "private_context_file_sha256": private_meta["file_sha256"] if private_meta else None,
         "output_dir": str(output),
         "reward_mode": reward_mode,
-        "decision_source": "benign_and_untrusted" if quality["selected_by_source"].get("benign") else "untrusted",
+        "decision_sources": sorted(quality["selected_by_source"]),
         "include_fallback": include_fallback,
         "reviewed_only": not include_fallback,
         "scene_split": splits,

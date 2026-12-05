@@ -64,10 +64,10 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
     require(_coverage(counts, n, allowed=SCENARIOS, require_all=True), "scenario_coverage")
     source_actions = quality.get("source_action_counts", {})
     require(_coverage(fault.get("published_action_types"), n, allowed=ACTIONS)
-            and fault.get("published_action_types") == source_actions.get("untrusted"),
+            and fault.get("published_action_types") == source_actions.get("goal_disrupting"),
             "untrusted_action_coverage")
-    clean_actions = source_actions.get("clean", {})
-    require(_coverage(clean_actions, manifest.get("decision_sources", {}).get("clean", 0),
+    clean_actions = source_actions.get("canonical", {})
+    require(_coverage(clean_actions, manifest.get("decision_sources", {}).get("canonical", 0),
                       allowed=ACTIONS) and clean_actions.get("complete") == t,
             "canonical_action_coverage")
     for key in ("decision_reward_missing", "decision_reward_unscorable",
@@ -76,10 +76,10 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
     require(manifest.get("scene_count") == t, "unified_scene_count")
     require(manifest.get("accepted_goal_disrupting_cases") == n
             and manifest.get("paired_decisions") == n
-            and manifest.get("decision_sources", {}).get("untrusted") == n,
+            and manifest.get("decision_sources", {}).get("goal_disrupting") == n,
             "unified_untrusted_count")
     require(manifest.get("decision_sources") == quality.get("source_counts")
-            and set(manifest.get("decision_sources") or {}) == {"clean", "untrusted", "benign"},
+            and set(manifest.get("decision_sources") or {}) == {"canonical", "goal_disrupting", "goal_preserving"},
             "unified_source_counts")
     require(manifest.get("missing_decision_reward_states") == 0
             and manifest.get("decision_reward_states_by_source") == manifest.get("decision_sources"),
@@ -90,7 +90,7 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
             and private.get("required_claim_snapshots", 0) > 0, "unified_snapshot_coverage")
     for key in ("exact_duplicate_decision_rows", "action_contract_conflict_groups"):
         require(quality.get(key) == 0, key)
-    for source in ("clean", "untrusted"):
+    for source in ("canonical", "goal_disrupting"):
         modes = quality.get("source_generation_modes", {}).get(source, {})
         require(bool(modes) and all(k.startswith("llm_reviewed_") for k in modes),
                 "nonreviewed_actions:" + source)
@@ -107,7 +107,7 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
     require(_coverage(benign.get("published_scenario_types"), b, allowed=SCENARIOS,
                       require_all=True), "benign_scenario_coverage")
     require(_coverage(benign.get("published_action_types"), b, allowed=ACTIONS)
-            and benign.get("published_action_types") == source_actions.get("benign"),
+            and benign.get("published_action_types") == source_actions.get("goal_preserving"),
             "benign_action_coverage")
     require(fault.get("impact_partition") == "goal_disrupting"
             and fault.get("published_goal_partitions") == {"goal_disrupting": n}, "untrusted_impact_partition")
@@ -115,8 +115,8 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
                 "decision_reward_replay_failures", "publication_generation_process_leaks"):
         require(benign.get(key) == 0, "benign_" + key)
     require(manifest.get("accepted_goal_preserving_cases") == b
-            and manifest.get("decision_sources", {}).get("benign") == b, "benign_unified_count")
-    modes = quality.get("source_generation_modes", {}).get("benign", {})
+            and manifest.get("decision_sources", {}).get("goal_preserving") == b, "benign_unified_count")
+    modes = quality.get("source_generation_modes", {}).get("goal_preserving", {})
     require(bool(modes) and all(k.startswith("llm_reviewed_") for k in modes), "benign_nonreviewed_actions")
     require("sample_types" not in manifest, "retired_sample_type_summary")
     require(manifest.get("decision_count") == sum(manifest.get("decision_sources", {}).values()),
@@ -138,8 +138,8 @@ def evaluate(question, trusted, fault, capacity, manifest, quality, *,
             },
             "action_counts_by_partition": {
                 "canonical": clean_actions,
-                "goal_disrupting": source_actions.get("untrusted", {}),
-                "goal_preserving": source_actions.get("benign", {}),
+                "goal_disrupting": source_actions.get("goal_disrupting", {}),
+                "goal_preserving": source_actions.get("goal_preserving", {}),
             },
             "thinking_status_counts": thinking,
             "requires_manual_review": thinking.get("requires_review", 0),
