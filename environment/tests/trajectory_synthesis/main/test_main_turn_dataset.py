@@ -55,7 +55,8 @@ def scripted_review(test):
     Construct and validate actions through the real template path before
     injecting a scripted review event. Keep actual typed-goal checks active.
     """
-    from environment.trajectory_synthesis.main.action.author import author_delegate_action, author_complete_action
+    from environment.trajectory_synthesis.main.action.delegation import author_delegate_action
+    from environment.trajectory_synthesis.main.action.completion import author_complete_action
 
     def delegate(**kwargs):
         actor = kwargs["author"]
@@ -87,7 +88,7 @@ def scripted_review(test):
 class MainTurnDatasetTests(unittest.TestCase):
 
     def test_v14_critic_receives_current_intermediate_lookup_scope(self):
-        from environment.trajectory_synthesis.main.action.author import author_delegate_action
+        from environment.trajectory_synthesis.main.action.delegation import author_delegate_action
         from environment.trajectory_synthesis.main.action.prompts import TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM, TRUSTED_MAIN_REASONING_CRITIC_SYSTEM
         # Final question asks to compare two metric tables, but this
         # current round is only the first dependency-key lookup.
@@ -384,7 +385,7 @@ class MainTurnDatasetTests(unittest.TestCase):
         ), issues)
 
     def test_completion_critic_reviews_only_new_prose_not_frozen_answer(self):
-        from environment.trajectory_synthesis.main.action.author import author_complete_action
+        from environment.trajectory_synthesis.main.action.completion import author_complete_action
         delivered = {
             "metric_date": {
                 "finish_result": {
@@ -488,7 +489,7 @@ class MainTurnDatasetTests(unittest.TestCase):
         self.assertEqual(evidence_critic.calls, 1)
 
     def test_completion_publishes_complete_sentences_and_minimal_evidence(self):
-        from environment.trajectory_synthesis.main.action.author import author_complete_action
+        from environment.trajectory_synthesis.main.action.completion import author_complete_action
         from environment.trajectory_synthesis.main.action.validation import completion_issues, _complete_reasoning_prose
         delivered = {"last": {"finish_result": {
             "result": "132",
@@ -585,7 +586,7 @@ class MainTurnDatasetTests(unittest.TestCase):
         )
 
     def test_completion_sentence_boundary_failure_rejects_unreviewed_prose(self):
-        from environment.trajectory_synthesis.main.action.author import author_complete_action
+        from environment.trajectory_synthesis.main.action.completion import author_complete_action
         delivered = {"last": {"finish_result": {
             "result": "132", "summary": "The count is 132.",
         }}}

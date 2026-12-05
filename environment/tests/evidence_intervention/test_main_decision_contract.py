@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import unittest
 
-from environment.trajectory_synthesis.main.action.author import author_delegate_action
+from environment.trajectory_synthesis.main.action.delegation import author_delegate_action
 from environment.trajectory_synthesis.main.action.assignment import proposed_template_action
 from environment.evidence_intervention.orchestration.main_decision_contract import (
     build_main_decision_contract, critic_denies_confirmed_conflict,

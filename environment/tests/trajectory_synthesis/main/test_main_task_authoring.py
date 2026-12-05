@@ -9,7 +9,7 @@ from environment.trajectory_synthesis.main.action.assignment import _assignment,
 from environment.trajectory_synthesis.main.action.validation import (
     _trusted_main_task_prose_issues, _trusted_main_compile_task_prose, _trusted_main_task_prose_repair_guidance, trusted_main_reasoning_issues,
 )
-from environment.trajectory_synthesis.main.action.author import author_delegate_action
+from environment.trajectory_synthesis.main.action.delegation import author_delegate_action
 from environment.trajectory_synthesis.main.action.prompts import TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM
 from environment.trajectory_synthesis.main.prompt_renderer import (
     source_catalog, o1_prompt_from_turn, trusted_author_context,
@@ -94,9 +94,10 @@ class PassingCritic:
 class CriticDispatchBoundaryTests(unittest.TestCase):
     def test_action_modules_own_their_implementation(self):
         from environment.trajectory_synthesis.main.action import (
-            author, assignment, prompts, review, validation,
+            assignment, completion, delegation, prompts, review, validation,
         )
-        self.assertEqual(author.author_delegate_action.__module__, author.__name__)
+        self.assertEqual(delegation.author_delegate_action.__module__, delegation.__name__)
+        self.assertEqual(completion.author_complete_action.__module__, completion.__name__)
         self.assertEqual(assignment._assignment.__module__, assignment.__name__)
         self.assertEqual(validation.action_issues.__module__, validation.__name__)
         self.assertEqual(validation.completion_issues.__module__, validation.__name__)
@@ -217,7 +218,7 @@ class CriticDispatchBoundaryTests(unittest.TestCase):
     def test_trusted_completion_review_improvements_are_retained(self):
         """Prompt rollback must NOT roll back P1 or Completion review."""
         from environment.trajectory_synthesis.main.action.prompts import _COMPLETE_CRITIC_SYSTEM
-        from environment.trajectory_synthesis.main.action.author import author_complete_action
+        from environment.trajectory_synthesis.main.action.completion import author_complete_action
         self.assertIn("Main-Agent's AUTHORED", _COMPLETE_CRITIC_SYSTEM)
         self.assertIn("final answer", _COMPLETE_CRITIC_SYSTEM)
         self.assertIn("NOT submitted for your review", _COMPLETE_CRITIC_SYSTEM)

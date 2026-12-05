@@ -5,7 +5,7 @@ from copy import deepcopy
 import json
 import unittest
 
-from environment.trajectory_synthesis.main.action.author import author_delegate_action
+from environment.trajectory_synthesis.main.action.delegation import author_delegate_action
 from environment.trajectory_synthesis.main.action.prompts import TRUSTED_MAIN_REASONING_AUTHOR_SYSTEM, TRUSTED_MAIN_REASONING_CRITIC_SYSTEM
 from environment.trajectory_synthesis.main.reasoning_fidelity import (
     build_round_evidence_contract, check_reasoning_fidelity,

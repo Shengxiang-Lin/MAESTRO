@@ -59,6 +59,9 @@ jobs:
           if git grep -nE '\b(_trusted_main_generic_template_only|_TRUSTED_MAIN_GENERIC_CLAUSE|_TRUSTED_MAIN_TEMPLATE_FILLER|generic_template_repeated|instruction_not_naturalized)\b' -- '*.py'; then
             exit 1
           fi
+          if git grep -nE 'trajectory_synthesis[./]main[./]action[./]author([./[:space:]"]|$)|from \.action\.author import|from \.author import author_(delegate|complete)_action|action/author\.py' -- '*.py' '*.md' '*.sh'; then
+            exit 1
+          fi
       - name: Check Thinking package migration
         run: |
           if git grep -nE 'supervision[./](thinking_(context|progress|relations|witnesses)|intervention_thinking)([./[:space:]"]|$)|from environment\.supervision\.thinking import' -- '*.py' '*.sh' '*.yaml' '*.yml' ':!.github/workflows/environment-tests.yml'; then

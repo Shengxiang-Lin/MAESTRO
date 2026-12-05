@@ -2,7 +2,7 @@
 import json
 import unittest
 from environment.trajectory_synthesis.main.action.contract import compile_task_contract, contract_prose_issues
-from environment.trajectory_synthesis.main.action.author import author_delegate_action
+from environment.trajectory_synthesis.main.action.delegation import author_delegate_action
 from environment.trajectory_synthesis.main.action.validation import _trusted_main_compile_task_prose
 from environment.trajectory_synthesis.main.action.assignment import proposed_template_action
 from environment.trajectory_synthesis.main.action.review import _critic_dispatch_rewrite_request
