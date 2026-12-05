@@ -147,6 +147,41 @@ class FixedConfigurationSurfaceTests(unittest.TestCase):
                         "_visible_terminal_answer", "_grounded_completion_reasoning"):
             self.assertFalse(hasattr(trajectory_builder, retired))
 
+    def test_canonical_rejects_missing_or_retired_execution_tool_contract(self):
+        from unittest.mock import patch
+        from environment.task_construction.execution.evidence_tools import (
+            EXECUTION_TOOL_CONTRACT_VERSION,
+        )
+        from environment.trajectory_synthesis.main import trajectory_builder
+        from environment.tests.task_fixtures import current_scene
+
+        current = current_scene(0)
+        self.assertEqual(current["problem_spec"]["evidence_tool_contract_version"],
+                         EXECUTION_TOOL_CONTRACT_VERSION)
+        for version in (None, "retired.execution_tools"):
+            with self.subTest(version=version):
+                scene = deepcopy(current)
+                if version is None:
+                    scene["problem_spec"].pop("evidence_tool_contract_version")
+                else:
+                    scene["problem_spec"]["evidence_tool_contract_version"] = version
+                # Invalid scenes must fail before report replay or authoring.
+                with patch.object(trajectory_builder, "_strict_reports") as replay, \
+                     patch.object(trajectory_builder, "author_canonical_delegation") as author, \
+                     patch.object(trajectory_builder, "author_complete_action") as complete:
+                    episode, turns, audit, status = trajectory_builder.build_canonical_episode(
+                        scene, [], author=object(), critic=object(),
+                    )
+                replay.assert_not_called()
+                author.assert_not_called()
+                complete.assert_not_called()
+                self.assertIsNone(episode)
+                self.assertEqual((turns, audit), ([], []))
+                self.assertEqual(status["status"], "rejected")
+                self.assertEqual(status["cause"], "canonical_execution_tool_contract_required")
+                self.assertEqual(status["expected_version"], EXECUTION_TOOL_CONTRACT_VERSION)
+                self.assertEqual(status["actual_version"], version)
+
     def test_question_flags_remain_internal_constants(self):
         args = args_from_config(load_questions(QUESTIONS))
         self.assertIs(args.overwrite, False)

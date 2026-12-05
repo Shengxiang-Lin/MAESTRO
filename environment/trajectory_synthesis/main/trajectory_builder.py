@@ -19,6 +19,7 @@ import json
 from typing import Any
 
 from environment.task_construction.auditing.quality import validate_replay
+from environment.task_construction.execution.evidence_tools import EXECUTION_TOOL_CONTRACT_VERSION
 from environment.trajectory_synthesis.subagent.realize import realize_scene
 from environment.trajectory_synthesis.subagent.report.surface import (
     public_finish_result, reviewed_public_view,
@@ -39,7 +40,6 @@ from .action.prompts import (
 )
 from environment.decision_supervision import (
     author_context as task_aware_author_context, task_progress,
-    uses_task_aware_supervision,
 )
 from .reasoning_fidelity import (
     build_round_evidence_contract, check_reasoning_fidelity,
@@ -212,10 +212,17 @@ def build_canonical_episode(
     on_round=None, on_episode_start=None,
 ) -> tuple[dict | None, list[dict], list[dict], dict]:
     """The production entrypoint has exactly one typed decision policy."""
-    goal = scene.get("problem_spec", {}).get("macro_plan", {}).get("goal_spec")
+    spec = scene.get("problem_spec", {})
+    goal = spec.get("macro_plan", {}).get("goal_spec")
     if not isinstance(goal, dict) or not goal:
         return None, [], [], {"status": "rejected",
                               "cause": "canonical_typed_goal_required"}
+    if spec.get("evidence_tool_contract_version") != EXECUTION_TOOL_CONTRACT_VERSION:
+        return None, [], [], {
+            "status": "rejected", "cause": "canonical_execution_tool_contract_required",
+            "expected_version": EXECUTION_TOOL_CONTRACT_VERSION,
+            "actual_version": spec.get("evidence_tool_contract_version"),
+        }
     if max_attempts < 2:
         raise ValueError("trusted_main_max_attempts_too_small")
     if not isinstance(model_alias, str) or not model_alias:
@@ -309,10 +316,9 @@ def build_canonical_episode(
         author_prompt = trusted_author_context(
             scene, history, attempt=wave_number, max_attempts=max_attempts,
         )
-        if uses_task_aware_supervision(scene):
-            author_prompt = task_aware_author_context(
-                author_prompt, task_progress(scene, delivered, list(wave)),
-            )
+        author_prompt = task_aware_author_context(
+            author_prompt, task_progress(scene, delivered, list(wave)),
+        )
         assignment = [
             _assignment(
                 tasks[tid], catalog, delivered, model_alias=model_alias,
@@ -482,11 +488,10 @@ def build_canonical_episode(
         scene, completion_history, attempt=completion_round,
         max_attempts=max_attempts,
     )
-    if uses_task_aware_supervision(scene):
-        completion_author_prompt = task_aware_author_context(
-            completion_author_prompt,
-            task_progress(scene, delivered, [], completing=True),
-        )
+    completion_author_prompt = task_aware_author_context(
+        completion_author_prompt,
+        task_progress(scene, delivered, [], completing=True),
+    )
     # Canonical and intervention completion share the bounded evidence renderer.
     from environment.evidence_intervention.inspection.goal_assessment import (
         completion_template as render_supported_completion,
