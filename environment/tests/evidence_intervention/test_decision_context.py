@@ -130,6 +130,8 @@ class DecisionContextTests(unittest.TestCase):
                                    max_parallel_tasks=4, catalog={}, model_alias="model_1")
         self.assertTrue(snapshot["can_complete"])
         self.assertNotIn("completion", snapshot["decision_context"])
+        self.assertNotIn("eligible_task_count", snapshot)
+        self.assertNotIn("decision_semantics_version", snapshot)
         self.assertEqual(snapshot["decision_context"]["completion_sha256"],
                          completion_proof_digest(snapshot["goal_assessment"]))
         self.assertTrue(completion_context_matches(snapshot))

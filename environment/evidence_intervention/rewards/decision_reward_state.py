@@ -217,7 +217,6 @@ def capture_decision_state(
         "public_conflict_blocked_task_ids": sorted(contested),
         "completed_task_ids": sorted(tid for tid in state.current
                                    if tid not in repair_set and tid not in bypassed),
-        "eligible_task_count": len(actions),
         **({"goal_assessment": goal_assessment} if goal_assessment is not None else {}),
         **({"goal_impact": impacts} if impacts else {}),
         "source": "pre_action_execution_state",
@@ -237,7 +236,6 @@ def capture_context(state, context, *, round_number, max_parallel_tasks,
     snapshot['decision_context'] = context_record
     if not completion_context_matches(snapshot):
         raise ValueError('decision_context_completion_mismatch')
-    snapshot['decision_semantics_version'] = SEMANTICS_VERSION
     # Reward snapshots cross an actual JSON persistence boundary. Internal
     # conflict keys may be tuples (including nested tuples); publish their
     # JSON-native representation now, before any strict replay comparison.

@@ -15,6 +15,7 @@ from statistics import median
 from tqdm.auto import tqdm
 
 from environment.supervision.action_contract import reference_action_issue
+from environment.evidence_intervention.rewards.decision_reward_state import is_private_reward_snapshot
 from .source_io import digest, read_jsonl
 from .pairing import PAIR_SCHEMA, PAIR_VIEW, verify_paired_views
 from .cases import CASE_LAYOUT, validate_case_references
@@ -100,6 +101,8 @@ def audit_dataset(cases: list[dict], decisions: list[dict],
     sources, source_mode, modes, actions = Counter(), Counter(), Counter(), Counter()
     fault_decisions, scene_decisions = Counter(), Counter()
     source_actions = defaultdict(Counter)
+    valid_rewards = Counter()
+    reward_coverage = dict(missing=0, invalid=0, unscorable=0)
     for row in tqdm(decisions, desc="Audit base decisions", unit="decision",
                     disable=not progress, leave=False):
         did, cid, scene = (
@@ -143,6 +146,17 @@ def audit_dataset(cases: list[dict], decisions: list[dict],
                teacher.get("scene_id") == scene and
                teacher.get("reference_action") == row["reference_action"],
                "teacher_decision_alignment:" + did)
+        reward = teacher.get("reward_state")
+        if reward is None:
+            reward_coverage["missing"] += 1
+        elif (not is_private_reward_snapshot(reward, number)
+              or "decision_context" not in reward
+              or "eligible_task_count" in reward or "decision_semantics_version" in reward):
+            reward_coverage["invalid"] += 1
+        elif reward.get("scorable") is not True:
+            reward_coverage["unscorable"] += 1
+        else:
+            valid_rewards[source] += 1
         h = _hash(prompt[0]["content"])
         ah = _action_hash(row["reference_action"])
         prompts[h]["actions"].add(ah)
@@ -194,6 +208,7 @@ def audit_dataset(cases: list[dict], decisions: list[dict],
         "cases_by_source": dict(sorted(cases_by_source.items())),
         "decision_count": len(decisions),
         "source_counts": dict(sorted(sources.items())),
+        "reward_state_coverage": {**reward_coverage, "valid_by_source": dict(sorted(valid_rewards.items()))},
         "source_generation_modes": {
             source: {mode: n for (s, mode), n in sorted(source_mode.items())
                     if s == source}
@@ -253,10 +268,20 @@ def _require_production_manifest(manifest, base_files):
     _check(set(manifest["base_file_sha256"]) == set(base_files), "base_file_set")
     _check(set(manifest["derived_file_sha256"]) == {PAIR_VIEW}, "current_pair_view_layout")
     _check("sample_types" not in manifest, "retired_sample_type_summary")
+    _check(not {"missing_decision_reward_states", "decision_reward_states_by_source"} & manifest.keys(),
+           "retired_reward_coverage_summary")
     sources = manifest.get("decision_sources") or {}
     _check(set(sources) == {"canonical", "goal_disrupting", "goal_preserving"} and
            all(type(n) is int and n > 0 for n in sources.values()),
            "production_requires_three_nonempty_sources")
+
+
+def require_reward_coverage(quality: dict) -> None:
+    """A production Decision has exactly one valid, scorable captured private reward."""
+    coverage = quality["reward_state_coverage"]
+    _check(all(coverage[key] == 0 for key in ("missing", "invalid", "unscorable"))
+           and coverage["valid_by_source"] == quality["source_counts"],
+           "production_reward_coverage_mismatch")
 
 
 def audit_output(output_dir: Path, *, verify_manifest: bool = False,
@@ -295,6 +320,7 @@ def audit_output(output_dir: Path, *, verify_manifest: bool = False,
                         progress=progress, desc="Read base labels")
     quality = audit_dataset(cases, decisions, labels, progress=progress)
     if require_production:
+        require_reward_coverage(quality)
         _check(quality["source_counts"] == manifest["decision_sources"],
                "production_source_count_mismatch")
         _check(manifest.get("decision_count") == quality["decision_count"],
