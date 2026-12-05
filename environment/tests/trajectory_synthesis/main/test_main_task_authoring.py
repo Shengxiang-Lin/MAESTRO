@@ -725,10 +725,14 @@ class FrozenTaskProseTests(unittest.TestCase):
             self.assertLess(len(base_context), len(full_prompt))
             guidance_marker = "\n\n==== TEACHER-ONLY TASK PROGRESS GUIDANCE ====\n"
             self.assertNotIn(guidance_marker, full_prompt)
-            from environment.decision_supervision import (
-                output_requirements, uses_task_aware_supervision,
+            from environment.decision_supervision import output_requirements
+            from environment.task_construction.execution.evidence_tools import (
+                EXECUTION_TOOL_CONTRACT_VERSION,
             )
-            self.assertTrue(uses_task_aware_supervision(scene))
+            self.assertEqual(
+                scene["problem_spec"]["evidence_tool_contract_version"],
+                EXECUTION_TOOL_CONTRACT_VERSION,
+            )
             self.assertTrue(context.startswith(base_context + guidance_marker))
             progress, _ = json.JSONDecoder().raw_decode(
                 context[len(base_context + guidance_marker):]

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from .perturbation import describe as describe_perturbation
+from environment.task_construction.execution.evidence_tools import require_current_execution_tool_contract
 
 from environment.trajectory_synthesis.main.action.validation import action_issues
 from environment.trajectory_synthesis.main.action.delegation import author_evidence_reasoning
@@ -291,6 +292,7 @@ def build_faulted_decision(
     validated_reference: tuple[dict, dict] | None = None,
 ) -> tuple[dict, list[dict], dict]:
     """Return public single-turn episode, one label (if accepted), and audit."""
+    require_current_execution_tool_contract(scene)
     if max_rounds < branch_round or max_parallel_tasks < 1:
         raise ValueError("invalid_branch_round_or_budget")
     if len(faults) != 1:

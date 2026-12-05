@@ -20,6 +20,12 @@ from pathlib import Path
 EVIDENCE_TOOL_CONTRACT_VERSION = "maestro.evidence_acquisition.o1"
 EXECUTION_TOOL_CONTRACT_VERSION = "maestro.execution_tools.o1"
 
+
+def require_current_execution_tool_contract(scene: dict) -> None:
+    """Reject incompatible scenes before intervention planning or review."""
+    if scene.get("problem_spec", {}).get("evidence_tool_contract_version") != EXECUTION_TOOL_CONTRACT_VERSION:
+        raise ValueError("evidence_tool_contract_version_mismatch")
+
 # These are the exact Action classes registered by
 # benchmark.omnigaia.tools.build_omnigaia_tools, not invented workspace tools.
 _O1_ACTION_FILES = (
