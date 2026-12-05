@@ -23,8 +23,8 @@ from .private_context import publish_private_context
 from .canonical_reward_replay import collect_canonical_rewards
 from environment.evidence_intervention.rewards.decision_reward_state import is_private_reward_snapshot
 from .pairing import annotate_and_pair, VIEW_FILES, PAIR_VIEW, PAIR_SCHEMA
-from .cases import CASE_LAYOUT, clean_case, collect_intervention_cases
-from .goal_partition import collect_goal_preserving, verify_partition
+from .cases import (CASE_LAYOUT, clean_case, collect_intervention_cases,
+                    collect_goal_preserving, verify_partition)
 
 DATASET_SCHEMA = "maestro.orchestration_dataset"
 
@@ -127,10 +127,7 @@ def export_dataset(
         goal_disrupting_dir, scenes, clean, source="goal_disrupting", progress=progress,
     )
     cases.extend(branches)
-    accepted = {
-        item["case_id"] for item in branches
-        if item["recovery"]["decision_accepted"]
-    }
+    accepted = {item["case_id"] for item in branches}
     path = goal_disrupting_dir / "private" / "decision_reward_states.jsonl"
     states = read_reward_snapshots(path, partition="goal_disrupting", progress=progress)
     clean_turns = read_jsonl(paths[2], progress=progress,
@@ -154,7 +151,7 @@ def export_dataset(
                               progress=progress, desc="Read Untrusted decisions"),
          source_settings["goal_disrupting"]),
     ], scenes, accepted, states, progress=progress)
-    extra_cases, extra_decisions, extra_labels, extra_claims = collect_goal_preserving(
+    extra_cases, extra_decisions, extra_labels, extra_claims, preserving_status_counts = collect_goal_preserving(
         goal_preserving_dir, scenes=scenes, clean=clean, accepted_scenes_path=untrusted_scenes_path,
         episodes_path=paths[1], reports_path=canonical_reports_path, progress=progress)
     cases.extend(extra_cases)
@@ -248,6 +245,7 @@ def export_dataset(
         "decision_count": len(decisions),
         "decision_sources": dict(sorted(counts.items())),
         "accepted_goal_preserving_cases": counts["goal_preserving"],
+        "goal_preserving_journal_outcomes": dict(sorted(preserving_status_counts.items())),
         "goal_disrupting_journal_outcomes": dict(sorted(status_counts.items())),
         "accepted_goal_disrupting_cases": len(accepted),
         "missing_decision_reward_states": sum(

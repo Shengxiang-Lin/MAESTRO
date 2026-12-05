@@ -142,6 +142,7 @@ class CanonicalStagePathsTests(TestCase):
                           "environment.evidence_semantics.materialized_support",
                           "environment.evidence_semantics.goal_rows",
                           "environment.evidence_semantics.rationale_claims",
+                          "environment.data_export.goal_partition",
                           f"{inspection}.conflict_detection",
                           f"{inspection}.joint_evidence.structured_binding_fields",
                           f"{inspection}.goal_assessment.bind_nonblocking_witnesses",

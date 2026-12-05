@@ -84,7 +84,7 @@ class PartitionIdentityTests(unittest.TestCase):
                                 unified_intervention_case_id("goal_disrupting", raw))
 
     def test_bank_local_slot_collision_does_not_change_stage_supervision(self):
-        from environment.data_export.goal_partition import qualify_preserving_export
+        from environment.data_export.cases import qualify_preserving_export
         from environment.data_export.identity import unified_intervention_case_id
         raw = "question-fork-round-02-candidate-003"
         case = {"case_id": raw, "intervention": {"episode": {"round_sample_id": raw}}}
@@ -212,6 +212,34 @@ class FrozenSplitTests(unittest.TestCase):
 
 
 class SingleTurnCaseSemanticsTests(unittest.TestCase):
+    def test_collect_keeps_only_published_cases_and_checks_episode_identity(self):
+        from environment.data_export.cases import collect_intervention_cases
+        scene = {"task_id": "s", "question": "Q"}
+        clean = {"clean_reference_id": "r"}
+        episode = {"task_id": "s", "branch_round": 2, "clean_reference_id": "r", "outcome": "private"}
+        journal = {"task_id": "s", "round_sample_id": "accepted", "status": "single_turn_accepted",
+                   "episode": episode, "private_audit": {"parallel_batches_verified": True}}
+        public = {k: v for k, v in episode.items() if k != "outcome"}
+        public["round_sample_id"] = "accepted"
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "journal").mkdir()
+            entries = [{"round_sample_id": sid, "main_decision_round": 2, "question_id": "s"}
+                       for sid in ("accepted", "diagnostic")]
+            (root / "round_index.jsonl").write_text("".join(json.dumps(r) + "\n" for r in entries))
+            (root / "episodes.jsonl").write_text(json.dumps(public) + "\n")
+            (root / "journal/000000.json").write_text(json.dumps(journal))
+            (root / "journal/000001.json").write_text(json.dumps({**journal, "round_sample_id": "diagnostic",
+                                                                "status": "rejected"}))
+            for source in ("goal_preserving", "goal_disrupting"):
+                cases, counts = collect_intervention_cases(root, {"s": scene}, {"s": clean}, source=source)
+                self.assertEqual([c["case_id"] for c in cases], ["accepted"])
+                self.assertEqual(cases[0]["source"], source)
+                self.assertEqual(counts, {"accepted": 1, "diagnostic": 1})
+            (root / "episodes.jsonl").write_text(json.dumps({**public, "branch_round": 3}) + "\n")
+            with self.assertRaisesRegex(ValueError, "published_episode_journal_drift"):
+                collect_intervention_cases(root, {"s": scene}, {"s": clean}, source="goal_disrupting")
+
     def test_published_single_turn_is_not_claimed_to_be_globally_recovered(self):
         from environment.data_export.cases import intervention_case
         scene = {"task_id": "scene-1", "question": "Check the evidence"}

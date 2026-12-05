@@ -57,7 +57,7 @@ class EvidenceContextTests(unittest.TestCase):
             self.assertEqual(report["finish_result"]["summary"],"This macro returned 3.")
             # Independent banks can publish different fault variants at the
             # very same candidate slot. Read each journal by its local ID.
-            from environment.data_export.goal_partition import qualify_preserving_export
+            from environment.data_export.cases import qualify_preserving_export
             from copy import deepcopy
             preserving = root / "goal_preserving"
             second = deepcopy(journal)

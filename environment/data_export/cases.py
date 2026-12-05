@@ -1,4 +1,4 @@
-"""Canonical clean references for compact paired Case storage.
+"""Construct, validate and replay compact published Cases.
 
 Only clean Cases own the complete trusted episode. Fault Cases reference it
 by case ID and clean-reference identity. Resolve locally for offline consumers;
@@ -12,11 +12,12 @@ import json
 from pathlib import Path
 from tqdm.auto import tqdm
 
-from .source_io import index_rows, read_jsonl
+from .source_io import index_rows, read_jsonl, digest, settings_for, read_reward_snapshots
 from . import identity
 
 CASE_SCHEMA = "maestro.orchestration_case"
-CASE_LAYOUT = "source_conditioned_clean_reference_links"
+CASE_LAYOUT = "published_source_conditioned_clean_reference_links"
+
 def index_clean_cases(cases):
     result = {}
     for case in cases:
@@ -203,7 +204,7 @@ def intervention_case(
 
 def collect_intervention_cases(bank_dir: Path, scenes: dict, clean: dict,
                   *, source: str, progress: bool = False):
-    """Read reviewed and diagnostic cases from either intervention partition."""
+    """Keep published Cases only; count discarded candidates without copying them."""
     if source not in identity.INTERVENTION_SOURCES:
         raise ValueError("case_reference:invalid_intervention_source")
     index_path = bank_dir / "round_index.jsonl"
@@ -250,19 +251,108 @@ def collect_intervention_cases(bank_dir: Path, scenes: dict, clean: dict,
         scene_id = item["question_id"]
         if scene_id not in scenes or scene_id not in clean:
             raise ValueError("untrusted_scene_without_clean_pair:" + scene_id)
+        if case_id not in published:
+            status_counts["diagnostic" if isinstance(data.get("episode"), dict) else "no_episode"] += 1
+            update_counts(number)
+            continue
         case = intervention_case(
             scenes[scene_id], clean[scene_id], item, data,
-            published=case_id in published, source=source,
+            published=True, source=source,
         )
-        if case is not None:
-            cases.append(case)
-            status_counts["accepted" if case_id in published
-                          else "diagnostic"] += 1
-        else:
-            status_counts["no_episode"] += 1
+        if case is None:
+            raise ValueError("published_case_missing_episode:" + case_id)
+        expected = {k: v for k, v in case["intervention"]["episode"].items() if k != "outcome"}
+        expected["round_sample_id"] = case_id
+        if expected != published[case_id]:
+            raise ValueError("published_episode_journal_drift:" + case_id)
+        cases.append(case)
+        status_counts["accepted"] += 1
         update_counts(number)
-    if not set(published) <= {
-        c["case_id"] for c in cases if c["recovery"]["decision_accepted"]
-    }:
+    if set(published) != {c["case_id"] for c in cases}:
         raise ValueError("unmatched_untrusted_published_episodes")
     return cases, status_counts
+
+
+def verify_partition(directory, scenes, clean, cases, states, partition,
+                     accepted_scenes_path, episodes_path, reports_path):
+    from environment.evidence_intervention.decision_reward_replay import replay_reward_states
+    from environment.evidence_intervention.inspection.decision_impact import decision_impact
+    from environment.evidence_intervention.scenario.single_turn_selection import current_public_witness
+    from environment.evidence_intervention.scenario.observable_scenarios import classify_observable_scenario
+    root = Path(directory)
+    manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    if (manifest.get("input_sha256") != [digest(p) for p in
+            (accepted_scenes_path, reports_path, episodes_path)]
+            or manifest["settings"].get("impact_partition") != partition):
+        raise ValueError("intervention_source_or_partition_mismatch")
+    cfg = manifest["settings"]
+    if any(c["source"] != partition or c["recovery"]["decision_accepted"] is not True for c in cases):
+        raise ValueError("unpublished_or_wrong_partition_case")
+    published = {c["case_id"]: c for c in cases}
+    seen = set()
+    for number, row in enumerate(read_jsonl(root / "round_index.jsonl")):
+        cid = row["round_sample_id"]
+        if cid not in published:
+            continue
+        case = published[cid]
+        sid, rnd = case["scene_id"], row["main_decision_round"]
+        if case.get("source") != partition or case["intervention"]["decision_round"] != rnd:
+            raise ValueError("intervention_case_source_or_round_mismatch:" + cid)
+        data = json.loads((root / "journal" / f"{number:06d}.json").read_text(encoding="utf-8"))
+        audit, episode = data["private_audit"], data["episode"]
+        if cid in seen or len(data["turns"]) != 1 or data["status"] != "single_turn_accepted":
+            raise ValueError("intervention_invalid_final_journal")
+        seen.add(cid)
+        witness = {"fault_events_applied": audit.get("fault_events_applied", [])}
+        replayed = replay_reward_states(scenes[sid], episode, audit,
+            max_parallel_tasks=cfg["max_parallel_tasks"], max_retries=cfg["max_retries"],
+            model_alias=cfg["model_alias"], witness_audit=witness)
+        if replayed != audit.get("decision_reward_states") or replayed != [states[(cid, rnd)]]:
+            raise ValueError("intervention_reward_replay_drift:" + cid)
+        rebuilt = {**audit, **witness, "decision_reward_states": replayed}
+        impact = decision_impact(clean[sid], episode, rebuilt)
+        if impact != partition or audit.get("goal_partition") != partition:
+            raise ValueError("intervention_goal_partition_drift:" + cid)
+        issues, conflicts = current_public_witness(rebuilt, rnd)
+        realized = classify_observable_scenario(issues, conflicts)
+        if realized != case["intervention"]["observable_scenario"]:
+            raise ValueError("intervention_observable_scenario_drift:" + cid)
+    if seen != set(published):
+        raise ValueError("intervention_missing_final_journal")
+
+
+def collect_goal_preserving(root, *, scenes, clean, accepted_scenes_path,
+                            episodes_path, reports_path, progress=False):
+    from environment.supervision.decisions import _build_decisions
+    cases, status_counts = collect_intervention_cases(root, scenes, clean, source="goal_preserving", progress=progress)
+    accepted = {c["case_id"] for c in cases}
+    states = read_reward_snapshots(root / "private/decision_reward_states.jsonl",
+                                  partition="goal_preserving", progress=progress)
+    verify_partition(root, scenes, clean, cases, states, "goal_preserving",
+                     accepted_scenes_path, episodes_path, reports_path)
+    settings = settings_for(root / "main_turns.jsonl", accepted_scenes_path, "goal_preserving")
+    decisions, labels = _build_decisions(
+        [("goal_preserving", read_jsonl(root / "main_turns.jsonl"), settings)],
+        scenes, accepted, states, progress=progress)
+    if (len(decisions) != len(cases) or
+            set(states) != {(d["case_id"], d["decision_round"]) for d in decisions}):
+        raise ValueError("benign_partition_coverage")
+    claims = read_jsonl(root / "private/claim_state_supervision.jsonl")
+    return (*qualify_preserving_export(cases, decisions, labels, claims), status_counts)
+
+
+def qualify_preserving_export(cases, decisions, labels, claims):
+    """Translate only unified foreign keys, after raw-bank replay succeeds.
+
+    Keep decision_id, prompt, action, reward payload and the original episode
+    untouched so stage Thinking and signed journals remain independently
+    verifiable. Claim snapshots must follow the same case mapping.
+    """
+    def qualify(raw):
+        return identity.unified_intervention_case_id("goal_preserving", raw)
+    return (
+        [{**c, "case_id": qualify(c["case_id"])} for c in cases],
+        [{**d, "case_id": qualify(d["case_id"])} for d in decisions],
+        [{**l, "case_id": qualify(l["case_id"])} for l in labels],
+        [{**c, "round_sample_id": qualify(c["round_sample_id"])} for c in claims],
+    )

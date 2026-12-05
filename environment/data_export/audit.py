@@ -299,6 +299,17 @@ def audit_output(output_dir: Path, *, verify_manifest: bool = False,
                "production_source_count_mismatch")
         _check(manifest.get("decision_count") == quality["decision_count"],
                "production_decision_count_mismatch")
+        _check(manifest.get("case_count") == quality["case_count"] and
+               quality["cases_by_source"].get("canonical") == quality["scene_count"] and
+               all(quality["cases_by_source"].get(source) == quality["source_counts"][source]
+                   for source in ("goal_preserving", "goal_disrupting")),
+               "production_published_case_count_mismatch")
+        intervention_cases = {c["case_id"] for c in cases if c["source"] != "canonical"}
+        intervention_decisions = [d["case_id"] for d in decisions if d["source"] != "canonical"]
+        _check(len(intervention_decisions) == len(intervention_cases) and
+               set(intervention_decisions) == intervention_cases and
+               all(c["recovery"]["decision_accepted"] is True for c in cases if c["source"] != "canonical"),
+               "production_published_case_decision_bijection")
         _check(manifest.get("accepted_goal_preserving_cases") == quality["source_counts"]["goal_preserving"]
                and manifest.get("accepted_goal_disrupting_cases") == quality["source_counts"]["goal_disrupting"],
                "production_intervention_count_mismatch")
