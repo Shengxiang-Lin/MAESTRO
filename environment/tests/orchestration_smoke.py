@@ -126,6 +126,17 @@ def run_pilot(output_dir: Path, *, count: int = 4,
         )
     untrusted = generate_bank("goal_disrupting")
     preserving = generate_bank("goal_preserving")
+    for bank, summary in (("goal_disrupting", untrusted), ("goal_preserving", preserving)):
+        root = output_dir / bank
+        audit_path = root / "private/diagnostics/fault_alignment.jsonl"
+        if (root / "private/fault_alignment.jsonl").exists() or summary["private_fault_alignment"] != str(audit_path):
+            raise RuntimeError("orchestration_smoke_fault_alignment_layout:" + bank)
+        journals = [json.loads(path.read_text()) for path in sorted((root / "journal").glob("*.json"))]
+        expected_audits = [entry["private_audit"] for entry in journals
+                           if entry.get("private_audit") is not None and entry["status"] != "not_selected_for_language_review"]
+        if (_read_jsonl(audit_path) != expected_audits or summary["decision_reward_replay_failures"] !=
+                sum(bool(audit.get("decision_reward_replay_error")) for audit in expected_audits)):
+            raise RuntimeError("orchestration_smoke_fault_alignment_drift:" + bank)
     prefix_checks = _read_jsonl(
         output_dir / "goal_disrupting" / "private" / "diagnostics" / "trusted_prefix_checks.jsonl"
     )

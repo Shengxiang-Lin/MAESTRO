@@ -2,7 +2,8 @@
 
 Detailed engineering counters and per-candidate diagnostic projections are
 opt-in. The canonical summary keeps screening, publication, coverage and
-strict replay invariants. Journals and evaluator inputs are never pruned.
+strict replay invariants. Full fault-alignment projections are diagnostics only;
+journals and evaluator inputs are never pruned.
 """
 from __future__ import annotations
 

@@ -348,6 +348,13 @@ class SingleTurnBranchTests(unittest.TestCase):
             self.assertLessEqual(capacity["accepted"], capacity["capped_capacity"])
             self.assertFalse(summary["diagnostics"])
             self.assertFalse((output / "private" / "diagnostics").exists())
+            self.assertFalse((output / "private" / "fault_alignment.jsonl").exists())
+            self.assertNotIn("private_fault_alignment", summary)
+            reviewed_audits = [entry["private_audit"] for entry in (
+                json.loads(file.read_text()) for file in (output / "journal").glob("*.json")
+            ) if entry.get("private_audit") is not None and entry["status"] != "not_selected_for_language_review"]
+            self.assertEqual(summary["decision_reward_replay_failures"],
+                             sum(bool(audit.get("decision_reward_replay_error")) for audit in reviewed_audits))
             # These are required inputs to Unified export, not optional views.
             self.assertTrue((output / "round_index.jsonl").is_file())
             for name in ("decision_reward_states.jsonl", "claim_state_supervision.jsonl"):

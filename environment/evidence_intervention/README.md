@@ -17,7 +17,11 @@ Canonical inputs are `main/accepted_scenes.jsonl`,
 `subagent/subtasks.jsonl` and `main/episodes.jsonl`. The corresponding
 reviewed Main settings and provenance must match. Use `--capacity-only`
 for a separate model-free candidate screening run and `--diagnostics`
-for optional detailed projections. Do not resume journals across changed
+for optional detailed projections. The complete private audit is owned by each
+final journal entry; a combined `private/diagnostics/fault_alignment.jsonl`
+is written only with `--diagnostics`. Production reward replay failure counts
+are computed while reading journals, without a second in-memory audit bank.
+Do not resume journals across changed
 inputs, settings or source fingerprints. Intervention construction, Main review
 and final witness replay require the current execution tool contract. Repair
 requests always carry precise field scope, and final replay always verifies

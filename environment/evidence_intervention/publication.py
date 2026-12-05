@@ -69,7 +69,9 @@ def _publish(output: Path, planned: list[dict],
              base: dict[str, dict] | None = None, *, diagnostics: bool = False) -> dict:
     base = base or {}
     journals = output / "journal"
-    episodes, positive_turns, audits, failures = [], [], [], []
+    episodes, positive_turns, failures = [], [], []
+    diagnostic_audits = []
+    decision_reward_replay_failures = 0
     counters = Counter()
     mode_outcomes: dict[str, Counter] = defaultdict(Counter)
     report_modes = Counter()
@@ -290,7 +292,9 @@ def _publish(output: Path, planned: list[dict],
         if data.get("private_audit") is not None:
             audit = data["private_audit"]
             if status != "not_selected_for_language_review":
-                audits.append(audit)
+                decision_reward_replay_failures += bool(audit.get("decision_reward_replay_error"))
+                if diagnostics:
+                    diagnostic_audits.append(audit)
             # Earlier cumulative snapshots are journal diagnostics, not
             # additional supervised decisions of the single-turn intervention.
             claim_audit = audit.get("visible_claim_state") or {}
@@ -508,12 +512,12 @@ def _publish(output: Path, planned: list[dict],
     _atomic_jsonl(output / "episodes.jsonl", episodes)
     _atomic_jsonl(output / "main_turns.jsonl", positive_turns)
     _atomic_jsonl(output / "failed.jsonl", failures)
-    _atomic_jsonl(output / "private" / "fault_alignment.jsonl", audits)
     _atomic_jsonl(output / "private" / "decision_reward_states.jsonl", decision_reward_states)
     _atomic_jsonl(output / "private" / "claim_state_supervision.jsonl", claim_state_supervision)
     if diagnostics:
         directory = output / "private" / "diagnostics"
         for name, rows in (
+            ("fault_alignment", diagnostic_audits),
             ("paired_trajectories", paired_trajectories),
             ("claim_state_diagnostics", claim_state_diagnostics),
             ("reviewed_observable_states", reviewed_observable_states),
@@ -559,10 +563,7 @@ def _publish(output: Path, planned: list[dict],
         "main_training_turns": len(positive_turns),
         "decision_reward_states": len(decision_reward_states),
         "decision_reward_missing": decision_reward_missing,
-        "decision_reward_replay_failures": sum(
-            bool((audit or {}).get("decision_reward_replay_error"))
-            for audit in audits
-        ),
+        "decision_reward_replay_failures": decision_reward_replay_failures,
         "decision_reward_unscorable": sum(
             not row["state"]["scorable"] for row in decision_reward_states
         ),
