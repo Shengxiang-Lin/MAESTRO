@@ -93,7 +93,7 @@ class GoalPartitionTests(unittest.TestCase):
     def test_projection_replay_distinguishes_nonblocking_i3_ii2_ii3(self):
         from environment.tests.evidence_intervention.test_joint_evidence import task, report
         from environment.evidence_intervention.state_machine import ExecutionState, Attempt
-        from environment.evidence_intervention.inspection.joint_evidence import public_projection_witness
+        from environment.evidence_intervention.inspection.projection import public_projection_witness
         from environment.evidence_intervention.inspection.goal_assessment import projection_impact
         for scenario in ("I3", "II2", "II3"):
             with self.subTest(scenario=scenario):

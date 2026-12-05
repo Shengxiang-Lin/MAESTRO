@@ -97,6 +97,13 @@ jobs:
           if git grep -nE 'environment\.tests\.test_[a-zA-Z_0-9]+|environment/tests/test_[a-zA-Z_0-9]+\.py' -- '*.py' '*.md' '*.sh' '*.yml' '*.yaml'; then
             exit 1
           fi
+      - name: Check evidence inspection migration
+        run: |
+          # Catch direct and relative retired imports before the CLI import smoke.
+          # The full AST ownership test also resolves multiline imports.
+          if git grep -nE 'from [^[:space:]]*joint_evidence import .*(_projection_alignment|public_projection_expected|public_projection_witness)|from [^[:space:]]*public_goal import .*parse_goal_rows' -- '*.py'; then
+            exit 1
+          fi
       - name: Validate batch runner syntax
         run: bash -n environment/run_batch.sh
       - name: Check public phase commands
