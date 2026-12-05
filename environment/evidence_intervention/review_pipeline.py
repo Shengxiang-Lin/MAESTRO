@@ -296,13 +296,10 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                     # The fixed semantics and tool scope come from 4A.
                     # Untrusted feedback review's actual report language supplies up-to-date
                     # parent context; never copy future or private records.
-                    modern = uses_task_aware_supervision(scene)
                     current = _assignment(
                         tasks[tid], catalog, latest, model_alias=model_alias,
-                        compile_contract=modern,
                     )
-                    if modern:
-                        current["context"] = evidence_handoff_context(tasks[tid], latest)
+                    current["context"] = evidence_handoff_context(tasks[tid], latest)
                     current["target_instruction"] = planned["target_instruction"]
                     current["focus_fields"] = list(planned["focus_fields"])
                     if "instruction_limit" in planned:
@@ -323,7 +320,7 @@ def author_branch_main(scene: dict, episode: dict, audit: dict, *,
                         + " Current evidence need: "
                         + current_request["main_visible_justification"]
                     )
-                    current["context"] = context if modern else context[:3500]
+                    current["context"] = context
                     assignments.append(current)
                 try:
                     _validate_evidence_dispatch(

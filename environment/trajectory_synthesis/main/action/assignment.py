@@ -1,7 +1,6 @@
 """Frozen task assignments and dependency-safe public context construction."""
 from __future__ import annotations
 
-import re
 from environment.task_construction.execution.evidence_tools import (
     registered_o1_tool_names, tools_from_primitive_steps,
 )
@@ -46,70 +45,12 @@ def _prior_context(
 
 def _assignment(target: dict, catalog: dict[str, dict],
                 delivered: dict[str, dict], *,
-                model_alias: str = "model_1",
-                compile_contract: bool = False) -> dict:
+                model_alias: str = "model_1") -> dict:
+    """Compile the frozen operator contract into a public assignment."""
     source_ids = list(target["source_ids"])
-    output = ", ".join(target["outputs"]["typed_relation"])
-    sources = [
-        f"{sid} ({catalog[sid]['title']}; "
-        f"{catalog[sid]['modality_hint']}"
-        + (f"; known URL: {catalog[sid]['resource_url']}"
-           if catalog[sid].get("resource_url") else "")
-        + ")"
-        for sid in source_ids
-    ]
-    source_intro = (
-        "Examine the assigned workspace source(s): " + "; ".join(sources)
-        if sources else
-        "Cross-reference the previously returned Sub-Agent findings"
-    )
     has_keyed = any(
         step["op"] == "lookup_by_key"
         for step in target["operator_chain"]
-    )
-    if has_keyed:
-        action = (
-            "Use the record key provided by an earlier result to retrieve "
-            "only the matching observation. Do not read an entire keyed table."
-        )
-    elif source_ids:
-        action = (
-            "Identify the candidates meeting the evidence described in "
-            "the user question. Preserve their original identifiers."
-        )
-    else:
-        action = (
-            "Combine the returned records by their matching identifiers; "
-            "do not invent missing evidence or apply future-stage filters."
-        )
-    workflows = []
-    for step in target["operator_chain"]:
-        contract = step.get("evidence_acquisition") or {}
-        strategy = contract.get("strategy")
-        if strategy == "search_then_extract":
-            workflows.append(
-                "First use GoogleSearchAction to locate a relevant page and "
-                "obtain its URL; then use ExtractUrlContentAction with that "
-                "returned URL and an evidence-specific browse_query. Do not "
-                "assume the URL before searching."
-            )
-        elif strategy == "direct_extract":
-            workflows.append(
-                "Use ExtractUrlContentAction to inspect the supplied known "
-                "source URL with a targeted browse_query."
-            )
-        elif strategy == "search_only":
-            workflows.append(
-                "Use GoogleSearchAction to retrieve supporting search "
-                "snippets; a separate page extraction is not required."
-            )
-    if any(step.get("computation_execution") for step in target["operator_chain"]):
-        workflows.append("Use ExecuteCodeAction to compute the required result from the available operands.")
-    instruction = (
-        f"{source_intro}. {action} "
-        + " ".join(dict.fromkeys(workflows))
-        + f" Return {output} and briefly explain "
-          "which available observations support the finding."
     )
     if "required_tools" not in target:
         raise ValueError("trusted_main_frozen_acquisition_tools_missing")
@@ -118,21 +59,19 @@ def _assignment(target: dict, catalog: dict[str, dict],
         raise ValueError("trusted_main_macro_acquisition_tool_drift")
     if any(name not in registered_o1_tool_names() for name in tools):
         raise ValueError("trusted_main_unknown_o1_tool_in_assignment")
-    contract = compile_task_contract(target, catalog) if compile_contract else None
-    if contract is not None:
-        if not contract["operator_supported"]:
-            raise ValueError("trusted_main_unsupported_local_task_operator")
-        witness = public_identifier_join(target, delivered)
-        if witness is not None:
-            contract["observed_identifier_join"] = witness
-        instruction = contract["reference_instruction"]
+    contract = compile_task_contract(target, catalog)
+    if not contract["operator_supported"]:
+        raise ValueError("trusted_main_unsupported_local_task_operator")
+    witness = public_identifier_join(target, delivered)
+    if witness is not None:
+        contract["observed_identifier_join"] = witness
     endpoint = catalog[source_ids[0]].get("alternative_resource_url") if len(source_ids) == 1 else None
     return {
         **({"archive_mirror": {"endpoint": endpoint,
                                "selected": catalog[source_ids[0]].get("resource_url") == endpoint}}
            if endpoint else {}),
-        **({"semantic_contract": contract} if contract is not None else {}),
-        "target_instruction": instruction,
+        "semantic_contract": contract,
+        "target_instruction": contract["reference_instruction"],
         "context": _prior_context(target, delivered),
         "model": model_alias,
         "tools": tools,

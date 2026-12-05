@@ -315,7 +315,6 @@ def build_canonical_episode(
         assignment = [
             _assignment(
                 tasks[tid], catalog, delivered, model_alias=model_alias,
-                compile_contract=True
             ) for tid in wave
         ]
         # An overlap witness is legal only for a true two-parent

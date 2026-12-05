@@ -112,7 +112,8 @@ class CriticDispatchBoundaryTests(unittest.TestCase):
             item for item in scene["macro_graph"]["tasks"]
             if item["source_ids"] and not item["depends_on"]
         )
-        return _assignment(target, source_catalog(scene), {}), scene["question"]
+        return (_assignment(target, source_catalog(scene), {}),
+                trusted_author_context(scene, "", attempt=1, max_attempts=16))
 
     def test_out_of_scope_split_gets_second_review_not_auto_accept(self):
         assignment, prompt = self._assignment_and_prompt()
@@ -255,53 +256,39 @@ class FrozenTaskProseTests(unittest.TestCase):
         self.assertNotIn("fixed", TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM.casefold())
         self.assertNotIn("frozen", TRUSTED_MAIN_TASK_PROSE_AUTHOR_SYSTEM.casefold())
 
-    def test_specific_task_with_generic_clause_is_not_a_false_rejection(self):
-        """A copied clause is an issue only without additional real clues."""
-        scene = current_scene(0)
-        task = next(
-            t for t in scene["macro_graph"]["tasks"]
-            if t["source_ids"] and not t["depends_on"]
-        )
-        assignment = _assignment(task, source_catalog(scene), {})
-        sources = ", ".join(assignment["source_ids"])
-        output_field = assignment["output_fields"][0]
-        base = (
-            "Examine " + sources + ". Identify the candidates meeting "
-            "the evidence described in the user question. "
-        )
-        context = (
-            "The initial question supplies a valley landmark and a "
-            "shoreline annotation; use these as the matching clues."
-        )
-        plain = {
+    def test_compiled_reference_preserves_current_operator_constraints(self):
+        """The complete typed reference is valid; dropping its predicate is not."""
+        for ordinal in range(24):
+            scene = current_scene(ordinal)
+            target = next((t for t in scene["macro_graph"]["tasks"]
+                           if t["source_ids"] and not t["depends_on"]
+                           and any(op["op"] in {"filter_eq", "filter_gte"}
+                                   for op in t["operator_chain"])), None)
+            if target is not None:
+                break
+        else:
+            self.fail("No source-scoped filter fixture")
+        assignment = _assignment(target, source_catalog(scene), {})
+        contract = assignment["semantic_contract"]
+        condition = contract["filters"][0]
+        prompt = trusted_author_context(scene, "", attempt=1, max_attempts=16)
+        draft = {
             "reasoning": "I will check the available source observations.",
             "tasks": [{
-                "task_instruction": (
-                    base + "Return the requested " + output_field +
-                    " from the assigned records."
-                ),
-                "context": context,
+                "task_instruction": assignment["target_instruction"],
+                "context": assignment["context"],
             }],
         }
-        prompt = (
-            scene["question"] + " The valley landmark and shoreline "
-            "annotation are visible to the investigator."
+        self.assertEqual(_trusted_main_task_prose_issues(
+            draft, [assignment], prompt=prompt), [])
+        changed = deepcopy(draft)
+        changed["tasks"][0]["task_instruction"] = (
+            "Inspect " + ", ".join(assignment["source_ids"])
+            + " and report the requested records with their source associations."
         )
-        errors = _trusted_main_task_prose_issues(
-            plain, [assignment], prompt=prompt,
-        )
-        self.assertIn("task_0_generic_template_repeated", errors)
-        grounded = deepcopy(plain)
-        grounded["tasks"][0]["task_instruction"] = (
-            base + "Cross-reference the valley landmark with the shoreline "
-            "annotation to identify the matching " + output_field + "."
-        )
-        errors = _trusted_main_task_prose_issues(
-            grounded, [assignment], prompt=prompt,
-        )
-        self.assertNotIn("task_0_generic_template_repeated", errors)
-        self.assertNotIn("task_0_source_scope_missing:" +
-                         assignment["source_ids"][0], errors)
+        self.assertIn("task_0_condition_missing:" + str(condition["step"]),
+                      _trusted_main_task_prose_issues(
+                          changed, [assignment], prompt=prompt))
 
     def test_identifier_and_missing_source_hints_are_public_and_scoped(self):
         from environment.trajectory_synthesis.main.action.validation import _trusted_main_task_prose_repair_guidance
@@ -399,7 +386,8 @@ class FrozenTaskProseTests(unittest.TestCase):
 
         author, critic = MetaThenGroundedAuthor(), PassingCritic()
         action, status = author_delegate_action(
-            assignments=[assignment], prompt=scene["question"],
+            assignments=[assignment],
+            prompt=trusted_author_context(scene, "", attempt=1, max_attempts=16),
             author=author, critic=critic, max_revisions=1,
             trusted_reasoning_only=True,
             naturalize_assignment_prose=True,
@@ -423,18 +411,28 @@ class FrozenTaskProseTests(unittest.TestCase):
         self.assertEqual(action["params"]["tasks"][0]["tools"],
                          template["params"]["tasks"][0]["tools"])
 
-    def test_retry_hints_target_context_type_and_generic_prose(self):
+    def test_retry_hints_target_context_type_and_wrong_source(self):
         scene = current_scene(0)
         target = next(
             t for t in scene["macro_graph"]["tasks"]
             if t["source_ids"] and not t["depends_on"]
         )
-        assignment = _assignment(target, source_catalog(scene), {})
+        catalog = source_catalog(scene)
+        assignment = _assignment(target, catalog, {})
+        wrong_source = next(sid for sid in catalog if sid not in assignment["source_ids"])
+        prompt = trusted_author_context(scene, "", attempt=1, max_attempts=16)
+        # Make the alternative source name explicit in the public source list.
+        prompt += "\n- " + wrong_source + " [table]: Another available source"
+        wrong_instruction = (
+            "Inspect " + wrong_source + " and return its documented records "
+            "with complete supporting observations."
+        )
+        scope_error = "task_0_source_scope_unapproved:" + wrong_source
         failures = [{
             "stage": "trusted_main_task_prose_guard",
             "errors": [
                 "task_0_authored_context_invalid",
-                "task_0_generic_template_repeated",
+                scope_error,
             ],
         }]
         guidance = _trusted_main_task_prose_repair_guidance(
@@ -458,16 +456,12 @@ class FrozenTaskProseTests(unittest.TestCase):
                 "the requested evidence using the provided clues."
             ),
             "tasks": [{
-                "task_instruction": (
-                    "Identify the candidates meeting the evidence "
-                    "described in the user question for the assigned "
-                    "investigation, without checking later sources."
-                ),
+                "task_instruction": wrong_instruction,
                 "context": None,
             }],
-        }, [assignment], prompt=scene["question"])
+        }, [assignment], prompt=prompt)
         self.assertIn("task_0_authored_context_invalid", simultaneous)
-        self.assertIn("task_0_generic_template_repeated", simultaneous)
+        self.assertIn(scope_error, simultaneous)
 
         class RepairingAuthor:
             def __init__(self):
@@ -483,11 +477,7 @@ class FrozenTaskProseTests(unittest.TestCase):
                             "the requested evidence using the provided clues."
                         ),
                         "tasks": [{
-                            "task_instruction": (
-                                "Identify the candidates meeting the evidence "
-                                "described in the user question for the assigned "
-                                "investigation, without checking later sources."
-                            ),
+                            "task_instruction": wrong_instruction,
                             "context": None,
                         }],
                     }
@@ -502,7 +492,7 @@ class FrozenTaskProseTests(unittest.TestCase):
 
         author = RepairingAuthor()
         action, status = author_delegate_action(
-            assignments=[assignment], prompt=scene["question"],
+            assignments=[assignment], prompt=prompt,
             author=author, critic=PassingCritic(), max_revisions=1,
             trusted_reasoning_only=True,
             naturalize_assignment_prose=True,
@@ -556,6 +546,7 @@ class FrozenTaskProseTests(unittest.TestCase):
         assignment = _assignment(target, source_catalog(scene), {})
         slot = {
             "reference_instruction": assignment["target_instruction"],
+            "semantic_contract": assignment["semantic_contract"],
             "prior_visible_context": assignment["context"],
             "public_source_descriptions": assignment[
                 "public_source_descriptions"
@@ -568,7 +559,7 @@ class FrozenTaskProseTests(unittest.TestCase):
             "reasoning": "I will retrieve the specified local evidence.",
             "tasks": author_task_prose([slot]),
         }
-        prompt = scene["question"]
+        prompt = trusted_author_context(scene, "", attempt=1, max_attempts=16)
         self.assertEqual(
             _trusted_main_task_prose_issues(draft, [assignment], prompt=prompt),
             [],
@@ -612,10 +603,10 @@ class FrozenTaskProseTests(unittest.TestCase):
             result["params"]["tasks"][0]["model"],
             template["params"]["tasks"][0]["model"],
         )
-        self.assertIn(
-            "Report ",
-            result["params"]["tasks"][0]["task_instruction"],
-        )
+        for field in assignment["output_fields"]:
+            self.assertIn(field, result["params"]["tasks"][0]["task_instruction"])
+        self.assertEqual(_trusted_main_task_prose_issues(
+            draft, [assignment], prompt=prompt), [])
 
     def test_frozen_dag_and_model_tools_survive_real_prose_authorship(self):
         scene = canonical_fixture(0)
