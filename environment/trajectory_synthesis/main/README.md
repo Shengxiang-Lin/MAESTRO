@@ -19,7 +19,10 @@ consumes the accepted-scene bank and exact clean Episodes, then independently
 checks the trusted history before injecting a latest-batch fault.
 
 The Main builder remains a testable internal Python function, but is not
-an independently configured production stage.
+an independently configured production stage. It requires the current execution
+tool contract at admission; missing or retired versions are rejected before
+report replay. Teacher-only task progress is always supplied for delegation
+and completion, never added to the policy prompt.
 
 ## Contract-preserving Main prose recovery
 
