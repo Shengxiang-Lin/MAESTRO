@@ -22,7 +22,7 @@ from .review import (
     _critic_dispatch_rewrite_request, _critic_future_plan_objection, _critic_completion_answer_objection, _critic_review_passes, context_limit_error, compact_public_round_contract, compact_completion_evidence, compact_task_semantics, compact_trusted_review_payload,
 )
 from .validation import (
-    _FORBIDDEN, _GENERATION_META, _TRUSTED_MAIN_IDENTIFIER, _trusted_main_task_prose_issues, _trusted_main_task_prose_repair_guidance, _trusted_main_compile_task_prose, action_issues, completion_issues, _complete_reasoning_prose,
+    _FORBIDDEN, _GENERATION_META, _TRUSTED_MAIN_IDENTIFIER, _trusted_main_task_prose_issues, _trusted_main_task_prose_repair_guidance, _trusted_main_compile_task_prose, action_issues, completion_issues, _complete_reasoning_prose, has_typed_prose_contract,
 )
 
 
@@ -261,13 +261,14 @@ def author_delegate_action(
     recover_compiled_prose: bool = False,
     compiled_prose_review: bool = False,
 ) -> tuple[dict | None, dict]:
+    if naturalize_assignment_prose or compiled_prose_review:
+        if not trusted_reasoning_only or not has_typed_prose_contract(assignments):
+            raise ValueError("trusted_main_missing_semantic_contract")
     # Reserve the final existing attempt for a fresh, contract-preserving
     # rewrite if naturalization fails. Both reasoning and compiled prose
     # must pass independent review. No template-positive or extra budget.
     if (recover_compiled_prose and author is not None and max_revisions > 0
-            and trusted_reasoning_only
-            and naturalize_assignment_prose
-            and all(item.get("semantic_contract") for item in assignments)):
+            and naturalize_assignment_prose):
         common = dict(assignments=assignments, prompt=prompt, author=author,
                       critic=critic,
                       trusted_reasoning_only=True,
@@ -328,12 +329,11 @@ def author_delegate_action(
         request_sizes.append({"stage": "critic", "payload_chars": len(payload),
                               "system_chars": len(system)})
         call = lambda: complete_prose_review(critic, system, payload, structured=
-            (naturalize_assignment_prose or compiled_prose_review)
-            and all(a.get("semantic_contract") for a in assignments))
+            (naturalize_assignment_prose or compiled_prose_review))
         return complete_main_request(call) if (naturalize_assignment_prose or compiled_prose_review) else call()
 
     def review_passes(review):
-        if (naturalize_assignment_prose and all(a.get("semantic_contract") for a in assignments)
+        if (naturalize_assignment_prose
                 and isinstance(review, dict) and review.get("grounded") is True
                 and review.get("assignment_fidelity") is True):
             if review.get("verdict") == "pass":
@@ -372,11 +372,12 @@ def author_delegate_action(
                 "pending_investigations": [
                     ({
                         "reference_instruction": item["target_instruction"],
-                        **({"semantic_contract": compact_task_semantics(
-                            item["semantic_contract"], item["target_instruction"],
-                            item["source_ids"], item["output_fields"])
-                            if compact_trusted else item["semantic_contract"]}
-                           if item.get("semantic_contract") else {}),
+                        "semantic_contract": (
+                            compact_task_semantics(
+                                item["semantic_contract"], item["target_instruction"],
+                                item["source_ids"], item["output_fields"])
+                            if compact_trusted else item["semantic_contract"]
+                        ),
                         "prior_visible_context": item["context"],
                         "public_source_descriptions": item.get(
                             "public_source_descriptions", []
@@ -474,7 +475,7 @@ def author_delegate_action(
                      for code in failed.get("errors", [])
                      if code in repairs]
                     + (_trusted_main_task_prose_repair_guidance(
-                        failures, assignments, visible_prompt=prompt,
+                        failures, assignments, visible_prompt=validation_prompt,
                     ) if naturalize_assignment_prose else [])
                 ))
                 if naturalize_assignment_prose:
