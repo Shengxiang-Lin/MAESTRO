@@ -52,7 +52,7 @@ class ReferenceEvidenceTests(unittest.TestCase):
         self.assertIn(producer["task_id"], consumer["depends_on"])
         self.assertIn({"image":"ImageAnalysisAction","audio":"ParseAudioAction",
                        "video":"VideoAnalysisAction"}[ref["modality"]], producer["required_tools"])
-        instruction = _assignment(producer, source_catalog(scene), {}, compile_contract=True)["target_instruction"]
+        instruction = _assignment(producer, source_catalog(scene), {})["target_instruction"]
         self.assertNotIn("'" + cue + "'", instruction)
         changed = copy.deepcopy(world)
         changed[ref["source_id"]]["observations"][0]["values"][field] = "__unmatched_reference__"
@@ -217,7 +217,7 @@ class ReferenceEvidenceTests(unittest.TestCase):
             naturalize_one, guard_question,
         )
         from environment.task_construction.planning.goal_plan import goal_question
-        from environment.tests.task_construction.test_question_generation import fixture
+        from environment.tests.task_fixtures import question_graph as fixture
         graph = fixture()
         index = YagoKnowledgeIndex(graph)
         for ordinal in range(100):
@@ -258,7 +258,7 @@ class ReferenceEvidenceTests(unittest.TestCase):
                          authors[0]["reference_identification"]["required_criteria"])
 
     def test_multiple_reference_roots_bind_only_their_own_candidate_queries(self):
-        from environment.tests.task_construction.test_question_generation import fixture
+        from environment.tests.task_fixtures import question_graph as fixture
         graph = fixture()
         index = YagoKnowledgeIndex(graph)
         for ordinal in range(100):

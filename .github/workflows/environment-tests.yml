@@ -53,6 +53,9 @@ jobs:
           if git grep -nE '\b(freeze_assignment_prose|_review_only_frozen_tool_objection|_tool_neutral_review_payload)\b' -- '*.py'; then
             exit 1
           fi
+          if git grep -nE '\bcompile_contract[[:space:]]*[:=]' -- '*.py'; then
+            exit 1
+          fi
       - name: Check Thinking package migration
         run: |
           if git grep -nE 'supervision[./](thinking_(context|progress|relations|witnesses)|intervention_thinking)([./[:space:]"]|$)|from environment\.supervision\.thinking import' -- '*.py' '*.sh' '*.yaml' '*.yml' ':!.github/workflows/environment-tests.yml'; then

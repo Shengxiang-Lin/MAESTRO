@@ -204,9 +204,8 @@ def evidence_assignment(state, task_id: str, *, catalog: dict,
     route = request.get("acquisition_route", PRIMARY)
     task = task_for_route(state.scene, canonical, route)
     catalog = catalog_for_route(state.scene, canonical, catalog, route)
-    modern = uses_task_aware_supervision(state.scene)
     base = _assignment(task, catalog, state.public_reports,
-                       model_alias=model_alias, compile_contract=modern)
+                       model_alias=model_alias)
     fields = ", ".join(request["target_fields"])
     ids = ", ".join(request["known_identifiers"])
     operation = request["operation"]
@@ -294,8 +293,7 @@ def evidence_assignment(state, task_id: str, *, catalog: dict,
             objective += (" Prioritize checking this attribute in "
                           + candidate["source_id"]
                           + " using its assigned acquisition route.")
-    context = (evidence_handoff_context(task, state.public_reports)
-               if modern else base["context"])
+    context = evidence_handoff_context(task, state.public_reports)
     if ids:
         context += " Previously reported identifiers: " + ids + "."
     old_public = state.public_reports.get(task_id) or {}
@@ -347,39 +345,20 @@ def evidence_assignment(state, task_id: str, *, catalog: dict,
             "and report any remaining disagreement rather than "
             "silently picking an unsupported candidate."
         )
-    # Retain Trusted Main source/workflow specification and O1 tool routing;
-    # narrow the actual evidence goal and constraints dynamically.
-    focus = (
-        "Recover the complete missing row set"
-        if fields == "remaining_rows" else
-        "Return precisely the requested evidence field(s): " + fields
+    # The evidence focus is not a reduced return schema. The compiled
+    # contract owns source/key/filter/join/compute obligations and full output.
+    focus = ("Evidence need: recover the complete remaining rows"
+             if fields == "remaining_rows" else
+             "Evidence need: address " + fields)
+    base["target_instruction"] = (
+        objective + " " + focus + ". "
+        + " ".join(derivation_instructions(task)) + " "
+        + base["target_instruction"]
     )
-    if modern:
-        # The focus is not a reduced return schema. The compiled contract
-        # owns source/key/filter/join/compute obligations and full output.
-        focus = ("Evidence need: recover the complete remaining rows"
-                 if fields == "remaining_rows" else
-                 "Evidence need: address " + fields)
-        instruction = (
-            objective + " " + focus + ". "
-            + " ".join(derivation_instructions(task)) + " "
-            + base["target_instruction"]
-        )
-    else:
-        instruction = (
-            objective + " " + focus + ". "
-            + " ".join(derivation_instructions(task)) + " "
-            + base["target_instruction"]
-        )
-    # v3 tool workflows may be long. Do not silently truncate the required
-    # source/key/tool/output clauses at the tail of a repair instruction.
-    if uses_task_aware_supervision(state.scene):
-        base["target_instruction"] = instruction
-        base["instruction_limit"] = 4500
-    else:
-        base["target_instruction"] = instruction[:1500]
-    context += " Current evidence need: " + request["main_visible_justification"]
-    base["context"] = context if modern else context[:3500]
+    # Keep the complete instruction. The action guard rejects oversize
+    # requests instead of silently removing source/key/output obligations.
+    base["instruction_limit"] = 4500
+    base["context"] = context + " Current evidence need: " + request["main_visible_justification"]
     # Internal structured role marker: Main action output remains O1-only.
     # This makes the reasoning critic aware of the *requested* missing
     # evidence rather than the Macro's complete output schema.
